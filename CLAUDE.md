@@ -45,7 +45,9 @@ din depozit nu tin de acest proiect - nu le atinge).
   rezerva 0.003 mm fata de pereti; pocket: minim POCKET_MIN_GAP = 0,1 mm intre portiuni (cerinta).
 
 ## Stare (actualizati la sfarsitul fiecarei sesiuni)
-- Manual v2.7 (29.11.2026), 58/58 verificari. Ultimele: frezare trocoidala pe profil (TROCOIDAL, o polilinie,
+- Manual v2.8 (29.11.2026), 63/63 verificari. Ultimele: canal alungit drept / pe cerc (`slot`, `slotarc`,
+  `slot_straight`, `slot_arc` -> LWPOLYLINE cu bulge; buton Canal + ▾ si taburi in fereastra Coordonate);
+  linii subtiri albastru inchis (BAR_LINE) intre grupurile si randurile barei. Anterior: frezare trocoidala pe profil (TROCOIDAL, o polilinie,
   canal exterior/interior/stanga/dreapta/centrat); pocket cu minim 0,1 mm intre portiunile traseului
   (POCKET_MIN_GAP, `_separate` local la strangulari), o intrare / o iesire, cel mai mare pas care curata tot;
   Trim pe polilinii; sincronizare program + desene (sincronizare.py). Anterior: prelungire, origine tip

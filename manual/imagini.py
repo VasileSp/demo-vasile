@@ -191,7 +191,17 @@ def main():
     a.fit_view(); a.update()
     D.grab(a, os.path.join(IMG, "fereastra.png"))
     bar = a.cmd_entry.master.master
+    for t_ in a._tips:                 # fara explicatii (tooltip) deschise de mouse-ul real in captura
+        t_._hide()
+        t_.w.unbind("<Enter>")
+    a.update()
     D.grab(bar, os.path.join(IMG, "bara.png"))
+    rows_ = [w_ for w_ in bar.winfo_children() if w_.winfo_height() > 3]
+    seps_ = [w_ for w_ in bar.winfo_children() if w_.winfo_height() <= 3]
+    wmax_ = max(w_.winfo_reqwidth() for w_ in rows_)
+    check(f"Bara: {len(rows_)} randuri despartite de {len(seps_)} linii albastre; cel mai lat rand {wmax_} px "
+          "(<= 1500)", len(rows_) == 4 and len(seps_) >= 3 and wmax_ <= 1500
+          and all(s_.cget("background") == M.BAR_LINE for s_ in seps_))
 
     # tabel gauri
     a.open_holes(); hd = a.hole_dialog
@@ -363,6 +373,41 @@ def main():
     check("Ex2e: colt la intersectie 70;60", (0, 60, 70, 60) in lns() and (70, 60, 70, 130) in lns())
     D.tool("")
     doc_png(a.doc, os.path.join(IMG, "ex2e_prelungire.png"), width_in=3.6, limits=(-8, 108, -25, 135))
+
+    # ---------------- Exemplul 2f: canale alungite (drept, pe cerc, din fereastra Coordonate)
+    from shapely.geometry import Polygon as _Poly
+
+    def slot_poly():
+        e = list(a.doc.modelspace())[-1]
+        xs_, ys_ = M.bulge_xy([tuple(q) for q in e.get_points("xyb")], n=720)
+        return e, _Poly(list(zip(xs_, ys_)))
+    D.new(); D.view(-20, 160, -40, 70)
+    a.grid_on.set(False); a.update_grid()
+    a.set_slot_kind("slot"); D.typ("0;0"); D.typ("@50<0"); D.typ("10")
+    e, P = slot_poly()
+    check(f"Ex2f: canal drept 50 + latime 10 -> contur -5;-5 ... 55;5 ({P.bounds[0]:.4f}..{P.bounds[2]:.4f})",
+          e.dxftype() == "LWPOLYLINE" and e.closed and
+          all(abs(u - v) < 1e-3 for u, v in zip(P.bounds, (-5, -5, 55, 5))))
+    a.set_slot_kind("slotarc"); D.typ("100;0"); D.typ("@40<30"); D.typ("<150"); D.typ("8")
+    e, P = slot_poly()
+    xm = 100 - 40 * math.cos(math.radians(30)) - 4
+    check(f"Ex2f: canal pe cerc R40 30..150 latime 8 -> X {P.bounds[0]:.4f} (= {xm:.4f}), Y max {P.bounds[3]:.4f}",
+          abs(P.bounds[0] - xm) < 1e-3 and abs(P.bounds[3] - 44) < 1e-3 and abs(P.bounds[1] - 16) < 1e-3
+          and P.is_valid)
+    a.open_coords(); cd = a.coord_dialog
+    V = cd.vars["Canal pe cerc"]
+    for k_, v_ in (("Xc", "60"), ("Yc", "0"), ("Raza axei", "50"), ("Unghi start [°]", "225"),
+                   ("Unghi final [°]", "315"), ("Latime canal", "10")):
+        V[k_].set(v_)
+    cd.draw("Canal pe cerc")
+    e, P = slot_poly()
+    A_ = math.radians(90) / 2 * (55 ** 2 - 45 ** 2) + math.pi * 25
+    check(f"Ex2f / Ex14: canal din fereastra Coordonate, aria {P.area:.3f} (= {A_:.3f})", abs(P.area - A_) < 0.05)
+    V["Latime canal"].set("120"); cd.draw("Canal pe cerc")
+    check("Ex2f: latime mai mare decat diametrul axei -> mesaj de eroare", "Eroare" in cd.msg.cget("text"))
+    cd.destroy()
+    a.grid_on.set(True); a.update_grid(); D.tool("")
+    doc_png(a.doc, os.path.join(IMG, "ex2f_canale.png"), width_in=4.6, limits=(-12, 150, -62, 50))
 
     # ---------------- Exemplul 3: parghie (tangente + trim) si export profil
     D.new()

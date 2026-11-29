@@ -2847,6 +2847,11 @@ class CoordDialog(tk.Toplevel):
         "Cerc": [("Xc", "0"), ("Yc", "0"), ("Diametru", ""), ("sau Raza", "")],
         "Arc": [("Xc", "0"), ("Yc", "0"), ("Raza", ""), ("Unghi start [°]", "0"), ("Unghi final [°]", "90")],
         "Dreptunghi": [("X colt", "0"), ("Y colt", "0"), ("Latime", ""), ("Inaltime", "")],
+        "Canal drept": [("X1 centru capat", "0"), ("Y1 centru capat", "0"), ("X2 centru capat", ""),
+                        ("Y2 centru capat", ""), ("sau Lungime intre centre", ""), ("Unghi [°]", "0"),
+                        ("Latime canal", "")],
+        "Canal pe cerc": [("Xc", "0"), ("Yc", "0"), ("Raza axei", ""), ("Unghi start [°]", "0"),
+                          ("Unghi final [°]", "90"), ("Latime canal", "")],
     }
 
     def __init__(self, app):
@@ -2976,6 +2981,29 @@ class CoordDialog(tk.Toplevel):
                     raise ValueError("raza trebuie > 0")
                 app.add_entity(msp.add_arc((xc, yc), r, a1, a2))
                 txt = f"Arc R{r:g} de la {a1:g}° la {a2:g}° (sens trigonometric)"
+            elif tab == "Canal drept":
+                x1, y1 = self.val(tab, "X1 centru capat"), self.val(tab, "Y1 centru capat")
+                x2, y2 = self.val(tab, "X2 centru capat", False), self.val(tab, "Y2 centru capat", False)
+                if x2 is None or y2 is None:
+                    x2, y2 = polar(x1, y1, self.val(tab, "sau Lungime intre centre"), self.val(tab, "Unghi [°]"))
+                w = self.val(tab, "Latime canal")
+                v = slot_straight((x1, y1), (x2, y2), w)
+                if isinstance(v, str):
+                    raise ValueError(v)
+                app.add_entity(msp.add_lwpolyline(v, format="xyb", close=True))
+                txt = (f"Canal drept ({x1:g}; {y1:g}) → ({x2:.7g}; {y2:.7g}), latime {w:g}, "
+                       f"lungime totala {math.dist((x1, y1), (x2, y2)) + w:.7g}")
+            elif tab == "Canal pe cerc":
+                xc, yc, r = self.val(tab, "Xc"), self.val(tab, "Yc"), self.val(tab, "Raza axei")
+                a1, a2 = self.val(tab, "Unghi start [°]"), self.val(tab, "Unghi final [°]")
+                w = self.val(tab, "Latime canal")
+                if r <= 0:
+                    raise ValueError("raza axei trebuie > 0")
+                v = slot_arc((xc, yc), r, a1, a2, w)
+                if isinstance(v, str):
+                    raise ValueError(v)
+                app.add_entity(msp.add_lwpolyline(v, format="xyb", close=True))
+                txt = f"Canal pe cerc R{r:g}, de la {a1:g}° la {a2:g}° (sens trigonometric), latime {w:g}"
             else:
                 x, y = self.val(tab, "X colt"), self.val(tab, "Y colt")
                 w, h = self.val(tab, "Latime"), self.val(tab, "Inaltime")
@@ -4802,6 +4830,12 @@ HELP = {
     "circ3t": "Cerc tangent la 3 linii\nClick pe cele 3 linii, langa locurile in care cercul trebuie sa le atinga\n"
               "(cerc inscris in triunghi sau exinscris, dupa locul click-urilor).",
     "arc3": "Arc prin 3 puncte\nPunct de start, un punct de pe arc, punct final.",
+    "slot": "Canal alungit drept\nCentrul primului capat, centrul celui de-al doilea capat (X;Y, @dx;dy, @L<unghi\n"
+            "sau lungimea pe directia mouse-ului), apoi latimea (numar + Enter sau click pe margine).\n"
+            "Sageata ▾ de langa buton: canal drept / canal pe cerc.",
+    "slotarc": "Canal alungit pe cerc\nCentrul cercului axei, inceputul axei (da raza si unghiul de start),\n"
+               "sfarsitul axei (unghiul de sfarsit, sens trigonometric; sau unghiul tastat, ex. <90),\n"
+               "apoi latimea (numar + Enter sau click pe margine).",
     "tangent": "Tangenta\nClick pe primul cerc pe partea dorita, apoi pe al doilea.\n"
                "Aceeasi parte = tangenta exterioara, parti opuse = interioara. Se vede in timp real.",
     "trim": "Trim (taiere)\nClick pe portiunea de eliminat; se taie pana la cele mai apropiate intersectii.",
@@ -4880,10 +4914,70 @@ MODE_HINT = {
     "circ2t": "Cerc tangent la 2 linii: click pe prima linie (langa locul tangentei)",
     "circ3t": "Cerc tangent la 3 linii: click pe prima linie (langa locul tangentei)",
     "arc3": "Arc prin 3 puncte: punctul de start",
+    "slot": "Canal alungit drept: centrul primului capat",
+    "slotarc": "Canal pe cerc: centrul cercului axei",
     "erase": "Sterge: click pe obiectul de sters",
 }
+def slot_straight(p1, p2, w):
+    """Canal alungit drept: centrele capetelor p1, p2, latimea w -> varfuri LWPOLYLINE (x, y, bulge) sau mesaj."""
+    L = math.dist(p1, p2)
+    h = w / 2
+    if h <= 1e-9:
+        return "latimea canalului trebuie > 0"
+    if L <= 1e-9:
+        return "centrele capetelor coincid"
+    u = ((p2[0] - p1[0]) / L, (p2[1] - p1[1]) / L)
+    n = (-u[1] * h, u[0] * h)
+    return [(p1[0] - n[0], p1[1] - n[1], 0.0), (p2[0] - n[0], p2[1] - n[1], 1.0),
+            (p2[0] + n[0], p2[1] + n[1], 0.0), (p1[0] + n[0], p1[1] + n[1], 1.0)]
+
+
+def slot_arc(c, R, a1, a2, w):
+    """Canal alungit pe cerc: axa = arcul de centru c, raza R, de la a1 la a2 (grade, sens trigonometric),
+    latimea w -> varfuri LWPOLYLINE (x, y, bulge) sau mesaj."""
+    h = w / 2
+    s = (a2 - a1) % 360.0
+    if h <= 1e-9:
+        return "latimea canalului trebuie > 0"
+    if s < 1e-6:
+        return "unghiul canalului e zero"
+    if h >= R - 1e-9:
+        return f"latimea ({w:g}) trebuie sa fie mai mica decat diametrul axei ({2 * R:g})"
+    if 2 * R * math.sin(math.radians(360.0 - s) / 2) < 2 * h + 1e-9 and s > 180:
+        return "capetele canalului se suprapun - micsorati unghiul sau latimea"
+    b = math.tan(math.radians(s) / 4)
+    e = lambda a, r: (c[0] + r * math.cos(math.radians(a)), c[1] + r * math.sin(math.radians(a)))
+    return [(*e(a1, R + h), b), (*e(a2, R + h), 1.0), (*e(a2, R - h), -b), (*e(a1, R - h), 1.0)]
+
+
+def bulge_xy(verts, closed=True, n=24):
+    """Puncte pentru desen (previzualizare) dintr-o lista (x, y, bulge)."""
+    xs, ys = [], []
+    m = len(verts)
+    for i in range(m if closed else m - 1):
+        x1, y1, b = verts[i]
+        x2, y2 = verts[(i + 1) % m][:2]
+        if abs(b) < 1e-12:
+            xs += [x1, x2]
+            ys += [y1, y2]
+            continue
+        th = 4 * math.atan(b)                       # unghiul la centru (cu semn)
+        d = math.dist((x1, y1), (x2, y2))
+        r = d / (2 * math.sin(abs(th) / 2))
+        mx, my = (x1 + x2) / 2, (y1 + y2) / 2
+        hh = r * math.cos(th / 2) * (1 if b > 0 else -1)   # distanta coarda - centru (cu semn)
+        cx, cy = mx - (y2 - y1) / d * hh, my + (x2 - x1) / d * hh
+        a0 = math.atan2(y1 - cy, x1 - cx)
+        for k in range(n + 1):
+            a = a0 + th * k / n
+            xs.append(cx + r * math.cos(a))
+            ys.append(cy + r * math.sin(a))
+    return xs, ys
+
+
 DRAW_ROW = [("Punct", "point"), ("Linie", "line"), ("Polilinie", "pline"), ("Dreptunghi", "rect"),
-            ("Cerc", "circle"), ("Arc 3p", "arc3"), ("Tangenta", "tangent")]
+            ("Cerc", "circle"), ("Arc 3p", "arc3"), ("Tangenta", "tangent"),
+            ("Canal alungit", "slot"), ("Canal pe cerc", "slotarc")]
 EDIT_ROW = [("Trim", "trim"), ("Prelungire", "extend"), ("Prelungire la intersectie", "extend2"),
             ("Offset", "offset"), ("Fillet (racordare)", "fillet"),
             ("Chamfer (tesire)", "chamfer"), ("Oglindire", "mirror"),
@@ -4894,6 +4988,9 @@ PICK_TOOLS = ("erase", "trim", "offset", "tangent", "fillet", "chamfer", "mirror
 CIRCLE_KINDS = [("◯ Cerc", "circle", "Centru + raza / diametru"),
                 ("◯ Cerc 2T+R", "circ2t", "Tangent la 2 linii + raza"),
                 ("◯ Cerc 3T", "circ3t", "Tangent la 3 linii")]
+SLOT_KINDS = [("⊂⊃ Canal", "slot", "Canal alungit drept"),
+              ("◡ Canal", "slotarc", "Canal alungit pe cerc")]
+BAR_LINE = "#1f3a5f"                   # linia subtire albastru inchis dintre grupurile / randurile din bara
 SEL_TOOLS = ("mirror", "rotate", "rotcopy")                        # au faza de selectie
 DRAW_MODES = {m for _, m in DRAW_TOOLS}
 DIM_LINEAR = ("aligned", "horiz", "vert")
@@ -4905,6 +5002,11 @@ NEXT_HINT = {
     ("circle", 1): "Cerc: raza (numar), d+diametru (ex. d20) sau click pe circumferinta",
     ("arc3", 1): "Arc: un punct de pe arc",
     ("arc3", 2): "Arc: punctul final",
+    ("slot", 1): "Canal: centrul celui de-al doilea capat (X;Y, @dx;dy, @L<unghi sau lungimea)",
+    ("slot", 2): "Canal: latimea (numar + Enter) sau click pe marginea canalului",
+    ("slotarc", 1): "Canal pe cerc: inceputul axei (click sau X;Y; @R<unghi fata de centru)",
+    ("slotarc", 2): "Canal pe cerc: sfarsitul axei (click, X;Y sau <unghi), sens trigonometric",
+    ("slotarc", 3): "Canal pe cerc: latimea (numar + Enter) sau click pe marginea canalului",
 }
 
 
@@ -4980,9 +5082,14 @@ class App(tk.Tk):
         self._tips = []
 
         def group(parent, title):
+            if parent.winfo_children():          # linie verticala subtire intre grupuri
+                tk.Frame(parent, width=1, background=BAR_LINE).pack(side="left", fill="y", padx=(0, 5), pady=3)
             g = ttk.LabelFrame(parent, text=title, style="Group.TLabelframe")
             g.pack(side="left", padx=(0, 6), pady=2, fill="y")
             return g
+
+        def hline():                             # linie orizontala subtire intre randuri
+            tk.Frame(bar, height=1, background=BAR_LINE).pack(side="top", fill="x", padx=6)
 
         install_round_buttons(self)
 
@@ -5021,19 +5128,25 @@ class App(tk.Tk):
         action(g, "⌨ Coordonate…", self.open_coords, "coords")
         action(g, "⚙ Roata dintata…", self.open_gear, "gear")
 
+        hline()
         r2 = tk.Frame(bar, background="#eef1f5", padx=6, pady=2)
         r2.pack(side="top", fill="x")
         g = group(r2, "Desenare")
         for lbl, m in (("• Punct", "point"), ("╱ Linie", "line"), ("⌇ Polilinie", "pline"),
-                       ("▭ Dreptunghi", "rect"), ("◯ Cerc", "circle"), ("◠ Arc 3 puncte", "arc3"),
-                       ("⟋◯ Tangenta", "tangent")):
+                       ("▭ Dreptunghi", "rect"), ("◯ Cerc", "circle"), ("◠ Arc 3p", "arc3"),
+                       ("⟋◯ Tangenta", "tangent"), ("⊂⊃ Canal", "slot")):
             b = tool(g, lbl, m)
+            if m in ("circle", "slot"):
+                mb = ttk.Button(g, text="▾", width=2, style="Tool.TButton", cursor="hand2", takefocus=False)
+                mb.pack(side="left", padx=(0, 2), pady=2)
             if m == "circle":
                 self.circ_btn = b
-                mb = ttk.Button(g, text="▾", width=2, style="Tool.TButton", cursor="hand2", takefocus=False)
                 mb.configure(command=lambda w=mb: self.circle_menu(w))
-                mb.pack(side="left", padx=(0, 2), pady=2)
                 self._tips.append(Tooltip(mb, "Alte cercuri: tangent la 2 linii + raza, tangent la 3 linii"))
+            elif m == "slot":
+                self.slot_btn = b
+                mb.configure(command=lambda w=mb: self.slot_menu(w))
+                self._tips.append(Tooltip(mb, "Canal alungit: drept sau pe cerc"))
         g = group(r2, "Cotare")
         for lbl, m in (("↔ Orizontala", "horiz"), ("↕ Verticala", "vert"), ("⤢ Aliniata", "aligned"),
                        ("Ø Diametru", "diam"), ("R Raza", "rad"), ("∠ Unghiulara", "angle"),
@@ -5041,6 +5154,7 @@ class App(tk.Tk):
             tool(g, lbl, m)
         action(g, "⊕ Tabel gauri", self.open_holes, "holes")
 
+        hline()
         r2b = tk.Frame(bar, background="#eef1f5", padx=6, pady=2)
         r2b.pack(side="top", fill="x")
         g = group(r2b, "Modificare")
@@ -5051,6 +5165,7 @@ class App(tk.Tk):
             tool(g, lbl, m)
         action(g, "↶ Anuleaza", self.undo_dim, "undo")
 
+        hline()
         r3 = tk.Frame(bar, background="#eef1f5", padx=8, pady=4)
         r3.pack(side="top", fill="x")
         tk.Label(r3, text="Comanda / coordonate:", font=("Segoe UI", 10, "bold"),
@@ -5103,6 +5218,7 @@ class App(tk.Tk):
         self.bind("<F3>", lambda e: self.snap.set(not self.snap.get()))
         self.bind("<F7>", lambda e: (self.grid_on.set(not self.grid_on.get()), self.update_grid()))
 
+        hline()
         pw = ttk.PanedWindow(self, orient="horizontal")
         pw.pack(fill="both", expand=True)
 
@@ -6644,6 +6760,56 @@ class App(tk.Tk):
         self.mode.set(m)
         self.on_mode()
 
+    def slot_menu(self, w):
+        mnu = tk.Menu(self, tearoff=0)
+        for lbl, m, txt in SLOT_KINDS:
+            mnu.add_command(label=txt, command=lambda lbl=lbl, m=m: self.set_slot_kind(m, lbl))
+        mnu.tk_popup(w.winfo_rootx(), w.winfo_rooty() + w.winfo_height())
+
+    def set_slot_kind(self, m, lbl=None):
+        lbl = lbl or next(l for l, k, _ in SLOT_KINDS if k == m)
+        self.slot_btn.configure(text=lbl, value=m)
+        self.mode.set(m)
+        self.on_mode()
+
+    def slot_verts(self, m, p, w):
+        """Varfurile canalului din punctele date (2 la drept, 3 la cerc) si latimea w."""
+        if m == "slot":
+            return slot_straight(p[0], p[1], w)
+        c, s, e = p[:3]
+        R = math.dist(c, s)
+        if R < 1e-9:
+            return "inceputul axei coincide cu centrul"
+        a1 = math.degrees(math.atan2(s[1] - c[1], s[0] - c[0]))
+        a2 = math.degrees(math.atan2(e[1] - c[1], e[0] - c[0]))
+        return slot_arc(c, R, a1, a2, w)
+
+    def slot_width_from(self, m, p, q):
+        """Latimea data de un click pe marginea canalului."""
+        if m == "slot":
+            return 2 * prim_dist(("L", p[0], p[1]), q)
+        return 2 * abs(math.dist(p[0], q) - math.dist(p[0], p[1]))
+
+    def finish_slot(self, m, w):
+        p = self.picks
+        v = self.slot_verts(m, p, w)
+        if isinstance(v, str):
+            self.set_status("Canal: " + v + "  – dati alta latime")
+            return False
+        self.picks = []
+        self.add_entity(self.doc.modelspace().add_lwpolyline(v, format="xyb", close=True))
+        if m == "slot":
+            info = f"L intre centre = {math.dist(p[0], p[1]):.6f}, L total = {math.dist(p[0], p[1]) + w:.6f}"
+        else:
+            c, s, e = p[:3]
+            a1 = math.degrees(math.atan2(s[1] - c[1], s[0] - c[0]))
+            a2 = math.degrees(math.atan2(e[1] - c[1], e[0] - c[0]))
+            info = (f"centru ({c[0]:.6f}; {c[1]:.6f}), R axa = {math.dist(c, s):.6f}, "
+                    f"unghi {a1 % 360:.4f}° → {a2 % 360:.4f}° ({(a2 - a1) % 360:.4f}°)")
+        self.set_status(f"Canal latime {w:g}: {info}.  " + MODE_HINT[m])
+        self.update_preview()
+        return True
+
     def pick_line_prim(self, x, y, px=12):
         """Segmentul de dreapta (din LINE / polilinie) cel mai apropiat de click -> (A, B) sau None."""
         best, bd = None, self.px_tol(px)
@@ -6733,7 +6899,9 @@ class App(tk.Tk):
             x, y, snapped = self.snap_point(x, y)
         else:
             snapped = False
-        if snapped is not True and m in DRAW_MODES and m not in PICK_TOOLS and self.ortho.get() and self.picks:
+        no_ortho = m == "slotarc" or (m == "slot" and len(self.picks) >= 2)
+        if snapped is not True and m in DRAW_MODES and m not in PICK_TOOLS and self.ortho.get() and self.picks \
+                and not no_ortho:
             lx, ly = self.picks[-1]
             if abs(x - lx) >= abs(y - ly):
                 y = ly
@@ -6766,6 +6934,13 @@ class App(tk.Tk):
                 self.doc.header["$PDSIZE"] = 2.0
             self.add_entity(msp.add_point((x, y)))
             self.set_status(f"Punct ({x:.6f}; {y:.6f}) adaugat. " + MODE_HINT["point"])
+            return
+        if m in ("slot", "slotarc") and len(self.picks) == (2 if m == "slot" else 3):
+            w = self.slot_width_from(m, self.picks, (x, y))
+            self.finish_slot(m, w)
+            return
+        if m in ("slot", "slotarc") and self.picks and math.dist(self.picks[-1], (x, y)) < 1e-9:
+            self.set_status("Punctul coincide cu cel anterior")
             return
         self.picks.append((x, y))
         p = self.picks
@@ -6800,7 +6975,8 @@ class App(tk.Tk):
             messagebox.showerror("Eroare desenare", str(ex))
             self.picks = []
         n = len(self.picks)
-        self.set_status(NEXT_HINT.get((m, min(n, 2) if m == "arc3" else min(n, 1)), MODE_HINT[m]))
+        k = n if m in ("slot", "slotarc") else min(n, 2) if m == "arc3" else min(n, 1)
+        self.set_status(NEXT_HINT.get((m, k), MODE_HINT[m]))
         self.update_preview()
 
     def finish_pline(self, close=False):
@@ -6904,6 +7080,28 @@ class App(tk.Tk):
         if m in PICK_TOOLS and not (m in SEL_TOOLS and self.xphase in ("p1", "p2", "center")):
             self.set_status("Acest instrument lucreaza prin click pe obiecte")
             return
+        if m in ("slot", "slotarc") and len(self.picks) == (2 if m == "slot" else 3):
+            try:
+                w = calc(s)
+            except ValueError:
+                self.set_status(f"Canal: latime invalida „{s}”")
+                return
+            self.finish_slot(m, w)
+            return
+        if m == "slotarc" and len(self.picks) == 2 and not s.startswith("@") and ";" not in s and "," not in s:
+            # sfarsitul axei dat prin unghi: „<90” = unghiul absolut, „90” = unghiul parcurs de la inceput
+            try:
+                c, st = self.picks
+                R = math.dist(c, st)
+                if s.startswith("<"):
+                    a = calc(s[1:])
+                else:
+                    a = math.degrees(math.atan2(st[1] - c[1], st[0] - c[0])) + calc(s)
+            except ValueError:
+                self.set_status(f"Canal pe cerc: unghi invalid „{s}”")
+                return
+            self.add_point(m, *polar(c[0], c[1], R, a))
+            return
         try:
             last = self.picks[-1] if self.picks else (0.0, 0.0)
             rel = s.startswith("@")
@@ -6930,7 +7128,7 @@ class App(tk.Tk):
                 if m == "circle" and len(self.picks) == 1:
                     r = v / 2 if diam else v
                     pt = (last[0] + r, last[1])
-                elif self.picks and m in ("line", "pline"):
+                elif self.picks and (m in ("line", "pline", "slot") or (m == "slotarc" and len(self.picks) == 1)):
                     cx, cy = self._cursor
                     dx, dy = cx - last[0], cy - last[1]
                     if self.ortho.get():
@@ -7100,6 +7298,37 @@ class App(tk.Tk):
             if m in ("line", "pline"):
                 xs, ys = [q[0] for q in p] + [x], [q[1] for q in p] + [y]
                 info = f"L = {math.hypot(x - lx, y - ly):.{dec}f}  ∠ = {math.degrees(math.atan2(y - ly, x - lx)):.4f}°"
+            elif m in ("slot", "slotarc"):
+                need = 2 if m == "slot" else 3
+                if len(p) == need:                       # latimea dupa mouse
+                    w = self.slot_width_from(m, p, (x, y))
+                    v = self.slot_verts(m, p, w)
+                    if isinstance(v, str):
+                        info = v
+                    else:
+                        xs, ys = bulge_xy(v)
+                        info = f"latime = {w:.{dec}f}"
+                elif m == "slot":
+                    w = 2 * self.px_tol(10)
+                    v = self.slot_verts(m, p + [(x, y)], w) if math.dist(p[0], (x, y)) > 1e-9 else "x"
+                    xs, ys = ([lx, x], [ly, y]) if isinstance(v, str) else bulge_xy(v)
+                    info = f"L intre centre = {math.hypot(x - lx, y - ly):.{dec}f}  " \
+                           f"∠ = {math.degrees(math.atan2(y - ly, x - lx)):.4f}°"
+                elif len(p) == 1:                        # raza axei
+                    r = math.hypot(x - lx, y - ly)
+                    t = np.linspace(0, 2 * np.pi, 120)
+                    xs, ys = [lx, x, np.nan] + list(lx + r * np.cos(t)), [ly, y, np.nan] + list(ly + r * np.sin(t))
+                    info = f"R axa = {r:.{dec}f}   ∠ start = {math.degrees(math.atan2(y - ly, x - lx)) % 360:.4f}°"
+                else:                                    # sfarsitul axei: arcul
+                    c, st = p
+                    R = math.dist(c, st)
+                    a1 = math.atan2(st[1] - c[1], st[0] - c[0])
+                    a2 = math.atan2(y - c[1], x - c[0])
+                    sw = (a2 - a1) % (2 * np.pi)
+                    t = np.linspace(a1, a1 + sw, 120)
+                    xs = [c[0], st[0], np.nan] + list(c[0] + R * np.cos(t)) + [np.nan, c[0], c[0] + R * math.cos(a2)]
+                    ys = [c[1], st[1], np.nan] + list(c[1] + R * np.sin(t)) + [np.nan, c[1], c[1] + R * math.sin(a2)]
+                    info = f"unghi parcurs = {math.degrees(sw):.4f}°"
             elif m == "rect":
                 xs, ys = [lx, x, x, lx, lx], [ly, ly, y, y, ly]
                 info = f"{abs(x - lx):.{dec}f} × {abs(y - ly):.{dec}f}"

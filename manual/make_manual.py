@@ -22,9 +22,11 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "2.7"
+VERSIUNE = "2.8"
 DATA = "29.11.2026"
 ISTORIC = [
+    ("2.8", "29.11.2026", "Canal alungit drept si pe cerc (bara Desenare si fereastra Coordonate). Grupurile si "
+                          "randurile barei despartite de linii subtiri albastru inchis. Exemplul 2f, Exercitiul 14."),
     ("2.7", "29.11.2026", "Frezare trocoidala pe un profil (buton Trocoidal): canal exterior / interior / stanga / "
                           "dreapta / centrat, avans pe bucla, adaos. Exercitiul 13."),
     ("2.6", "29.11.2026", "Pocket: portiunile traseului nu se apropie sub 0,1 mm (si la strangulari); o singura "
@@ -224,9 +226,10 @@ def continut():
                                 "dreapta desenul, jos bara de stare.")
     TABLE([["Zona", "Rol"],
            ["Bara de sus - randul 1", "Fisier (deschide, desen nou, salvare, adaugare in baza), Vizualizare, "
-                                      "Masina (export profil)."],
-           ["Randul 2", "Desenare si Modificare."],
-           ["Randul 3", "Cotare (inclusiv editarea cotelor si tabelul de gauri) si Macro (coordonate, roata dintata)."],
+                                      "Masina (export profil, Pocket, Trocoidal), Macro (coordonate, roata dintata)."],
+           ["Randul 2", "Desenare (inclusiv cercuri si canale alungite) si Cotare (inclusiv editarea cotelor si "
+                        "tabelul de gauri)."],
+           ["Randul 3", "Modificare (trim, prelungire, offset, racordare, tesire, oglindire, rotire, stergere)."],
            ["Randul 4", "Linia de comanda (coordonate, valori), Orto, Agatare, Grila si pasul ei, inaltimea "
                         "textului cotelor, zecimale."],
            ["Stanga", "Cautarea in baza, lista desenelor, butoanele Export PDF si Nota de comanda."],
@@ -235,7 +238,8 @@ def continut():
            ["Jos", "Bara de stare: va spune mereu ce urmeaza sa faceti si arata coordonatele cursorului."]],
           [4.2, 12.2])
     BOX("Tineti mouse-ul o clipa pe orice buton: apare o explicatie scurta a functiei (help). "
-        "Instrumentul activ are butonul colorat bleu mai inchis.", "tip")
+        "Instrumentul activ are butonul colorat bleu mai inchis. Grupurile si randurile barei sunt despartite "
+        "de linii subtiri albastru inchis.", "tip")
     IMG_("bara.png", 16.4, "Barele de instrumente.")
     P("Originea 0,0 a desenului este marcata ca punctul zero al piesei pe masinile unelte: cerc cu doua "
       "cadrane negre, cruce si sagetile axelor X si Y. Simbolul are aceeasi marime la orice zoom si nu "
@@ -363,11 +367,21 @@ def continut():
                        "Raza si centrul se calculeaza singure (cerc inscris sau exinscris)."],
            ["Arc 3 puncte", "punctul de start, un punct pe arc, punctul final."],
            ["Tangenta", "click pe primul cerc pe partea dorita, apoi pe al doilea (se vede in timp real). "
-                        "Aceeasi parte = tangenta exterioara; parti opuse = interioara. Merge si punct-cerc."]],
+                        "Aceeasi parte = tangenta exterioara; parti opuse = interioara. Merge si punct-cerc."],
+           ["Canal drept", "centrul primului capat, centrul celui de-al doilea (click, X;Y, @dx;dy, @L&lt;unghi sau "
+                           "doar lungimea pe directia mouse-ului), apoi latimea: numar + Enter sau click pe "
+                           "marginea canalului (se vede in timp real). Rezulta o polilinie inchisa (2 linii + 2 "
+                           "semicercuri). Sageata ▾ de langa buton alege canal drept / canal pe cerc."],
+           ["Canal pe cerc", "centrul cercului axei, inceputul axei (da raza si unghiul de start; ex. @40&lt;30), "
+                             "sfarsitul axei: click, X;Y, &lt;150 (unghiul absolut) sau 120 (unghiul parcurs), "
+                             "in sens trigonometric; apoi latimea (numar sau click). Latimea trebuie sa fie mai "
+                             "mica decat diametrul axei."]],
           [3.3, 13.1])
     H2("Fereastra Coordonate (Macro)")
     txt = Paragraph(f"{K('Coordonate...')} deschide o fereastra cu campuri pentru Punct, Linie (libera, "
-                    "orizontala sau verticala), Cerc, Arc si Dreptunghi.<br/><br/>In fiecare camp se pot scrie "
+                    "orizontala sau verticala), Cerc, Arc, Dreptunghi, Canal drept (centrele capetelor sau "
+                    "lungimea si unghiul, latimea) si Canal pe cerc (centru, raza axei, unghiurile de start si de "
+                    "final, latimea).<br/><br/>In fiecare camp se pot scrie "
                     "calcule; rezultatul apare langa camp. Apasati Deseneaza - elementul apare in desen si se "
                     "poate anula cu Ctrl+Z.<br/><br/>Este utila cand cunoasteti toate coordonatele din desenul de "
                     "executie si vreti sa le introduceti pe rand, fara mouse.", S["p"])
@@ -624,6 +638,16 @@ def continut():
            f"{K('La intersectie')}: click pe linia de sus langa capatul din dreapta, apoi pe linia verticala langa "
            "capatul de jos. Ambele se prelungesc pana in coltul 70;60."])
     IMG_("ex2e_prelungire.png", 7, "Exemplul 2e - dupa prelungiri.")
+    H2("Exemplul 2f - Canale alungite")
+    STEPS([f"{K('Canal')} (varianta dreapta din sageata ▾): {K('0;0')}, {K('@50&lt;0')}, latimea {K('10')}. "
+           "Rezulta canalul cu conturul -5;-5 ... 55;5 (lungime totala 60).",
+           f"Sageata ▾ → Canal alungit pe cerc: centrul {K('100;0')}, inceputul axei {K('@40&lt;30')}, "
+           f"sfarsitul {K('&lt;150')}, latimea {K('8')}. Canalul merge de la 30° la 150°, intre razele 36 si 44.",
+           f"{K('Coordonate...')} → tabul Canal pe cerc: Xc {K('60')}, Yc {K('0')}, raza axei {K('50')}, "
+           f"unghiuri {K('225')} si {K('315')}, latimea {K('10')}, Deseneaza."])
+    IMG_("ex2f_canale.png", 8, "Exemplul 2f - canal drept, canal pe cerc si canalul din fereastra Coordonate.")
+    BOX("Canalul este o polilinie inchisa obisnuita: se poate cota, racorda, decala (offset), folosi la Pocket "
+        "sau la frezarea trocoidala.", "info")
     H2("Exemplul 3 - Parghie: tangente, trim si export pentru masina")
     STEPS([f"{K('Cerc')}: {K('0;0')} {K('d40')}, {K('0;0')} {K('d20')}, {K('100;0')} {K('d24')}, "
            f"{K('100;0')} {K('d12')}.",
@@ -699,6 +723,9 @@ def continut():
         ("Exercitiul 13 - Frezare trocoidala", "Dreptunghi 80 x 50 din 0;0. Frezare trocoidala exterioara cu scula "
          "Ø10, latime canal 16, avans 1,5 mm pe bucla, adaos 0,2. Control: numarul de bucle si distanta minima "
          "scula - profil."),
+        ("Exercitiul 14 - Canal pe cerc", "Din fereastra Coordonate desenati un canal pe cerc cu centrul in 60;0, "
+         "raza axei 50, de la 225° la 315°, latime 10. Cotati raza exterioara si raza interioara. Control: "
+         "razele si lungimea axei."),
     ]
     for title, text in ex:
         story.append(KeepTogether([Paragraph(title, S["h2"]), Paragraph(text, S["p"])]))
@@ -724,7 +751,10 @@ def continut():
                   "curatat total, pasul folosit mai mic decat 9. Traseul ramane la cel putin 5 mm (raza sculei) de "
                   "pereti si de cerc si nu se intersecteaza."],
            ["13", "Linia de mijloc a canalului: dreptunghiul deplasat cu 8,2 mm (colturi rotunde R8,2), lungime "
-                  "260 + 2·π·8,2 = 311,52 mm -> 208 bucle; distanta minima scula - profil 0,2 mm (+0,003 rezerva)."]],
+                  "260 + 2·π·8,2 = 311,52 mm -> 208 bucle; distanta minima scula - profil 0,2 mm (+0,003 rezerva)."],
+           ["14", "Raza exterioara 50 + 5 = R55, raza interioara 50 - 5 = R45; lungimea axei = 50 · π / 2 = "
+                  "78,539816 mm (90°); capetele sunt semicercuri R5 cu centrele in 24,644661;-35,355339 si "
+                  "95,355339;-35,355339."]],
           [1.2, 15.2])
 
     # ---------------- 13 probleme
