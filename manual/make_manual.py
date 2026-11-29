@@ -22,9 +22,11 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "2.8"
+VERSIUNE = "2.9"
 DATA = "29.11.2026"
 ISTORIC = [
+    ("2.9", "29.11.2026", "Oglindire: click pe o linie = axa de simetrie (fara al doilea punct). Buton nou "
+                          "Translatie: mutare sau copii multiple cu dX, dY (sau din 2 puncte). Exemplul 2g."),
     ("2.8", "29.11.2026", "Canal alungit drept si pe cerc (bara Desenare si fereastra Coordonate). Grupurile si "
                           "randurile barei despartite de linii subtiri albastru inchis. Exemplul 2f, Exercitiul 14."),
     ("2.7", "29.11.2026", "Frezare trocoidala pe un profil (buton Trocoidal): canal exterior / interior / stanga / "
@@ -416,8 +418,14 @@ def continut():
                          "+ Enter. Merge linie-linie, linie-arc, arc-arc, in polilinii (raman intregi) si la doua "
                          "linii in cruce (click in coltul care ramane). Enter gol = aceeasi raza. R0 = colt ascutit."],
            ["Tesire", "tastati distanta (5) sau distantele (5;3) + Enter, apoi click pe cele doua linii."],
-           ["Oglindire", "click pe obiecte (T = toate), Enter / click dreapta, apoi doua puncte ale axei. "
-                         "Programul intreaba daca pastreaza originalul."],
+           ["Oglindire", "click pe obiecte (T = toate), Enter / click dreapta, apoi click pe o LINIE (sau latura "
+                         "dreapta a unei polilinii): ea este axa de simetrie, fara al doilea punct; axa se vede "
+                         "inainte de click. Pentru o axa oarecare: click pe un punct (capat, intersectie, centru) "
+                         "sau X;Y, apoi al doilea punct. Programul intreaba daca pastreaza originalul."],
+           ["Translatie", "click pe obiecte (T = toate), Enter; in fereastra: dX, dY (sau butonul Din 2 puncte pe "
+                          "desen: punctul de baza, apoi destinatia) si numarul de copii. 0 copii = obiectele se "
+                          "muta; n copii = n pozitii noi la 1x, 2x ... nx (dX; dY), originalul ramane. "
+                          "Copiile se vad punctat inainte de Aplica."],
            ["Rotire", "click pe obiecte (T = toate), Enter; in fereastra: centrul X;Y (sau butonul Centrul pe "
                       "desen), unghiul (+ = sens trigonometric), Aplica. Originalul se muta."],
            ["Rotire-copiere", "la fel, plus numarul de repetari si pozitiile care NU apar (ex. 2, 5-6). "
@@ -646,6 +654,15 @@ def continut():
            f"{K('Coordonate...')} → tabul Canal pe cerc: Xc {K('60')}, Yc {K('0')}, raza axei {K('50')}, "
            f"unghiuri {K('225')} si {K('315')}, latimea {K('10')}, Deseneaza."])
     IMG_("ex2f_canale.png", 8, "Exemplul 2f - canal drept, canal pe cerc si canalul din fereastra Coordonate.")
+    H2("Exemplul 2g - Oglindire fata de o linie si translatie")
+    STEPS([f"{K('Canal')}: {K('10;10')}, {K('@30&lt;0')}, latimea {K('10')}. {K('Linie')}: {K('60;-10')} "
+           f"{K('60;60')} (axa).",
+           f"{K('Oglindire')}: click pe canal, Enter, apoi click pe linia verticala (oriunde pe ea, nu pe capete). "
+           "Raspundeti Da (pastrez originalul): copia apare intre X=75 si X=115.",
+           f"{K('Translatie')}: click pe canalul initial, Enter. In fereastra: dX {K('0')}, dY {K('25')}, "
+           f"copii {K('3')}, Aplica. Rezulta 3 canale noi, la 25, 50 si 75 mm deasupra."])
+    IMG_("translatie.png", 6, "Fereastra Translatie; copiile se vad punctat pe desen.")
+    IMG_("ex2g_oglindire.png", 6, "Exemplul 2g - rezultat.")
     BOX("Canalul este o polilinie inchisa obisnuita: se poate cota, racorda, decala (offset), folosi la Pocket "
         "sau la frezarea trocoidala.", "info")
     H2("Exemplul 3 - Parghie: tangente, trim si export pentru masina")

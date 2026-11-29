@@ -409,6 +409,31 @@ def main():
     a.grid_on.set(True); a.update_grid(); D.tool("")
     doc_png(a.doc, os.path.join(IMG, "ex2f_canale.png"), width_in=4.6, limits=(-12, 150, -62, 50))
 
+    # ---------------- Exemplul 2g: oglindire fata de o linie (un click) si translatie
+    D.new(); D.view(-30, 170, -40, 110)
+    a.grid_on.set(False); a.update_grid()
+    _ask = M.messagebox.askyesno
+    M.messagebox.askyesno = lambda *a_, **k_: True
+    a.set_slot_kind("slot"); D.typ("10;10"); D.typ("@30<0"); D.typ("10")
+    D.tool("line"); D.typ("60;-10"); D.typ("60;60"); D.typ("")
+    D.tool("mirror"); D.click(25, 15); a.finish_selection(); D.click(60, 30)
+    # varfurile poliliniei = capetele laturilor drepte (centrele semicercurilor la X 10 si 40)
+    xs_ = sorted(round(min(p[0] for p in e.get_points("xy")), 6) for e in D.ents("LWPOLYLINE"))
+    check(f"Ex2g: oglindire cu click pe linia x=60 (fara al doilea punct): canale de la X {xs_}",
+          len(xs_) == 2 and abs(xs_[0] - 10) < 1e-6 and abs(xs_[1] - 80) < 1e-6 and a.xphase == "select")
+    M.messagebox.askyesno = _ask
+    D.tool("move"); D.click(25, 15); a.finish_selection()
+    td = a.trans_dialog
+    td.v["dx"].set("0"); td.v["dy"].set("25"); td.v["n"].set("3"); a.update()
+    td.geometry("+40+60"); a.update()
+    D.grab(td, os.path.join(IMG, "translatie.png"))
+    td.apply()
+    ys_ = sorted(round(min(p[1] for p in e.get_points("xy")), 6) for e in D.ents("LWPOLYLINE")
+                 if min(p[0] for p in e.get_points("xy")) < 20)
+    check(f"Ex2g: translatie 0;25 cu 3 copii -> canale cu marginea de jos la Y {ys_}", ys_ == [5, 30, 55, 80])
+    a.grid_on.set(True); a.update_grid(); D.tool("")
+    doc_png(a.doc, os.path.join(IMG, "ex2g_oglindire.png"), width_in=4, limits=(-5, 130, -15, 105))
+
     # ---------------- Exemplul 3: parghie (tangente + trim) si export profil
     D.new()
     D.view(-40, 130, -60, 60)

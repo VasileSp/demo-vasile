@@ -45,7 +45,9 @@ din depozit nu tin de acest proiect - nu le atinge).
   rezerva 0.003 mm fata de pereti; pocket: minim POCKET_MIN_GAP = 0,1 mm intre portiuni (cerinta).
 
 ## Stare (actualizati la sfarsitul fiecarei sesiuni)
-- Manual v2.8 (29.11.2026), 63/63 verificari. Ultimele: canal alungit drept / pe cerc (`slot`, `slotarc`,
+- Manual v2.9 (29.11.2026), 65/65 verificari. Ultimele: oglindire cu click pe o linie = axa
+  (`mirror_axis_line`; click pe capat/intersectie/centru = punct ca inainte); Translatie (`move`, `TransDialog`,
+  `do_translate`: dX, dY sau 2 puncte, 0 copii = mutare); canal alungit drept / pe cerc (`slot`, `slotarc`,
   `slot_straight`, `slot_arc` -> LWPOLYLINE cu bulge; buton Canal + ▾ si taburi in fereastra Coordonate);
   linii subtiri albastru inchis (BAR_LINE) intre grupurile si randurile barei. Anterior: frezare trocoidala pe profil (TROCOIDAL, o polilinie,
   canal exterior/interior/stanga/dreapta/centrat); pocket cu minim 0,1 mm intre portiunile traseului

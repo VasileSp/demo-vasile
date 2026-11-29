@@ -4444,6 +4444,130 @@ class RotDialog(tk.Toplevel):
         self.destroy()
 
 
+class TransDialog(tk.Toplevel):
+    """Translatie: deplasare dX, dY (sau din 2 puncte pe desen); 0 copii = mutare, n copii = n pozitii noi."""
+
+    def __init__(self, app):
+        super().__init__(app)
+        self.app = app
+        self.title("Translatie")
+        self.transient(app)
+        self.resizable(False, False)
+        self._art = []
+        self.sel = list(app.sel)
+        self.prims = []
+        for e in self.sel:
+            if e.dxftype() == "DIMENSION":
+                continue
+            try:
+                self.prims += ent_prims(e)
+            except Exception:
+                pass
+        last = getattr(app, "_last_trans", None) or {}
+        f = ttk.Frame(self, padding=8)
+        f.pack(fill="both", expand=True)
+        self.v = {}
+        rows = [("Deplasare dX", "dx", last.get("dx", "0")), ("Deplasare dY", "dy", last.get("dy", "0")),
+                ("Numar copii (0 = mutare)", "n", last.get("n", "0"))]
+        for i, (lbl, k, val) in enumerate(rows):
+            ttk.Label(f, text=lbl + ":").grid(row=i, column=0, sticky="w", pady=2)
+            self.v[k] = tk.StringVar(value=val)
+            e = ttk.Entry(f, textvariable=self.v[k], width=16)
+            e.grid(row=i, column=1, sticky="we", pady=2, padx=4)
+            e.bind("<Return>", lambda ev: self.apply())
+            self.v[k].trace_add("write", lambda *a: self.refresh())
+        ttk.Button(f, text="⌖ Din 2 puncte\npe desen", command=self.pick_points).grid(
+            row=0, column=2, rowspan=2, sticky="ns", padx=4)
+        ttk.Label(f, text="Copia k este deplasata cu k × (dX; dY). Cu 0 copii obiectele se muta.\n"
+                          "Din 2 puncte: click pe punctul de baza, apoi pe punctul de destinatie.",
+                  foreground="#666", justify="left").grid(row=3, column=0, columnspan=3, sticky="w", pady=(4, 0))
+        self.msg = ttk.Label(f, text="", foreground="#06c", wraplength=380, justify="left")
+        self.msg.grid(row=4, column=0, columnspan=3, sticky="w", pady=(4, 0))
+        bf = ttk.Frame(f)
+        bf.grid(row=5, column=0, columnspan=3, sticky="e", pady=(6, 0))
+        ttk.Button(bf, text="Aplica", command=self.apply).pack(side="left", padx=4)
+        ttk.Button(bf, text="Renunta", command=self.close).pack(side="left")
+        self.protocol("WM_DELETE_WINDOW", self.close)
+        self.bind("<Escape>", lambda e: self.close())
+        self.refresh()
+
+    def values(self):
+        dx, dy = calc(self.v["dx"].get()), calc(self.v["dy"].get())
+        n = calc(self.v["n"].get())
+        if abs(n - round(n)) > 1e-9 or n < 0 or n > 1000:
+            raise ValueError("numarul de copii: intreg intre 0 si 1000")
+        if abs(dx) < 1e-12 and abs(dy) < 1e-12:
+            raise ValueError("deplasarea este zero")
+        return dx, dy, int(round(n))
+
+    def refresh(self):
+        try:
+            dx, dy, n = self.values()
+        except ValueError as ex:
+            self.msg.config(text=f"Valoare invalida: {ex}", foreground="#c00")
+            self.preview(None)
+            return
+        L = math.hypot(dx, dy)
+        self.msg.config(text=f"Distanta {L:.6f}, directia {math.degrees(math.atan2(dy, dx)):.4f}°; "
+                             + ("obiectele se muta." if n == 0 else
+                                f"{n} copii, ultima la {n * dx:g}; {n * dy:g}."), foreground="#06c")
+        self.preview((dx, dy, n))
+
+    def preview(self, data):
+        ax = self.app.ax
+        for a in self._art:
+            try:
+                a.remove()
+            except Exception:
+                pass
+        self._art = []
+        if data:
+            dx, dy, n = data
+            xs, ys = [], []
+            for k in range(1, max(n, 1) + 1):
+                for P in self.prims:
+                    px, py = prim_xy(P, 40)
+                    xs += [u + k * dx for u in px] + [np.nan]
+                    ys += [v + k * dy for v in py] + [np.nan]
+            (ln,) = ax.plot(xs, ys, "--", color="#0070ff", lw=1.2, zorder=1e6)
+            self._art.append(ln)
+        self.app.canvas.draw_idle()
+
+    def pick_points(self):
+        self.app.set_status("Translatie: click pe punctul de baza (agatarea e activa)")
+
+        def cb1(x, y):
+            self.app.set_status(f"Baza ({x:.6f}; {y:.6f}). Click pe punctul de destinatie")
+
+            def cb2(x2, y2):
+                self.v["dx"].set(f"{x2 - x:.6f}".rstrip("0").rstrip("."))
+                self.v["dy"].set(f"{y2 - y:.6f}".rstrip("0").rstrip("."))
+                self.lift()
+            self.app.pick_origin_cb = cb2
+        self.app.pick_origin_cb = cb1
+
+    def apply(self):
+        try:
+            dx, dy, n = self.values()
+        except ValueError as ex:
+            self.msg.config(text=f"Valoare invalida: {ex}", foreground="#c00")
+            return
+        self.app._last_trans = {k: self.v[k].get() for k in ("dx", "dy", "n")}
+        self.preview(None)
+        self.app.pick_origin_cb = None
+        self.app.sel = self.sel
+        self.app.do_translate(dx, dy, n)
+        self.destroy()
+
+    def close(self):
+        self.preview(None)
+        self.app.pick_origin_cb = None
+        self.app.sel, self.app.xphase = [], "select"
+        self.app.draw_selection()
+        self.app.set_status(MODE_HINT.get(self.app.mode.get(), ""))
+        self.destroy()
+
+
 
 class DimEditDialog(tk.Toplevel):
     """Editarea unei cote: valoare (recalculeaza desenul), text, tolerante, zecimale, pozitie."""
@@ -4858,12 +4982,14 @@ HELP = {
               "La doua linii care se intersecteaza: click in coltul care ramane.\n"
               "Raza 0 = colt ascutit. Raza ramane memorata: click + Enter pentru acelasi R.",
     "chamfer": "Tesire (chamfer)\nTastati distanta (5) sau distantele (5;3) + Enter, apoi click pe cele 2 linii.",
-    "mirror": "Oglindire\nClick pe obiecte (T = toate), Enter, apoi 2 puncte ale axei.\n"
+    "mirror": "Oglindire\nClick pe obiecte (T = toate), Enter, apoi click pe o LINIE (axa) sau 2 puncte ale axei.\n"
               "Puteti pastra originalul sau il puteti muta in oglinda.",
     "rotate": "Rotire in jurul unui punct\nSelectati obiectele (T = toate), Enter; in fereastra: centrul X, Y\n"
               "(sau click pe desen) si unghiul. Originalul se muta.",
     "rotcopy": "Rotire-copiere in jurul unui punct\nSelectati obiectele, Enter; in fereastra: centrul, unghiul,\n"
                "numarul de repetari si pozitiile care nu apar (tabel cu toate pozitiile).",
+    "move": "Translatie (mutare / copiere)\nSelectati obiectele (T = toate), Enter; in fereastra: dX, dY\n"
+            "(sau din 2 puncte pe desen) si numarul de copii (0 = obiectele se muta).",
     "erase": "Sterge\nClick pe obiectul de sters.",
     "undo": "Anuleaza (Ctrl+Z)\nAnuleaza ultima operatie (cote, desenare, trim, editare cota…).",
     "cmd": "Linia de comanda\nCoordonate: 10;20   @50;0   @80<30\nValori: raza, distanta, unghi;copii.\n"
@@ -4908,6 +5034,7 @@ MODE_HINT = {
     "mirror": "Oglindire: click pe obiecte (T = toate), apoi Enter / click dreapta",
     "rotate": "Rotire: click pe obiecte (T = toate), apoi Enter / click dreapta",
     "rotcopy": "Rotire-copiere: click pe obiecte (T = toate), apoi Enter / click dreapta",
+    "move": "Translatie: click pe obiecte (T = toate), apoi Enter / click dreapta",
     "pline": "Polilinie: puncte succesive. Click dreapta / Enter gol = gata, C = inchide",
     "rect": "Dreptunghi: primul colt",
     "circle": "Cerc: centrul",
@@ -4981,9 +5108,9 @@ DRAW_ROW = [("Punct", "point"), ("Linie", "line"), ("Polilinie", "pline"), ("Dre
 EDIT_ROW = [("Trim", "trim"), ("Prelungire", "extend"), ("Prelungire la intersectie", "extend2"),
             ("Offset", "offset"), ("Fillet (racordare)", "fillet"),
             ("Chamfer (tesire)", "chamfer"), ("Oglindire", "mirror"),
-            ("Rotire", "rotate"), ("Rotire-copiere", "rotcopy"), ("Sterge", "erase")]
+            ("Rotire", "rotate"), ("Rotire-copiere", "rotcopy"), ("Translatie", "move"), ("Sterge", "erase")]
 DRAW_TOOLS = DRAW_ROW + EDIT_ROW
-PICK_TOOLS = ("erase", "trim", "offset", "tangent", "fillet", "chamfer", "mirror", "rotate", "rotcopy",
+PICK_TOOLS = ("erase", "trim", "offset", "tangent", "fillet", "chamfer", "mirror", "rotate", "rotcopy", "move",
               "circ2t", "circ3t", "extend", "extend2", "pocket", "troc")
 CIRCLE_KINDS = [("◯ Cerc", "circle", "Centru + raza / diametru"),
                 ("◯ Cerc 2T+R", "circ2t", "Tangent la 2 linii + raza"),
@@ -4991,7 +5118,7 @@ CIRCLE_KINDS = [("◯ Cerc", "circle", "Centru + raza / diametru"),
 SLOT_KINDS = [("⊂⊃ Canal", "slot", "Canal alungit drept"),
               ("◡ Canal", "slotarc", "Canal alungit pe cerc")]
 BAR_LINE = "#1f3a5f"                   # linia subtire albastru inchis dintre grupurile / randurile din bara
-SEL_TOOLS = ("mirror", "rotate", "rotcopy")                        # au faza de selectie
+SEL_TOOLS = ("mirror", "rotate", "rotcopy", "move")                        # au faza de selectie
 DRAW_MODES = {m for _, m in DRAW_TOOLS}
 DIM_LINEAR = ("aligned", "horiz", "vert")
 NEXT_HINT = {
@@ -5161,7 +5288,7 @@ class App(tk.Tk):
         for lbl, m in (("✂ Trim", "trim"), ("⟼ Prelungire", "extend"), ("⟼⟻ La intersectie", "extend2"),
                        ("⇉ Offset", "offset"), ("◜ Racordare", "fillet"),
                        ("◸ Tesire", "chamfer"), ("⇋ Oglindire", "mirror"), ("↻ Rotire", "rotate"),
-                       ("⟳ Rotire-copiere", "rotcopy"), ("🗑 Sterge", "erase")):
+                       ("⟳ Rotire-copiere", "rotcopy"), ("✥ Translatie", "move"), ("🗑 Sterge", "erase")):
             tool(g, lbl, m)
         action(g, "↶ Anuleaza", self.undo_dim, "undo")
 
@@ -5851,6 +5978,11 @@ class App(tk.Tk):
             if self.xphase == "select":
                 self.toggle_select(ev.xdata, ev.ydata)
             elif self.xphase in ("p1", "p2", "center"):
+                if m == "mirror" and self.xphase == "p1":
+                    L = self.mirror_axis_line(ev.xdata, ev.ydata)
+                    if L:                       # click pe o linie: ea este axa, fara al doilea punct
+                        self.ask_mirror(*L)
+                        return
                 x, y, _ = self.snap_point(ev.xdata, ev.ydata)
                 if self.ortho.get() and self.xphase == "p2" and self.picks:
                     lx, ly = self.picks[-1]
@@ -5915,8 +6047,12 @@ class App(tk.Tk):
         self.picks = []
         if m == "mirror":
             self.xphase = "p1"
-            self.set_status(f"Oglindire ({len(self.sel)} obiecte): primul punct al axei de simetrie "
-                            "(click sau X;Y)")
+            self.set_status(f"Oglindire ({len(self.sel)} obiecte): click pe o LINIE = axa de simetrie, "
+                            "sau primul punct al axei (click pe un punct / X;Y)")
+        elif m == "move":
+            self.xphase = "dialog"
+            self.set_status(f"{len(self.sel)} obiecte selectate: completati fereastra de translatie")
+            self.trans_dialog = TransDialog(self)
         else:
             self.xphase = "dialog"
             self.set_status(f"{len(self.sel)} obiecte selectate: completati fereastra de rotire")
@@ -5934,9 +6070,7 @@ class App(tk.Tk):
             if math.dist(A, (x, y)) < 1e-12:
                 self.set_status("Axa are lungime zero – dati alt punct")
                 return
-            keep = messagebox.askyesno("Oglindire", "Pastrez obiectele originale?\n\n"
-                                       "Da = copie in oglinda\nNu = obiectele se muta in oglinda")
-            self.do_mirror(A, (x, y), keep)
+            self.ask_mirror(A, (x, y))
         elif m == "rotcopy" and self.xphase == "center":
             self.xcenter = (x, y)
             self.xphase = "angle"
@@ -5968,6 +6102,40 @@ class App(tk.Tk):
         removed = [] if keep else [e for e in self.sel]
         msg = f"Oglindite {len(self.sel) - bad} obiecte" + (f", {bad} nu s-au putut oglindi" if bad else "")
         self._finish_xform(removed, added, msg)
+
+    def mirror_axis_line(self, x, y):
+        """Linia (sau latura dreapta) atinsa la click, folosita ca axa de oglindire; None daca click-ul
+        e pe un punct caracteristic (capat, intersectie, centru, cadran) sau nu e pe o linie."""
+        sx, sy, snapped = self.snap_point(x, y)
+        if snapped is True and getattr(self, "_snap_kind", None) in ("End", "Int", "Cen", "Qua", "Nod"):
+            return None
+        return self.pick_line_prim(x, y, px=8)
+
+    def ask_mirror(self, A, B):
+        keep = messagebox.askyesno("Oglindire", "Pastrez obiectele originale?\n\n"
+                                   "Da = copie in oglinda\nNu = obiectele se muta in oglinda")
+        self.do_mirror(A, B, keep)
+
+    def do_translate(self, dx, dy, n):
+        """n = 0: mutare; n >= 1: n copii la k*(dx, dy), originalele raman."""
+        from ezdxf.math import Matrix44
+        msp = self.doc.modelspace()
+        added, bad = [], 0
+        for k in range(1, max(n, 1) + 1):
+            mtx = Matrix44.translate(k * dx, k * dy, 0)
+            for e in self.sel:
+                try:
+                    c = e.copy()
+                    msp.add_entity(c)
+                    c.transform(mtx)
+                    clean_entity(c)
+                    added.append(c)
+                except Exception:
+                    bad += 1
+        removed = [e for e in self.sel] if n == 0 else []
+        what = (f"mutate cu {dx:g}; {dy:g}" if n == 0 else f"copiate de {n} ori la pas {dx:g}; {dy:g}")
+        self._finish_xform(removed, added, f"{len(self.sel)} obiecte {what}"
+                           + (f" ({bad} nu s-au putut copia)" if bad else ""))
 
     def do_rotcopy(self, angle, count):
         self.do_rotate(self.xcenter, angle, max(count, 1), {0} if count == 0 else set())
@@ -7209,6 +7377,14 @@ class App(tk.Tk):
         if self.picks and m in DIM_LINEAR:
             xs, ys, val = self.preview_shape(m, x, y)
             info = f"cota = {val:.{dec}f}"
+        elif m == "mirror" and self.xphase == "p1":
+            rx, ry = getattr(self, "_raw_cursor", (x, y))
+            L = self.mirror_axis_line(rx, ry)
+            if L:                                   # linia atinsa = axa (prelungita)
+                (ax0, ay0), (ax1, ay1) = L
+                dx, dy = ax1 - ax0, ay1 - ay0
+                xs, ys = [ax0 - dx, ax1 + dx], [ay0 - dy, ay1 + dy]
+                info = f"axa = linia atinsa, unghi {math.degrees(math.atan2(dy, dx)) % 180:.4f}°  (click = oglindeste)"
         elif m == "mirror" and self.xphase == "p2" and self.picks:
             (ax0, ay0) = self.picks[0]
             dx, dy = x - ax0, y - ay0
