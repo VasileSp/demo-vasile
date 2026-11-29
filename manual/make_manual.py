@@ -22,9 +22,11 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "2.5"
+VERSIUNE = "2.6"
 DATA = "29.11.2026"
 ISTORIC = [
+    ("2.6", "29.11.2026", "Pocket: portiunile traseului nu se apropie sub 0,1 mm (si la strangulari); o singura "
+                          "intrare si o singura iesire, marcate pe desen."),
     ("2.5", "29.11.2026", "Trim pe dreptunghi / polilinii: polilinia ramane polilinie; o latura netaiata de nimic "
                           "se elimina intreaga. Pocket optimizat: cel mai mare pas care curata tot (traseu mai "
                           "scurt), legaturi sigure si la strangulari."),
@@ -520,7 +522,10 @@ def continut():
       "trecere cu trecere (fiecare trecere e un offset al conturului, la un pas de vecina ei). Trecerile din "
       "jurul insulelor sau din zonele laterale se parcurg ca ocoluri dus-intors: doua legaturi scurte, "
       "paralele, fiecare ocol in sens invers fata de trecerea de pe care pleaca - astfel nicio linie nu "
-      "o taie pe alta. Programul verifica la final ca traseul nu se intersecteaza cu el insusi. "
+      "o taie pe alta. Programul verifica la final ca traseul nu se intersecteaza cu el insusi si ca doua "
+      "portiuni diferite ale lui nu se apropie sub <b>0,1 mm</b> (si la strangulari, unde o insula aproape "
+      "atinge peretele). Traseul are <b>o singura intrare</b> (cerc verde) si <b>o singura iesire</b> "
+      "(patrat rosu); coordonatele lor apar in fereastra. "
       "Scula nu atinge niciodata peretii sau insulele (rezerva de 0,003 mm pentru aproximarea arcelor). "
       "Colturile interioare mai mici decat raza sculei nu pot fi curatate de nicio scula de acel diametru.")
     IMG_("pocket_dialog.png", 8.5, "Fereastra Pocket.")

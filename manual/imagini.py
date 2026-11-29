@@ -613,7 +613,8 @@ def main():
     check("Pocket: 3 insule gasite (gaura din insula ignorata)", pd is not None and len(pd.islands) == 3)
     pd.v["D"].set("8"); pd.v["step"].set("6"); pd.v["stock"].set("0"); pd.fix.set(True); pd.refresh()
     check("Pocket: D8 pas 6 cu Curatare totala -> material curatat total, o singura polilinie fara intersectii",
-          pd.res and pd.res["cleared"] and len(pd.res["paths"]) == 1 and pd.res["simple"])
+          pd.res and pd.res["cleared"] and len(pd.res["paths"]) == 1 and pd.res["simple"]
+          and pd.res["clearance"] >= M.POCKET_MIN_GAP - 1e-6)
     pd.geometry("+60+80"); a.update()
     D.grab(pd, os.path.join(IMG, "pocket_dialog.png"))
     D.screen_fig(os.path.join(IMG, "pocket.png"), dpi=80)

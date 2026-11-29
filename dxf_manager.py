@@ -3289,6 +3289,66 @@ class TanCircleDialog(tk.Toplevel):
 
 # ------------------------------------------------------------ POCKET (golire cu insule)
 POCKET_LAYER = "POCKET"
+POCKET_MIN_GAP = 0.1          # distanta minima intre doua portiuni diferite ale traseului [mm] (cerinta atelier)
+
+
+def _negligible(g):
+    """Rest de material neglijabil: mai subtire de 0,01 mm (urme ale aproximarii)."""
+    return g.is_empty or g.buffer(-0.005).is_empty
+
+
+def _separate(G, h, qs=32, opening=True):
+    """Zona G micsorata astfel incat marginile ei sa nu se apropie sub 2h:
+    - deschidere (eroziune + dilatare cu h): dispar partile mai inguste de 2h; laturile drepte raman exacte;
+    - la strangulari (doua margini diferite mai apropiate de 2h) zona se retrage LOCAL in jurul locului."""
+    from shapely.ops import unary_union
+    q = 8
+    if opening:                                  # nu si la trecerea de langa perete: colturile raman exacte
+        G = G.buffer(-h * 1.05, quad_segs=q).buffer(h * 1.05, quad_segs=q)
+    for _it in range(3):
+        if G.is_empty:
+            return G
+        rings = []
+        for p_ in getattr(G, "geoms", [G]):
+            if p_.geom_type == "Polygon":
+                rings.append(p_.exterior)
+                rings += list(p_.interiors)
+        close = []
+        for a in range(len(rings)):
+            for b in range(a + 1, len(rings)):
+                if rings[a].distance(rings[b]) < 2 * h - 1e-9:
+                    z = rings[a].buffer(2 * h, quad_segs=q).intersection(rings[b].buffer(2 * h, quad_segs=q))
+                    if not z.is_empty:
+                        close.append(z)
+        if not close:
+            break
+        G = G.difference(unary_union(close).buffer(h, quad_segs=q))
+        G = G.buffer(-h * 0.5, quad_segs=q).buffer(h * 0.5, quad_segs=q)
+    return G
+
+
+def path_clearance(path, skip=2.0):
+    """Cea mai mica distanta intre doua portiuni ale traseului aflate la peste `skip` mm una de alta
+    de-a lungul traseului (adica treceri / legaturi diferite, nu segmente vecine)."""
+    from shapely.geometry import LineString
+    from shapely.strtree import STRtree
+    if len(path) < 3:
+        return float("inf")
+    segs, cum = [], [0.0]
+    for a, b in zip(path, path[1:]):
+        segs.append(LineString([a, b]))
+        cum.append(cum[-1] + math.dist(a, b))
+    tree = STRtree(segs)
+    best = float("inf")
+    for i, sg in enumerate(segs):
+        for j in tree.query(sg.buffer(POCKET_MIN_GAP * 2)):
+            j = int(j)
+            if j <= i or cum[j] - cum[i + 1] < skip:
+                continue
+            d = sg.distance(segs[j])
+            if d < best:
+                best = d
+    return best
 
 
 def segs_ring(segs, tol=0.001):
@@ -3447,7 +3507,7 @@ def _prune_rings(rings, reach, r, gaps, qs, tolA):
             if not near:
                 continue
             rest = cover[i].intersection(reach).difference(unary_union([cover[j] for j in near]).buffer(1e-7))
-            parts = [g for g in getattr(rest, "geoms", [rest]) if not g.is_empty and g.area > tolA * 0.25]
+            parts = [g for g in getattr(rest, "geoms", [rest]) if not _negligible(g) and g.area > tolA * 0.25]
             if not parts:
                 gone.add(i)
                 changed = True
@@ -3457,6 +3517,13 @@ def _prune_rings(rings, reach, r, gaps, qs, tolA):
 
 
 def pocket_paths(region, D, step, stock=0.0, fix=True, qs=64):
+    res = _pocket_paths(region, D, step, stock, fix, qs)
+    if not isinstance(res, str):
+        res["clearance"] = min((path_clearance(p) for p in res["paths"]), default=float("inf"))
+    return res
+
+
+def _pocket_paths(region, D, step, stock=0.0, fix=True, qs=64):
     """Golire prin offseturi succesive (contur paralel), ca O SINGURA polilinie deschisa, continua si fara
     auto-intersectii: trecerile formeaza un arbore (vecine = la un pas distanta); se porneste din cea mai
     adanca, ramurile laterale se parcurg ca ocoluri dus-intors (legaturi paralele, sens opus), iesirea spre
@@ -3508,7 +3575,7 @@ def pocket_paths(region, D, step, stock=0.0, fix=True, qs=64):
     # pasul cerut lasa material: se cauta CEL MAI MARE pas care curata tot (mai putine treceri = traseu scurt)
     hi, lo, best = step, None, res
     s_try = step
-    while lo is None and s_try > 0.05 * D:
+    while lo is None and s_try > max(0.05 * D, 2 * POCKET_MIN_GAP):
         s_try *= 0.85
         r2 = run(s_try)
         if isinstance(r2, str):
@@ -3554,11 +3621,16 @@ def _pocket_once(C, reach, r, step, qs, tolA, prune=True, dists=None):
         Ck = C if d_ == 0 else C.buffer(-d_, quad_segs=qs)
         if Ck.is_empty or Ck.area < 1e-12:
             break
+        Ck = _separate(Ck, POCKET_MIN_GAP / 2, qs, opening=d_ > 0)
+        if Ck.is_empty or Ck.area < 1e-12:
+            continue
         lv = len(used_d)
         used_d.append(d_)
         for co in _rings_of(Ck):
             if len(co) >= 4:
-                rings.append(_ring_rec(co, lv))
+                R_ = _ring_rec(co, lv)
+                if R_["L"] >= 8 * POCKET_MIN_GAP:    # inele minuscule: zona lor o curata trecerile vecine
+                    rings.append(R_)
     dists = used_d
     levels = len(dists)
     gaps = [dists[q + 1] - dists[q] for q in range(len(dists) - 1)] or [step]
@@ -3585,7 +3657,7 @@ def _pocket_once(C, reach, r, step, qs, tolA, prune=True, dists=None):
 
     placed = []                                  # legaturile deja puse
 
-    GAP = 1e-3                                   # distanta minima a unei legaturi fata de alte treceri
+    GAP = POCKET_MIN_GAP                         # distanta minima a unei legaturi fata de alte treceri
 
     def link_ok(p, q, own=(), extra=()):
         """Legatura dreapta p-q: in zona permisa, nu taie trecerile proprii (i, c) decat in capete si sta
@@ -3608,7 +3680,7 @@ def _pocket_once(C, reach, r, step, qs, tolA, prune=True, dists=None):
             elif rings[j]["ls"].distance(seg) < GAP:
                 return False
         for o in list(placed) + list(extra):
-            if o.intersects(inner):
+            if o.distance(seg) < GAP - 1e-9:
                 return False
         return True
 
@@ -3622,7 +3694,8 @@ def _pocket_once(C, reach, r, step, qs, tolA, prune=True, dists=None):
     def delta(R):
         # portiunea sarita la capatul unei treceri (intre legatura de dus si cea de intors): foarte mica,
         # ca sa nu ramana material langa pereti; legaturile raman paralele, fara sa se atinga
-        return min(0.03, step * 0.05, R["L"] / 50.0)
+        # legaturile dus / intors ale unui ocol stau la ~0,35 mm una de alta (minim 0,3 mm intre treceri)
+        return min(POCKET_MIN_GAP * 1.15, R["L"] / 6.0)
 
     def plan_attach(i, s_entry, d, c, used):
         """Punct de plecare pe inelul i (pozitie u de la intrare, in sensul d) spre inelul c."""
@@ -3651,12 +3724,12 @@ def _pocket_once(C, reach, r, step, qs, tolA, prune=True, dists=None):
         found.sort(key=lambda t: t[0])
         return [t[1:] for t in found[:40]]
 
-    def visit(i, s_entry, d, ret):
+    def visit(i, s_entry, d, ret, dl_end=None):
         """Parcurge inelul i de la s_entry in sensul d; ret = se intoarce la parinte (ocol) sau nu (iesire)."""
         R = rings[i]
         visited[i] = True
         L, dl = R["L"], delta(R)
-        end_u = L - dl
+        end_u = L - (dl_end if dl_end is not None else dl)
         kids = [c for c in adj[i] if not visited[c]]
         for c in kids:
             visited[c] = True                     # revendicate de acest inel
@@ -3718,14 +3791,15 @@ def _pocket_once(C, reach, r, step, qs, tolA, prune=True, dists=None):
     # start: inelul cel mai adanc; capatul parcurgerii langa iesire
     root = max(range(n), key=lambda i: (rings[i]["lv"], -rings[i]["L"]))
     Rr = rings[root]
-    dl = delta(Rr)
+    # la intrare: capatul primei treceri sta la ~3 x distanta minima de punctul de start
+    dl = min(max(delta(Rr), 3 * POCKET_MIN_GAP), Rr["L"] / 4.0)
     s0 = 0.0
     outs = [c for c in adj[root]]
     if outs:
         c = min(outs, key=lambda c: Rr["ls"].distance(rings[c]["ls"]))
         pA = nearest_points(Rr["ls"], rings[c]["ls"])[0]
         s0 = Rr["ls"].project(pA) + dl            # parcurgerea se termina in pA
-    paths = [visit(root, s0, 1, False)]
+    paths = [visit(root, s0, 1, False, dl_end=dl)]
     # inele ramase nevizitate (neconectabile): drumuri separate (retrageri)
     while not all(visited):
         i = max((j for j in range(n) if not visited[j]), key=lambda j: rings[j]["lv"])
@@ -3740,8 +3814,9 @@ def _pocket_once(C, reach, r, step, qs, tolA, prune=True, dists=None):
     paths = [clean([(round(x, 9) + 0.0, round(y, 9) + 0.0) for x, y in p]) for p in paths]
     cut = unary_union([LineString(p).buffer(r, quad_segs=qs) for p in paths if len(p) > 1])
     rest = reach.difference(cut.buffer(1e-7))
-    rest = [g for g in getattr(rest, "geoms", [rest]) if not g.is_empty and g.area > tolA]
+    rest = [g for g in getattr(rest, "geoms", [rest]) if not _negligible(g) and g.area > tolA]
     simple = all(LineString(p).is_simple for p in paths if len(p) > 1)
+    clear_min = None                              # se calculeaza o singura data, pentru rezultatul final
     if len(paths) > 1:
         from shapely.geometry import MultiLineString
         simple = simple and MultiLineString(paths).is_simple
@@ -3749,7 +3824,8 @@ def _pocket_once(C, reach, r, step, qs, tolA, prune=True, dists=None):
         return _pocket_once(C, reach, r, step, qs, tolA, prune=False, dists=dists)   # siguranta
     return {"paths": paths, "cleared": not rest, "residual_area": sum(g.area for g in rest), "residual": rest,
             "levels": levels, "extra": 0, "pruned": len(all_rings) - n, "dists": dists, "length": sum(LineString(p).length for p in paths if len(p) > 1),
-            "retracts": len(paths) - 1, "simple": simple, "loops": n, "reach": reach, "C": C}
+            "retracts": len(paths) - 1, "simple": simple, "loops": n, "reach": reach, "C": C,
+            "clearance": clear_min}
 
 
 class PocketDialog(tk.Toplevel):
@@ -3851,8 +3927,9 @@ class PocketDialog(tk.Toplevel):
         for p in res["paths"]:
             xs, ys = zip(*p)
             (ln,) = ax.plot(xs, ys, color="#00a000", lw=1.0, zorder=1e5 + 1)
-            (a0,) = ax.plot([xs[0]], [ys[0]], "o", ms=6, color="#00a000", zorder=1e5 + 2)
-            self._art += [ln, a0]
+            (a0,) = ax.plot([xs[0]], [ys[0]], "o", ms=7, color="#00a000", zorder=1e5 + 2)
+            (a1,) = ax.plot([xs[-1]], [ys[-1]], "s", ms=7, color="#c00000", zorder=1e5 + 2)
+            self._art += [ln, a0, a1]
         for g in res["residual"]:
             for poly in getattr(g, "geoms", [g]):
                 if poly.geom_type == "Polygon":
@@ -3865,7 +3942,12 @@ class PocketDialog(tk.Toplevel):
                f".  Lungime traseu: {res['length']:.1f} mm.\n" +
                ("Traseu: O SINGURA polilinie deschisa, continua" if len(res["paths"]) == 1 else
                 f"Traseu: {len(res['paths'])} polilinii ({res['retracts']} retrageri)") +
-               (", fara intersectii.\n" if res.get("simple", True) else ", ATENTIE: are intersectii!\n"))
+               (", fara intersectii" if res.get("simple", True) else ", ATENTIE: are intersectii!") +
+               f"; distanta minima intre treceri {res.get('clearance', float('inf')):.3f} mm "
+               f"(minim {POCKET_MIN_GAP:g}).\n")
+        p0, p1 = res["paths"][0][0], res["paths"][-1][-1]
+        msg += (f"Intrare (cerc verde) X={p0[0]:.3f} Y={p0[1]:.3f};  "
+                f"iesire (patrat rosu) X={p1[0]:.3f} Y={p1[1]:.3f}.\n")
         msg += ("Material curatat TOTAL (in afara colturilor interioare mai mici decat raza sculei)." if ok else
                 f"RAMANE MATERIAL: {len(res['residual'])} zone, {res['residual_area']:.2f} mm² (rosu pe desen). "
                 "Micsorati pasul sau bifati Curatare totala.")
