@@ -48,6 +48,7 @@ BASE = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.path.join(BASE, "desene.db")
 STORE = os.path.join(BASE, "desene")        # aici se pastreaza DXF-urile din baza
 OUT = os.path.join(BASE, "export")          # aici ies PDF-urile si notele de comanda
+MANUAL_NAME = "Manual_DXF_Manager.pdf"
 os.makedirs(STORE, exist_ok=True)
 os.makedirs(OUT, exist_ok=True)
 
@@ -5011,6 +5012,8 @@ HELP = {
             "optional si tabel cu datele rotii.",
     "tutorials": "Tutoriale (F1)\nPasii pentru fiecare instrument de desenare, modificare, cotare si masina,\n"
                  "cu demonstratie automata pe un desen nou si butonul Incearca singur.",
+    "manual": "Manual PDF\nDeschide manualul complet al programului (Manual_DXF_Manager.pdf)\n"
+              "cu explicatii, exemple, exercitii si valori de control.",
     "point": "Punct\nClick sau coordonate X;Y + Enter.",
     "line": "Linie intre 2 puncte\nClick pe 2 puncte sau tastati: X;Y   @dx;dy (relativ)   @L<unghi   "
             "sau doar lungimea (pe directia mouse-ului).",
@@ -5724,8 +5727,6 @@ class App(tk.Tk):
         g = group(r1, "Macro")
         action(g, "⌨ Coordonate…", self.open_coords, "coords")
         action(g, "⚙ Roata dintata…", self.open_gear, "gear")
-        g = group(r1, "Ajutor")
-        action(g, "❓ Tutoriale (F1)", self.open_tutorials, "tutorials", bold=True)
 
         hline()
         r2 = tk.Frame(bar, background="#eef1f5", padx=6, pady=2)
@@ -5763,6 +5764,9 @@ class App(tk.Tk):
                        ("⟳ Rotire-copiere", "rotcopy"), ("✥ Translatie", "move"), ("🗑 Sterge", "erase")):
             tool(g, lbl, m)
         action(g, "↶ Anuleaza", self.undo_dim, "undo")
+        g = group(r2b, "Ajutor")
+        action(g, "❓ Tutoriale (F1)", self.open_tutorials, "tutorials", bold=True)
+        action(g, "📖 Manual PDF", self.open_manual, "manual")
 
         hline()
         r3 = tk.Frame(bar, background="#eef1f5", padx=8, pady=4)
@@ -8900,6 +8904,25 @@ class App(tk.Tk):
             self.coord_dialog.lift()
             return
         self.coord_dialog = CoordDialog(self)
+
+    def manual_path(self):
+        """Manualul PDF: langa program (copia de lucru) sau in folderul manual/ (clona din GitHub)."""
+        for p in (os.path.join(BASE, MANUAL_NAME), os.path.join(BASE, "manual", MANUAL_NAME)):
+            if os.path.isfile(p):
+                return p
+        return None
+
+    def open_manual(self):
+        p = self.manual_path()
+        if not p:
+            messagebox.showwarning("Manual", f"Nu gasesc manualul {MANUAL_NAME} langa program\n({BASE})\n"
+                                             "si nici in subfolderul manual.")
+            return
+        try:
+            os.startfile(p)
+            self.set_status(f"Manual deschis: {p}")
+        except Exception as ex:
+            messagebox.showerror("Manual", f"Nu pot deschide manualul:\n{p}\n\n{ex}")
 
     def open_tutorials(self):
         if getattr(self, "tut_dialog", None) is not None and self.tut_dialog.winfo_exists():

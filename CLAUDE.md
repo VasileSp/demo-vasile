@@ -45,7 +45,9 @@ din depozit nu tin de acest proiect - nu le atinge).
   rezerva 0.003 mm fata de pereti; pocket: minim POCKET_MIN_GAP = 0,1 mm intre portiuni (cerinta).
 
 ## Stare (actualizati la sfarsitul fiecarei sesiuni)
-- Manual v3.2 (29.11.2026), 70/70 verificari. Ultimele: Uneste (`join`, `join_group`, `join_chain`,
+- Manual v3.3 (29.11.2026), 71/71 verificari. Bara: grupul Ajutor (Tutoriale, Manual PDF) e pe randul 3,
+  care are acum 1492 px (randul 1 are ~1340 px liberi pentru butoane noi). Manual PDF: `open_manual`
+  cauta `MANUAL_NAME` langa program sau in `manual/`. Ultimele: Uneste (`join`, `join_group`, `join_chain`,
   `join_click`, `join_all`; toleranta `join_tol` implicit 0,01, T = tot desenul); offset simetric (s5 / ±5 / +-5, `offset_sym`,
   `offset_plans`); Tutoriale (F1, grupul Ajutor): `TUTORIALS` (pasi +
   actiuni de demonstratie) si `TutorialDialog` (demo pe desen nou, Incearca singur); la un instrument nou

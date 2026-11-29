@@ -22,9 +22,10 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "3.2"
+VERSIUNE = "3.3"
 DATA = "29.11.2026"
 ISTORIC = [
+    ("3.3", "29.11.2026", "Buton Manual PDF; grupul Ajutor (Tutoriale, Manual) mutat pe randul 3 al barei."),
     ("3.2", "29.11.2026", "Buton Uneste: liniile / arcele / poliliniile legate cap la cap devin o singura polilinie "
                           "(toleranta pentru capete apropiate, T = tot desenul). Exemplul 2h."),
     ("3.1", "29.11.2026", "Offset simetric: s5 (sau ±5, +-5) face cate o copie de fiecare parte a conturului."),
@@ -233,11 +234,11 @@ def continut():
                                 "dreapta desenul, jos bara de stare.")
     TABLE([["Zona", "Rol"],
            ["Bara de sus - randul 1", "Fisier (deschide, desen nou, salvare, adaugare in baza), Vizualizare, "
-                                      "Masina (export profil, Pocket, Trocoidal), Macro (coordonate, roata dintata), "
-                                      "Ajutor (Tutoriale, F1)."],
+                                      "Masina (export profil, Pocket, Trocoidal), Macro (coordonate, roata dintata)."],
            ["Randul 2", "Desenare (inclusiv cercuri si canale alungite) si Cotare (inclusiv editarea cotelor si "
                         "tabelul de gauri)."],
-           ["Randul 3", "Modificare (trim, prelungire, offset, racordare, tesire, oglindire, rotire, stergere)."],
+           ["Randul 3", "Modificare (trim, prelungire, offset, uneste, racordare, tesire, oglindire, rotire, "
+                        "translatie, stergere) si Ajutor (Tutoriale F1, Manual PDF)."],
            ["Randul 4", "Linia de comanda (coordonate, valori), Orto, Agatare, Grila si pasul ei, inaltimea "
                         "textului cotelor, zecimale."],
            ["Stanga", "Cautarea in baza, lista desenelor, butoanele Export PDF si Nota de comanda."],
@@ -253,8 +254,11 @@ def continut():
       "cadrane negre, cruce si sagetile axelor X si Y. Simbolul are aceeasi marime la orice zoom si nu "
       "intra in DXF sau in PDF.")
     IMG_("origine.png", 4.5, "Simbolul originii (punct zero piesa).")
-    H2("Tutoriale (F1)")
-    P(f"Butonul {K('Tutoriale (F1)')} din grupul Ajutor (sau tasta F1) deschide o fereastra cu mici tutoriale "
+    H2("Tutoriale (F1) si Manual PDF")
+    P(f"Grupul Ajutor (randul 3 al barei) are doua butoane. {K('Manual PDF')} deschide acest manual "
+      "(fisierul Manual_DXF_Manager.pdf de langa program sau din folderul manual) in programul de PDF al "
+      "calculatorului.")
+    P(f"Butonul {K('Tutoriale (F1)')} (sau tasta F1) deschide o fereastra cu mici tutoriale "
       "pentru fiecare instrument: desenare (punct, linie, polilinie, dreptunghi, cercuri, arc, tangenta, canale, "
       "fereastra Coordonate), modificare (trim, prelungire, offset, racordare, tesire, oglindire, rotire-copiere, "
       "translatie), cotare si masina (pocket, trocoidal). In stanga alegeti subiectul; in dreapta apar pasii si "

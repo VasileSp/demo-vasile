@@ -821,6 +821,15 @@ def main():
           all(abs(d_.override().get("dimtxt", 0) - 5) < 1e-9 for d_ in D.dims()))
     a.decimals.set(7); a.strip_zeros.set(False); a.txt_h.set("3.5"); a.apply_dim_format(); a.modified = False
 
+    # ---------------- butonul Manual PDF (deschiderea se simuleaza)
+    _sf, _opened = getattr(os, "startfile", None), []
+    os.startfile = lambda p_: _opened.append(p_)
+    a.open_manual()
+    if _sf:
+        os.startfile = _sf
+    check(f"Butonul Manual PDF deschide {os.path.basename(_opened[0]) if _opened else '-'}",
+          len(_opened) == 1 and os.path.isfile(_opened[0]) and _opened[0].endswith(M.MANUAL_NAME))
+
     # ---------------- Tutoriale (F1): fiecare demonstratie trebuie sa produca desenul
     a.modified = False
     a.open_tutorials(); td = a.tut_dialog
