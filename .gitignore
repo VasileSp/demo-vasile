@@ -1,11 +1,11 @@
-# date locale (diferite pe fiecare calculator)
-desene.db
-desene/
+# exporturi (se refac din program)
 export/
+# starea locala a sincronizarii
+.sincronizare_stare.json
+*.conflict_*
 # generate (se refac cu: cd manual && python make_manual.py --imagini)
 manual/_lucru/
 manual/img/
-manual/Manual_DXF_Manager.pdf
 # python
 __pycache__/
 *.pyc

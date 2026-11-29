@@ -7,8 +7,10 @@
 4. Pornire: DXF_Manager.bat (sau python dxf_manager.py)
 5. Manual: cd manual  si  python make_manual.py --imagini
 
-Lucru pe doua calculatoare:
-- la inceput:  git pull
-- la sfarsit:  git add -A, git commit -m "ce s-a schimbat", git push
-(Claude face singur pull la inceput si commit + push dupa fiecare modificare.)
-Baza de desene (desene.db, desene/) si exporturile raman locale pe fiecare calculator.
+Lucru pe doua calculatoare (program SI desene):
+- dublu-click pe Sincronizeaza.bat (sau: python sincronizare.py) la inceput si dupa ce ati lucrat;
+  aduce noutatile de pe GitHub, impaca desenele (desene.db + desene/) si trimite ce s-a schimbat.
+- Claude face asta singur la inceputul sesiunii si dupa fiecare modificare.
+- Daca acelasi desen / baza s-a schimbat pe ambele calculatoare intre doua sincronizari, ramane varianta
+  calculatorului curent, iar cealalta se pastreaza alaturi ca <fisier>.conflict_<data>.
+- Exporturile (export/) raman locale.

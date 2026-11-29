@@ -22,9 +22,10 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "2.3"
+VERSIUNE = "2.4"
 DATA = "29.11.2026"
 ISTORIC = [
+    ("2.4", "29.11.2026", "Sincronizare intre calculatoare (program si desene) prin GitHub: Sincronizeaza.bat."),
     ("2.3", "29.11.2026", "Pocket optimizat: traseul este o singura polilinie deschisa, continua, fara "
                           "intersectii; curatarea totala micsoreaza pasul uniform."),
     ("2.2", "29.11.2026", "Pocket (golire) cu insule: diametru scula, pas, adaos, curatare totala cu pas micsorat "
@@ -271,6 +272,18 @@ def continut():
            f"Bifati {B('Ataseaza desenele')} daca vreti un singur PDF: nota + toate desenele. Apasati Genereaza."])
     BOX("Comanda pentru toate piesele unei masini: cautati dupa Destinatie, apasati Selecteaza tot, apoi "
         "Nota de comanda.", "tip")
+    H2("Sincronizarea intre calculatoare")
+    P("Programul si baza de desene (desene.db si folderul desene) se pot folosi pe mai multe calculatoare "
+      "(de exemplu acasa si la fabrica), prin depozitul GitHub al proiectului. Exporturile (PDF, note) raman "
+      "pe fiecare calculator.")
+    STEPS([f"Dublu-click pe {B('Sincronizeaza.bat')} cand incepeti lucrul si dupa ce ati lucrat (adaugat, "
+           "modificat sau sters desene).",
+           "Se aduc noutatile de pe celalalt calculator, programul se actualizeaza, desenele se impaca si ce "
+           "s-a schimbat aici se trimite inapoi. Fereastra arata ce s-a facut.",
+           "Inchideti programul DXF Manager inainte de sincronizare, ca baza sa nu fie in lucru."])
+    BOX("Daca aceeasi baza sau acelasi desen a fost modificat pe ambele calculatoare intre doua sincronizari, "
+        "ramane varianta calculatorului pe care rulati sincronizarea, iar cealalta se pastreaza alaturi cu "
+        "numele <fisier>.conflict_<data> - nu se pierde nimic. Sincronizati des ca sa evitati asta.", "info")
 
     # ---------------- 3 vizualizare
     H1("Vizualizare si selectie")

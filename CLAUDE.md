@@ -7,9 +7,14 @@ depozitul `https://github.com/VasileSp/demo-vasile.git`, **ramura `dxf-manager`*
 din depozit nu tin de acest proiect - nu le atinge).
 
 ## Reguli obligatorii
-- **Sincronizare automata intre calculatoare (cerinta utilizatorului)**: la INCEPUTUL fiecarei sesiuni
-  `git pull`; dupa FIECARE modificare terminata si verificata: `git add -A`, `git commit`, `git push` - fara
-  sa mai ceri voie. Daca push-ul esueaza (fara retea / conflict), spune-i utilizatorului imediat.
+- **Sincronizare automata intre calculatoare (cerinta utilizatorului)** - program SI desene:
+  - la INCEPUTUL fiecarei sesiuni: `python sincronizare.py` (pull + impacarea desenelor + push);
+  - dupa FIECARE modificare terminata si verificata: `git add -A`, `git commit -m "..."`, apoi
+    `python sincronizare.py` (impaca desenele si face push) - fara sa mai ceri voie;
+  - daca pull/push esueaza (fara retea / conflict) sau apare un CONFLICT de desene, spune-i imediat.
+  - Desenele (`desene.db`, `desene/`) sunt in git. Acasa copia de lucru a utilizatorului este
+    `~/Desktop/DXF_Manager` (programul + desenele lui); `sincronizare.py` copiaza programul acolo si impaca
+    desenele in ambele sensuri (cu starea in `.sincronizare_stare.json`). La fabrica se lucreaza direct in clona.
 - **Fara diacritice** nicaieri: interfata, mesaje, manual, comentarii noi.
 - **Manualul PDF se actualizeaza la FIECARE schimbare a programului**:
   - textul in `manual/make_manual.py` (sectiunea potrivita), `VERSIUNE` crescuta, rand nou in `ISTORIC`;
@@ -18,8 +23,8 @@ din depozit nu tin de acest proiect - nu le atinge).
   - rulare: `cd manual` apoi `python make_manual.py --imagini` -> toate verificarile trebuie sa fie corecte;
     PDF-ul se copiaza si in `~/Desktop/DXF_Manager/` daca folderul exista.
 - Programul se extinde, nu se rescrie (un singur fisier `dxf_manager.py`).
-- Dupa modificari: `python -m py_compile dxf_manager.py`; pe calculatorul de acasa copia de lucru a
-  utilizatorului este `~/Desktop/DXF_Manager/dxf_manager.py` (se copiaza peste ea dupa fiecare schimbare).
+- Dupa modificari: `python -m py_compile dxf_manager.py`; copia de pe Desktop se actualizeaza prin
+  `sincronizare.py` (nu mai e nevoie de copiere manuala).
 - Bara de instrumente are 4 randuri si trebuie sa incapa in ~1500 px (verifica `manual/img/bara.png`).
 - **Tinta finala: .exe care ruleaza fara Python** (PyInstaller). Doar dependinte care se pot impacheta
   (vezi `requirements.txt`). De rezolvat la impachetare: `BASE` (inceputul lui `dxf_manager.py`) vine din
@@ -39,7 +44,7 @@ din depozit nu tin de acest proiect - nu le atinge).
 - Pocket: shapely; traseu pe stratul `POCKET`, rezerva 0.003 mm fata de pereti.
 
 ## Stare (actualizati la sfarsitul fiecarei sesiuni)
-- Manual v2.3 (29.11.2026), 53/53 verificari. Ultimele adaugiri: pocket cu insule ca O SINGURA polilinie
+- Manual v2.4 (29.11.2026), 53/53 verificari. Sincronizare program + desene (sincronizare.py). Ultimele adaugiri: pocket cu insule ca O SINGURA polilinie
   deschisa, continua, fara intersectii (arbore de treceri, ocoluri dus-intors in sens opus, pas micsorat
   uniform), prelungire (la element / la intersectie), simbol origine tip masina-unealta, etichete de agatare
   (End/Mid/Cen/Qua/Int/Tan/Grila), centre temporare 15 s, offset cu semn pe contur, cercuri tangente
