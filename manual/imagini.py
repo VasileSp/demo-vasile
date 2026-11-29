@@ -422,19 +422,41 @@ def main():
     # ---------------- Exemplul 2h: uneste segmentele
     D.new(); D.view(-20, 180, -30, 80)
     a.grid_on.set(False); a.update_grid()
-    for p1_, p2_ in (("0;0", "80;0"), ("80;0", "80;50"), ("80;50", "0;50"), ("0;50", "0;0"),
-                     ("120;0", "160;0"), ("160,05;0", "160;40")):
+    for p1_, p2_ in (("0;0", "80;0"), ("40;0", "80;0"), ("80;0", "80;50"), ("80;50", "0,3;50"),
+                     ("0;49,8", "0;0"), ("120;0", "160;0"), ("160,05;0", "160;40")):
         D.tool("line"); D.typ(p1_); D.typ(p2_); D.typ("")
-    D.tool("join"); D.click(40, 0)
+    a.join_tol = 0.01
+    D.tool("join")
+
+    def drag_(p, q):
+        for k_, (x_, y_) in (("motion_notify_event", p), ("button_press_event", p), ("motion_notify_event", q),
+                             ("button_release_event", q)):
+            px_, py_ = a.ax.transData.transform((x_, y_))
+            a.canvas.callbacks.process(k_, MouseEvent(k_, a.canvas, px_, py_, button=1))
+        a.update()
+    drag_((-10, -10), (90, 60))
+    jd = a.join_dialog
+    check(f"Ex2h: fereastra stanga->dreapta selecteaza doar cele 5 linii ale dreptunghiului "
+          f"({len(jd.ents) if jd else 0})", jd is not None and len(jd.ents) == 5)
+    r_ = jd.res
+    check("Ex2h: toleranta 0,01 -> 1 suprapunere eliminata, conturul ramane deschis (gol 0,3606 indicat)",
+          r_["removed"] == 1 and not any(c for _, c in r_["chains"]) and "0.3606" in jd.info.cget("text"))
+    jd.tol.set("0,5"); a.update()
+    jd.geometry("+40+60"); a.update()
+    D.grab(jd, os.path.join(IMG, "uneste.png"))
+    a.canvas.draw(); a.update()                 # previzualizarea (culorile) e pe ecran, nu in DXF
+    ext_ = a.ax.get_window_extent().transformed(a.fig.dpi_scale_trans.inverted())
+    a.fig.savefig(os.path.join(IMG, "ex2h_previz.png"), bbox_inches=ext_, dpi=90)
+    jd.apply()
     pl_ = D.ents("LWPOLYLINE")
-    check("Ex2h: 4 linii -> o polilinie inchisa", len(pl_) == 1 and pl_[0].closed and len(pl_[0]) == 4
-          and len(D.ents("LINE")) == 2)
-    D.click(140, 0)
-    check("Ex2h: gol 0,05 > toleranta 0,01 -> nu se unesc", "niciun alt element" in a.status.cget("text"))
-    D.typ("0,1"); D.click(140, 0)
-    pl_ = D.ents("LWPOLYLINE")
-    check("Ex2h: toleranta 0,1 -> polilinie deschisa cu golul inchis",
-          len(pl_) == 2 and not D.ents("LINE") and "0.0500" in a.status.cget("text"))
+    pts_ = sorted((round(x_, 6) + 0.0, round(y_, 6) + 0.0) for x_, y_ in pl_[0].get_points("xy")) if pl_ else []
+    check(f"Ex2h: toleranta 0,5 -> polilinie inchisa cu colturile exacte {pts_}",
+          len(pl_) == 1 and pl_[0].closed and pts_ == [(0, 0), (0, 50), (80, 0), (80, 50)])
+    drag_((165, 20), (150, -5))
+    jd = a.join_dialog
+    check("Ex2h: fereastra dreapta->stanga prinde si liniile atinse (2)", jd is not None and len(jd.ents) == 2)
+    jd.tol.set("0,1"); a.update(); jd.apply()
+    check("Ex2h: lantul cu gol 0,05 -> polilinie deschisa", len(D.ents("LWPOLYLINE")) == 2 and not D.ents("LINE"))
     a.join_tol = 0.01
     a.grid_on.set(True); a.update_grid(); D.tool("")
 

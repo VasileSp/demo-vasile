@@ -22,9 +22,12 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "3.3"
+VERSIUNE = "3.4"
 DATA = "29.11.2026"
 ISTORIC = [
+    ("3.4", "29.11.2026", "Uneste refacut: selectie cu fereastra (completa / cu intersectie), click sau T; fereastra "
+                          "Uneste elimina segmentele suprapuse si dublurile, inchide golurile pana la toleranta "
+                          "aleasa (colturile se refac la intersectia liniilor) si arata rezultatul pe desen."),
     ("3.3", "29.11.2026", "Buton Manual PDF; grupul Ajutor (Tutoriale, Manual) mutat pe randul 3 al barei."),
     ("3.2", "29.11.2026", "Buton Uneste: liniile / arcele / poliliniile legate cap la cap devin o singura polilinie "
                           "(toleranta pentru capete apropiate, T = tot desenul). Exemplul 2h."),
@@ -441,11 +444,14 @@ def continut():
                       "contur: se ia tot conturul legat (linii, arce, polilinii), iar copia se vede in timp real "
                       "inainte de click. Colturile raman ascutite, arcele isi schimba raza, tangentele raman "
                       "tangente. Cerc: raza + distanta."],
-           ["Uneste", "click pe un element: toate liniile, arcele si poliliniile legate cap la cap de el devin o "
-                      "singura polilinie (inchisa daca conturul se inchide). Conturul se vede inainte de click. "
-                      "Capetele trebuie sa fie la cel mult 0,01 mm; pentru desene importate tastati alta "
-                      "toleranta (ex. 0,1 + Enter) - golurile mai mici se inchid. T + Enter = uneste tot desenul. "
-                      "Un contur ramificat (3 elemente intr-un punct) nu se uneste: faceti intai Trim."],
+           ["Uneste", "selectati segmentele: trageti o FEREASTRA (de la stanga la dreapta = doar elementele "
+                      "cuprinse complet; de la dreapta la stanga = si cele atinse), sau click pe un element "
+                      "(tot conturul legat de el), sau T + Enter (tot desenul). Se deschide fereastra Uneste: "
+                      "toleranta pentru goluri (capetele mai apropiate se lipesc; la doua linii coltul se reface "
+                      "la intersectia lor) si bifa Elimina segmentele suprapuse / dublate. Rezultatul se vede pe "
+                      "desen inainte de Aplica: verde = contur inchis, portocaliu = deschis, rosu = ramas neunit "
+                      "(ramificatie cu 3+ capete intr-un punct - faceti intai Trim), cerc albastru = gol inchis. "
+                      "Fereastra spune si cel mai mic gol ramas, ca sa stiti ce toleranta trebuie."],
            ["Racordare", "click pe COLTUL de rotunjit (patratul verde arata coltul si arcul punctat), tastati raza "
                          "+ Enter. Merge linie-linie, linie-arc, arc-arc, in polilinii (raman intregi) si la doua "
                          "linii in cruce (click in coltul care ramane). Enter gol = aceeasi raza. R0 = colt ascutit."],
@@ -690,11 +696,20 @@ def continut():
            f"unghiuri {K('225')} si {K('315')}, latimea {K('10')}, Deseneaza."])
     IMG_("ex2f_canale.png", 8, "Exemplul 2f - canal drept, canal pe cerc si canalul din fereastra Coordonate.")
     H2("Exemplul 2h - Unirea segmentelor")
-    STEPS([f"{K('Linie')}: patru linii separate 0;0-80;0, 80;0-80;50, 80;50-0;50 si 0;50-0;0; plus o linie "
-           "120;0-160;0 si o linie 160,05;0-160;40 (capat departat cu 0,05 mm).",
-           f"{K('Uneste')}: click pe latura de jos a dreptunghiului. Cele 4 linii devin o polilinie inchisa.",
-           "Click pe linia 120;0-160;0: mesajul spune ca nu se leaga nimic (golul 0,05 &gt; 0,01).",
-           f"Tastati {K('0,1')} + Enter si click din nou: cele doua linii devin o polilinie, golul se inchide."])
+    P("Exemplul imita un desen importat: o latura dublata partial si un colt care nu se inchide.")
+    STEPS([f"{K('Linie')}: 0;0-80;0 si inca o data 40;0-80;0 (suprapusa), 80;0-80;50, 80;50-0,3;50 si "
+           "0;49,8-0;0 (coltul din stanga-sus are un gol de 0,36 mm). Separat: 120;0-160;0 si 160,05;0-160;40.",
+           f"{K('Uneste')}: trageti o fereastra de la -10;-10 la 90;60 (de la stanga la dreapta): se selecteaza "
+           "doar cele 5 linii ale dreptunghiului.",
+           "Fereastra Uneste: 1 suprapunere eliminata, dar conturul ramane deschis; cel mai mic gol ramas "
+           "este 0,3606 mm.",
+           f"Scrieti toleranta {K('0,5')}: golul se inchide, conturul devine verde. Aplica: o polilinie "
+           "inchisa cu colturile exacte 0;0, 80;0, 80;50, 0;50.",
+           "Trageti o fereastra de la dreapta la stanga peste coltul celor doua linii separate: le prinde si pe "
+           f"cele doar atinse. Toleranta {K('0,1')}, Aplica: o polilinie deschisa."])
+    IMG_("uneste.png", 9, "Fereastra Uneste cu toleranta 0,5.")
+    IMG_("ex2h_previz.png", 11, "Previzualizarea pe desen inainte de Aplica: verde = contur inchis, cerc albastru = "
+                                "golul inchis; lantul separat din dreapta (negru) nu e inca selectat.")
     H2("Exemplul 2g - Oglindire fata de o linie si translatie")
     STEPS([f"{K('Canal')}: {K('10;10')}, {K('@30&lt;0')}, latimea {K('10')}. {K('Linie')}: {K('60;-10')} "
            f"{K('60;60')} (axa).",

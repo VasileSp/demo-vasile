@@ -1879,27 +1879,164 @@ def join_group(start, candidates, tol):
     return list(seen.values())
 
 
-def join_chain(prims, tol):
-    """Primitive (L / A) -> un singur lant orientat [(s, e, bulge)], inchis? sau mesaj.
-    Golurile de cel mult `tol` intre capete se inchid (capatul urmator se muta in capatul anterior)."""
+def clean_overlaps(prims, tol=0.001):
+    """Elimina segmentele suprapuse: linii coliniare care se suprapun (sau dubluri) se reunesc intr-una,
+    la fel arcele cu acelasi centru si raza. -> (primitive_noi, numar_elemente_eliminate)."""
+    lines = [P for P in prims if P[0] == "L"]
+    arcs = [P for P in prims if P[0] == "A" and not P[5]]
+    other = [P for P in prims if P[0] == "A" and P[5]]
+    out, removed = [], 0
+    # --- linii: grupate pe dreapta suport
+    groups = []
+    for P in lines:
+        a, b = tuple(P[1][:2]), tuple(P[2][:2])
+        L = math.dist(a, b)
+        if L < 1e-12:
+            removed += 1
+            continue
+        u = ((b[0] - a[0]) / L, (b[1] - a[1]) / L)
+        if u[0] < -1e-12 or (abs(u[0]) <= 1e-12 and u[1] < 0):
+            u = (-u[0], -u[1])
+        for g in groups:
+            o, v = g["o"], g["u"]
+            if abs(u[0] * v[1] - u[1] * v[0]) < 1e-7 and \
+                    abs((a[0] - o[0]) * v[1] - (a[1] - o[1]) * v[0]) <= tol and \
+                    abs((b[0] - o[0]) * v[1] - (b[1] - o[1]) * v[0]) <= tol:
+                g["p"].append((a, b))
+                break
+        else:
+            groups.append({"o": a, "u": u, "p": [(a, b)]})
+    for g in groups:
+        o, v = g["o"], g["u"]
+        t = lambda q: (q[0] - o[0]) * v[0] + (q[1] - o[1]) * v[1]
+        iv = sorted((min(t(a), t(b)), max(t(a), t(b)), a, b) for a, b in g["p"])
+        cur = None
+        for t0, t1, a, b in iv:
+            ends = {t0: a if t(a) == t0 else b, t1: b if t(b) == t1 else a}
+            if cur and t0 < cur[1] - tol:              # suprapunere reala (nu doar atingere)
+                removed += 1
+                if t1 > cur[1]:
+                    cur[1], cur[3] = t1, ends[t1]
+                continue
+            if cur:
+                out.append(("L", cur[2], cur[3]))
+            cur = [t0, t1, ends[t0], ends[t1]]
+        if cur:
+            out.append(("L", cur[2], cur[3]))
+    # --- arce: grupate pe cerc (centru + raza)
+    agroups = []
+    for P in arcs:
+        for g in agroups:
+            if math.dist(g["c"], P[1][:2]) <= tol and abs(g["r"] - P[2]) <= tol:
+                g["p"].append(P)
+                break
+        else:
+            agroups.append({"c": tuple(P[1][:2]), "r": P[2], "p": [P]})
+    for g in agroups:
+        if len(g["p"]) == 1:
+            out.append(g["p"][0])
+            continue
+        # intervale unghiulare; se taie cercul intr-un punct neacoperit
+        iv = [(P[3] % 360.0, P[3] % 360.0 + _span(P), P) for P in g["p"]]
+        tol_a = math.degrees(tol / max(g["r"], 1e-9))
+        cover = sorted(iv)
+        base = cover[0][0]
+        segs = []
+        for a1, a2, P in cover:
+            a1, a2 = (a1 - base) % 360.0, (a1 - base) % 360.0 + (a2 - a1)
+            segs.append([a1, a2, P])
+        segs.sort()
+        merged = []
+        for a1, a2, P in segs:
+            if merged and a1 < merged[-1][1] - tol_a:
+                removed += 1
+                merged[-1][1] = max(merged[-1][1], a2)
+                merged[-1][2] = None
+            else:
+                merged.append([a1, a2, P])
+        if len(merged) > 1 and merged[-1][1] - 360.0 > merged[0][0] + tol_a:   # ultimul trece peste primul
+            removed += 1
+            merged[0][0] = merged[-1][0] - 360.0
+            merged[0][1] = max(merged[0][1], merged[-1][1] - 360.0)
+            merged[0][2] = None
+            merged.pop()
+        for a1, a2, P in merged:
+            if P is not None:
+                out.append(P)
+            elif a2 - a1 >= 360.0 - tol_a:
+                out.append(("A", g["c"], g["r"], 0.0, 360.0, True))
+            else:
+                out.append(("A", g["c"], g["r"], (base + a1) % 360.0, (base + a2) % 360.0, False))
+    return out + other, removed
+
+
+def join_many(prims, tol):
+    """Toate lanturile din primitive, cu golurile <= tol inchise.
+    -> dict(chains=[(lant, inchis)], loose=[primitive ramase separat: cercuri, ramificatii],
+            branches=[puncte de ramificatie], gaps=[(punct, marime)])."""
     segs = []
+    loose, branches, gaps = [], [], []
     for P in prims:
         if P[0] == "A" and P[5]:
-            return "cercurile intregi nu se pot uni cu alte elemente"
+            loose.append(P)
+            continue
         s, e, b = _seg_ends(P)
-        if math.dist(s, e) > 1e-12 or abs(b) > 1e-12:
-            segs.append((tuple(s[:2]), tuple(e[:2]), b))
-    if len(segs) < 2:
-        return "nu e nimic de unit (un singur element)"
-    pts = [p for g in segs for p in g[:2]]
-    for p in pts:                                  # ramificatie: 3 sau mai multe capete in acelasi loc
-        if sum(1 for q in pts if math.dist(p, q) <= tol) > 2:
-            return f"conturul se ramifica in ({p[0]:.4f}; {p[1]:.4f}) - uniti ramurile separat (Trim intai)"
+        segs.append((tuple(s[:2]), tuple(e[:2]), b, P))
+    n = len(segs)
+    parent = list(range(n))
 
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+    pts = [(i, k, g[k]) for i, g in enumerate(segs) for k in (0, 1)]
+    cell = max(tol, 1e-6)
+    grid = {}
+    for i, k, p in pts:
+        grid.setdefault((math.floor(p[0] / cell), math.floor(p[1] / cell)), []).append((i, k, p))
+    deg = {}
+    for i, k, p in pts:
+        cx, cy = math.floor(p[0] / cell), math.floor(p[1] / cell)
+        for gx in (cx - 1, cx, cx + 1):
+            for gy in (cy - 1, cy, cy + 1):
+                for j, l, q in grid.get((gx, gy), ()):
+                    if (i, k) < (j, l) and i != j and math.dist(p, q) <= tol:
+                        parent[find(i)] = find(j)
+                        deg[(i, k)] = deg.get((i, k), 0) + 1
+                        deg[(j, l)] = deg.get((j, l), 0) + 1
+    comps = {}
+    for i in range(n):
+        comps.setdefault(find(i), []).append(i)
+    chains = []
+    for idx in comps.values():
+        bad = [segs[i][k] for i in idx for k in (0, 1) if deg.get((i, k), 0) > 1]
+        if bad:
+            branches.append(bad[0])
+            loose += [segs[i][3] for i in idx]
+            continue
+        if len(idx) == 1:
+            s, e, b, P = segs[idx[0]]
+            if math.dist(s, e) <= tol and abs(b) < 1e-12:
+                continue
+            chains.append(([(s, e, b)], False))
+            continue
+        res = _order_chain([segs[i][:3] for i in idx], tol)
+        if isinstance(res, str):
+            loose += [segs[i][3] for i in idx]
+            continue
+        ch, closed, gp = res
+        gaps += gp
+        chains.append((ch, closed))
+    return {"chains": chains, "loose": loose, "branches": branches, "gaps": gaps}
+
+
+def _order_chain(segs, tol):
+    """Ordoneaza segmente (s, e, bulge) dintr-o componenta fara ramificatii; inchide golurile:
+    se muta capatul unei LINII (arcele raman neatinse cand se poate)."""
     def partners(p, used):
         return [(math.dist(p, q), i, k) for i, g in enumerate(segs) if i not in used
                 for k, q in ((0, g[0]), (1, g[1])) if math.dist(p, q) <= tol]
-    # start: un segment cu un capat liber (lant deschis) sau primul (lant inchis)
     start, flip = 0, False
     for i, g in enumerate(segs):
         if not partners(g[0], {i}):
@@ -1909,27 +2046,49 @@ def join_chain(prims, tol):
             start, flip = i, True
             break
     s, e, b = segs[start]
-    chain = [(e, s, -b) if flip else (s, e, b)]
-    used = {start}
-    gaps = 0.0
+    chain = [[e, s, -b] if flip else [s, e, b]]
+    used, gaps = {start}, []
     while len(used) < len(segs):
         cur = chain[-1][1]
         cand = partners(cur, used)
         if not cand:
-            return "elementele nu formeaza un singur lant"
+            return "componenta nu formeaza un singur lant"
         d, i, k = min(cand)
         s, e, b = segs[i]
         if k == 1:
             s, e, b = e, s, -b
-        gaps = max(gaps, d)
-        chain.append((cur, e, b))                  # golul se inchide in capatul anterior
+        chain.append([s, e, b])
         used.add(i)
-    d = math.dist(chain[-1][1], chain[0][0])
-    closed = d <= tol
+    closed = math.dist(chain[-1][1], chain[0][0]) <= tol and len(chain) > 1
+    m = len(chain)
+    for j in range(m if closed else m - 1):         # golurile: capetele vecine se aduc in acelasi punct
+        A, B = chain[j], chain[(j + 1) % m]
+        d = math.dist(A[1], B[0])
+        if d <= 1e-12:
+            B[0] = A[1]
+            continue
+        X = None
+        if abs(A[2]) < 1e-12 and abs(B[2]) < 1e-12:  # doua linii: coltul la intersectia dreptelor
+            ux, uy = A[1][0] - A[0][0], A[1][1] - A[0][1]
+            vx, vy = B[1][0] - B[0][0], B[1][1] - B[0][1]
+            den = ux * vy - uy * vx
+            if abs(den) > 1e-12 * math.hypot(ux, uy) * math.hypot(vx, vy):
+                t = ((B[0][0] - A[0][0]) * vy - (B[0][1] - A[0][1]) * vx) / den
+                X = (A[0][0] + ux * t, A[0][1] + uy * t)
+                if max(math.dist(X, A[1]), math.dist(X, B[0])) > 3 * tol:
+                    X = None                          # intersectia e departe: nu e un colt rupt
+        if X is not None:
+            A[1] = B[0] = X
+        elif abs(A[2]) < 1e-12:                       # linia anterioara se lungeste / scurteaza
+            A[1] = B[0]
+        else:                                         # altfel se muta inceputul urmatorului
+            B[0] = A[1]
+        gaps.append((A[1], d))
+    for j in range(1, m):                             # consecventa dupa mutari
+        chain[j][0] = chain[j - 1][1]
     if closed:
-        gaps = max(gaps, d)
-        chain[-1] = (chain[-1][0], chain[0][0], chain[-1][2])
-    return chain, closed, gaps
+        chain[0][0] = chain[-1][1]
+    return [tuple(q) for q in chain], closed, gaps
 
 
 def profile_prims(ents, tol=0.001):
@@ -4512,6 +4671,156 @@ class RotDialog(tk.Toplevel):
         self.destroy()
 
 
+class JoinDialog(tk.Toplevel):
+    """Unirea segmentelor selectate: elimina suprapunerile, inchide golurile <= toleranta,
+    arata rezultatul pe desen inainte de Aplica."""
+
+    def __init__(self, app, ents):
+        super().__init__(app)
+        self.app, self.ents = app, list(ents)
+        self.title("Uneste segmentele")
+        self.transient(app)
+        self.resizable(False, False)
+        self._art, self.res = [], None
+        f = ttk.Frame(self, padding=10)
+        f.pack(fill="both", expand=True)
+        ttk.Label(f, text=f"Selectate: {len(self.ents)} elemente", font=("Segoe UI", 10, "bold")).grid(
+            row=0, column=0, columnspan=3, sticky="w")
+        ttk.Label(f, text="Inchide golurile pana la [mm]:").grid(row=1, column=0, sticky="w", pady=(6, 2))
+        self.tol = tk.StringVar(value=f"{getattr(app, 'join_tol', 0.01):g}")
+        e = ttk.Entry(f, textvariable=self.tol, width=10)
+        e.grid(row=1, column=1, sticky="w", padx=4, pady=(6, 2))
+        e.bind("<Return>", lambda ev: self.apply())
+        ttk.Label(f, text="capetele mai apropiate se lipesc", foreground="#666").grid(row=1, column=2, sticky="w")
+        self.ovl = tk.BooleanVar(value=True)
+        ttk.Checkbutton(f, text="Elimina segmentele suprapuse / dublate", variable=self.ovl,
+                        command=self.refresh).grid(row=2, column=0, columnspan=3, sticky="w", pady=2)
+        self.info = ttk.Label(f, text="", justify="left", wraplength=430)
+        self.info.grid(row=3, column=0, columnspan=3, sticky="w", pady=(6, 2))
+        ttk.Label(f, text="Pe desen: verde = contur inchis, portocaliu = deschis, rosu = ramas neunit\n"
+                          "(ramificatie / cerc), cerc albastru = gol inchis, x rosu = ramificatie.",
+                  foreground="#666", justify="left").grid(row=4, column=0, columnspan=3, sticky="w")
+        bf = ttk.Frame(f)
+        bf.grid(row=5, column=0, columnspan=3, sticky="e", pady=(8, 0))
+        ttk.Button(bf, text="Aplica", command=self.apply).pack(side="left", padx=4)
+        ttk.Button(bf, text="Renunta", command=self.close).pack(side="left")
+        self.tol.trace_add("write", lambda *a: self.refresh())
+        self.protocol("WM_DELETE_WINDOW", self.close)
+        self.bind("<Escape>", lambda ev: self.close())
+        self.refresh()
+
+    def compute(self):
+        tol = calc(self.tol.get())
+        if tol < 0 or tol > 50:
+            raise ValueError("toleranta intre 0 si 50 mm")
+        tol = max(tol, 1e-6)
+        prims = []
+        for e in self.ents:
+            try:
+                prims += [P for P in ent_prims(e) if P is not None]
+            except Exception:
+                pass
+        n0 = len(prims)
+        removed = 0
+        if self.ovl.get():
+            prims, removed = clean_overlaps(prims, min(tol, 0.001))
+        r = join_many(prims, tol)
+        # cel mai mic gol ramas (intre capete libere), ca indiciu pentru toleranta
+        ends = []
+        for k, (ch, closed) in enumerate(r["chains"]):
+            if not closed:
+                ends += [(k, ch[0][0]), (k, ch[-1][1])]
+        left = min((math.dist(p, q) for i, (a, p) in enumerate(ends) for b, q in ends[i + 1:]
+                    if not (a == b and len(r["chains"][a][0]) == 1)), default=None)
+        r.update(tol=tol, n0=n0, removed=removed, left=left)
+        return r
+
+    def refresh(self):
+        try:
+            self.res = self.compute()
+        except ValueError as ex:
+            self.res = None
+            self.info.config(text=f"Valoare invalida: {ex}", foreground="#c00")
+            self.preview()
+            return
+        r = self.res
+        nc = sum(1 for _, c in r["chains"] if c)
+        no = len(r["chains"]) - nc
+        txt = [f"{r['n0']} segmente -> {nc} contur(uri) inchis(e), {no} deschis(e)"
+               + (f", {len(r['loose'])} elemente raman separate" if r["loose"] else "") + "."]
+        txt.append(f"Suprapuneri / dubluri eliminate: {r['removed']}." if self.ovl.get() else
+                   "Suprapunerile nu se verifica.")
+        if r["gaps"]:
+            txt.append(f"Goluri inchise: {len(r['gaps'])}, cel mai mare {max(g for _, g in r['gaps']):.4f} mm.")
+        if r["branches"]:
+            txt.append(f"Ramificatii (3+ capete intr-un punct): {len(r['branches'])} - acele contururi nu se unesc "
+                       "(Trim intai).")
+        if r["left"] is not None and no:
+            txt.append(f"Cel mai mic gol ramas intre capete: {r['left']:.4f} mm"
+                       + (" - mariti toleranta ca sa-l inchideti." if r["left"] > r["tol"] else "."))
+        self.info.config(text="\n".join(txt), foreground="#1f4e79")
+        self.preview()
+
+    def preview(self):
+        ax = self.app.ax
+        for a in self._art:
+            try:
+                a.remove()
+            except Exception:
+                pass
+        self._art = []
+        r = self.res
+        if r:
+            for ch, closed in r["chains"]:
+                verts = [(s[0], s[1], b) for s, e, b in ch] + [(ch[-1][1][0], ch[-1][1][1], 0.0)]
+                xs, ys = bulge_xy(verts, closed=False)
+                (ln,) = ax.plot(xs, ys, color="#1a9e1a" if closed else "#ff8c00", lw=3, alpha=0.75, zorder=1e6)
+                self._art.append(ln)
+            for P in r["loose"]:
+                u, v = prim_xy(P)
+                (ln,) = ax.plot(u, v, color="#d00000", lw=3, alpha=0.6, zorder=1e6)
+                self._art.append(ln)
+            if r["gaps"]:
+                (g,) = ax.plot([p[0] for p, _ in r["gaps"]], [p[1] for p, _ in r["gaps"]], "o", ms=12, mfc="none",
+                               mec="#0050ff", mew=2, zorder=1e6 + 1)
+                self._art.append(g)
+            if r["branches"]:
+                (b,) = ax.plot([p[0] for p in r["branches"]], [p[1] for p in r["branches"]], "x", ms=14,
+                               mew=3, color="#d00000", zorder=1e6 + 1)
+                self._art.append(b)
+        self.app.canvas.draw_idle()
+
+    def apply(self):
+        self.refresh()
+        r = self.res
+        if not r:
+            return
+        from collections import Counter
+        lay = Counter(e.dxf.get("layer", "0") for e in self.ents).most_common(1)[0][0]
+        at = ent_attribs(next(e for e in self.ents if e.dxf.get("layer", "0") == lay))
+        items = chain_items([ch for ch, _ in r["chains"]], "LWPOLYLINE", at) + [(P, at) for P in r["loose"]]
+        self.app.join_tol = r["tol"]
+        self.preview_clear()
+        nc = sum(1 for _, c in r["chains"] if c)
+        self.app.replace_entities(self.ents, items,
+                                  f"Uneste: {r['n0']} segmente -> {len(r['chains'])} contururi ({nc} inchise)"
+                                  f"; suprapuneri eliminate {r['removed']}; goluri inchise {len(r['gaps'])}"
+                                  + (f"; {len(r['branches'])} ramificatii neunite" if r["branches"] else "")
+                                  + ".  Ctrl+Z = anuleaza.  " + MODE_HINT["join"])
+        self.app.join_dialog = None
+        self.destroy()
+
+    def preview_clear(self):
+        self.res, keep = None, self.res
+        self.preview()
+        self.res = keep
+
+    def close(self):
+        self.preview_clear()
+        self.app.join_dialog = None
+        self.destroy()
+
+
 class TransDialog(tk.Toplevel):
     """Translatie: deplasare dX, dY (sau din 2 puncte pe desen); 0 copii = mutare, n copii = n pozitii noi."""
 
@@ -5050,9 +5359,9 @@ HELP = {
               "s5 (sau ±5, +-5) = simetric: o copie de fiecare parte, la 5 mm.\n"
               "Click pe contur (linie, arc, cerc, polilinie) - se ia tot conturul legat.\n"
               "Contur deschis: exteriorul formei inchise imaginar intre capete; linie dreapta: + = sus / dreapta.",
-    "join": "Uneste segmentele unui obiect\nClick pe un element: toate liniile / arcele / poliliniile legate cap la cap\n"
-            "devin o singura polilinie (inchisa daca se inchide). Toleranta capetelor: tastati ex. 0,1 + Enter\n"
-            "(implicit 0,01 mm; golurile mai mici se inchid). T + Enter = uneste tot desenul.",
+    "join": "Uneste segmentele\nTrageti o fereastra peste segmente (stanga->dreapta = cuprinse complet,\n"
+            "dreapta->stanga = si cele atinse), click pe un element (contur legat) sau T + Enter (tot desenul).\n"
+            "In fereastra Uneste: toleranta pentru goluri, eliminarea suprapunerilor, rezultatul vazut pe desen.",
     "fillet": "Racordare (fillet)\nClick pe coltul de rotunjit, tastati raza + Enter.\n"
               "Merge intre linii si arce (linie-linie, linie-arc, arc-arc), si in polilinii.\n"
               "La doua linii care se intersecteaza: click in coltul care ramane.\n"
@@ -5106,7 +5415,7 @@ MODE_HINT = {
     "extend2": "Prelungire la intersectie: click pe primul element, langa capatul de prelungit",
     "offset": "Offset: tastati distanta + Enter (5 = spre exterior, -5 = spre interior, s5 = simetric), "
               "apoi click pe contur",
-    "join": "Uneste: click pe un element al conturului (toleranta: numar + Enter; T = tot desenul)",
+    "join": "Uneste: trageti o fereastra peste segmente, click pe un element sau T + Enter = tot desenul",
     "fillet": "Racordare: click pe coltul de rotunjit (patratul verde arata coltul), apoi raza + Enter",
     "chamfer": "Chamfer: tastati distanta (ex. 5 sau 5;3) + Enter, apoi click pe cele 2 linii",
     "mirror": "Oglindire: click pe obiecte (T = toate), apoi Enter / click dreapta",
@@ -5339,12 +5648,20 @@ TUTORIALS = [
     ("Modificare", "Uneste segmentele", (-20, 100, -20, 70), [("tool", "join")],
      "Transforma liniile si arcele legate cap la cap intr-o singura polilinie (necesar la Offset, Pocket, "
      "Export pe un contur desenat din bucati).",
-     [("Patru linii separate care formeaza un dreptunghi: 0;0-80;0, 80;0-80;50, 80;50-0;50, 0;50-0;0.",
-       [("tool", "line"), ("typ", "0;0"), ("typ", "80;0"), ("typ", "80;0"), ("typ", "80;50"),
-        ("typ", "80;50"), ("typ", "0;50"), ("typ", "0;50"), ("typ", "0;0")]),
-      ("Alegeti Uneste si treceti cu mouse-ul peste contur: se vede ce se va uni.", [("tool", "join")]),
-      ("Click pe o latura: cele 4 linii devin o polilinie inchisa.", [("click", 40, 0)])],
-     "Capete departate putin (desene importate): tastati toleranta, ex. 0,1 + Enter. T + Enter = tot desenul."),
+     [("Linii ca la un desen importat: 0;0-80;0 de doua ori (dublura), 80;0-80;50, 80;50-0,3;50 (nu ajunge "
+       "in colt) si 0;49,8-0;0.",
+       [("tool", "line"), ("typ", "0;0"), ("typ", "80;0"), ("typ", "0;0"), ("typ", "80;0"),
+        ("typ", "80;0"), ("typ", "80;50"), ("typ", "80;50"), ("typ", "0,3;50"),
+        ("typ", "0;49,8"), ("typ", "0;0")]),
+      ("Alegeti Uneste si trageti o fereastra de la stanga-jos la dreapta-sus peste tot dreptunghiul "
+       "(stanga->dreapta = doar ce e cuprins complet).", [("tool", "join"), ("drag", -10, -10, 90, 60)]),
+      ("Fereastra Uneste arata rezultatul: dublura se elimina, dar golul de 0,36 mm din coltul stanga-sus "
+       "ramane (portocaliu = contur deschis).", []),
+      ("Toleranta 0,5: golul se inchide (cerc albastru), conturul devine verde = inchis.",
+       [("set", "join_dialog", "tol", "0.5")]),
+      ("Aplica: o singura polilinie inchisa, cu coltul refacut exact.", [("apply", "join_dialog")])],
+     "Click simplu pe un element = tot conturul legat de el; T + Enter = tot desenul; fereastra trasa de la "
+     "dreapta la stanga ia si elementele doar atinse."),
     ("Modificare", "Racordare", (-20, 100, -20, 70), [("tool", "fillet")],
      "Rotunjeste un colt cu raza data.",
      [("Dreptunghi 0;0  @80;50.", _RECT),
@@ -5531,8 +5848,17 @@ class TutorialDialog(tk.Toplevel):
                 d.apply()
             elif act[2] is None:
                 d.v.set(act[3])
-            else:
+            elif isinstance(getattr(d, "v", None), dict) and act[2] in d.v:
                 d.v[act[2]].set(act[3])
+            else:
+                getattr(d, act[2]).set(act[3])
+        elif k == "drag":
+            from matplotlib.backend_bases import MouseEvent
+            (x0, y0), (x1, y1) = a.ax.transData.transform((act[1], act[2])), a.ax.transData.transform((act[3], act[4]))
+            for ev, px, py in (("motion_notify_event", x0, y0), ("button_press_event", x0, y0),
+                               ("motion_notify_event", x1, y1), ("button_release_event", x1, y1)):
+                a.canvas.callbacks.process(ev, MouseEvent(ev, a.canvas, px, py, button=1))
+            self._show_click(act[3], act[4])
 
     def _show_click(self, x, y):
         a = self.app
@@ -6403,6 +6729,9 @@ class App(tk.Tk):
             self.set_status(f"Punct ales: X={x:.6f}  Y={y:.6f}")
             cb(x, y)
             return
+        if ev.button == 1 and ev.xdata is not None and m == "join":
+            self._jbox = (ev.xdata, ev.ydata, ev.x, ev.y)     # click sau inceputul ferestrei de selectie
+            return
         if ev.button == 1 and ev.xdata is not None and not m and not ev.dblclick:
             self.select_click(ev.xdata, ev.ydata, single=(ev.key in ("control", "ctrl")))
             return
@@ -6429,9 +6758,6 @@ class App(tk.Tk):
             return
         if m == "offset":
             self.offset_click(ev.xdata, ev.ydata)
-            return
-        if m == "join":
-            self.join_click(ev.xdata, ev.ydata)
             return
         if m == "tangent":
             self.tangent_click(ev.xdata, ev.ydata)
@@ -7099,64 +7425,59 @@ class App(tk.Tk):
         self.replace_entities([e], new, (f"Trim: {what}" if whole else "Trim facut")
                               + ". Ctrl+Z = anuleaza")
 
-    # ---- uneste segmentele unui obiect intr-o singura polilinie
+    # ---- uneste segmentele: selectie (fereastra / click / T) -> fereastra Uneste
     JOIN_TYPES = ("LINE", "ARC", "LWPOLYLINE", "POLYLINE")
 
-    def _join_plan(self, e, cands):
-        """(entitati, items, inchis, gol_max) pentru lantul lui e sau mesaj."""
-        tol = getattr(self, "join_tol", 0.01)
-        ents = join_group(e, cands, tol)
-        if len(ents) < 2:
-            if not ent_ends(e):
-                return "conturul este deja unit (polilinie inchisa / cerc)"
-            return "niciun alt element nu se leaga de capetele lui (marire toleranta: tastati ex. 0,1 + Enter)"
-        prims = [P for o in ents for P in ent_prims(o)]
-        res = join_chain(prims, tol)
-        if isinstance(res, str):
-            return res
-        chain, closed, gaps = res
-        return ents, chain_items([chain], "LWPOLYLINE", ent_attribs(e)), closed, gaps
+    def join_cands(self):
+        return [o for o in self.doc.modelspace() if is_profile_entity(o) and o.dxftype() in self.JOIN_TYPES]
+
+    def join_open(self, ents, how):
+        if getattr(self, "join_dialog", None) is not None and self.join_dialog.winfo_exists():
+            self.join_dialog.close()
+        if not ents:
+            self.set_status(f"Uneste: nimic selectat ({how}). " + MODE_HINT["join"])
+            return
+        self.set_status(f"Uneste: {len(ents)} elemente selectate ({how}) - verificati rezultatul si Aplica")
+        self.join_dialog = JoinDialog(self, ents)
 
     def join_click(self, x, y):
+        """Click simplu: elementul atins si tot ce e legat de el (cu toleranta curenta)."""
         e = self.pick_entity(x, y, types=self.JOIN_TYPES, filt=is_profile_entity)
         if e is None:
-            self.set_status("Uneste: click pe o linie, arc sau polilinie a conturului")
+            self.set_status("Uneste: trageti o fereastra peste segmente, sau click pe un element al conturului")
             return
-        cands = [o for o in self.doc.modelspace() if is_profile_entity(o) and o.dxftype() in self.JOIN_TYPES]
-        res = self._join_plan(e, cands)
-        if isinstance(res, str):
-            self.set_status("Uneste: " + res)
-            return
-        ents, items, closed, gaps = res
-        self.replace_entities(ents, items, f"Unite {len(ents)} elemente intr-o polilinie "
-                              + ("INCHISA" if closed else "deschisa")
-                              + (f" (gol maxim inchis: {gaps:.4f} mm)" if gaps > 1e-6 else "")
-                              + ".  Ctrl+Z = anuleaza.  " + MODE_HINT["join"])
+        self.join_open(join_group(e, self.join_cands(), getattr(self, "join_tol", 0.01)), "contur legat")
+
+    def join_box(self, p0, p1):
+        """Fereastra de selectie: stanga->dreapta = doar elementele cuprinse complet;
+        dreapta->stanga = si cele atinse (intersectate) de fereastra."""
+        from shapely.geometry import box as sbox, LineString, Point
+        x0, x1 = sorted((p0[0], p1[0]))
+        y0, y1 = sorted((p0[1], p1[1]))
+        B = sbox(x0, y0, x1, y1)
+        crossing = p1[0] < p0[0]
+        out = []
+        for e in self.join_cands():
+            try:
+                xs, ys = [], []
+                for P in ent_prims(e):
+                    u, v = prim_xy(P, 24)
+                    xs += list(u)
+                    ys += list(v)
+            except Exception:
+                continue
+            if not xs:
+                continue
+            if crossing:
+                ok = (LineString(list(zip(xs, ys))) if len(xs) > 1 else Point(xs[0], ys[0])).intersects(B)
+            else:
+                ok = min(xs) >= x0 and max(xs) <= x1 and min(ys) >= y0 and max(ys) <= y1
+            if ok:
+                out.append(e)
+        self.join_open(out, "fereastra " + ("cu intersectie" if crossing else "completa"))
 
     def join_all(self):
-        """Uneste toate lanturile din desen (fiecare intr-o polilinie)."""
-        cands = [o for o in self.doc.modelspace() if is_profile_entity(o) and o.dxftype() in self.JOIN_TYPES]
-        done, removed, items, skipped = set(), [], [], 0
-        for e in cands:
-            if id(e) in done or not ent_ends(e):
-                continue
-            free = [o for o in cands if id(o) not in done]
-            res = self._join_plan(e, free)
-            if isinstance(res, str):                # ramificatie / izolat: tot grupul ramane neatins
-                grp = join_group(e, free, getattr(self, "join_tol", 0.01))
-                skipped += len(grp)
-                done.update(id(o) for o in grp)
-                continue
-            ents, its, _c, _g = res
-            done.update(id(o) for o in ents)
-            removed += ents
-            items += its
-        if not items:
-            self.set_status("Uneste tot: nu s-a gasit nimic de unit" + (f" ({skipped} ramificatii / izolate)" if skipped else ""))
-            return
-        self.replace_entities(removed, items, f"Uneste tot: {len(removed)} elemente -> {len(items)} polilinii"
-                              + (f"; {skipped} elemente sarite (ramificatii sau izolate)" if skipped else "")
-                              + ".  Ctrl+Z = anuleaza")
+        self.join_open(self.join_cands(), "tot desenul")
 
     def offset_txt(self):
         d = self.offset_dist
@@ -7894,6 +8215,13 @@ class App(tk.Tk):
 
     def on_release(self, ev):
         self._pan = None
+        box, self._jbox = getattr(self, "_jbox", None), None
+        if box and self.mode.get() == "join" and ev.button == 1:
+            if ev.x is None or ev.xdata is None or math.hypot(ev.x - box[2], ev.y - box[3]) < 6:
+                self.join_click(box[0], box[1])           # click simplu
+            else:
+                self.join_box(box[:2], (ev.xdata, ev.ydata))
+            self.update_preview()
 
     def on_motion(self, ev):
         if self._pan and ev.x is not None:
@@ -8005,19 +8333,21 @@ class App(tk.Tk):
                 self._marker.set_data([], [])
         elif m == "join":
             rx, ry = getattr(self, "_raw_cursor", (x, y))
-            e = self.pick_entity(rx, ry, types=self.JOIN_TYPES, filt=is_profile_entity)
-            if e is not None:
-                cands = [o for o in self.doc.modelspace() if is_profile_entity(o) and o.dxftype() in self.JOIN_TYPES]
-                res = self._join_plan(e, cands)
-                if isinstance(res, str):
-                    info = res
-                else:
-                    for o in res[0]:
-                        for P in ent_prims(o):
-                            u, v = prim_xy(P)
-                            xs += list(u) + [np.nan]
-                            ys += list(v) + [np.nan]
-                    info = f"{len(res[0])} elemente -> o polilinie {'inchisa' if res[2] else 'deschisa'}"
+            box = getattr(self, "_jbox", None)
+            e = None if box else self.pick_entity(rx, ry, types=self.JOIN_TYPES, filt=is_profile_entity)
+            if box:                                   # fereastra de selectie
+                bx, by = box[0], box[1]
+                xs, ys = [bx, rx, rx, bx, bx], [by, by, ry, ry, by]
+                info = ("fereastra completa (stanga -> dreapta): doar elementele cuprinse" if rx >= bx else
+                        "fereastra cu intersectie (dreapta -> stanga): si elementele atinse")
+            elif e is not None and not (getattr(self, "join_dialog", None) and self.join_dialog.winfo_exists()):
+                grp = join_group(e, self.join_cands(), getattr(self, "join_tol", 0.01))
+                for o in grp:
+                    for P in ent_prims(o):
+                        u, v = prim_xy(P)
+                        xs += list(u) + [np.nan]
+                        ys += list(v) + [np.nan]
+                info = f"click = {len(grp)} elemente legate; sau trageti o fereastra"
         elif m == "offset" and getattr(self, "offset_dist", None):
             rx, ry = getattr(self, "_raw_cursor", (x, y))
             res = self.offset_plans(rx, ry)
@@ -8156,6 +8486,9 @@ class App(tk.Tk):
             self.pocket_dialog.close()
         if getattr(self, "troc_dialog", None):
             self.troc_dialog.close()
+        if getattr(self, "join_dialog", None) is not None and self.join_dialog.winfo_exists():
+            self.join_dialog.close()
+        self._jbox = None
         self.picks = []
         self.fcorner = None
         self.offset_sel = None
