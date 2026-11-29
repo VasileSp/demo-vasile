@@ -41,14 +41,13 @@ din depozit nu tin de acest proiect - nu le atinge).
   se suprascriu (`dim_override`). Cota unghiulara cu `add_angular_dim_3p` (2l alege sectorul gresit).
 - Cote impuse: XDATA appid `DXFMGR`, (1000, "IMPUSA").
 - Primitive: ("L", p1, p2), ("A", centru, r, a1, a2, full) cu arce CCW in grade.
-- Pocket: shapely; traseu pe stratul `POCKET`, rezerva 0.003 mm fata de pereti.
+- Pocket / trocoidal: shapely; traseele pe straturile `POCKET` / `TROCOIDAL` (ignorate ca profile),
+  rezerva 0.003 mm fata de pereti; pocket: minim POCKET_MIN_GAP = 0,1 mm intre portiuni (cerinta).
 
 ## Stare (actualizati la sfarsitul fiecarei sesiuni)
-- Manual v2.5 (29.11.2026), 54/54 verificari. Trim pe polilinii (raman polilinii, latura netaiata se elimina);
-  pocket: cel mai mare pas care curata tot (bisectie) + strategie cu treceri intermediare, se pastreaza cel mai
-  scurt traseu; legaturi la GAP 1e-3 de alte treceri. Sincronizare program + desene (sincronizare.py). Ultimele adaugiri: pocket cu insule ca O SINGURA polilinie
-  deschisa, continua, fara intersectii (arbore de treceri, ocoluri dus-intors in sens opus, pas micsorat
-  uniform), prelungire (la element / la intersectie), simbol origine tip masina-unealta, etichete de agatare
-  (End/Mid/Cen/Qua/Int/Tan/Grila), centre temporare 15 s, offset cu semn pe contur, cercuri tangente
-  (2T+R, 3T), rotire cu tabel de pozitii.
+- Manual v2.7 (29.11.2026), 58/58 verificari. Ultimele: frezare trocoidala pe profil (TROCOIDAL, o polilinie,
+  canal exterior/interior/stanga/dreapta/centrat); pocket cu minim 0,1 mm intre portiunile traseului
+  (POCKET_MIN_GAP, `_separate` local la strangulari), o intrare / o iesire, cel mai mare pas care curata tot;
+  Trim pe polilinii; sincronizare program + desene (sincronizare.py). Anterior: prelungire, origine tip
+  masina-unealta, etichete agatare, centre temporare, offset cu semn, cercuri tangente, rotire cu tabel.
 - Idei deschise: cerc transparent la simbolul originii; varianta .exe.

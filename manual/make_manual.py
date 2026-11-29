@@ -22,9 +22,11 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "2.6"
+VERSIUNE = "2.7"
 DATA = "29.11.2026"
 ISTORIC = [
+    ("2.7", "29.11.2026", "Frezare trocoidala pe un profil (buton Trocoidal): canal exterior / interior / stanga / "
+                          "dreapta / centrat, avans pe bucla, adaos. Exercitiul 13."),
     ("2.6", "29.11.2026", "Pocket: portiunile traseului nu se apropie sub 0,1 mm (si la strangulari); o singura "
                           "intrare si o singura iesire, marcate pe desen."),
     ("2.5", "29.11.2026", "Trim pe dreptunghi / polilinii: polilinia ramane polilinie; o latura netaiata de nimic "
@@ -530,6 +532,24 @@ def continut():
       "Colturile interioare mai mici decat raza sculei nu pot fi curatate de nicio scula de acel diametru.")
     IMG_("pocket_dialog.png", 8.5, "Fereastra Pocket.")
     IMG_("pocket.png", 10, "Pocket intr-o placa in L cu trei insule (o gaura dintr-o insula este ignorata).")
+    H2("Frezare trocoidala pe un profil")
+    P("Butonul <b>Trocoidal</b> (grupul Masina) genereaza traseul pentru frezarea unui canal de-a lungul unui "
+      "profil prin bucle (trocoida): scula descrie cercuri mici care inainteaza putin la fiecare bucla, deci "
+      "taie cu o latime mica de contact - potrivit pentru otel dur si scule lungi. Profilul poate fi deschis "
+      "sau inchis (linii, arce, polilinii, cerc).")
+    STEPS([f"Apasati {K('Trocoidal')} si dati click pe profil (se ia tot profilul legat).",
+           "In fereastra: diametrul sculei, latimea canalului (mai mare decat diametrul; raza buclei = "
+           "(latime - diametru) / 2), avansul pe bucla (cat inainteaza centrul la fiecare bucla, maxim "
+           "latime - diametru) si adaosul fata de profil.",
+           "Pozitia canalului: la profil inchis <b>exterior</b> sau <b>interior</b>, la profil deschis "
+           "<b>stanga</b> sau <b>dreapta</b> (fata de sensul profilului) - marginea canalului cade pe profil "
+           "(plus adaos), deci piesa nu e atinsa; sau <b>centrat pe profil</b> (canal peste linia profilului).",
+           "Sensul buclelor: trigonometric sau orar.",
+           f"{K('Genereaza')}: traseul se adauga ca O SINGURA polilinie (o intrare, o iesire) pe stratul "
+           "TROCOIDAL. Fereastra arata numarul de bucle, lungimea si distanta minima scula - profil."])
+    IMG_("troc_dialog.png", 8.5, "Fereastra de frezare trocoidala.")
+    IMG_("trocoidal.png", 9, "Canal trocoidal exterior pe un dreptunghi cu racordare.")
+
     BOX("Un pas de cel mult jumatate din diametru curata de obicei totul din prima. La pas mai mare, "
         "bifa Curatare totala micsoreaza pasul cat e nevoie; fara ea, zonele ramase sunt aratate cu rosu.", "tip")
 
@@ -676,6 +696,9 @@ def continut():
         ("Exercitiul 12 - Pocket cu insula", "Dreptunghi 100 x 60 din 0;0 si un cerc Ø20 cu centrul in 50;30. "
          "Faceti Pocket cu scula Ø10, pas 5, adaos 0. Apoi incercati pas 9 fara bifa Curatare totala si cu ea. "
          "Control: mesajul despre material si distanta traseului fata de pereti."),
+        ("Exercitiul 13 - Frezare trocoidala", "Dreptunghi 80 x 50 din 0;0. Frezare trocoidala exterioara cu scula "
+         "Ø10, latime canal 16, avans 1,5 mm pe bucla, adaos 0,2. Control: numarul de bucle si distanta minima "
+         "scula - profil."),
     ]
     for title, text in ex:
         story.append(KeepTogether([Paragraph(title, S["h2"]), Paragraph(text, S["p"])]))
@@ -699,7 +722,10 @@ def continut():
            ["11", "Prima linie ajunge la 60;0 (80 - 20). Coltul este in 50;50."],
            ["12", "Pas 5: material curatat total, o singura polilinie. Pas 9 fara bifa: raman zone (rosu); cu bifa: "
                   "curatat total, pasul folosit mai mic decat 9. Traseul ramane la cel putin 5 mm (raza sculei) de "
-                  "pereti si de cerc si nu se intersecteaza."]], [1.2, 15.2])
+                  "pereti si de cerc si nu se intersecteaza."],
+           ["13", "Linia de mijloc a canalului: dreptunghiul deplasat cu 8,2 mm (colturi rotunde R8,2), lungime "
+                  "260 + 2·π·8,2 = 311,52 mm -> 208 bucle; distanta minima scula - profil 0,2 mm (+0,003 rezerva)."]],
+          [1.2, 15.2])
 
     # ---------------- 13 probleme
     H1("Intrebari frecvente")

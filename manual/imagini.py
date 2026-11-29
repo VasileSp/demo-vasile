@@ -643,6 +643,37 @@ def main():
           and r9f["step_used"] < 9)
     D.tool("")
 
+    # ---------------- Frezare trocoidala: imagini + exercitiul 13
+    D.new(); D.view(-40, 130, -30, 80)
+    D.tool("rect"); D.typ("0;0"); D.typ("80;50")
+    D.tool("fillet"); D.click(79.5, 49.5); D.typ("10")
+    D.tool("troc"); D.click(40, 0)
+    td = a.troc_dialog
+    check("Trocoidal: fereastra apare, profil inchis", td is not None and td.closed)
+    td.v["D"].set("10"); td.v["W"].set("16"); td.v["pitch"].set("1.5"); td.v["stock"].set("0.2")
+    td.side.set("exterior"); td.dir.set("trigonometric"); td.refresh()
+    check(f"Trocoidal exterior: scula la >= 0,2 mm de profil ({td.res['clear']:.4f})", td.res["clear"] >= 0.2 - 1e-6)
+    td.geometry("+60+80"); a.update()
+    D.grab(td, os.path.join(IMG, "troc_dialog.png"))
+    D.screen_fig(os.path.join(IMG, "trocoidal.png"), dpi=80)
+    td.apply()
+    tp = [e for e in a.doc.modelspace() if e.dxf.get("layer", "") == "TROCOIDAL"]
+    check("Trocoidal: o singura polilinie deschisa pe stratul TROCOIDAL", len(tp) == 1 and not tp[0].closed)
+    # Ex. 13: dreptunghi fara racordari
+    D.new(); D.view(-40, 130, -30, 80)
+    D.tool("rect"); D.typ("0;0"); D.typ("80;50")
+    D.tool("troc"); D.click(40, 0)
+    td = a.troc_dialog
+    td.v["D"].set("10"); td.v["W"].set("16"); td.v["pitch"].set("1.5"); td.v["stock"].set("0.2")
+    td.side.set("exterior"); td.refresh()
+    Lb13 = 260 + 2 * math.pi * 8.203
+    check(f"Exercitiul 13: {td.res['loops']} bucle (asteptat ceil({Lb13:.2f}/1.5) = {math.ceil(Lb13 / 1.5)}), "
+          f"distanta {td.res['clear']:.4f} >= 0,2",
+          abs(td.res["Lb"] - Lb13) < 0.05 and td.res["loops"] == math.ceil(td.res["Lb"] / 1.5)
+          and td.res["clear"] >= 0.2 - 1e-6)
+    td.close()
+    D.tool("")
+
     # Ex. 11: prelungire pana la cerc + la intersectie
     D.new(); D.view(-80, 180, -30, 110)
     D.tool("line"); D.typ("0;0"); D.typ("30;0"); D.typ("")

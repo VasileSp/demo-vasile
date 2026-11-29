@@ -3828,6 +3828,242 @@ def _pocket_once(C, reach, r, step, qs, tolA, prune=True, dists=None):
             "clearance": clear_min}
 
 
+# ------------------------------------------------------------ FREZARE TROCOIDALA
+TROC_LAYER = "TROCOIDAL"
+TROC_SIDES_CLOSED = ["exterior", "interior", "centrat pe profil"]
+TROC_SIDES_OPEN = ["stanga", "dreapta", "centrat pe profil"]
+
+
+def profile_line(segs, closed):
+    """Lant orientat -> lista de puncte (arcele aproximate fin); la lant inchis primul punct se repeta."""
+    pts = segs_ring(segs)
+    pts.append(tuple(segs[-1]["e"]) if not closed else pts[0])
+    return pts
+
+
+def troc_base(pts, closed, side, offset, qs=64):
+    """Linia de mijloc a canalului: profilul deplasat cu `offset` pe partea aleasa (shapely, colturi rotunde).
+    -> (lista puncte, inchis) sau mesaj."""
+    from shapely.geometry import Polygon, LineString
+    from shapely.validation import make_valid
+    if side.startswith("centrat") or offset <= 1e-12:
+        return list(pts), closed
+    if closed:
+        P = make_valid(Polygon(pts[:-1]))
+        G = P.buffer(offset if side == "exterior" else -offset, quad_segs=qs)
+        if G.is_empty:
+            return "profilul e prea mic pentru un canal interior de aceasta latime"
+        polys = list(getattr(G, "geoms", [G]))
+        if len(polys) != 1 or polys[0].geom_type != "Polygon":
+            return "canalul interior se rupe in mai multe bucati (profil prea ingust) - micsorati latimea"
+        ring = list(polys[0].exterior.coords)
+        # acelasi sens de parcurgere ca profilul (sensul trigonometric al poligonului initial)
+        if (Polygon(ring).exterior.is_ccw) != (Polygon(pts[:-1]).exterior.is_ccw):
+            ring = ring[::-1]
+        return ring, True
+    L = LineString(pts)
+    off = L.offset_curve(offset if side == "stanga" else -offset, quad_segs=qs, join_style="round")
+    if off.is_empty:
+        return "nu se poate deplasa profilul deschis cu aceasta latime"
+    if off.geom_type == "MultiLineString":
+        off = max(off.geoms, key=lambda g: g.length)
+    co = list(off.coords)
+    # shapely 2 pastreaza sensul liniei; ne asiguram ca incepe langa inceputul profilului
+    if math.dist(co[-1], pts[0]) < math.dist(co[0], pts[0]):
+        co = co[::-1]
+    return co, False
+
+
+def trochoid(base, closed, rho, pitch, ccw=True, tol=0.005):
+    """Traiectoria trocoidala: bucle de raza rho al caror centru avanseaza cu `pitch` pe bucla de-a lungul
+    liniei `base`. Intrare si iesire unice (o singura polilinie). -> (puncte, nr_bucle)."""
+    cum = [0.0]
+    for a, b in zip(base, base[1:]):
+        cum.append(cum[-1] + math.dist(a, b))
+    Lb = cum[-1]
+    import bisect
+
+    def at(s):
+        if closed:
+            s %= Lb
+        s = min(max(s, 0.0), Lb)
+        i = min(max(bisect.bisect_right(cum, s) - 1, 0), len(base) - 2)
+        t = (s - cum[i]) / max(cum[i + 1] - cum[i], 1e-300)
+        a, b = base[i], base[i + 1]
+        return (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
+
+    def tangent(s):
+        w = max(rho, pitch, 0.05)                      # tangenta netezita pe o fereastra ~ raza buclei
+        if closed:
+            a, b = at(s - w), at(s + w)
+        else:
+            a, b = at(max(s - w, 0)), at(min(s + w, Lb))
+        v = (b[0] - a[0], b[1] - a[1])
+        n = math.hypot(*v) or 1.0
+        return (v[0] / n, v[1] / n)
+
+    nloops = max(1, int(math.ceil(Lb / pitch)))
+    da = 2 * math.acos(max(-1.0, 1 - tol / rho)) if rho > tol else math.pi / 8
+    per = max(24, int(math.ceil(2 * math.pi / da)))
+    sg = 1 if ccw else -1
+    out = []
+    total = nloops * per
+    for k in range(total + 1):
+        t = 2 * math.pi * k / per
+        s = Lb * k / total
+        c = at(s)
+        T = tangent(s)
+        N = (-T[1], T[0])
+        # bucla: pornesc din spate (-T), trec prin lateral si ajung in fata; sensul dat de sg
+        u = (-math.cos(t), sg * math.sin(t))
+        out.append((c[0] + rho * (u[0] * T[0] + u[1] * N[0]), c[1] + rho * (u[0] * T[1] + u[1] * N[1])))
+    return out, nloops, Lb
+
+
+class TrocDialog(tk.Toplevel):
+    """Frezare trocoidala pe un profil: scula, latime canal, avans pe bucla, pozitia canalului, adaos."""
+
+    def __init__(self, app, ents, segs, closed, circle=None):
+        super().__init__(app)
+        self.app, self.ents = app, ents
+        self.closed = closed
+        self.pts = circle if circle is not None else profile_line(segs, closed)
+        if circle is not None:
+            self.pts = list(circle) + [circle[0]]
+        self.title("Frezare trocoidala")
+        self.transient(app)
+        self.resizable(False, False)
+        self._art, self.res, self._job = [], None, None
+        last = getattr(app, "_last_troc", None) or {"D": "10", "W": "16", "pitch": "1", "stock": "0"}
+        f = ttk.Frame(self, padding=10)
+        f.pack(fill="both", expand=True)
+        Lp = sum(math.dist(a, b) for a, b in zip(self.pts, self.pts[1:]))
+        ttk.Label(f, text=f"Profil {'INCHIS' if closed else 'DESCHIS'}, lungime {Lp:.2f} mm.",
+                  font=("Segoe UI", 10, "bold")).grid(row=0, column=0, columnspan=3, sticky="w", pady=(0, 6))
+        self.v = {}
+        rows = (("Diametru scula [mm]", "D", ""), ("Latime canal [mm]", "W", "> diametrul sculei"),
+                ("Avans pe bucla [mm]", "pitch", "cat inainteaza o bucla"),
+                ("Adaos fata de profil [mm]", "stock", "0 = marginea canalului pe profil"))
+        for i, (lbl, k, hint) in enumerate(rows):
+            ttk.Label(f, text=lbl + ":").grid(row=i + 1, column=0, sticky="w", pady=2)
+            self.v[k] = tk.StringVar(value=last[k])
+            e = ttk.Entry(f, textvariable=self.v[k], width=12)
+            e.grid(row=i + 1, column=1, sticky="w", padx=4)
+            e.bind("<Return>", lambda ev: self.refresh())
+            ttk.Label(f, text=hint, foreground="#666").grid(row=i + 1, column=2, sticky="w")
+        ttk.Label(f, text="Pozitia canalului:").grid(row=5, column=0, sticky="w", pady=(6, 2))
+        sides = TROC_SIDES_CLOSED if closed else TROC_SIDES_OPEN
+        self.side = tk.StringVar(value=last.get("side") if last.get("side") in sides else sides[0])
+        cb = ttk.Combobox(f, textvariable=self.side, values=sides, state="readonly", width=20)
+        cb.grid(row=5, column=1, columnspan=2, sticky="w", padx=4, pady=(6, 2))
+        cb.bind("<<ComboboxSelected>>", lambda e: self.refresh())
+        ttk.Label(f, text="Sensul buclelor:").grid(row=6, column=0, sticky="w")
+        self.dir = tk.StringVar(value=last.get("dir", "trigonometric"))
+        cb2 = ttk.Combobox(f, textvariable=self.dir, values=["trigonometric", "orar"], state="readonly", width=20)
+        cb2.grid(row=6, column=1, columnspan=2, sticky="w", padx=4)
+        cb2.bind("<<ComboboxSelected>>", lambda e: self.refresh())
+        self.info = ttk.Label(f, text="", justify="left", wraplength=470)
+        self.info.grid(row=7, column=0, columnspan=3, sticky="w", pady=(8, 0))
+        bf = ttk.Frame(f)
+        bf.grid(row=8, column=0, columnspan=3, sticky="e", pady=(10, 0))
+        ttk.Button(bf, text="Previzualizare", command=self.refresh).pack(side="left", padx=4)
+        ttk.Button(bf, text="Genereaza", command=self.apply).pack(side="left", padx=4)
+        ttk.Button(bf, text="Renunta", command=self.close).pack(side="left")
+        for k in self.v:
+            self.v[k].trace_add("write", lambda *a: self._schedule())
+        self.protocol("WM_DELETE_WINDOW", self.close)
+        self.bind("<Escape>", lambda e: self.close())
+        self.refresh()
+
+    def _schedule(self):
+        if self._job:
+            self.after_cancel(self._job)
+        self._job = self.after(400, self.refresh)
+
+    def _clear(self):
+        for a in self._art:
+            try:
+                a.remove()
+            except Exception:
+                pass
+        self._art = []
+
+    def compute(self):
+        from shapely.geometry import LineString
+        D, W, pitch, sk = (calc(self.v[k].get()) for k in ("D", "W", "pitch", "stock"))
+        if D <= 0 or pitch <= 0 or sk < 0:
+            raise ValueError("diametrul si avansul > 0, adaosul >= 0")
+        rho = (W - D) / 2
+        if rho < 0.05:
+            raise ValueError("latimea canalului trebuie sa fie mai mare decat diametrul sculei (minim +0,1 mm)")
+        if pitch > 2 * rho:
+            raise ValueError(f"avansul pe bucla e prea mare (maxim {2 * rho:g} = latime - diametru)")
+        side = self.side.get()
+        off = 0.0 if side.startswith("centrat") else W / 2 + sk + 0.003
+        b = troc_base(self.pts, self.closed, side, off)
+        if isinstance(b, str):
+            raise ValueError(b)
+        base, cl = b
+        path, nloops, Lb = trochoid(base, cl, rho, pitch, ccw=self.dir.get() == "trigonometric")
+        res = {"path": path, "loops": nloops, "Lb": Lb, "length": LineString(path).length, "base": base,
+               "D": D, "W": W, "pitch": pitch, "stock": sk, "side": side}
+        if not side.startswith("centrat"):
+            res["clear"] = LineString(self.pts).distance(LineString(path)) - D / 2
+        return res
+
+    def refresh(self):
+        self._job = None
+        self._clear()
+        ax = self.app.ax
+        (pl,) = ax.plot(*zip(*self.pts), color="#0050c0", lw=2.4, alpha=0.6, zorder=1e5)
+        self._art.append(pl)
+        try:
+            res = self.compute()
+        except ValueError as ex:
+            self.res = None
+            self.info.config(foreground="#c00", text=f"Valoare invalida: {ex}")
+            self.app.canvas.draw_idle()
+            return
+        self.res = res
+        xs, ys = zip(*res["path"])
+        (ln,) = ax.plot(xs, ys, color="#a000a0", lw=0.7, zorder=1e5 + 1)
+        (a0,) = ax.plot([xs[0]], [ys[0]], "o", ms=7, color="#00a000", zorder=1e5 + 2)
+        (a1,) = ax.plot([xs[-1]], [ys[-1]], "s", ms=7, color="#c00000", zorder=1e5 + 2)
+        self._art += [ln, a0, a1]
+        msg = (f"{res['loops']} bucle de raza {(res['W'] - res['D']) / 2:g} mm, avans {res['pitch']:g} mm/bucla; "
+               f"linia de mijloc a canalului {res['Lb']:.1f} mm; lungime traseu {res['length']:.1f} mm.\n"
+               "O singura polilinie: intrare (cerc verde), iesire (patrat rosu).\n")
+        if "clear" in res:
+            ok = res["clear"] >= res["stock"] - 1e-6
+            msg += (f"Distanta minima scula - profil: {res['clear']:.4f} mm" +
+                    (" (profilul nu e atins)." if ok else "  ATENTIE: scula intra in profil!"))
+        else:
+            msg += "Canal centrat pe profil: scula freaza peste linia profilului."
+        self.info.config(foreground="#060", text=msg)
+        self.app.canvas.draw_idle()
+
+    def apply(self):
+        self.refresh()
+        if not self.res:
+            return
+        self.app._last_troc = {"D": self.v["D"].get(), "W": self.v["W"].get(), "pitch": self.v["pitch"].get(),
+                               "stock": self.v["stock"].get(), "side": self.side.get(), "dir": self.dir.get()}
+        self._clear()
+        self.app.add_toolpath(self.res["path"], TROC_LAYER, 6,
+                              f"Frezare trocoidala Ø{self.res['D']:g}, canal {self.res['W']:g}, "
+                              f"{self.res['loops']} bucle, {self.res['length']:.1f} mm (stratul {TROC_LAYER})")
+        self.app.troc_dialog = None
+        self.destroy()
+
+    def close(self):
+        if self._job:
+            self.after_cancel(self._job)
+        self._clear()
+        self.app.canvas.draw_idle()
+        self.app.troc_dialog = None
+        self.destroy()
+
+
 class PocketDialog(tk.Toplevel):
     """Pocket: diametru scula, pas, adaos; previzualizare si verificarea materialului ramas."""
 
@@ -4569,6 +4805,9 @@ HELP = {
     "tangent": "Tangenta\nClick pe primul cerc pe partea dorita, apoi pe al doilea.\n"
                "Aceeasi parte = tangenta exterioara, parti opuse = interioara. Se vede in timp real.",
     "trim": "Trim (taiere)\nClick pe portiunea de eliminat; se taie pana la cele mai apropiate intersectii.",
+    "troc": "Frezare trocoidala\nClick pe profil (deschis sau inchis). In fereastra: scula, latimea canalului,\n"
+            "avansul pe bucla, pozitia canalului (exterior / interior / stanga / dreapta / centrat), adaosul.\n"
+            "Rezulta o singura polilinie (bucle) pe stratul TROCOIDAL.",
     "pocket": "Pocket (golire)\nClick pe conturul INCHIS de golit; insulele (contururi inchise din interior)\n"
               "se gasesc singure. In fereastra: diametrul sculei, pasul lateral, adaosul.\n"
               "Rezulta traseul centrului sculei ca polilinie DESCHISA pe stratul POCKET.",
@@ -4627,6 +4866,7 @@ MODE_HINT = {
     "trim": "Trim: click pe portiunea de taiat (se taie pana la cele mai apropiate intersectii)",
     "extend": "Prelungire: click pe elementul de prelungit, langa capatul care trebuie sa creasca",
     "pocket": "Pocket: click pe conturul inchis de golit (insulele din interior se gasesc singure)",
+    "troc": "Frezare trocoidala: click pe profilul de urmarit (linie, arc, polilinie, cerc)",
     "extend2": "Prelungire la intersectie: click pe primul element, langa capatul de prelungit",
     "offset": "Offset: tastati distanta + Enter (5 = spre exterior, -5 = spre interior), apoi click pe contur",
     "fillet": "Racordare: click pe coltul de rotunjit (patratul verde arata coltul), apoi raza + Enter",
@@ -4650,7 +4890,7 @@ EDIT_ROW = [("Trim", "trim"), ("Prelungire", "extend"), ("Prelungire la intersec
             ("Rotire", "rotate"), ("Rotire-copiere", "rotcopy"), ("Sterge", "erase")]
 DRAW_TOOLS = DRAW_ROW + EDIT_ROW
 PICK_TOOLS = ("erase", "trim", "offset", "tangent", "fillet", "chamfer", "mirror", "rotate", "rotcopy",
-              "circ2t", "circ3t", "extend", "extend2", "pocket")
+              "circ2t", "circ3t", "extend", "extend2", "pocket", "troc")
 CIRCLE_KINDS = [("◯ Cerc", "circle", "Centru + raza / diametru"),
                 ("◯ Cerc 2T+R", "circ2t", "Tangent la 2 linii + raza"),
                 ("◯ Cerc 3T", "circ3t", "Tangent la 3 linii")]
@@ -4776,6 +5016,7 @@ class App(tk.Tk):
         g = group(r1, "Masina")
         action(g, "⬇ Export profil DXF", self.export_profile, "export_profile", bold=True)
         tool(g, "▦ Pocket", "pocket")
+        tool(g, "◎ Trocoidal", "troc")
         g = group(r1, "Macro")
         action(g, "⌨ Coordonate…", self.open_coords, "coords")
         action(g, "⚙ Roata dintata…", self.open_gear, "gear")
@@ -5480,6 +5721,9 @@ class App(tk.Tk):
             return
         if m == "pocket":
             self.pocket_click(ev.xdata, ev.ydata)
+            return
+        if m == "troc":
+            self.troc_click(ev.xdata, ev.ydata)
             return
         if m == "fillet":
             self.fillet_click(ev.xdata, ev.ydata)
@@ -6205,11 +6449,13 @@ class App(tk.Tk):
             messagebox.showerror("Pocket", "Lipseste biblioteca 'shapely' (pip install shapely).")
             return
         e = self.pick_entity(x, y, types=("LINE", "ARC", "CIRCLE", "LWPOLYLINE", "POLYLINE"),
-                             filt=lambda o: is_profile_entity(o) and o.dxf.get("layer", "") != POCKET_LAYER)
+                             filt=lambda o: is_profile_entity(o) and o.dxf.get("layer", "") not in (POCKET_LAYER,
+                                                                                                   "TROCOIDAL"))
         if e is None:
             self.set_status("Pocket: click pe conturul inchis de golit")
             return
-        ents = [o for o in self.doc.modelspace() if is_profile_entity(o) and o.dxf.get("layer", "") != POCKET_LAYER
+        ents = [o for o in self.doc.modelspace() if is_profile_entity(o)
+                and o.dxf.get("layer", "") not in (POCKET_LAYER, "TROCOIDAL")
                 and o.dxftype() in ("LINE", "ARC", "CIRCLE", "LWPOLYLINE", "POLYLINE")]
         conts = closed_contours(ents)
         mine = [c for c in conts if any(o is e for o in c[0])]
@@ -6235,6 +6481,43 @@ class App(tk.Tk):
         islands = [conts[i] for i, _ in top]
         self.set_status(f"Pocket: contur exterior ales, {len(islands)} insule. Completati fereastra.")
         self.pocket_dialog = PocketDialog(self, outer, islands)
+
+    def troc_click(self, x, y):
+        if getattr(self, "troc_dialog", None):
+            self.troc_dialog.lift()
+            return
+        tp = (POCKET_LAYER, TROC_LAYER)
+        e = self.pick_entity(x, y, types=("LINE", "ARC", "CIRCLE", "LWPOLYLINE", "POLYLINE"),
+                             filt=lambda o: is_profile_entity(o) and o.dxf.get("layer", "") not in tp)
+        if e is None:
+            self.set_status("Frezare trocoidala: click pe profilul de urmarit")
+            return
+        if e.dxftype() == "CIRCLE":
+            ring = circle_ring((e.dxf.center.x, e.dxf.center.y), e.dxf.radius)
+            self.troc_dialog = TrocDialog(self, [e], None, True, circle=ring)
+            return
+        ents = chain_of(e, [o for o in self.doc.modelspace() if is_profile_entity(o)
+                            and o.dxf.get("layer", "") not in tp and o.dxftype() in ("LINE", "ARC", "LWPOLYLINE",
+                                                                                     "POLYLINE")])
+        prims = [P for o in ents for P in ent_prims(o)]
+        res = order_segments(prims)
+        if res is None:
+            ents, prims = [e], ent_prims(e)
+            res = order_segments(prims)
+            if res is None:
+                self.set_status("Frezare trocoidala: profilul are ramificatii - alegeti un profil simplu")
+                return
+        segs, closed = res
+        self.set_status(f"Frezare trocoidala: profil {'inchis' if closed else 'deschis'} din {len(ents)} elemente. "
+                        "Completati fereastra.")
+        self.troc_dialog = TrocDialog(self, ents, segs, closed)
+
+    def add_toolpath(self, path, layer, color, msg):
+        if layer not in self.doc.layers:
+            self.doc.layers.add(layer, color=color)
+        typ = "LWPOLYLINE" if self.doc.dxfversion > "AC1009" else "POLYLINE"
+        pts = [(x, y, 0.0) for x, y in path]
+        self.replace_entities([], [(("POLY", typ, pts, False), {"layer": layer})], msg + ".  Ctrl+Z = anuleaza")
 
     def add_pocket(self, res, D, st, sk):
         if POCKET_LAYER not in self.doc.layers:
@@ -6685,7 +6968,7 @@ class App(tk.Tk):
             self.set_status(f"X = {ev.xdata:.6f}   Y = {ev.ydata:.6f}")
             return
         if m in ("diam", "rad", "angle", "erase", "trim", "offset", "fillet", "chamfer", "circ2t", "circ3t",
-                 "extend", "extend2", "pocket") or \
+                 "extend", "extend2", "pocket", "troc") or \
                 (m in SEL_TOOLS and self.xphase in ("select", "angle")):
             x, y, snapped = ev.xdata, ev.ydata, False
         elif m in SEL_TOOLS:
@@ -6868,6 +7151,8 @@ class App(tk.Tk):
             self.tc_dialog.close()
         if getattr(self, "pocket_dialog", None):
             self.pocket_dialog.close()
+        if getattr(self, "troc_dialog", None):
+            self.troc_dialog.close()
         self.picks = []
         self.fcorner = None
         self.offset_sel = None
