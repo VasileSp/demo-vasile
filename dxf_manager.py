@@ -4976,7 +4976,8 @@ HELP = {
               "Merge pe linii, arce si capetele poliliniilor deschise.",
     "extend2": "Prelungire la intersectie\nClick pe primul element langa capatul de prelungit, apoi pe al doilea.\n"
                "Amandoua se prelungesc (sau se scurteaza) pana in punctul lor de intersectie.",
-    "offset": "Offset (paralela) pe tot conturul\nTastati distanta + Enter: 5 = spre exterior, -5 = spre interior.\n"
+    "offset": "Offset (paralela) pe tot conturul\nTastati distanta + Enter: 5 = spre exterior, -5 = spre interior,\n"
+              "s5 (sau ±5, +-5) = simetric: o copie de fiecare parte, la 5 mm.\n"
               "Click pe contur (linie, arc, cerc, polilinie) - se ia tot conturul legat.\n"
               "Contur deschis: exteriorul formei inchise imaginar intre capete; linie dreapta: + = sus / dreapta.",
     "fillet": "Racordare (fillet)\nClick pe coltul de rotunjit, tastati raza + Enter.\n"
@@ -5030,7 +5031,8 @@ MODE_HINT = {
     "pocket": "Pocket: click pe conturul inchis de golit (insulele din interior se gasesc singure)",
     "troc": "Frezare trocoidala: click pe profilul de urmarit (linie, arc, polilinie, cerc)",
     "extend2": "Prelungire la intersectie: click pe primul element, langa capatul de prelungit",
-    "offset": "Offset: tastati distanta + Enter (5 = spre exterior, -5 = spre interior), apoi click pe contur",
+    "offset": "Offset: tastati distanta + Enter (5 = spre exterior, -5 = spre interior, s5 = simetric), "
+              "apoi click pe contur",
     "fillet": "Racordare: click pe coltul de rotunjit (patratul verde arata coltul), apoi raza + Enter",
     "chamfer": "Chamfer: tastati distanta (ex. 5 sau 5;3) + Enter, apoi click pe cele 2 linii",
     "mirror": "Oglindire: click pe obiecte (T = toate), apoi Enter / click dreapta",
@@ -5256,8 +5258,10 @@ TUTORIALS = [
       ("Alegeti Offset si tastati 5 + Enter.", [("tool", "offset"), ("typ", "5")]),
       ("Click pe contur: copia exterioara la 5 mm.", [("click", 40, 0)]),
       ("Tastati -5 + Enter si click din nou pe dreptunghiul initial: copia interioara.",
-       [("typ", "-5"), ("click", 40, 0)])],
-     "Copia se vede in timp real inainte de click."),
+       [("typ", "-5"), ("click", 40, 0)]),
+      ("Simetric: tastati s3 + Enter si click pe conturul exterior (cel de la +5): apar doua copii, la 3 mm "
+       "de o parte si de alta.", [("typ", "s3"), ("click", 40, -5)])],
+     "Copia se vede in timp real inainte de click. s3 se poate scrie si ±3 sau +-3."),
     ("Modificare", "Racordare", (-20, 100, -20, 70), [("tool", "fillet")],
      "Rotunjeste un colt cu raza data.",
      [("Dreptunghi 0;0  @80;50.", _RECT),
@@ -7008,13 +7012,31 @@ class App(tk.Tk):
         self.replace_entities([e], new, (f"Trim: {what}" if whole else "Trim facut")
                               + ". Ctrl+Z = anuleaza")
 
-    def offset_plan(self, x, y):
+    def offset_txt(self):
+        d = self.offset_dist
+        if getattr(self, "offset_sym", False):
+            return f"simetric ±{d:g} (ambele parti)"
+        return f"{d:+g} ({'spre exterior' if d > 0 else 'spre interior'})"
+
+    def offset_plans(self, x, y):
+        """Ca offset_plan, dar pentru offset simetric intoarce ambele parti reunite."""
+        if not getattr(self, "offset_sym", False):
+            return self.offset_plan(x, y)
+        d = self.offset_dist
+        a, b = self.offset_plan(x, y, d), self.offset_plan(x, y, -d)
+        if a is None or b is None:
+            return None
+        if isinstance(a, str) or isinstance(b, str):
+            return ("+" if isinstance(a, str) else "-") + f"{d:g}: " + (a if isinstance(a, str) else b)
+        return a[0], a[1] + b[1], a[2] + b[2], [a[2], b[2]]
+
+    def offset_plan(self, x, y, d=None):
         """Offset pentru conturul de sub (x, y): (entitati_sursa, primitive_noi_cu_atribute, segmente) sau text."""
         e = self.pick_entity(x, y, types=("LINE", "CIRCLE", "ARC", "LWPOLYLINE", "POLYLINE"),
                              filt=is_profile_entity)
         if e is None:
             return None
-        d = self.offset_dist
+        d = self.offset_dist if d is None else d
         at = ent_attribs(e)
         if e.dxftype() == "CIRCLE":
             R = e.dxf.radius + d
@@ -7045,19 +7067,19 @@ class App(tk.Tk):
 
     def offset_click(self, x, y):
         if not getattr(self, "offset_dist", None):
-            self.set_status("Offset: tastati intai distanta (+ = spre exterior, - = spre interior) si Enter")
+            self.set_status("Offset: tastati intai distanta (+ = spre exterior, - = spre interior, "
+                            "s5 = simetric) si Enter")
             self.cmd_entry.focus_set()
             return
-        res = self.offset_plan(x, y)
+        res = self.offset_plans(x, y)
         if res is None:
             self.set_status("Offset: click pe o linie, cerc, arc sau polilinie (se ia tot conturul legat)")
             return
         if isinstance(res, str):
             self.set_status("Offset: " + res)
             return
-        ents, items, new = res
-        d = self.offset_dist
-        self.replace_entities([], items, f"Offset {d:+g} ({'spre exterior' if d > 0 else 'spre interior'}) "
+        ents, items = res[0], res[1]
+        self.replace_entities([], items, f"Offset {self.offset_txt()} "
                                          f"pe un contur cu {len(ents)} elemente. Click pe alt contur sau "
                                          "alta distanta + Enter. Ctrl+Z = anuleaza")
 
@@ -7623,16 +7645,24 @@ class App(tk.Tk):
                 self.do_rotcopy(ang, cnt)
             return
         if m == "offset":
+            # simetric (ambele parti): s5, S5, ±5 sau +-5
+            sym = False
+            for pre in ("±", "+-", "s", "S"):
+                if s.startswith(pre):
+                    sym, s = True, s[len(pre):]
+                    break
             try:
                 v = calc(s)
                 if abs(v) < 1e-12:
                     raise ValueError
             except ValueError:
-                self.set_status(f"Offset: distanta invalida „{s}” (ex. 5 = spre exterior, -5 = spre interior)")
+                self.set_status(f"Offset: distanta invalida „{s}” (ex. 5 = spre exterior, -5 = spre interior, "
+                                "s5 = simetric, ambele parti)")
                 return
-            self.offset_dist, self.offset_sel = v, None
-            self.set_status(f"Offset {v:+g} ({'spre exterior' if v > 0 else 'spre interior'}): click pe "
-                            "conturul de copiat (se vede in timp real)")
+            if sym:
+                v = abs(v)
+            self.offset_dist, self.offset_sym, self.offset_sel = v, sym, None
+            self.set_status(f"Offset {self.offset_txt()}: click pe conturul de copiat (se vede in timp real)")
             return
         if m in PICK_TOOLS and not (m in SEL_TOOLS and self.xphase in ("p1", "p2", "center")):
             self.set_status("Acest instrument lucreaza prin click pe obiecte")
@@ -7814,12 +7844,15 @@ class App(tk.Tk):
                 self._marker.set_data([], [])
         elif m == "offset" and getattr(self, "offset_dist", None):
             rx, ry = getattr(self, "_raw_cursor", (x, y))
-            res = self.offset_plan(rx, ry)
+            res = self.offset_plans(rx, ry)
             if isinstance(res, str):
                 info = res
             elif res:
-                xs, ys = segs_xy(res[2])
-                info = f"offset {self.offset_dist:+g}"
+                for part in (res[3] if len(res) > 3 else [res[2]]):   # simetric: doua contururi separate
+                    u, v = segs_xy(part)
+                    xs += list(u) + [np.nan]
+                    ys += list(v) + [np.nan]
+                info = f"offset {self.offset_txt()}"
         elif m in ("extend", "extend2") and self.picks:
             rx, ry = getattr(self, "_raw_cursor", (x, y))
             P1 = self.picks[0][3]

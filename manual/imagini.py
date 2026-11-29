@@ -342,8 +342,18 @@ def main():
     check("Ex2d: offset -5 -> 5;5..95;55 cu R5", last_bb() == ((5, 5, 95, 55), [5] * 4))
     D.typ("-12"); D.click(50, 0)
     check("Ex2d: offset -12 refuzat", "prea mare" in a.status.cget("text"))
+    n_ = len(D.ents("LWPOLYLINE"))
+    D.typ("s2"); D.click(50, 65)          # simetric pe conturul +5
+    bbs_ = []
+    for e_ in D.ents("LWPOLYLINE")[n_:]:
+        P_ = M.ent_prims(e_); xs_, ys_ = [], []
+        for q in P_:
+            u, v = M.prim_xy(q, 200); xs_ += list(u); ys_ += list(v)
+        bbs_.append((round(min(xs_), 4), round(min(ys_), 4), round(max(xs_), 4), round(max(ys_), 4)))
+    check(f"Ex2d: offset simetric s2 pe conturul +5 -> doua copii {sorted(bbs_)}",
+          sorted(bbs_) == [(-7, -7, 107, 67), (-3, -3, 103, 63)])
     D.tool("")
-    doc_png(a.doc, os.path.join(IMG, "ex2d_offset.png"), width_in=4.6, limits=(-8, 108, -8, 68))
+    doc_png(a.doc, os.path.join(IMG, "ex2d_offset.png"), width_in=4.6, limits=(-10, 110, -10, 70))
 
     # ---------------- simbolul originii
     D.new(); D.view(-30, 80, -20, 50)

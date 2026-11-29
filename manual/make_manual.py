@@ -22,9 +22,10 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "3.0"
+VERSIUNE = "3.1"
 DATA = "29.11.2026"
 ISTORIC = [
+    ("3.1", "29.11.2026", "Offset simetric: s5 (sau ±5, +-5) face cate o copie de fiecare parte a conturului."),
     ("3.0", "29.11.2026", "Buton Tutoriale (F1): pasii pentru fiecare instrument, cu demonstratie automata pe un "
                           "desen nou si Incearca singur."),
     ("2.9", "29.11.2026", "Oglindire: click pe o linie = axa de simetrie (fara al doilea punct). Buton nou "
@@ -428,7 +429,9 @@ def continut():
            ["La intersectie", "click pe doua elemente: amandoua se prelungesc pana la punctul lor de intersectie "
                               "(colt). Daca se incruciseaza, raman partile pe care ati dat click, ca la Racordare "
                               "cu R0."],
-           ["Offset", "tastati distanta cu semn + Enter: 5 = spre exterior, -5 = spre interior. Apoi click pe "
+           ["Offset", "tastati distanta cu semn + Enter: 5 = spre exterior, -5 = spre interior, s5 (sau ±5, "
+                      "+-5) = simetric, cate o copie de fiecare parte (ambele se vad inainte de click si se "
+                      "anuleaza impreuna cu Ctrl+Z). Apoi click pe "
                       "contur: se ia tot conturul legat (linii, arce, polilinii), iar copia se vede in timp real "
                       "inainte de click. Colturile raman ascutite, arcele isi schimba raza, tangentele raman "
                       "tangente. Cerc: raza + distanta."],
@@ -654,8 +657,11 @@ def continut():
            "-5;-5 ... 105;65, cu racordari R15.",
            f"Tastati {K('-5')} Enter si click pe conturul initial: conturul interior 5;5 ... 95;55, cu "
            "racordari R5.",
-           f"Cu {K('-12')} offsetul e refuzat: racordarea R10 ar disparea."])
-    IMG_("ex2d_offset.png", 8, "Exemplul 2d - conturul initial si offseturile +5 si -5.")
+           f"Cu {K('-12')} offsetul e refuzat: racordarea R10 ar disparea.",
+           f"Simetric: tastati {K('s2')} Enter si click pe conturul de +5. Apar doua copii, la 2 mm de o parte "
+           "si de alta: -7;-7 ... 107;67 si -3;-3 ... 103;63."])
+    IMG_("ex2d_offset.png", 8, "Exemplul 2d - conturul initial, offseturile +5 si -5 si offsetul simetric "
+                               "s2 pe conturul de +5.")
     H2("Exemplul 2e - Prelungire")
     STEPS([f"{K('Linie')}: {K('0;0')} {K('50;0')}; alta linie {K('100;-20')} {K('100;40')} (limita).",
            f"{K('Prelungire')}: click pe prima linie langa capatul din dreapta (45;0), apoi pe linia verticala. "

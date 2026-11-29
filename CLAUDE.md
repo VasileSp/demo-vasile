@@ -45,7 +45,8 @@ din depozit nu tin de acest proiect - nu le atinge).
   rezerva 0.003 mm fata de pereti; pocket: minim POCKET_MIN_GAP = 0,1 mm intre portiuni (cerinta).
 
 ## Stare (actualizati la sfarsitul fiecarei sesiuni)
-- Manual v3.0 (29.11.2026), 66/66 verificari. Ultimele: Tutoriale (F1, grupul Ajutor): `TUTORIALS` (pasi +
+- Manual v3.1 (29.11.2026), 67/67 verificari. Ultimele: offset simetric (s5 / ±5 / +-5, `offset_sym`,
+  `offset_plans`); Tutoriale (F1, grupul Ajutor): `TUTORIALS` (pasi +
   actiuni de demonstratie) si `TutorialDialog` (demo pe desen nou, Incearca singur); la un instrument nou
   adaugati si tutorialul lui. Randul 1 al barei are 1498 px (aproape de limita 1500). Anterior: oglindire cu click pe o linie = axa
   (`mirror_axis_line`; click pe capat/intersectie/centru = punct ca inainte); Translatie (`move`, `TransDialog`,
