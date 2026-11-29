@@ -2,7 +2,9 @@
 
 Program pentru desene DXF: vizualizare, mini-CAD (desenare, modificare, cotare parametrica), baza de desene
 SQLite, PDF, nota de comanda, tabel gauri + Excel CNC, export profil pentru masina, pocket cu insule.
-Utilizatorul scrie in romana. Proiectul se dezvolta pe doua calculatoare (acasa + fabrica) prin GitHub privat.
+Utilizatorul scrie in romana. Proiectul se dezvolta pe doua calculatoare (acasa + fabrica) prin GitHub:
+depozitul `https://github.com/VasileSp/demo-vasile.git`, **ramura `dxf-manager`** (celelalte ramuri
+din depozit nu tin de acest proiect - nu le atinge).
 
 ## Reguli obligatorii
 - **Sincronizare automata intre calculatoare (cerinta utilizatorului)**: la INCEPUTUL fiecarei sesiuni
