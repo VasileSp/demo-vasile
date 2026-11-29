@@ -48,11 +48,11 @@ din depozit nu tin de acest proiect - nu le atinge).
 - Manual v3.4 (29.11.2026), 73/73 verificari. Uneste refacut: selectie cu fereastra in modul `join` (`_jbox` in on_press/on_release, `join_box`, `join_click`, `join_all`) -> `JoinDialog` (`clean_overlaps`, `join_many`, `_order_chain`: golurile <= toleranta, coltul linie-linie la intersectie). Tutorialele au actiunea ("drag", x0, y0, x1, y1).
 - Anterior v3.3: Bara: grupul Ajutor (Tutoriale, Manual PDF) e pe randul 3,
   care are acum 1492 px (randul 1 are ~1340 px liberi pentru butoane noi). Manual PDF: `open_manual`
-  cauta `MANUAL_NAME` langa program sau in `manual/`. Ultimele: Uneste (`join`, `join_group`, `join_chain`,
-  `join_click`, `join_all`; toleranta `join_tol` implicit 0,01, T = tot desenul); offset simetric (s5 / ±5 / +-5, `offset_sym`,
+  cauta `MANUAL_NAME` langa program sau in `manual/`. `join_group` (contur legat, toleranta `join_tol`
+  implicit 0,01, T = tot desenul); offset simetric (s5 / ±5 / +-5, `offset_sym`,
   `offset_plans`); Tutoriale (F1, grupul Ajutor): `TUTORIALS` (pasi +
   actiuni de demonstratie) si `TutorialDialog` (demo pe desen nou, Incearca singur); la un instrument nou
-  adaugati si tutorialul lui. Randul 1 al barei are 1498 px (aproape de limita 1500). Anterior: oglindire cu click pe o linie = axa
+  adaugati si tutorialul lui. Anterior: oglindire cu click pe o linie = axa
   (`mirror_axis_line`; click pe capat/intersectie/centru = punct ca inainte); Translatie (`move`, `TransDialog`,
   `do_translate`: dX, dY sau 2 puncte, 0 copii = mutare); canal alungit drept / pe cerc (`slot`, `slotarc`,
   `slot_straight`, `slot_arc` -> LWPOLYLINE cu bulge; buton Canal + ▾ si taburi in fereastra Coordonate);
