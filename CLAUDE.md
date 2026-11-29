@@ -44,7 +44,9 @@ din depozit nu tin de acest proiect - nu le atinge).
 - Pocket: shapely; traseu pe stratul `POCKET`, rezerva 0.003 mm fata de pereti.
 
 ## Stare (actualizati la sfarsitul fiecarei sesiuni)
-- Manual v2.4 (29.11.2026), 53/53 verificari. Sincronizare program + desene (sincronizare.py). Ultimele adaugiri: pocket cu insule ca O SINGURA polilinie
+- Manual v2.5 (29.11.2026), 54/54 verificari. Trim pe polilinii (raman polilinii, latura netaiata se elimina);
+  pocket: cel mai mare pas care curata tot (bisectie) + strategie cu treceri intermediare, se pastreaza cel mai
+  scurt traseu; legaturi la GAP 1e-3 de alte treceri. Sincronizare program + desene (sincronizare.py). Ultimele adaugiri: pocket cu insule ca O SINGURA polilinie
   deschisa, continua, fara intersectii (arbore de treceri, ocoluri dus-intors in sens opus, pas micsorat
   uniform), prelungire (la element / la intersectie), simbol origine tip masina-unealta, etichete de agatare
   (End/Mid/Cen/Qua/Int/Tan/Grila), centre temporare 15 s, offset cu semn pe contur, cercuri tangente

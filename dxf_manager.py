@@ -3420,6 +3420,42 @@ def _tangent(R, s, d):
     return (v[0] / n, v[1] / n)
 
 
+def _prune_rings(rings, reach, r, gaps, qs, tolA):
+    """Elimina trecerile marginale (capete de ramura) a caror zona e deja curatata de trecerile vecine."""
+    from shapely.ops import unary_union
+    from shapely.strtree import STRtree
+    n = len(rings)
+    tree = STRtree([R["ls"] for R in rings])
+    adj = [set() for _ in range(n)]
+    for i, R in enumerate(rings):
+        if R["lv"] >= len(gaps):
+            continue
+        g_ = gaps[R["lv"]] * 1.08 + 1e-6
+        for j in tree.query(R["ls"].buffer(g_)):
+            j = int(j)
+            if rings[j]["lv"] == R["lv"] + 1 and R["ls"].distance(rings[j]["ls"]) <= g_:
+                adj[i].add(j)
+                adj[j].add(i)
+    cover = [R["ls"].buffer(r, quad_segs=qs) for R in rings]
+    gone = set()
+    for _pass in range(6):
+        changed = False
+        for i in sorted(range(n), key=lambda q: rings[q]["L"]):
+            if i in gone or len(adj[i] - gone) > 1 or len(gone) >= n - 1:
+                continue
+            near = [int(j) for j in tree.query(cover[i].buffer(r)) if int(j) != i and int(j) not in gone]
+            if not near:
+                continue
+            rest = cover[i].intersection(reach).difference(unary_union([cover[j] for j in near]).buffer(1e-7))
+            parts = [g for g in getattr(rest, "geoms", [rest]) if not g.is_empty and g.area > tolA * 0.25]
+            if not parts:
+                gone.add(i)
+                changed = True
+        if not changed:
+            break
+    return [R for i, R in enumerate(rings) if i not in gone]
+
+
 def pocket_paths(region, D, step, stock=0.0, fix=True, qs=64):
     """Golire prin offseturi succesive (contur paralel), ca O SINGURA polilinie deschisa, continua si fara
     auto-intersectii: trecerile formeaza un arbore (vecine = la un pas distanta); se porneste din cea mai
@@ -3435,67 +3471,141 @@ def pocket_paths(region, D, step, stock=0.0, fix=True, qs=64):
         return "scula nu incape in zona de golit (diametru prea mare sau adaos prea mare)"
     reach = C.buffer(r, quad_segs=qs)
     tolA = (0.002 * D) ** 2
-    s_try, best = step, None
-    for _it in range(30):
-        res = _pocket_once(C, reach, r, s_try, qs, tolA)
-        if isinstance(res, str):
-            return res
-        res["step_used"] = s_try
-        if best is None:
-            best = res
-        if res["cleared"] or not fix:
-            best = res
+    def run(st):
+        res = _pocket_once(C, reach, r, st, qs, tolA)
+        if not isinstance(res, str):
+            res["step_used"] = st
+        return res
+
+    res = run(step)
+    if isinstance(res, str) or res["cleared"] or not fix:
+        return res
+    # strategia 1: pasul cerut + treceri intregi intermediare doar intre nivelurile unde ramane material
+    refined = None
+    dl = list(res["dists"])
+    cur = res
+    for _it in range(8):
+        add = set()
+        for g in cur["residual"]:
+            pt = g.representative_point()
+            t = C.boundary.distance(pt) if C.contains(pt) else 0.0
+            k = max([q for q in range(len(dl)) if dl[q] <= t + 1e-9], default=0)
+            nxt = dl[k + 1] if k + 1 < len(dl) else max(t, dl[k] + 1e-6)
+            mid = (dl[k] + nxt) / 2 if nxt - dl[k] > 0.02 * D else None
+            if mid is not None and all(abs(mid - q) > 1e-6 for q in dl):
+                add.add(round(mid, 9))
+        if not add:
             break
-        best = res
-        if s_try < 0.05 * D:
+        dl = sorted(set(dl) | add)
+        cur = _pocket_once(C, reach, r, step, qs, tolA, dists=dl)
+        if isinstance(cur, str):
             break
+        cur["step_used"] = step
+        cur["refined"] = len(dl) - res["levels"]
+        if cur["cleared"]:
+            refined = cur
+            break
+    # pasul cerut lasa material: se cauta CEL MAI MARE pas care curata tot (mai putine treceri = traseu scurt)
+    hi, lo, best = step, None, res
+    s_try = step
+    while lo is None and s_try > 0.05 * D:
         s_try *= 0.85
+        r2 = run(s_try)
+        if isinstance(r2, str):
+            return r2
+        if r2["cleared"]:
+            lo, best = s_try, r2
+        else:
+            hi = s_try
+    if lo is None:
+        return refined or best
+    for _it in range(6):                         # injumatatire intre ultimul pas bun si primul prea mare
+        if hi - lo < 0.01 * step:
+            break
+        mid = (lo + hi) / 2
+        r2 = run(mid)
+        if isinstance(r2, str):
+            break
+        if r2["cleared"]:
+            lo, best = mid, r2
+        else:
+            hi = mid
+    if refined is not None and refined["length"] <= best["length"]:
+        return refined                            # mai scurt: pasul cerut + cateva treceri intermediare
     return best
 
 
-def _pocket_once(C, reach, r, step, qs, tolA):
+def _pocket_once(C, reach, r, step, qs, tolA, prune=True, dists=None):
     from shapely.geometry import LineString, Point
     from shapely.ops import unary_union, nearest_points
     from shapely.strtree import STRtree
-    rings, k = [], 0
-    while True:
-        Ck = C if k == 0 else C.buffer(-k * step, quad_segs=qs)
+    if dists is None:                            # distante uniforme: 0, pas, 2*pas, ...
+        dists, k = [], 0
+        while True:
+            Ck = C if k == 0 else C.buffer(-k * step, quad_segs=qs)
+            if Ck.is_empty or Ck.area < 1e-12:
+                break
+            dists.append(k * step)
+            k += 1
+            if k > 5000:
+                return "prea multe treceri (pas prea mic fata de piesa)"
+    rings, used_d = [], []
+    for d_ in dists:
+        Ck = C if d_ == 0 else C.buffer(-d_, quad_segs=qs)
         if Ck.is_empty or Ck.area < 1e-12:
             break
+        lv = len(used_d)
+        used_d.append(d_)
         for co in _rings_of(Ck):
             if len(co) >= 4:
-                rings.append(_ring_rec(co, k))
-        k += 1
-        if k > 5000:
-            return "prea multe treceri (pas prea mic fata de piesa)"
-    levels = k
-    n = len(rings)
-    if not n:
+                rings.append(_ring_rec(co, lv))
+    dists = used_d
+    levels = len(dists)
+    gaps = [dists[q + 1] - dists[q] for q in range(len(dists) - 1)] or [step]
+    step = max(gaps)                             # toleranta pentru legaturi = cel mai mare pas folosit
+    if not rings:
         return "nu s-a putut genera traiectoria"
+    all_rings = list(rings)
+    if prune and len(rings) > 1:
+        rings = _prune_rings(rings, reach, r, gaps, qs, tolA)
+    n = len(rings)
     tree = STRtree([R["ls"] for R in rings])
     Cok = C.buffer(1e-6)
     # vecini: niveluri consecutive, la ~un pas distanta
     adj = [[] for _ in range(n)]
     for i, R in enumerate(rings):
-        for j in tree.query(R["ls"].buffer(step * 1.08 + 1e-6)):
+        if R["lv"] >= len(gaps) or levels < 2:
+            continue
+        g_ = gaps[R["lv"]] * 1.08 + 1e-6
+        for j in tree.query(R["ls"].buffer(g_)):
             j = int(j)
-            if rings[j]["lv"] == R["lv"] + 1 and R["ls"].distance(rings[j]["ls"]) <= step * 1.08 + 1e-6:
+            if rings[j]["lv"] == R["lv"] + 1 and R["ls"].distance(rings[j]["ls"]) <= g_:
                 adj[i].append(j)
                 adj[j].append(i)
 
     placed = []                                  # legaturile deja puse
 
-    def link_ok(p, q, extra=()):
-        if math.dist(p, q) < 1e-9:
+    GAP = 1e-3                                   # distanta minima a unei legaturi fata de alte treceri
+
+    def link_ok(p, q, own=(), extra=()):
+        """Legatura dreapta p-q: in zona permisa, nu taie trecerile proprii (i, c) decat in capete si sta
+        la cel putin GAP de toate celelalte treceri (si la strangulari, unde doua treceri aproape se ating)."""
+        Lq = math.dist(p, q)
+        if Lq < 1e-9:
             return True
         seg = LineString([p, q])
         if not Cok.contains(seg):
             return False
-        a = (p[0] + (q[0] - p[0]) * 1e-4, p[1] + (q[1] - p[1]) * 1e-4)
-        b = (p[0] + (q[0] - p[0]) * (1 - 1e-4), p[1] + (q[1] - p[1]) * (1 - 1e-4))
+        f = min(2e-4 / Lq, 0.25)
+        a = (p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f)
+        b = (p[0] + (q[0] - p[0]) * (1 - f), p[1] + (q[1] - p[1]) * (1 - f))
         inner = LineString([a, b])
-        for j in tree.query(inner):
-            if rings[int(j)]["ls"].intersects(inner):
+        for j in tree.query(seg.buffer(GAP)):
+            j = int(j)
+            if j in own:
+                if rings[j]["ls"].intersects(inner):
+                    return False
+            elif rings[j]["ls"].distance(seg) < GAP:
                 return False
         for o in list(placed) + list(extra):
             if o.intersects(inner):
@@ -3557,7 +3667,7 @@ def _pocket_once(C, reach, r, step, qs, tolA):
             cand = sorted(kids, key=lambda c: (rings[c]["lv"] >= R["lv"], rings[c]["ls"].distance(Point(pend))))
             for c in cand:
                 B = nearest_points(Point(pend), rings[c]["ls"])[1]
-                if math.dist(pend, (B.x, B.y)) <= step * 1.3 + 1e-6 and link_ok(pend, (B.x, B.y)):
+                if math.dist(pend, (B.x, B.y)) <= step * 1.3 + 1e-6 and link_ok(pend, (B.x, B.y), own=(i, c)):
                     exit_c = (c, (B.x, B.y))
                     break
         exc, used = [], []
@@ -3575,9 +3685,9 @@ def _pocket_once(C, reach, r, step, qs, tolA):
                 dq = -1 if tq[0] * tA[0] + tq[1] * tA[1] > 0 else 1
                 Bend, _ = _ring_at(Q, sB + dq * (Q["L"] - delta(Q)))
                 A2, _ = _ring_at(R, sa + d * delta(R))
-                if not link_ok(A, B):
+                if not link_ok(A, B, own=(i, c)):
                     continue
-                if not link_ok(Bend, A2, extra=[LineString([A, B])] if math.dist(A, B) > 1e-9 else []):
+                if not link_ok(Bend, A2, own=(i, c), extra=[LineString([A, B])] if math.dist(A, B) > 1e-9 else []):
                     continue
                 ok = (u, sa, A, B, sB, dq, Bend, A2)
                 break
@@ -3627,7 +3737,7 @@ def _pocket_once(C, reach, r, step, qs, tolA):
             if math.dist(x, q[-1]) > 1e-7:
                 q.append(x)
         return q
-    paths = [clean([(round(x, 5) + 0.0, round(y, 5) + 0.0) for x, y in p]) for p in paths]
+    paths = [clean([(round(x, 9) + 0.0, round(y, 9) + 0.0) for x, y in p]) for p in paths]
     cut = unary_union([LineString(p).buffer(r, quad_segs=qs) for p in paths if len(p) > 1])
     rest = reach.difference(cut.buffer(1e-7))
     rest = [g for g in getattr(rest, "geoms", [rest]) if not g.is_empty and g.area > tolA]
@@ -3635,8 +3745,10 @@ def _pocket_once(C, reach, r, step, qs, tolA):
     if len(paths) > 1:
         from shapely.geometry import MultiLineString
         simple = simple and MultiLineString(paths).is_simple
+    if rest and prune and n < len(all_rings):
+        return _pocket_once(C, reach, r, step, qs, tolA, prune=False, dists=dists)   # siguranta
     return {"paths": paths, "cleared": not rest, "residual_area": sum(g.area for g in rest), "residual": rest,
-            "levels": levels, "extra": 0, "length": sum(LineString(p).length for p in paths if len(p) > 1),
+            "levels": levels, "extra": 0, "pruned": len(all_rings) - n, "dists": dists, "length": sum(LineString(p).length for p in paths if len(p) > 1),
             "retracts": len(paths) - 1, "simple": simple, "loops": n, "reach": reach, "C": C}
 
 
@@ -5880,12 +5992,22 @@ class App(tk.Tk):
         k = min(range(len(prims)), key=lambda i: prim_dist(prims[i], (x, y)))
         others = prims[:k] + prims[k + 1:]
         res = trim_prim(prims[k], cutters + others, (x, y))
-        if res is None:
-            self.set_status("Trim: obiectul nu e intersectat de nimic in zona aleasa")
-            return
-        new = [(P, attr) for P in others + res]
-        extra = " (polilinia a fost descompusa in linii/arce)" if len(prims) > 1 else ""
-        self.replace_entities([e], new, f"Trim facut{extra}. Ctrl+Z = anuleaza")
+        whole = res is None
+        if whole:
+            T = prims[k]
+            if T[0] == "A" and T[5] and any(inter_prims(T, c) for c in cutters):
+                self.set_status("Trim: cercul e taiat intr-un singur punct – mai trebuie o taietura")
+                return
+            res = []                                # netaiat de nimic -> elementul / latura dispare intreg
+        if e.dxftype() in ("LWPOLYLINE", "POLYLINE") and len(prims) > 1:
+            # polilinia ramane polilinie (deschisa acolo unde s-a taiat); ordinea segmentelor se pastreaza
+            new = chain_items(prims_to_chains(prims[:k] + list(res) + prims[k + 1:]), e.dxftype(), attr)
+        else:
+            new = [(P, attr) for P in others + list(res)]
+        what = ("latura poliliniei nu era taiata de nimic – a fost eliminata intreaga" if len(prims) > 1 else
+                "elementul nu era taiat de nimic – a fost eliminat intreg")
+        self.replace_entities([e], new, (f"Trim: {what}" if whole else "Trim facut")
+                              + ". Ctrl+Z = anuleaza")
 
     def offset_plan(self, x, y):
         """Offset pentru conturul de sub (x, y): (entitati_sursa, primitive_noi_cu_atribute, segmente) sau text."""

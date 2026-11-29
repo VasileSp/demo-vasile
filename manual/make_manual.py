@@ -22,9 +22,12 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "2.4"
+VERSIUNE = "2.5"
 DATA = "29.11.2026"
 ISTORIC = [
+    ("2.5", "29.11.2026", "Trim pe dreptunghi / polilinii: polilinia ramane polilinie; o latura netaiata de nimic "
+                          "se elimina intreaga. Pocket optimizat: cel mai mare pas care curata tot (traseu mai "
+                          "scurt), legaturi sigure si la strangulari."),
     ("2.4", "29.11.2026", "Sincronizare intre calculatoare (program si desene) prin GitHub: Sincronizeaza.bat."),
     ("2.3", "29.11.2026", "Pocket optimizat: traseul este o singura polilinie deschisa, continua, fara "
                           "intersectii; curatarea totala micsoreaza pasul uniform."),
@@ -378,7 +381,9 @@ def continut():
     H1("Modificarea desenului")
     TABLE([["Instrument", "Cum se foloseste"],
            ["Trim", "click pe portiunea de eliminat; se taie pana la cele mai apropiate intersectii "
-                    "(si la punctele de tangenta)."],
+                    "(si la punctele de tangenta). Daca elementul - sau latura atinsa a unui dreptunghi / "
+                    "polilinii - nu e taiat de nimic, se elimina intreg. Dreptunghiul si poliliniile raman "
+                    "polilinii (deschise acolo unde s-a taiat)."],
            ["Prelungire", "click pe elementul de prelungit, langa capatul care trebuie sa creasca, apoi click pe "
                           "elementul limita. Daca limita e prea scurta, se foloseste prelungirea ei. Merge pe "
                           "linii, arce si capetele poliliniilor deschise; rezultatul se vede inainte de click."],
@@ -507,7 +512,8 @@ def continut():
            "adaosul lasat pe pereti si pe insule (0 = la cota).",
            "Traseul apare pe desen (verde, punctul = pornirea). Zonele care ar ramane necuratate apar cu rosu.",
            "Bifa <b>Curatare totala</b>: daca la pasul cerut ar ramane material (pas prea mare, zone inguste, "
-           "langa insule), pasul se micsoreaza automat pana se curata tot; fereastra arata pasul folosit.",
+           "langa insule), programul cauta <b>cel mai mare pas</b> care curata tot (deci cel mai scurt traseu) "
+           "si il foloseste; fereastra arata pasul folosit.",
            f"{K('Genereaza')}: traseul se adauga ca O SINGURA polilinie DESCHISA pe stratul POCKET (verde). "
            "Ctrl+Z il anuleaza."])
     P("Traseul este <b>continuu si fara intersectii</b>: porneste din zona cea mai adanca si iese spre perete, "

@@ -500,6 +500,17 @@ def main():
     D.tool("")
 
     # ================= EXERCITII: valorile de control din manual, verificate in program
+    # Trim pe dreptunghi: polilinia ramane polilinie; latura netaiata se elimina
+    D.new(); D.view(-60, 160, -40, 100)
+    D.tool("rect"); D.typ("0;0"); D.typ("100;60")
+    D.tool("line"); D.typ("50;-20"); D.typ("50;80"); D.typ("")
+    D.tool("trim"); D.click(75, 60); D.click(100, 30)
+    pls = D.ents("LWPOLYLINE")
+    pts = [tuple(round(v, 6) for v in q) for q in pls[0].get_points("xy")] if pls else []
+    check(f"Trim pe dreptunghi: ramane o polilinie deschisa 50;60 - 0;60 - 0;0 - 100;0 {pts}",
+          len(pls) == 1 and not pls[0].closed and pts == [(50, 60), (0, 60), (0, 0), (100, 0)])
+    D.tool("")
+
     # Ex. 1: tesituri 5x5 pe dreptunghi 80x50
     D.new(); D.tool("rect"); D.typ("0;0"); D.typ("@80;50"); D.view(-10, 90, -10, 60)
     D.tool("chamfer"); D.typ("5")
