@@ -5,6 +5,9 @@ SQLite, PDF, nota de comanda, tabel gauri + Excel CNC, export profil pentru masi
 Utilizatorul scrie in romana. Proiectul se dezvolta pe doua calculatoare (acasa + fabrica) prin GitHub privat.
 
 ## Reguli obligatorii
+- **Sincronizare automata intre calculatoare (cerinta utilizatorului)**: la INCEPUTUL fiecarei sesiuni
+  `git pull`; dupa FIECARE modificare terminata si verificata: `git add -A`, `git commit`, `git push` - fara
+  sa mai ceri voie. Daca push-ul esueaza (fara retea / conflict), spune-i utilizatorului imediat.
 - **Fara diacritice** nicaieri: interfata, mesaje, manual, comentarii noi.
 - **Manualul PDF se actualizeaza la FIECARE schimbare a programului**:
   - textul in `manual/make_manual.py` (sectiunea potrivita), `VERSIUNE` crescuta, rand nou in `ISTORIC`;
@@ -34,8 +37,9 @@ Utilizatorul scrie in romana. Proiectul se dezvolta pe doua calculatoare (acasa 
 - Pocket: shapely; traseu pe stratul `POCKET`, rezerva 0.003 mm fata de pereti.
 
 ## Stare (actualizati la sfarsitul fiecarei sesiuni)
-- Manual v2.2 (29.11.2026), 53/53 verificari. Ultimele adaugiri: pocket cu insule, prelungire (la element /
-  la intersectie), simbol origine tip masina-unealta, etichete de agatare (End/Mid/Cen/Qua/Int/Tan/Grila),
-  centre temporare 15 s, offset cu semn pe contur, cercuri tangente (2T+R, 3T), rotire cu tabel de pozitii.
-- Idei deschise: cerc transparent la simbolul originii; legaturi pocket care ocolesc insulele (mai putine
-  retrageri); varianta .exe.
+- Manual v2.3 (29.11.2026), 53/53 verificari. Ultimele adaugiri: pocket cu insule ca O SINGURA polilinie
+  deschisa, continua, fara intersectii (arbore de treceri, ocoluri dus-intors in sens opus, pas micsorat
+  uniform), prelungire (la element / la intersectie), simbol origine tip masina-unealta, etichete de agatare
+  (End/Mid/Cen/Qua/Int/Tan/Grila), centre temporare 15 s, offset cu semn pe contur, cercuri tangente
+  (2T+R, 3T), rotire cu tabel de pozitii.
+- Idei deschise: cerc transparent la simbolul originii; varianta .exe.

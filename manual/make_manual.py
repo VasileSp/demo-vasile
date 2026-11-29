@@ -22,9 +22,11 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "2.2"
+VERSIUNE = "2.3"
 DATA = "29.11.2026"
 ISTORIC = [
+    ("2.3", "29.11.2026", "Pocket optimizat: traseul este o singura polilinie deschisa, continua, fara "
+                          "intersectii; curatarea totala micsoreaza pasul uniform."),
     ("2.2", "29.11.2026", "Pocket (golire) cu insule: diametru scula, pas, adaos, curatare totala cu pas micsorat "
                           "local; traseu ca polilinii deschise pe stratul POCKET. Exercitiul 12."),
     ("2.1", "29.11.2026", "Originea 0,0 are simbolul de la masinile unelte (punct zero piesa) si sagetile X / Y."),
@@ -491,18 +493,21 @@ def continut():
            "In fereastra: diametrul sculei, pasul lateral (in mm; alaturi apare cat la suta din diametru) si "
            "adaosul lasat pe pereti si pe insule (0 = la cota).",
            "Traseul apare pe desen (verde, punctul = pornirea). Zonele care ar ramane necuratate apar cu rosu.",
-           "Bifa <b>Curatare totala</b>: unde ramane material (pas prea mare, zone inguste, langa insule) se "
-           "adauga automat treceri cu pas micsorat (1/2, 1/4... din pas), pana nu mai ramane nimic.",
-           f"{K('Genereaza')}: traseul se adauga ca polilinii DESCHISE pe stratul POCKET (verde). Ctrl+Z il anuleaza."])
-    P("Traseul porneste din zona cea mai adanca si iese spre perete, nivel cu nivel. Legaturile dintre treceri "
-      "sunt drepte si raman in zona permisa; daca o legatura ar trece prin insula sau perete, traseul se "
-      "intrerupe (retragere) si continua cu o polilinie noua - fereastra spune cate retrageri sunt. "
+           "Bifa <b>Curatare totala</b>: daca la pasul cerut ar ramane material (pas prea mare, zone inguste, "
+           "langa insule), pasul se micsoreaza automat pana se curata tot; fereastra arata pasul folosit.",
+           f"{K('Genereaza')}: traseul se adauga ca O SINGURA polilinie DESCHISA pe stratul POCKET (verde). "
+           "Ctrl+Z il anuleaza."])
+    P("Traseul este <b>continuu si fara intersectii</b>: porneste din zona cea mai adanca si iese spre perete, "
+      "trecere cu trecere (fiecare trecere e un offset al conturului, la un pas de vecina ei). Trecerile din "
+      "jurul insulelor sau din zonele laterale se parcurg ca ocoluri dus-intors: doua legaturi scurte, "
+      "paralele, fiecare ocol in sens invers fata de trecerea de pe care pleaca - astfel nicio linie nu "
+      "o taie pe alta. Programul verifica la final ca traseul nu se intersecteaza cu el insusi. "
       "Scula nu atinge niciodata peretii sau insulele (rezerva de 0,003 mm pentru aproximarea arcelor). "
       "Colturile interioare mai mici decat raza sculei nu pot fi curatate de nicio scula de acel diametru.")
     IMG_("pocket_dialog.png", 8.5, "Fereastra Pocket.")
     IMG_("pocket.png", 10, "Pocket intr-o placa in L cu trei insule (o gaura dintr-o insula este ignorata).")
     BOX("Un pas de cel mult jumatate din diametru curata de obicei totul din prima. La pas mai mare, "
-        "bifa Curatare totala adauga trecerile care lipsesc; fara ea, zonele ramase sunt aratate cu rosu.", "tip")
+        "bifa Curatare totala micsoreaza pasul cat e nevoie; fara ea, zonele ramase sunt aratate cu rosu.", "tip")
 
     # ---------------- 10 exemple
     H1("Exemple de desenare pas cu pas")
@@ -668,8 +673,9 @@ def continut():
            ["10", "Offset +5: coltul interior in 45;35 (conturul merge de la -5;-5 la 105;85). Offset -5: coltul "
                   "interior in 35;25."],
            ["11", "Prima linie ajunge la 60;0 (80 - 20). Coltul este in 50;50."],
-           ["12", "Pas 5: material curatat total. Pas 9 fara bifa: raman zone (rosu); cu bifa: curatat total. "
-                  "Traseul ramane la cel putin 5 mm (raza sculei) de pereti si de cerc."]], [1.2, 15.2])
+           ["12", "Pas 5: material curatat total, o singura polilinie. Pas 9 fara bifa: raman zone (rosu); cu bifa: "
+                  "curatat total, pasul folosit mai mic decat 9. Traseul ramane la cel putin 5 mm (raza sculei) de "
+                  "pereti si de cerc si nu se intersecteaza."]], [1.2, 15.2])
 
     # ---------------- 13 probleme
     H1("Intrebari frecvente")

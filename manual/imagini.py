@@ -601,7 +601,8 @@ def main():
     pd = a.pocket_dialog
     check("Pocket: 3 insule gasite (gaura din insula ignorata)", pd is not None and len(pd.islands) == 3)
     pd.v["D"].set("8"); pd.v["step"].set("6"); pd.v["stock"].set("0"); pd.fix.set(True); pd.refresh()
-    check("Pocket: D8 pas 6 cu Curatare totala -> material curatat total", pd.res and pd.res["cleared"])
+    check("Pocket: D8 pas 6 cu Curatare totala -> material curatat total, o singura polilinie fara intersectii",
+          pd.res and pd.res["cleared"] and len(pd.res["paths"]) == 1 and pd.res["simple"])
     pd.geometry("+60+80"); a.update()
     D.grab(pd, os.path.join(IMG, "pocket_dialog.png"))
     D.screen_fig(os.path.join(IMG, "pocket.png"), dpi=80)
@@ -625,7 +626,9 @@ def main():
     md = min(_LS(rg).distance(_LS(p_)) for rg in rings for p_ in r5["paths"] if len(p_) > 1)
     check(f"Exercitiul 12: pas 5 curatat total, pas 9 fara bifa ramane material, cu bifa curatat; "
           f"distanta minima {md:.4f} >= 5",
-          r5["cleared"] and not r9["cleared"] and r9f["cleared"] and md >= 5 - 1e-6)
+          r5["cleared"] and not r9["cleared"] and r9f["cleared"] and md >= 5 - 1e-6
+          and len(r5["paths"]) == 1 and r5["simple"] and len(r9f["paths"]) == 1 and r9f["simple"]
+          and r9f["step_used"] < 9)
     D.tool("")
 
     # Ex. 11: prelungire pana la cerc + la intersectie

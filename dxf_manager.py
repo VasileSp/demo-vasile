@@ -3365,126 +3365,280 @@ def _rings_of(geom):
     return out
 
 
+def _ring_rec(coords, level):
+    """Inel inchis -> structura cu lungimi cumulate (pentru deplasari pe arc)."""
+    from shapely.geometry import LineString
+    pts = [tuple(map(float, p)) for p in coords]
+    if math.dist(pts[0], pts[-1]) > 1e-12:
+        pts.append(pts[0])
+    cum = [0.0]
+    for a, b in zip(pts, pts[1:]):
+        cum.append(cum[-1] + math.dist(a, b))
+    return {"pts": pts, "cum": cum, "L": cum[-1], "lv": level, "ls": LineString(pts)}
+
+
+def _ring_at(R, s):
+    """Punctul de pe inel la pozitia s (mm, in sensul coordonatelor), cu indexul segmentului."""
+    L = R["L"]
+    s %= L
+    cum = R["cum"]
+    import bisect
+    i = min(max(bisect.bisect_right(cum, s) - 1, 0), len(cum) - 2)
+    t = (s - cum[i]) / max(cum[i + 1] - cum[i], 1e-300)
+    a, b = R["pts"][i], R["pts"][i + 1]
+    return (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t), i
+
+
+def _ring_walk(R, s0, length, d):
+    """Punctele inelului de la pozitia s0, mergand `length` mm in sensul d (+1 / -1). Include capetele."""
+    import bisect
+    L, cum, pts = R["L"], R["cum"], R["pts"]
+    if d < 0:
+        rev = {"pts": pts[::-1], "cum": [L - c for c in cum[::-1]], "L": L}
+        return _ring_walk(rev, L - (s0 % L), length, 1)
+    n = len(pts) - 1
+    s = s0 % L
+    e = s + max(length, 0.0)
+    out = [_ring_at(R, s)[0]]
+    k = bisect.bisect_right(cum, s)
+    while k < 3 * n + 3:
+        pos = cum[k % n] + (k // n) * L
+        if pos >= e - 1e-12:
+            break
+        if pos > s + 1e-12:
+            out.append(pts[k % n])
+        k += 1
+    out.append(_ring_at(R, e)[0])
+    return out
+
+
+def _tangent(R, s, d):
+    a, _ = _ring_at(R, s - 1e-4 * d)
+    b, _ = _ring_at(R, s + 1e-4 * d)
+    v = (b[0] - a[0], b[1] - a[1])
+    n = math.hypot(*v) or 1.0
+    return (v[0] / n, v[1] / n)
+
+
 def pocket_paths(region, D, step, stock=0.0, fix=True, qs=64):
-    """Traiectoria centrului sculei pentru golire prin offseturi succesive (contur paralel).
-    D = diametrul sculei, step = pasul lateral, stock = adaos lasat pe pereti si pe insule.
-    fix = unde ramane material (pas prea mare / zone inguste), se adauga treceri cu pas micsorat.
-    -> dict(paths=[[(x,y),...], ...] (deschise), cleared, residual_area, levels, extra, length, retracts)
-    sau mesaj de eroare."""
-    from shapely.geometry import LineString, Point, MultiLineString
-    from shapely.ops import unary_union, nearest_points
+    """Golire prin offseturi succesive (contur paralel), ca O SINGURA polilinie deschisa, continua si fara
+    auto-intersectii: trecerile formeaza un arbore (vecine = la un pas distanta); se porneste din cea mai
+    adanca, ramurile laterale se parcurg ca ocoluri dus-intors (legaturi paralele, sens opus), iesirea spre
+    exterior fara intoarcere.  fix = daca ramane material, pasul se micsoreaza uniform pana se curata tot.
+    -> dict sau mesaj de eroare."""
+    from shapely.ops import unary_union
     r = D / 2.0
     if D <= 0 or step <= 0:
         return "diametrul sculei si pasul trebuie sa fie > 0"
-    # +0.003 mm rezerva: arcele sunt aproximate prin coarde (abatere <= 0.001) -> scula nu atinge peretii
     C = region.buffer(-(r + stock + 0.003), quad_segs=qs)
     if C.is_empty or C.area < 1e-9:
         return "scula nu incape in zona de golit (diametru prea mare sau adaos prea mare)"
-    # 1) niveluri de offset: d = 0, step, 2*step, ...
-    loops = []                               # (adancime, inel)
-    k = 0
+    reach = C.buffer(r, quad_segs=qs)
+    tolA = (0.002 * D) ** 2
+    s_try, best = step, None
+    for _it in range(30):
+        res = _pocket_once(C, reach, r, s_try, qs, tolA)
+        if isinstance(res, str):
+            return res
+        res["step_used"] = s_try
+        if best is None:
+            best = res
+        if res["cleared"] or not fix:
+            best = res
+            break
+        best = res
+        if s_try < 0.05 * D:
+            break
+        s_try *= 0.85
+    return best
+
+
+def _pocket_once(C, reach, r, step, qs, tolA):
+    from shapely.geometry import LineString, Point
+    from shapely.ops import unary_union, nearest_points
+    from shapely.strtree import STRtree
+    rings, k = [], 0
     while True:
         Ck = C if k == 0 else C.buffer(-k * step, quad_segs=qs)
         if Ck.is_empty or Ck.area < 1e-12:
             break
-        for ring in _rings_of(Ck):
-            loops.append((k * step, ring))
+        for co in _rings_of(Ck):
+            if len(co) >= 4:
+                rings.append(_ring_rec(co, k))
         k += 1
         if k > 5000:
             return "prea multe treceri (pas prea mic fata de piesa)"
     levels = k
-    reach = C.buffer(r, quad_segs=qs)        # tot ce poate atinge scula (fara colturile mai mici ca raza)
-    tolA = (0.002 * D) ** 2
-
-    def residual(lines):
-        cut = unary_union([LineString(l).buffer(r, quad_segs=qs) if len(l) > 1 else Point(l[0]).buffer(r, quad_segs=qs)
-                           for l in lines])
-        res = reach.difference(cut.buffer(1e-7))
-        return [g for g in getattr(res, "geoms", [res]) if not g.is_empty and g.area > tolA]
-
-    lines = [ring for _, ring in loops]
-    extra, xlev = [], []
-    res = residual(lines)
-    if fix and res:
-        # 2) pas micsorat local: offseturi intermediare (1/2, 1/4, 1/8 din pas) doar langa zonele ramase
-        frac = 0.5
-        while res and frac >= 1 / 16:
-            zone = unary_union([g.buffer(r, quad_segs=qs) for g in res])
-            n_lv = int(math.ceil((levels + 1) / frac))
-            for i in range(1, n_lv):
-                d = i * frac * step
-                if abs(d / step - round(d / step)) < 1e-9:
-                    continue
-                Cd = C.buffer(-d, quad_segs=qs)
-                if Cd.is_empty:
-                    break
-                bnd = Cd.boundary.intersection(zone)
-                for g in getattr(bnd, "geoms", [bnd]):
-                    if g.is_empty:
-                        continue
-                    if g.geom_type == "LineString" and g.length > 1e-6:
-                        extra.append(list(g.coords)); xlev.append(d)
-                    elif g.geom_type == "MultiLineString":
-                        for q in g.geoms:
-                            if q.length > 1e-6:
-                                extra.append(list(q.coords)); xlev.append(d)
-            res = residual(lines + extra)
-            frac /= 2
-        # 3) ce mai ramane (zone mici, departe de inele): o trecere prin punctul din mijlocul zonei
-        for g in res:
-            p = g.representative_point()
-            if not C.buffer(1e-9).contains(p):
-                p = nearest_points(C, p)[0]
-            extra.append([(p.x, p.y)]); xlev.append(levels * step)
-        res = residual(lines + extra)
-    # 4) ordonare + legaturi: drumuri deschise; legatura dreapta doar daca ramane in zona permisa
-    elems = [list(l) for l in lines + extra]
-    elev = [d for d, _ in loops] + xlev
-    if not elems:
+    n = len(rings)
+    if not n:
         return "nu s-a putut genera traiectoria"
+    tree = STRtree([R["ls"] for R in rings])
     Cok = C.buffer(1e-6)
-    # din interior spre exterior: se porneste din trecerea cea mai adanca; urmatoarea = cea mai apropiata,
-    # cu penalizare pentru salturi intre niveluri (mai ales spre interior)
-    used = [False] * len(elems)
-    first = max(range(len(elems)), key=lambda i: elev[i])
-    cur, clev = elems[first][0], elev[first]
-    paths, path = [], []
-    for _ in range(len(elems)):
-        best, bi, bj = None, -1, 0
-        for i, e in enumerate(elems):
-            if used[i]:
+    # vecini: niveluri consecutive, la ~un pas distanta
+    adj = [[] for _ in range(n)]
+    for i, R in enumerate(rings):
+        for j in tree.query(R["ls"].buffer(step * 1.08 + 1e-6)):
+            j = int(j)
+            if rings[j]["lv"] == R["lv"] + 1 and R["ls"].distance(rings[j]["ls"]) <= step * 1.08 + 1e-6:
+                adj[i].append(j)
+                adj[j].append(i)
+
+    placed = []                                  # legaturile deja puse
+
+    def link_ok(p, q, extra=()):
+        if math.dist(p, q) < 1e-9:
+            return True
+        seg = LineString([p, q])
+        if not Cok.contains(seg):
+            return False
+        a = (p[0] + (q[0] - p[0]) * 1e-4, p[1] + (q[1] - p[1]) * 1e-4)
+        b = (p[0] + (q[0] - p[0]) * (1 - 1e-4), p[1] + (q[1] - p[1]) * (1 - 1e-4))
+        inner = LineString([a, b])
+        for j in tree.query(inner):
+            if rings[int(j)]["ls"].intersects(inner):
+                return False
+        for o in list(placed) + list(extra):
+            if o.intersects(inner):
+                return False
+        return True
+
+    def put(p, q):
+        if math.dist(p, q) > 1e-9:
+            placed.append(LineString([p, q]))
+
+    visited = [False] * n
+    links = []                                   # pentru verificarea finala
+
+    def delta(R):
+        # portiunea sarita la capatul unei treceri (intre legatura de dus si cea de intors): foarte mica,
+        # ca sa nu ramana material langa pereti; legaturile raman paralele, fara sa se atinga
+        return min(0.03, step * 0.05, R["L"] / 50.0)
+
+    def plan_attach(i, s_entry, d, c, used):
+        """Punct de plecare pe inelul i (pozitie u de la intrare, in sensul d) spre inelul c."""
+        R, Q = rings[i], rings[c]
+        dl = delta(R)
+        L = R["L"]
+        cands = []
+        pA, pB = nearest_points(R["ls"], Q["ls"])
+        sA = R["ls"].project(pA)
+        cands.append(sA)
+        m = max(8, int(L / max(step * 0.25, 1e-3)))
+        cands += [L * t / m for t in range(m)]
+        found = []
+        for sa in cands:
+            u = ((sa - s_entry) * d) % L
+            if u < dl * 1.5 or u > L - dl * 3.5:
                 continue
-            dl = clev - elev[i]
-            pen = (dl - step if dl > step + 1e-9 else 0.0) * 2 + (-dl * 4 if dl < -1e-9 else 0.0)
-            closed = len(e) > 2 and math.dist(e[0], e[-1]) < 1e-9
-            idx = range(len(e) - 1) if closed else ([0, len(e) - 1] if len(e) > 1 else [0])
-            for j in idx:
-                dd = math.dist(cur, e[j]) + pen
-                if best is None or dd < best:
-                    best, bi, bj = dd, i, j
-        e = elems[bi]
-        used[bi] = True
-        closed = len(e) > 2 and math.dist(e[0], e[-1]) < 1e-9
-        if closed:
-            seq = e[bj:-1] + e[:bj] + [e[bj]]
-        else:
-            seq = e if bj == 0 else e[::-1]
-        if path:
-            link = LineString([path[-1], seq[0]]) if math.dist(path[-1], seq[0]) > 1e-9 else None
-            if link is not None and not Cok.contains(link):
-                paths.append(path)
-                path = []
-        path += seq if not path or math.dist(path[-1], seq[0]) > 1e-9 else seq[1:]
-        cur, clev = path[-1], elev[bi]
-    if path:
-        paths.append(path)
-    paths = [[(round(x, 5) + 0.0, round(y, 5) + 0.0) for x, y in p] for p in paths]
-    allres = residual([p for p in paths])
-    area = sum(g.area for g in allres)
-    length = sum(LineString(p).length for p in paths if len(p) > 1)
-    return {"paths": paths, "cleared": not allres, "residual_area": area, "residual": allres,
-            "levels": levels, "extra": len(extra), "length": length, "retracts": len(paths) - 1,
-            "reach": reach, "C": C}
+            if any(abs(u - v) < dl * 3 for v in used):
+                continue
+            A, _ = _ring_at(R, sa)
+            B = nearest_points(Point(A), Q["ls"])[1]
+            dist = math.dist(A, (B.x, B.y))
+            if dist > step * 1.3 + 1e-6:
+                continue
+            found.append((dist, u, sa, A, (B.x, B.y)))
+        found.sort(key=lambda t: t[0])
+        return [t[1:] for t in found[:40]]
+
+    def visit(i, s_entry, d, ret):
+        """Parcurge inelul i de la s_entry in sensul d; ret = se intoarce la parinte (ocol) sau nu (iesire)."""
+        R = rings[i]
+        visited[i] = True
+        L, dl = R["L"], delta(R)
+        end_u = L - dl
+        kids = [c for c in adj[i] if not visited[c]]
+        for c in kids:
+            visited[c] = True                     # revendicate de acest inel
+        exit_c = None
+        if not ret and kids:
+            pend, _ = _ring_at(R, s_entry + d * end_u)
+            # iesirea: inelul vecin cel mai apropiat de capatul parcurgerii, preferabil spre exterior
+            cand = sorted(kids, key=lambda c: (rings[c]["lv"] >= R["lv"], rings[c]["ls"].distance(Point(pend))))
+            for c in cand:
+                B = nearest_points(Point(pend), rings[c]["ls"])[1]
+                if math.dist(pend, (B.x, B.y)) <= step * 1.3 + 1e-6 and link_ok(pend, (B.x, B.y)):
+                    exit_c = (c, (B.x, B.y))
+                    break
+        exc, used = [], []
+        if exit_c:
+            put(_ring_at(R, s_entry + d * end_u)[0], exit_c[1])
+        for c in kids:
+            if exit_c and c == exit_c[0]:
+                continue
+            ok = None
+            Q = rings[c]
+            for (u, sa, A, B) in plan_attach(i, s_entry, d, c, used):
+                sB = Q["ls"].project(Point(B))
+                tA = _tangent(R, sa, d)
+                tq = _tangent(Q, sB, 1)
+                dq = -1 if tq[0] * tA[0] + tq[1] * tA[1] > 0 else 1
+                Bend, _ = _ring_at(Q, sB + dq * (Q["L"] - delta(Q)))
+                A2, _ = _ring_at(R, sa + d * delta(R))
+                if not link_ok(A, B):
+                    continue
+                if not link_ok(Bend, A2, extra=[LineString([A, B])] if math.dist(A, B) > 1e-9 else []):
+                    continue
+                ok = (u, sa, A, B, sB, dq, Bend, A2)
+                break
+            if ok is None:
+                visited[c] = False                # nu se poate de aici - ramane pentru alt inel
+                continue
+            put(ok[2], ok[3]); put(ok[6], ok[7])
+            used.append(ok[0])
+            exc.append((ok, c))
+        exc.sort(key=lambda t: t[0][0])
+        out = []
+        u_prev = 0.0
+        for (u, sa, A, B, sB, dq, Bend, A2), c in exc:
+            # sensul copilului e opus parintelui in punctul de legatura -> legaturile dus/intors sunt paralele
+            out += _ring_walk(R, s_entry + d * u_prev, u - u_prev, d)
+            out += visit(c, sB, dq, True)
+            u_prev = u + delta(R)
+        out += _ring_walk(R, s_entry + d * u_prev, end_u - u_prev, d)
+        if ret:
+            return out
+        if exit_c:
+            c, B = exit_c
+            Q = rings[c]
+            sB = Q["ls"].project(Point(B))
+            out += visit(c, sB, d, False)
+        return out
+
+    # start: inelul cel mai adanc; capatul parcurgerii langa iesire
+    root = max(range(n), key=lambda i: (rings[i]["lv"], -rings[i]["L"]))
+    Rr = rings[root]
+    dl = delta(Rr)
+    s0 = 0.0
+    outs = [c for c in adj[root]]
+    if outs:
+        c = min(outs, key=lambda c: Rr["ls"].distance(rings[c]["ls"]))
+        pA = nearest_points(Rr["ls"], rings[c]["ls"])[0]
+        s0 = Rr["ls"].project(pA) + dl            # parcurgerea se termina in pA
+    paths = [visit(root, s0, 1, False)]
+    # inele ramase nevizitate (neconectabile): drumuri separate (retrageri)
+    while not all(visited):
+        i = max((j for j in range(n) if not visited[j]), key=lambda j: rings[j]["lv"])
+        paths.append(visit(i, 0.0, 1, False))
+
+    def clean(p):
+        q = [p[0]]
+        for x in p[1:]:
+            if math.dist(x, q[-1]) > 1e-7:
+                q.append(x)
+        return q
+    paths = [clean([(round(x, 5) + 0.0, round(y, 5) + 0.0) for x, y in p]) for p in paths]
+    cut = unary_union([LineString(p).buffer(r, quad_segs=qs) for p in paths if len(p) > 1])
+    rest = reach.difference(cut.buffer(1e-7))
+    rest = [g for g in getattr(rest, "geoms", [rest]) if not g.is_empty and g.area > tolA]
+    simple = all(LineString(p).is_simple for p in paths if len(p) > 1)
+    if len(paths) > 1:
+        from shapely.geometry import MultiLineString
+        simple = simple and MultiLineString(paths).is_simple
+    return {"paths": paths, "cleared": not rest, "residual_area": sum(g.area for g in rest), "residual": rest,
+            "levels": levels, "extra": 0, "length": sum(LineString(p).length for p in paths if len(p) > 1),
+            "retracts": len(paths) - 1, "simple": simple, "loops": n, "reach": reach, "C": C}
+
 
 class PocketDialog(tk.Toplevel):
     """Pocket: diametru scula, pas, adaos; previzualizare si verificarea materialului ramas."""
@@ -3514,8 +3668,8 @@ class PocketDialog(tk.Toplevel):
         self.pct = ttk.Label(f, text="", foreground="#666")
         self.pct.grid(row=2, column=2, sticky="w")
         self.fix = tk.BooleanVar(value=last["fix"])
-        ttk.Checkbutton(f, text="Curatare totala: unde ramane material, pasul se micsoreaza local "
-                                "(treceri suplimentare)", variable=self.fix, command=self.refresh).grid(
+        ttk.Checkbutton(f, text="Curatare totala: daca ramane material, pasul se micsoreaza automat "
+                                "pana se curata tot", variable=self.fix, command=self.refresh).grid(
             row=4, column=0, columnspan=3, sticky="w", pady=(6, 2))
         self.info = ttk.Label(f, text="", justify="left", wraplength=470)
         self.info.grid(row=5, column=0, columnspan=3, sticky="w", pady=(6, 0))
@@ -3593,12 +3747,13 @@ class PocketDialog(tk.Toplevel):
                     (fl,) = ax.fill(*poly.exterior.xy, color="#ff0000", alpha=0.45, zorder=1e5 + 3)
                     self._art.append(fl)
         ok = res["cleared"]
-        msg = (f"Treceri: {res['levels']} niveluri de offset" +
-               (f" + {res['extra']} treceri cu pas micsorat" if res["extra"] else "") +
-               f".  Lungime traseu: {res['length']:.1f} mm.\n"
-               f"Drumuri deschise: {len(res['paths'])}" +
-               (f" ({res['retracts']} retrageri - o legatura dreapta ar trece prin insula / perete)"
-                if res["retracts"] else " (traseu continuu)") + ".\n")
+        su = res.get("step_used", st)
+        msg = (f"Treceri: {res['loops']} (pe {res['levels']} niveluri de offset), pas folosit {su:.4g} mm" +
+               (f" (micsorat de la {st:g} ca sa nu ramana material)" if su < st - 1e-9 else "") +
+               f".  Lungime traseu: {res['length']:.1f} mm.\n" +
+               ("Traseu: O SINGURA polilinie deschisa, continua" if len(res["paths"]) == 1 else
+                f"Traseu: {len(res['paths'])} polilinii ({res['retracts']} retrageri)") +
+               (", fara intersectii.\n" if res.get("simple", True) else ", ATENTIE: are intersectii!\n"))
         msg += ("Material curatat TOTAL (in afara colturilor interioare mai mici decat raza sculei)." if ok else
                 f"RAMANE MATERIAL: {len(res['residual'])} zone, {res['residual_area']:.2f} mm² (rosu pe desen). "
                 "Micsorati pasul sau bifati Curatare totala.")
@@ -3610,6 +3765,7 @@ class PocketDialog(tk.Toplevel):
         if not self.res:
             return
         D, st, sk = self.values()
+        st = self.res.get("step_used", st)
         self.app._last_pocket = {"D": self.v["D"].get(), "step": self.v["step"].get(),
                                  "stock": self.v["stock"].get(), "fix": self.fix.get()}
         self._clear()
