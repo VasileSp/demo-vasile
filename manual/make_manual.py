@@ -1,0 +1,733 @@
+"""Construieste manualul PDF al programului DXF Manager.
+   python make_manual.py            -> doar PDF (foloseste imaginile existente din img/)
+   python make_manual.py --imagini  -> regenereaza intai imaginile si verifica exemplele (imagini.py)
+Rezultat: Manual_DXF_Manager.pdf aici si in folderul programului de pe Desktop.
+La fiecare modificare a programului: actualizati textul de mai jos + VERSIUNE + ISTORIC si rulati din nou."""
+import os, sys, shutil, subprocess
+
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.units import cm
+from reportlab.lib import colors
+from reportlab.lib.styles import ParagraphStyle
+from reportlab.lib.enums import TA_CENTER
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.platypus import (BaseDocTemplate, PageTemplate, Frame, Paragraph, Spacer, Image, Table,
+                                TableStyle, PageBreak, KeepTogether, ListFlowable, ListItem)
+from reportlab.platypus.tableofcontents import TableOfContents
+from PIL import Image as PILImage
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+IMG = os.path.join(HERE, "img")
+OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
+DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
+
+VERSIUNE = "2.2"
+DATA = "29.11.2026"
+ISTORIC = [
+    ("2.2", "29.11.2026", "Pocket (golire) cu insule: diametru scula, pas, adaos, curatare totala cu pas micsorat "
+                          "local; traseu ca polilinii deschise pe stratul POCKET. Exercitiul 12."),
+    ("2.1", "29.11.2026", "Originea 0,0 are simbolul de la masinile unelte (punct zero piesa) si sagetile X / Y."),
+    ("2.0", "29.11.2026", "Butoane noi: Prelungire (pana la un element) si Prelungire la intersectie (doua "
+                          "elemente). Exemplul 2e si exercitiul 11."),
+    ("1.9", "29.11.2026", "Punctele de agatare au tip afisat langa cursor (End, Mid, Cen, Qua, Int, Tan, Grila). "
+                          "Atingerea unui cerc / arc afiseaza centrul lui timp de 15 secunde."),
+    ("1.8", "29.11.2026", "Offset nou, pe tot conturul: + = spre exterior, - = spre interior, si la contururi "
+                          "deschise; merge direct pe polilinii; previzualizare. Exemplul 2d si exercitiul 10."),
+    ("1.7", "29.11.2026", "Si inaltimea textului cotelor se aplica imediat tuturor cotelor din desen."),
+    ("1.6", "29.11.2026", "Zecimalele si bifa 'Fara zerouri finale' se aplica imediat tuturor cotelor din desen "
+                          "(Ctrl+Z = anuleaza)."),
+    ("1.5", "29.11.2026", "Meniul de cercuri (sageata de langa Cerc): cerc tangent la 2 linii + raza si cerc "
+                          "tangent la 3 linii. Exemplul 2c si exercitiul 9."),
+    ("1.4", "29.11.2026", "Rotire noua (originalul se muta) si fereastra de rotire cu tabel: centrul X;Y, "
+                          "unghiul, numarul de repetari si pozitiile care nu apar. Exemplul 2b."),
+    ("1.3", "28.11.2026", "Tangentele sunt constrangeri automate: la modificarea diametrelor, razelor sau a "
+                          "distantei dintre centre liniile raman tangente. Optiunea 'Raza noua' (cerc cu centru "
+                          "fix / racordare). Exemplul 3 completat."),
+    ("1.2", "28.11.2026", "Grila pe spatiul de desen (bifa Grila / F7, pas automat sau fix); nodurile grilei "
+                          "sunt puncte de agatare."),
+    ("1.1", "28.11.2026", "Butoanele programului au fond bleu deschis si colturi rotunjite; instrumentul activ "
+                          "apare bleu mai inchis. Capturile de ecran au fost refacute."),
+    ("1.0", "28.11.2026", "Prima editie: baza de desene, PDF, nota de comanda, desenare, modificare, cotare "
+                          "(inclusiv unghiulara), cote parametrice si impuse, tabel gauri + Excel CNC, roata "
+                          "dintata, export profil pentru masina, 5 exemple si 8 exercitii."),
+]
+
+# ------------------------------------------------------------------ fonturi si stiluri
+FD = r"C:\Windows\Fonts"
+pdfmetrics.registerFont(TTFont("Arial", os.path.join(FD, "arial.ttf")))
+pdfmetrics.registerFont(TTFont("Arial-Bold", os.path.join(FD, "arialbd.ttf")))
+pdfmetrics.registerFont(TTFont("Arial-Italic", os.path.join(FD, "ariali.ttf")))
+pdfmetrics.registerFont(TTFont("Consolas", os.path.join(FD, "consola.ttf")))
+pdfmetrics.registerFontFamily("Arial", normal="Arial", bold="Arial-Bold", italic="Arial-Italic",
+                              boldItalic="Arial-Bold")
+
+BLUE = colors.HexColor("#1f4e79")
+LIGHT = colors.HexColor("#eef3f9")
+TIPBG = colors.HexColor("#fff8e1")
+WARNBG = colors.HexColor("#fdecea")
+
+S = {
+    "title": ParagraphStyle("title", fontName="Arial-Bold", fontSize=28, leading=34, textColor=BLUE,
+                            alignment=TA_CENTER, spaceAfter=10),
+    "sub": ParagraphStyle("sub", fontName="Arial", fontSize=14, leading=18, alignment=TA_CENTER,
+                          textColor=colors.HexColor("#444444")),
+    "h1": ParagraphStyle("h1", fontName="Arial-Bold", fontSize=17, leading=21, textColor=BLUE,
+                         spaceBefore=6, spaceAfter=8),
+    "h2": ParagraphStyle("h2", fontName="Arial-Bold", fontSize=12.5, leading=16, textColor=BLUE,
+                         spaceBefore=10, spaceAfter=4, keepWithNext=1),
+    "p": ParagraphStyle("p", fontName="Arial", fontSize=10, leading=14, spaceAfter=5),
+    "li": ParagraphStyle("li", fontName="Arial", fontSize=10, leading=13.5),
+    "cap": ParagraphStyle("cap", fontName="Arial-Italic", fontSize=8.5, leading=11, alignment=TA_CENTER,
+                          textColor=colors.HexColor("#555555"), spaceAfter=8),
+    "cell": ParagraphStyle("cell", fontName="Arial", fontSize=9, leading=11.5),
+    "cellb": ParagraphStyle("cellb", fontName="Arial-Bold", fontSize=9, leading=11.5, textColor=colors.white),
+    "toc1": ParagraphStyle("toc1", fontName="Arial", fontSize=11, leading=17, leftIndent=10),
+    "toc2": ParagraphStyle("toc2", fontName="Arial", fontSize=9.5, leading=13, leftIndent=28,
+                           textColor=colors.HexColor("#333333")),
+}
+
+story = []
+_h1 = [0]
+_h2 = [0]
+
+
+def K(t):
+    """Text de tastat / buton, evidentiat."""
+    return f'<font name="Consolas" backColor="#eef1f5"> {t} </font>'
+
+
+def B(t):
+    return f"<b>{t}</b>"
+
+
+def H1(t):
+    _h1[0] += 1
+    _h2[0] = 0
+    story.append(PageBreak())
+    p = Paragraph(f"{_h1[0]}. {t}", S["h1"])
+    p.toc_level = 0
+    story.append(p)
+
+
+def H2(t):
+    _h2[0] += 1
+    p = Paragraph(f"{_h1[0]}.{_h2[0]} {t}", S["h2"])
+    p.toc_level = 1
+    story.append(p)
+
+
+def P(t):
+    story.append(Paragraph(t, S["p"]))
+
+
+def STEPS(items, bullet=False):
+    lf = ListFlowable([ListItem(Paragraph(t, S["li"]), leftIndent=16) for t in items],
+                      bulletType="bullet" if bullet else "1", start=None if bullet else 1,
+                      bulletFontName="Arial-Bold" if not bullet else "Arial", bulletFontSize=9.5,
+                      leftIndent=16, spaceAfter=6)
+    story.append(lf)
+    story.append(Spacer(1, 3))
+
+
+def BOX(t, kind="tip"):
+    bg, label = {"tip": (TIPBG, "Sfat"), "warn": (WARNBG, "Atentie"), "info": (LIGHT, "De retinut")}[kind]
+    tb = Table([[Paragraph(f"<b>{label}:</b> {t}", S["li"])]], colWidths=[16.4 * cm])
+    tb.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), bg), ("BOX", (0, 0), (-1, -1), 0.4, colors.grey),
+                            ("LEFTPADDING", (0, 0), (-1, -1), 8), ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+                            ("TOPPADDING", (0, 0), (-1, -1), 5), ("BOTTOMPADDING", (0, 0), (-1, -1), 6)]))
+    story.append(tb)
+    story.append(Spacer(1, 7))
+
+
+def TABLE(rows, widths, head=True):
+    data = [[Paragraph(str(c), S["cellb"] if (head and i == 0) else S["cell"]) for c in r]
+            for i, r in enumerate(rows)]
+    tb = Table(data, colWidths=[w * cm for w in widths], repeatRows=1 if head else 0)
+    st = [("GRID", (0, 0), (-1, -1), 0.3, colors.HexColor("#b0b8c4")),
+          ("VALIGN", (0, 0), (-1, -1), "TOP"),
+          ("TOPPADDING", (0, 0), (-1, -1), 3), ("BOTTOMPADDING", (0, 0), (-1, -1), 4)]
+    if head:
+        st += [("BACKGROUND", (0, 0), (-1, 0), BLUE)]
+        st += [("BACKGROUND", (0, i), (-1, i), LIGHT) for i in range(2, len(rows), 2)]
+    tb.setStyle(TableStyle(st))
+    story.append(tb)
+    story.append(Spacer(1, 8))
+
+
+def IMG_(name, width_cm, caption=None):
+    p = os.path.join(IMG, name)
+    if not os.path.exists(p):
+        P(f"<i>[imagine lipsa: {name} - rulati make_manual.py --imagini]</i>")
+        return
+    w, h = PILImage.open(p).size
+    im = Image(p, width=width_cm * cm, height=width_cm * cm * h / w)
+    parts = [im]
+    if caption:
+        parts.append(Paragraph(caption, S["cap"]))
+    else:
+        parts.append(Spacer(1, 6))
+    story.append(KeepTogether(parts))
+
+
+# ==================================================================== CONTINUT
+def continut():
+    # ---------------- coperta
+    story.append(Spacer(1, 3.5 * cm))
+    story.append(Paragraph("DXF Manager", S["title"]))
+    story.append(Paragraph("Manual de utilizare", S["sub"]))
+    story.append(Spacer(1, 0.4 * cm))
+    story.append(Paragraph("Baza de desene  -  Desenare  -  Cotare parametrica  -  Exemple si exercitii", S["sub"]))
+    story.append(Spacer(1, 1.2 * cm))
+    IMG_("ex1_placa.png", 11)
+    story.append(Spacer(1, 1 * cm))
+    story.append(Paragraph(f"Versiunea manualului {VERSIUNE}  -  {DATA}", S["sub"]))
+    story.append(PageBreak())
+    story.append(Paragraph("Cuprins", S["h1"]))
+    toc = TableOfContents()
+    toc.levelStyles = [S["toc1"], S["toc2"]]
+    story.append(toc)
+
+    # ---------------- 1
+    H1("Despre program")
+    P("DXF Manager este un program pentru desenele de executie in format DXF. Cu el puteti:")
+    STEPS(["deschide si vedea fisiere DXF (din orice program CAD sau masina);",
+           "desena piese 2D precis, prin click sau prin coordonate tastate (cu calcule);",
+           "pune cote - orizontale, verticale, aliniate, diametru, raza, unghiulare - si modifica desenul "
+           "<b>prin cote</b> (cote parametrice si cote impuse);",
+           "pastra desenele intr-o <b>baza de date</b> (cod, denumire, destinatie, descriere);",
+           "scoate desene in PDF la scara standard si genera <b>note de comanda</b>;",
+           "face tabelul gaurilor (cu export Excel pentru ciclurile de gaurire CNC);",
+           "salva un profil curat in DXF pentru masini (electroeroziune cu fir, laser, CNC)."], bullet=True)
+    H2("Pornire si foldere")
+    P(f"Programul se porneste cu dublu-click pe {K('DXF_Manager.bat')} din folderul "
+      f"{B('Desktop\\\\DXF_Manager')}. In acelasi folder se afla:")
+    TABLE([["Fisier / folder", "Ce contine"],
+           ["desene.db", "Baza de date (codurile, denumirile etc.). Nu o stergeti."],
+           ["desene\\", "Copiile DXF ale desenelor din baza (numite dupa cod, ex. PL-001.dxf)."],
+           ["export\\", "PDF-urile exportate si notele de comanda (cate un subfolder cu data si ora)."],
+           ["Manual_DXF_Manager.pdf", "Acest manual."]], [5, 11.4])
+    BOX("Copiati periodic tot folderul DXF_Manager pe un stick sau in alt loc - asa aveti copie a bazei "
+        "si a tuturor desenelor.", "tip")
+    H2("Fereastra programului")
+    IMG_("fereastra.png", 16.4, "Fereastra principala: sus barele de instrumente, stanga baza de desene, "
+                                "dreapta desenul, jos bara de stare.")
+    TABLE([["Zona", "Rol"],
+           ["Bara de sus - randul 1", "Fisier (deschide, desen nou, salvare, adaugare in baza), Vizualizare, "
+                                      "Masina (export profil)."],
+           ["Randul 2", "Desenare si Modificare."],
+           ["Randul 3", "Cotare (inclusiv editarea cotelor si tabelul de gauri) si Macro (coordonate, roata dintata)."],
+           ["Randul 4", "Linia de comanda (coordonate, valori), Orto, Agatare, Grila si pasul ei, inaltimea "
+                        "textului cotelor, zecimale."],
+           ["Stanga", "Cautarea in baza, lista desenelor, butoanele Export PDF si Nota de comanda."],
+           ["Dreapta", "Desenul. Originea 0,0 este marcata cu simbolul de punct zero de la masinile unelte "
+                       "(cerc cu doua cadrane negre) si sagetile axelor X si Y (doar pe ecran)."],
+           ["Jos", "Bara de stare: va spune mereu ce urmeaza sa faceti si arata coordonatele cursorului."]],
+          [4.2, 12.2])
+    BOX("Tineti mouse-ul o clipa pe orice buton: apare o explicatie scurta a functiei (help). "
+        "Instrumentul activ are butonul colorat bleu mai inchis.", "tip")
+    IMG_("bara.png", 16.4, "Barele de instrumente.")
+    P("Originea 0,0 a desenului este marcata ca punctul zero al piesei pe masinile unelte: cerc cu doua "
+      "cadrane negre, cruce si sagetile axelor X si Y. Simbolul are aceeasi marime la orice zoom si nu "
+      "intra in DXF sau in PDF.")
+    IMG_("origine.png", 4.5, "Simbolul originii (punct zero piesa).")
+
+    # ---------------- 2 baza
+    H1("Baza de desene")
+    H2("Adaugarea unui desen in baza")
+    STEPS([f"Deschideti un DXF cu {K('Deschide')} sau desenati unul nou cu {K('Desen nou')}.",
+           f"Apasati {K('In baza')}.",
+           f"Completati: {B('Cod')} (obligatoriu, unic - ex. PL-001), {B('Denumire')} (obligatoriu), "
+           f"{B('Destinatie')} (alegeti din lista valorilor deja folosite sau scrieti una noua) si "
+           f"{B('Descriere')}.",
+           f"Apasati {K('Salveaza')}. Desenul se copiaza in folderul desene\\ cu numele codului."])
+    BOX("Diacriticele (a, a, i, s, t cu semne) se transforma automat in litere simple, ca textul sa apara corect "
+        "in PDF, DXF si pe masini.", "info")
+    H2("Cautare si filtrare")
+    P(f"In caseta {B('Cautare in baza')} alegeti campul ({B('Toate campurile')}, Cod, Denumire, Destinatie sau "
+      f"Descriere), scrieti textul cautat si apasati {K('Cauta')} sau Enter. Se gasesc si potriviri partiale "
+      f"(ex. \"flans\" gaseste \"Flansa D120\"). {K('Toate')} anuleaza filtrul.")
+    H2("Deschidere, editare, stergere")
+    TABLE([["Actiune", "Cum"],
+           ["Deschide desenul", "Dublu-click pe rand sau butonul Deschide."],
+           ["Modifica datele (cod, denumire...)", "Selectati randul, Editeaza date."],
+           ["Salveaza modificarile din desen", "Butonul Salveaza din bara Fisier (scrie peste copia din baza)."],
+           ["Salveaza desenul in alt loc", "Salveaza ca... (fisier DXF oriunde pe disc)."],
+           ["Sterge din baza", "Selectati randurile, Sterge (cere confirmare)."],
+           ["Selecteaza toate randurile afisate", "Selecteaza tot."]], [6, 10.4])
+    H2("Export PDF")
+    STEPS(["Selectati desenele in lista (Ctrl+click / Shift+click). Daca nu selectati nimic, se exporta "
+           "<b>toate randurile afisate</b> - adica rezultatul cautarii.",
+           f"Apasati {K('Export PDF')}, alegeti formatul (A4, A3, A2, A1), Alb-negru si daca vreti si un PDF comun.",
+           "Programul alege singur scara standard (1:1, 1:2, 2:1...) si pune un cartus cu codul, denumirea "
+           "si destinatia. Fisierele apar in export\\Desene_data_ora."])
+    H2("Nota de comanda")
+    STEPS(["Filtrati / selectati desenele de comandat (ex. Destinatie = \"Banc proba\").",
+           f"Apasati {K('Nota de comanda')}.",
+           "Completati numarul (se propune automat urmatorul), data, beneficiarul, furnizorul, termenul, "
+           "cine a intocmit si observatii. La fiecare pozitie modificati cantitatea si unitatea de masura.",
+           f"Bifati {B('Ataseaza desenele')} daca vreti un singur PDF: nota + toate desenele. Apasati Genereaza."])
+    BOX("Comanda pentru toate piesele unei masini: cautati dupa Destinatie, apasati Selecteaza tot, apoi "
+        "Nota de comanda.", "tip")
+
+    # ---------------- 3 vizualizare
+    H1("Vizualizare si selectie")
+    TABLE([["Actiune", "Cum"],
+           ["Zoom", "Rotita mouse-ului (zoom in jurul cursorului)."],
+           ["Deplasare (pan)", "Tineti apasata rotita mouse-ului si trageti."],
+           ["Tot desenul", "Incadreaza (originea 0,0 ramane vizibila)."],
+           ["Selectare contur", "Selectare, apoi click pe o linie/arc: se selecteaza tot conturul legat cap la cap "
+                                "(portocaliu)."],
+           ["Adauga / scoate un obiect", "Ctrl+click."],
+           ["Deselectare / renuntare", "Esc."],
+           ["Editare cota", "Dublu-click pe cota (fara alt instrument activ)."]], [4.5, 11.9])
+
+    # ---------------- 4 desenare
+    H1("Desenare")
+    H2("Linia de comanda: coordonate si calcule")
+    P("Orice punct se poate da prin click pe desen sau tastat in linia de comanda (randul 4) urmat de Enter. "
+      "Puteti tasta si direct cu mouse-ul pe desen - textul ajunge singur in linia de comanda. "
+      "Virgula sau punctul sunt separator zecimal; intre X si Y se pune punct si virgula.")
+    TABLE([["Tastati", "Inseamna", "Exemplu"],
+           ["X;Y", "punct absolut (fata de 0,0)", "120;80"],
+           ["@dX;dY", "relativ fata de punctul anterior", "@50;0  (50 mm la dreapta)"],
+           ["@L&lt;unghi", "polar relativ: lungime si unghi (grade, trigonometric)", "@80&lt;30"],
+           ["L", "doar lungimea, pe directia mouse-ului", "45"],
+           ["d + diametru", "la cerc: diametrul in loc de raza", "d20"],
+           ["C", "la polilinie: inchide conturul", "C"],
+           ["Enter gol / click dreapta", "termina polilinia / selectia", ""],
+           ["calcule", "+  -  *  /  :  ^  ( )  sqrt  sin cos tan (grade)  pi",
+            "(100-2*7,5)/2   cos(30)*40   pi*20"]], [3.4, 7, 6])
+    P(f"{B('Orto (F8)')} - liniile desenate cu mouse-ul ies doar orizontale/verticale. "
+      f"{B('Agatare (F3)')} - cursorul se prinde de punctele importante ale desenului; langa marcajul verde "
+      "apare tipul punctului (si in bara de stare). "
+      f"{B('Esc')} renunta la comanda curenta, {B('Ctrl+Z')} anuleaza ultima operatie.")
+    TABLE([["Eticheta", "Punct", "Marcaj"],
+           ["End", "capat de linie / arc, colt de contur", "patrat"],
+           ["Mid", "mijlocul unei linii sau al unui arc", "triunghi"],
+           ["Cen", "centrul unui cerc / arc", "cerc"],
+           ["Qua", "cadran: punctele de 0°, 90°, 180°, 270° ale cercului", "romb"],
+           ["Int", "intersectia a doua elemente (care nu se termina acolo)", "x"],
+           ["Tan", "punct de tangenta (linie-cerc, cerc-cerc)", "cerc"],
+           ["Grila", "nod al grilei", "patrat"]], [2.2, 10.8, 3.4])
+    P("Daca in acelasi loc sunt mai multe tipuri, se afiseaza cel mai important: Tan, Int, End, Mid, Cen, Qua.")
+    P(f"{B('Centrul temporar')}: cand cursorul atinge un cerc sau un arc, in centrul lui apare o cruce "
+      "portocalie care ramane 15 secunde. Va arata unde este centrul si va puteti agata de el (Cen). "
+      "Daca il folositi (click pe el), dispare; daca nu, se sterge singur dupa 15 secunde. "
+      "Atingerea din nou a cercului reporneste cele 15 secunde.")
+    IMG_("agatare_tan.png", 9, "Agatare pe un punct de tangenta (Tan) si centrul temporar (cruce portocalie).")
+    P(f"{B('Grila (F7)')} - retea de linii ajutatoare pe ecran, pornind din originea 0,0; liniile mai inchise "
+      "sunt la fiecare 5 pasi. Grila nu intra in DXF si nici in PDF. Pasul se alege langa bifa: "
+      f"{K('auto')} (se adapteaza la zoom: 1, 2, 5, 10, 20...) sau un pas fix (ex. 10 sau 2,5 + Enter); "
+      "pasul efectiv este afisat langa camp.")
+    P("<b>Nodurile grilei sunt puncte de agatare</b>: cand cursorul este aproape de un nod, se prinde de el "
+      "(patrat verde, iar in bara de stare apare [nod grila]). Punctele desenului (capete, centre, "
+      "intersectii) au prioritate fata de noduri. Orto functioneaza si impreuna cu grila. "
+      "Debifati Grila (sau F7) cand nu o doriti.")
+    BOX("Cu pas fix 10 si grila pornita puteti desena rapid contururi in multipli de 10 mm doar cu mouse-ul; "
+        "valorile exacte se pot corecta apoi prin cote.", "tip")
+    H2("Instrumentele de desenare")
+    TABLE([["Instrument", "Pasi"],
+           ["Punct", "click sau X;Y + Enter."],
+           ["Linie", "primul punct, al doilea punct (click sau tastat: 50;0  @30;0  @40&lt;60  sau lungimea)."],
+           ["Polilinie", "puncte succesive; Enter gol / click dreapta = gata; C = inchide."],
+           ["Dreptunghi", "un colt, apoi coltul opus (ex. 0;0 apoi @120;80). Rezulta o polilinie inchisa."],
+           ["Cerc", "centrul, apoi raza (numar), diametrul (d20) sau un click pe circumferinta. "
+                    "Sageata ▾ de langa buton deschide meniul de cercuri; butonul arata varianta aleasa."],
+           ["Cerc 2T+R", "cerc tangent la 2 linii: click pe prima linie, click pe a doua (langa locul in care "
+                         "cercul trebuie sa le atinga), apoi in fereastra raza (sau diametrul) + Enter. "
+                         "Cercul se vede in timp real; pozitia (coltul) se alege dupa locul click-urilor."],
+           ["Cerc 3T", "cerc tangent la 3 linii: click pe cele 3 linii, langa punctele de tangenta. "
+                       "Raza si centrul se calculeaza singure (cerc inscris sau exinscris)."],
+           ["Arc 3 puncte", "punctul de start, un punct pe arc, punctul final."],
+           ["Tangenta", "click pe primul cerc pe partea dorita, apoi pe al doilea (se vede in timp real). "
+                        "Aceeasi parte = tangenta exterioara; parti opuse = interioara. Merge si punct-cerc."]],
+          [3.3, 13.1])
+    H2("Fereastra Coordonate (Macro)")
+    txt = Paragraph(f"{K('Coordonate...')} deschide o fereastra cu campuri pentru Punct, Linie (libera, "
+                    "orizontala sau verticala), Cerc, Arc si Dreptunghi.<br/><br/>In fiecare camp se pot scrie "
+                    "calcule; rezultatul apare langa camp. Apasati Deseneaza - elementul apare in desen si se "
+                    "poate anula cu Ctrl+Z.<br/><br/>Este utila cand cunoasteti toate coordonatele din desenul de "
+                    "executie si vreti sa le introduceti pe rand, fara mouse.", S["p"])
+    p = os.path.join(IMG, "coordonate.png")
+    if os.path.exists(p):
+        w, h = PILImage.open(p).size
+        im = Image(p, width=6.5 * cm, height=6.5 * cm * h / w)
+        tb = Table([[txt, [im, Paragraph("Fereastra Coordonate.", S["cap"])]]], colWidths=[9.6 * cm, 6.8 * cm])
+        tb.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (0, 0), 0)]))
+        story.append(tb)
+    else:
+        story.append(txt)
+
+    # ---------------- 5 modificare
+    H1("Modificarea desenului")
+    TABLE([["Instrument", "Cum se foloseste"],
+           ["Trim", "click pe portiunea de eliminat; se taie pana la cele mai apropiate intersectii "
+                    "(si la punctele de tangenta)."],
+           ["Prelungire", "click pe elementul de prelungit, langa capatul care trebuie sa creasca, apoi click pe "
+                          "elementul limita. Daca limita e prea scurta, se foloseste prelungirea ei. Merge pe "
+                          "linii, arce si capetele poliliniilor deschise; rezultatul se vede inainte de click."],
+           ["La intersectie", "click pe doua elemente: amandoua se prelungesc pana la punctul lor de intersectie "
+                              "(colt). Daca se incruciseaza, raman partile pe care ati dat click, ca la Racordare "
+                              "cu R0."],
+           ["Offset", "tastati distanta cu semn + Enter: 5 = spre exterior, -5 = spre interior. Apoi click pe "
+                      "contur: se ia tot conturul legat (linii, arce, polilinii), iar copia se vede in timp real "
+                      "inainte de click. Colturile raman ascutite, arcele isi schimba raza, tangentele raman "
+                      "tangente. Cerc: raza + distanta."],
+           ["Racordare", "click pe COLTUL de rotunjit (patratul verde arata coltul si arcul punctat), tastati raza "
+                         "+ Enter. Merge linie-linie, linie-arc, arc-arc, in polilinii (raman intregi) si la doua "
+                         "linii in cruce (click in coltul care ramane). Enter gol = aceeasi raza. R0 = colt ascutit."],
+           ["Tesire", "tastati distanta (5) sau distantele (5;3) + Enter, apoi click pe cele doua linii."],
+           ["Oglindire", "click pe obiecte (T = toate), Enter / click dreapta, apoi doua puncte ale axei. "
+                         "Programul intreaba daca pastreaza originalul."],
+           ["Rotire", "click pe obiecte (T = toate), Enter; in fereastra: centrul X;Y (sau butonul Centrul pe "
+                      "desen), unghiul (+ = sens trigonometric), Aplica. Originalul se muta."],
+           ["Rotire-copiere", "la fel, plus numarul de repetari si pozitiile care NU apar (ex. 2, 5-6). "
+                              "Tabelul arata fiecare pozitie; click pe rand = apare / nu apare."],
+           ["Sterge", "click pe obiect."],
+           ["Anuleaza", "Ctrl+Z - anuleaza ultima operatie (desen, cote, trim, editare...)."]], [3.3, 13.1])
+    BOX("Daca racordarea nu incape, programul spune care este raza maxima posibila in acel colt.", "info")
+
+    # ---------------- 6 cotare
+    H1("Cotare")
+    H2("Punerea cotelor")
+    P("Inainte de cotare alegeti in randul 4: inaltimea textului, numarul de zecimale (implicit 7) si daca se "
+      "scriu zerourile finale.")
+    BOX("Inaltimea textului, zecimalele si bifa Fara zerouri finale se aplica si cotelor deja desenate: cand "
+        "le schimbati, toate cotele din desen se actualizeaza imediat (de ex. 120,0000000 devine 120,00 la 2 "
+        "zecimale, sau 120 cu bifa; la text 5 cresc si sagetile si distantele). Schimbarea se anuleaza cu "
+        "Ctrl+Z. Cotele impuse raman impuse. La deschiderea unui desen, cotele lui nu se modifica.", "info")
+    TABLE([["Cota", "Pasi"],
+           ["Orizontala / Verticala", "primul punct, al doilea punct, pozitia liniei de cota. Folositi agatarea."],
+           ["Aliniata", "la fel; masoara distanta reala (oblica)."],
+           ["Diametru / Raza", "click pe conturul cercului/arcului; locul click-ului da directia cotei."],
+           ["Unghiulara", "click pe prima linie, pe a doua, apoi unde sa fie arcul cotei. Locul ultimului click "
+                          "alege unghiul (interior, exterior)."]], [4, 12.4])
+    BOX("Cotati capetele laturilor drepte (punctele de tangenta ale racordarilor), nu mijlocul laturilor: "
+        "liniile ajutatoare nu se suprapun peste contur, iar recalcularea pastreaza racordarile.", "tip")
+    H2("Editarea cotelor - desenul se recalculeaza")
+    P(f"Dublu-click pe o cota (sau {K('Editeaza cota')} + click). In fereastra puteti schimba:")
+    IMG_("editare_cota.png", 10, "Fereastra de editare a cotei.")
+    TABLE([["Camp", "Efect"],
+           ["Valoare noua", "Desenul se recalculeaza (daca e bifat Recalculeaza). Accepta calcule."],
+           ["Se muta", "La cote liniare: capatul 2 (albastru), capatul 1 (rosu) sau simetric. La unghiulare: "
+                       "latura 2, latura 1 sau ambele."],
+           ["Cota impusa", "Cota constransa: ramane neschimbata cand editati alte cote (vezi 6.3)."],
+           ["Text cota", "&lt;&gt; = valoarea. Ex: Ø&lt;&gt; H7, 4x Ø&lt;&gt;, &lt;&gt; ±0,02."],
+           ["Toleranta", "fara, simetrica ± sau abateri superioara/inferioara."],
+           ["Zecimale, Inaltime text", "Formatul cotei."],
+           ["Muta linia de cota", "Click pe desen pentru noua pozitie."]], [4, 12.4])
+    story.append(Paragraph(B("Cum se recalculeaza desenul:"), ParagraphStyle("pk", parent=S["p"], keepWithNext=1)))
+    STEPS(["<b>Cota liniara</b>: tot ce e dincolo de capatul care se muta se deplaseaza. Liniile se lungesc sau "
+           "se scurteaza; <b>arcele se muta intregi</b>, deci racordarile si tangentele raman, conturul ramane inchis.",
+           "<b>Cota Ø / R pe un cerc sau pe capatul unei parghii</b>: centrul ramane fix, raza se schimba, iar "
+           "<b>liniile tangente la el raman tangente</b> (vezi 6.4).",
+           "<b>Cota R pe o racordare de colt</b> (arc sub 180° intre doua laturi): racordarea se reface tangent "
+           "la laturi (acestea se lungesc sau se scurteaza, centrul arcului se muta).",
+           "<b>Cota R pe capatul unui canal</b> (semicerc intre doua linii paralele): se schimba latimea canalului.",
+           "<b>Cota Ø pe o gaura</b>: gaura isi schimba diametrul, centrul ramane.",
+           "<b>Cota unghiulara</b>: latura aleasa se roteste in jurul varfului; linia urmatoare isi pastreaza "
+           "directia si doar se lungeste/scurteaza."], bullet=True)
+    H2("Cote impuse (constranse)")
+    P(f"Bifati {B('Cota impusa')} la cotele care trebuie sa ramana exacte (ex. distanta de la margine la o gaura). "
+      "Pe ecran ele au eticheta rosie IMPUSA (nu apare in PDF/DXF). Cand editati alta cota, programul cauta "
+      "linia de intindere care lasa neschimbate toate cotele impuse si va spune in bara de stare ce a ales. "
+      "Daca nu exista solutie, primiti un mesaj cu cotele care blocheaza si desenul nu se modifica.")
+    BOX("O cota impusa se poate modifica direct (ramane impusa cu noua valoare). Bifa se salveaza in DXF.", "info")
+    H2("Tangentele - constrangeri automate")
+    P("Orice linie care atinge tangent un cerc sau un arc (de exemplu cele facute cu instrumentul Tangenta) "
+      "ramane legata de el. Programul recunoaste singur aceste legaturi - nu trebuie bifat nimic. Cand modificati "
+      "o cota:")
+    STEPS(["<b>Diametrul / raza</b> unui cerc: tangenta se recalculeaza pe aceeasi parte a cercurilor; arcele "
+           "taiate cu Trim isi muta capetele in noile puncte de tangenta.",
+           "<b>Distanta dintre centre</b>: cercul se muta intreg, iar tangentele se refac (nu se 'rup' si nu se "
+           "inclina gresit).",
+           "Cotele puse pe punctele de tangenta le urmeaza."], bullet=True)
+    P(f"La cotele de raza / diametru, in fereastra de editare apare {B('Raza noua')}: <b>automat</b>, "
+      "<b>cerc cu centru fix</b> (tangentele urmeaza) sau <b>racordare intre laturi</b> (centrul se muta). "
+      "Automat inseamna: cota Ø, arc cu gaura concentrica sau cu cota la centru, arc mai mare de 180° (capat "
+      "de parghie) = cerc; arc de colt sub 180° = racordare; semicerc intre doua linii paralele = canal.")
+    BOX("Daca tangenta nu mai poate exista (cercurile s-ar suprapune), modificarea este refuzata cu mesaj si "
+        "desenul ramane neschimbat.", "warn")
+
+    # ---------------- 7 gauri
+    H1("Tabelul gaurilor si Excel pentru CNC")
+    P(f"{K('Tabel gauri')} gaseste toate gaurile rotunde (cercuri si polilinii-cerc) cu centrul si diametrul.")
+    IMG_("tabel_gauri.png", 9, "Tabelul gaurilor pentru placa din exemplul 1.")
+    STEPS(["Alegeti originea coordonatelor: originea desenului, un colt al piesei sau un punct ales pe desen.",
+           "Alegeti 6 sau 3 zecimale; optional grupati dupa diametru.",
+           f"{K('Numeroteaza + tabel in desen')} pune numerele langa gauri si tabelul in desen.",
+           f"{K('Export Excel...')} creeaza un fisier cu foile: Gauri (inclusiv coloana {B('Cicluri gaurire (CNC)')} "
+           "cu texte de forma X105.000 Y15.000), CNC (aceleasi coordonate grupate pe diametre, gata de copiat in "
+           "program) si Sumar."])
+
+    # ---------------- 8 roata
+    H1("Macro: roata dintata")
+    P(f"{K('Roata dintata...')} genereaza profilul unei roti cilindrice cu dinti drepti (flanc evolventic real, "
+      "racordare la picior), cu centrul in origine. Optional: alezaj cu canal de pana, cerc de divizare + axe "
+      "(strat CONSTRUCTIE) si tabelul cu datele rotii in dreapta desenului. In dreapta ferestrei apare explicatia "
+      "detaliata a tuturor marimilor (diametre, pas, cota peste dinti Wk, numar minim de dinti etc.).")
+    IMG_("roata_dialog.png", 16, "Fereastra macro-ului: parametrii in stanga, explicatiile in dreapta.")
+    IMG_("roata.png", 14, "Roata m=2, z=20 generata, cu tabelul de date.")
+
+    # ---------------- 9 export masina
+    H1("Export profil DXF pentru masina")
+    P("Masinile (electroeroziune cu fir, laser, frezare CNC) au nevoie doar de geometrie, fara cote si texte.")
+    STEPS([f"Apasati {K('Selectare')} si dati click pe contur: se selecteaza tot conturul legat (portocaliu).",
+           "Cu Ctrl+click adaugati alte contururi (ex. gaurile sau alezajul).",
+           f"Apasati {K('Export profil DXF')}. Fereastra arata cate linii/arce/cercuri se exporta, gabaritul si "
+           "daca <b>conturul este inchis</b>.",
+           "Alegeti R12 (recomandat, accepta orice masina) si salvati."])
+    IMG_("export_profil.png", 8.5, "Fereastra de export (exemplul 3).")
+    P("Fisierul contine doar LINE, ARC si CIRCLE pe stratul 0, cu coordonatele reale in mm; poliliniile sunt "
+      "descompuse, curbele SPLINE/elipsele sunt aproximate cu abatere maxima 0,001 mm. Daca nu selectati nimic, "
+      "se exporta toata geometria desenului (fara cote, texte, axe, tabele).")
+
+    H2("Pocket - golirea unui contur cu insule")
+    P("Butonul <b>Pocket</b> (grupul Masina) calculeaza traseul centrului sculei pentru golirea unei zone "
+      "inchise. Contururile inchise din interior (gauri, bosaje) sunt <b>insule</b>: se gasesc singure si sunt "
+      "ocolite. O gaura aflata intr-o insula este in material plin si se ignora.")
+    STEPS([f"Apasati {K('Pocket')} si dati click pe conturul exterior (trebuie sa fie inchis).",
+           "In fereastra: diametrul sculei, pasul lateral (in mm; alaturi apare cat la suta din diametru) si "
+           "adaosul lasat pe pereti si pe insule (0 = la cota).",
+           "Traseul apare pe desen (verde, punctul = pornirea). Zonele care ar ramane necuratate apar cu rosu.",
+           "Bifa <b>Curatare totala</b>: unde ramane material (pas prea mare, zone inguste, langa insule) se "
+           "adauga automat treceri cu pas micsorat (1/2, 1/4... din pas), pana nu mai ramane nimic.",
+           f"{K('Genereaza')}: traseul se adauga ca polilinii DESCHISE pe stratul POCKET (verde). Ctrl+Z il anuleaza."])
+    P("Traseul porneste din zona cea mai adanca si iese spre perete, nivel cu nivel. Legaturile dintre treceri "
+      "sunt drepte si raman in zona permisa; daca o legatura ar trece prin insula sau perete, traseul se "
+      "intrerupe (retragere) si continua cu o polilinie noua - fereastra spune cate retrageri sunt. "
+      "Scula nu atinge niciodata peretii sau insulele (rezerva de 0,003 mm pentru aproximarea arcelor). "
+      "Colturile interioare mai mici decat raza sculei nu pot fi curatate de nicio scula de acel diametru.")
+    IMG_("pocket_dialog.png", 8.5, "Fereastra Pocket.")
+    IMG_("pocket.png", 10, "Pocket intr-o placa in L cu trei insule (o gaura dintr-o insula este ignorata).")
+    BOX("Un pas de cel mult jumatate din diametru curata de obicei totul din prima. La pas mai mare, "
+        "bifa Curatare totala adauga trecerile care lipsesc; fara ea, zonele ramase sunt aratate cu rosu.", "tip")
+
+    # ---------------- 10 exemple
+    H1("Exemple de desenare pas cu pas")
+    P("Toate exemplele au fost construite in program exact cu pasii de mai jos; rezultatele sunt verificate.")
+    H2("Exemplul 1 - Placa cu racordari si gauri")
+    STEPS([f"{K('Desen nou')}. {K('Dreptunghi')}: tastati {K('0;0')} Enter, apoi {K('@120;80')} Enter.",
+           f"{K('Racordare')}: click pe coltul din dreapta-sus, tastati {K('10')} Enter. "
+           "Pentru celelalte trei colturi: click pe colt + Enter (raza ramane 10).",
+           f"{K('Cerc')}: {K('15;15')} Enter, {K('d10')} Enter. Repetati pentru {K('105;15')}, {K('105;65')}, "
+           f"{K('15;65')}. Gaura mare: {K('60;40')} Enter, {K('d30')} Enter.",
+           f"Cote: {K('Orizontala')} intre capetele de jos ale laturilor verticale (0;10 si 120;10); "
+           f"{K('Verticala')} intre capetele din dreapta ale laturilor orizontale (110;0 si 110;80); "
+           f"{K('Orizontala')} de la centrul gaurii 105;65 la latura dreapta (15); {K('Diametru')} pe gaura mare; "
+           f"{K('Raza')} pe o racordare.",
+           f"{K('In baza')}: cod PL-001, denumire \"Placa suport motor\"."])
+    IMG_("ex1_placa.png", 11, "Exemplul 1 - rezultat.")
+    H2("Exemplul 2 - Flansa cu 6 gauri pe cerc")
+    STEPS([f"{K('Cerc')}: {K('0;0')} {K('d120')}, apoi {K('0;0')} {K('d50')}, apoi {K('45;0')} {K('d9')} "
+           "(prima gaura, pe cercul de Ø90).",
+           f"{K('Rotire-copiere')}: click pe gaura mica, Enter (selectia e gata). In fereastra: centrul X "
+           f"{K('0')}, Y {K('0')}, repetari {K('5')}, bifati Pe cerc complet (unghiul devine 360/6 = 60°), Aplica.",
+           "Cotati diametrele. A doua gaura este la X=22,5 Y=38,971143 (verificati cu Tabel gauri)."])
+    IMG_("ex2_flansa.png", 8, "Exemplul 2 - flansa.")
+    H2("Exemplul 2b - Gauri pe cerc cu pozitii lipsa")
+    P("Uneori pe cercul de gauri unele pozitii trebuie sa lipseasca (un canal, o nervura). Fereastra de rotire "
+      "arata un tabel cu toate pozitiile: numarul, unghiul si coordonatele centrului obiectului rotit. "
+      "Pe desen, pozitiile apar numerotate: albastru = apare, gri = omisa.")
+    STEPS([f"{K('Cerc')}: {K('0;0')} {K('d120')}, apoi gaura {K('30;0')} {K('d8')}.",
+           f"{K('Rotire-copiere')}: click pe gaura, Enter.",
+           f"In fereastra: centrul {K('0')} / {K('0')}, repetari {K('7')}, bifati Pe cerc complet (45°).",
+           f"La Pozitii care NU apar scrieti {K('2, 5-6')} (sau click pe randurile 2, 5 si 6 din tabel), "
+           "apoi Aplica. Raman 5 gauri: pozitiile 0, 1, 3, 4 si 7.",
+           "Pozitia 0 este obiectul original: daca scrieti si 0, originalul dispare (se muta). "
+           f"Instrumentul {K('Rotire')} face exact asta: o singura pozitie, originalul mutat."])
+    IMG_("rot_dialog.png", 9, "Fereastra de rotire: centru, unghi, repetari, pozitii omise si tabelul pozitiilor.")
+    IMG_("rot_previz.png", 9, "Previzualizarea pe desen: numerele pozitiilor, cele omise in gri.")
+    H2("Exemplul 2c - Cercuri tangente la linii")
+    P("Liniile pot fi linii simple sau laturi ale unei polilinii. Programul le considera prelungite la "
+      "infinit, deci cercul poate atinge si prelungirea unei laturi.")
+    STEPS([f"{K('Polilinie')}: {K('0;0')} {K('120;0')} {K('0;80')} {K('C')} (triunghi dreptunghic).",
+           f"Sageata ▾ de langa {K('Cerc')} → Tangent la 2 linii + raza. Click pe latura de jos langa colt "
+           "(20;0), apoi pe latura din stanga (0;15).",
+           f"In fereastra tastati {K('10')} + Enter. Rezulta cercul R10 cu centrul in 10;10.",
+           f"Sageata ▾ → Tangent la 3 linii. Click pe cele trei laturi (la mijlocul lor). Rezulta cercul inscris "
+           "R = 27,888974 cu centrul in 27,888974;27,888974.",
+           f"Din nou Tangent la 2 linii: click pe latura de jos langa coltul din dreapta (100;0), apoi pe ipotenuza "
+           f"aproape de acelasi colt, raza {K('8')}. Centrul iese la X=93,577795 Y=8."])
+    IMG_("tc_dialog.png", 7, "Fereastra pentru raza; cercul si punctele de tangenta se vad pe desen.")
+    IMG_("tc_previz.png", 9, "Previzualizare: liniile alese (portocaliu) si cercul (punctat).")
+    IMG_("ex2c_tangente.png", 8, "Exemplul 2c - rezultat.")
+    BOX("Daca cele doua linii sunt paralele, raza nu se poate alege: trebuie sa fie jumatate din distanta "
+        "dintre ele. Programul afiseaza valoarea corecta.", "info")
+    H2("Exemplul 2d - Offset pe contur (+ exterior, - interior)")
+    P("Offsetul se face pe tot conturul legat de elementul atins. Semnul distantei alege partea: "
+      "+ = spre exterior, - = spre interior. La un contur deschis, exteriorul este cel al formei care "
+      "s-ar obtine unind capetele (la un L: partea dinafara colturilor). La o singura linie dreapta, "
+      "+ inseamna in sus (linie orizontala) sau la dreapta (linie verticala).")
+    STEPS([f"{K('Dreptunghi')}: {K('0;0')} {K('100;60')}; racordati cele 4 colturi cu {K('10')}.",
+           f"{K('Offset')}: tastati {K('5')} Enter si dati click pe contur. Rezulta conturul exterior "
+           "-5;-5 ... 105;65, cu racordari R15.",
+           f"Tastati {K('-5')} Enter si click pe conturul initial: conturul interior 5;5 ... 95;55, cu "
+           "racordari R5.",
+           f"Cu {K('-12')} offsetul e refuzat: racordarea R10 ar disparea."])
+    IMG_("ex2d_offset.png", 8, "Exemplul 2d - conturul initial si offseturile +5 si -5.")
+    H2("Exemplul 2e - Prelungire")
+    STEPS([f"{K('Linie')}: {K('0;0')} {K('50;0')}; alta linie {K('100;-20')} {K('100;40')} (limita).",
+           f"{K('Prelungire')}: click pe prima linie langa capatul din dreapta (45;0), apoi pe linia verticala. "
+           "Linia ajunge la 100;0.",
+           f"{K('Linie')}: {K('0;60')} {K('40;60')} si {K('70;90')} {K('70;130')} (nu se ating).",
+           f"{K('La intersectie')}: click pe linia de sus langa capatul din dreapta, apoi pe linia verticala langa "
+           "capatul de jos. Ambele se prelungesc pana in coltul 70;60."])
+    IMG_("ex2e_prelungire.png", 7, "Exemplul 2e - dupa prelungiri.")
+    H2("Exemplul 3 - Parghie: tangente, trim si export pentru masina")
+    STEPS([f"{K('Cerc')}: {K('0;0')} {K('d40')}, {K('0;0')} {K('d20')}, {K('100;0')} {K('d24')}, "
+           f"{K('100;0')} {K('d12')}.",
+           f"{K('Tangenta')}: click sus pe cercul mare, apoi sus pe cercul mic (tangenta de sus). "
+           "Repetati jos. Fiecare tangenta are 99,679486 mm.",
+           f"{K('Trim')}: click pe partea dinspre interior a cercului mare (la dreapta, intre tangente), apoi "
+           "pe partea dinspre interior a cercului mic. Raman doua arce si conturul e inchis.",
+           f"Cote: {K('Aliniata')} intre centre (100), raze R20 si R12, diametre Ø20 si Ø12.",
+           f"{K('Selectare')}: click pe o tangenta (tot conturul), Ctrl+click pe cele doua gauri, "
+           f"{K('Export profil DXF')}, R12, Salveaza. Rezulta 2 linii + 2 arce + 2 cercuri, fara cote.",
+           "Constrangeri de tangenta: dublu-click pe cota 100 dintre centre, Valoare noua 120, Aplica. Apoi "
+           "dublu-click pe R20, Valoare noua 25, Aplica. Tangentele raman tangente, conturul ramane inchis, "
+           "gaurile raman concentrice."])
+    IMG_("ex3_parghie.png", 12, "Exemplul 3 - parghie.")
+    IMG_("ex3_modificat.png", 12, "Exemplul 3 dupa distanta 120 si R25: tangentele au fost refacute automat.")
+    H2("Exemplul 4 - Modificare prin cote, cu cota impusa")
+    STEPS(["Porniti de la placa din exemplul 1.",
+           "Dublu-click pe cota 15 (gaura - margine), bifati <b>Cota impusa</b>, Inchide.",
+           "Dublu-click pe cota 120, Valoare noua 150, Se muta: capatul 2, Aplica.",
+           "Rezultat: placa are 150, gaurile din dreapta s-au mutat la X=135 (cota 15 a ramas 15), "
+           "racordarile R10 sunt intacte, conturul e inchis.",
+           "Dublu-click pe cota R10, Valoare noua 20, Aplica: racordarea se reface tangent."])
+    IMG_("ex4_impusa.png", 11, "Dupa latimea 150: cota 15 impusa (eticheta rosie) a ramas exacta.")
+    IMG_("ex4_dupa.png", 11, "Dupa R10 -> R20 in coltul din dreapta-jos.")
+    H2("Exemplul 5 - Cota unghiulara si modificarea unghiului")
+    STEPS([f"{K('Polilinie')}: {K('0;0')}, {K('@100;0')}, {K('70;50')}, {K('0;50')}, {K('C')} (trapez).",
+           f"{K('Unghiulara')}: click pe latura de jos, pe latura oblica, apoi in interiorul piesei langa coltul "
+           "din dreapta-jos. Cota: 59,0362°.",
+           "Dublu-click pe cota unghiulara, Valoare noua 60, Se muta: latura 1 (latura oblica, rosie), Aplica. "
+           "Coltul de sus ajunge la X=71,132487; latimea de jos ramane 100."])
+    t = Table([[Image(os.path.join(IMG, "ex5_inainte.png"), 7.2 * cm, 7.2 * cm * 60 / 110),
+                Image(os.path.join(IMG, "ex5_dupa.png"), 7.2 * cm, 7.2 * cm * 60 / 110)]],
+              colWidths=[8.2 * cm, 8.2 * cm]) if os.path.exists(os.path.join(IMG, "ex5_dupa.png")) else Spacer(1, 1)
+    story.append(t)
+    story.append(Paragraph("Stanga: 59,0362°. Dreapta: dupa modificarea la 60°.", S["cap"]))
+
+    # ---------------- 11 exercitii
+    H1("Exercitii")
+    P("Rezolvati exercitiile in program, apoi verificati cu valorile de control (cap. 12). "
+      "Verificarea se face cu Tabel gauri, cu o cota sau privind coordonatele in bara de stare.")
+    ex = [
+        ("Exercitiul 1 - Tesituri", "Dreptunghi 80 x 50 din 0;0. Tesiti toate colturile 5 x 5. "
+         "Control: lungimea ramasa a laturii de jos."),
+        ("Exercitiul 2 - Placa cu 4 gauri", "Dreptunghi 100 x 60 din 0;0, racordari R8 la colturi, 4 gauri Ø8 la "
+         "10 mm de margini. Faceti Tabel gauri cu originea in coltul stanga-jos si exportati in Excel. "
+         "Control: coordonatele CNC ale celor 4 gauri."),
+        ("Exercitiul 3 - Flansa cu 8 gauri", "Flansa Ø150 cu alezaj Ø60 si 8 gauri Ø11 pe cercul de Ø120 "
+         "(prima gaura pe axa X). Folositi Rotire-copiere (unghi 360/8, 7 repetari). "
+         "Control: coordonatele gaurii a doua."),
+        ("Exercitiul 4 - Parghie", "Cercuri R25 in 0;0 si R15 in 120;0, tangente exterioare sus si jos, Trim "
+         "pe partile interioare. Control: lungimea unei tangente."),
+        ("Exercitiul 5 - Canal (gaura alungita)", "Doua cercuri Ø12 in 0;0 si 40;0, tangente sus si jos, Trim "
+         "pe semicercurile interioare. Cotati raza unui capat (R6) si modificati-o la 8. "
+         "Control: latimea canalului si distanta dintre centre."),
+        ("Exercitiul 6 - Unghi", "Trapezul din exemplul 5. Modificati unghiul din dreapta-jos la 45°, rotind "
+         "latura oblica. Control: coordonata X a coltului de sus."),
+        ("Exercitiul 7 - Cote impuse", "Placa din exemplul 1. Impuneti cota 15 si si o cota noua de la marginea "
+         "stanga la centrul gaurii din stanga (15). Modificati latimea 120 la 100. Control: pozitia X a gaurii "
+         "mari Ø30 si a gaurilor din dreapta."),
+        ("Exercitiul 8 - Roata dintata", "Generati o roata m = 2,5 si z = 24, fara deplasare. "
+         "Control: diametrele de divizare, de cap si de picior."),
+        ("Exercitiul 9 - Cercuri tangente", "Triunghi dreptunghic cu catetele 90 (pe X) si 60 (pe Y), din 0;0. "
+         "Desenati cercul inscris (Cerc 3T) si un cerc R5 tangent la cateta de jos si la ipotenuza (Cerc 2T+R). "
+         "Control: raza cercului inscris si centrul cercului R5."),
+        ("Exercitiul 10 - Offset pe un contur in L", "Polilinie inchisa: 0;0  100;0  100;30  40;30  40;80  "
+         "0;80  C. Faceti offset +5 si -5. Control: coltul interior al fiecarui offset."),
+        ("Exercitiul 11 - Prelungire", "Linia 0;0 - 30;0 si cercul cu centrul 80;0 si R20. Prelungiti linia "
+         "pana la cerc. Apoi linia 0;50 - 20;50 si linia 50;70 - 50;100: prelungiti-le la intersectie. "
+         "Control: noul capat al primei linii si coltul."),
+        ("Exercitiul 12 - Pocket cu insula", "Dreptunghi 100 x 60 din 0;0 si un cerc Ø20 cu centrul in 50;30. "
+         "Faceti Pocket cu scula Ø10, pas 5, adaos 0. Apoi incercati pas 9 fara bifa Curatare totala si cu ea. "
+         "Control: mesajul despre material si distanta traseului fata de pereti."),
+    ]
+    for title, text in ex:
+        story.append(KeepTogether([Paragraph(title, S["h2"]), Paragraph(text, S["p"])]))
+
+    H1("Valori de control pentru exercitii")
+    TABLE([["Ex.", "Valori de control"],
+           ["1", "Latura de jos ramasa: 80 - 2 x 5 = 70 mm; tesitura are 7,071068 mm (5 x radical 2)."],
+           ["2", "X10.000 Y10.000;  X90.000 Y10.000;  X90.000 Y50.000;  X10.000 Y50.000."],
+           ["3", "Prima gaura X=60 Y=0; a doua X=42,426407 Y=42,426407 (60 x cos 45°)."],
+           ["4", "Tangenta = radical(120² - 10²) = 119,582607 mm."],
+           ["5", "Dupa R6 -> R8: latimea canalului 16 mm; distanta dintre centre ramane 40."],
+           ["6", "La 45° coltul de sus este la X = 100 - 50 / tan 45° = 50."],
+           ["7", "Cele doua cote 15 raman 15: gaurile din stanga raman la X=15, cele din dreapta ajung la X=85, "
+                 "gaura mare Ø30 ramane la X=60. Bara de stare arata ca intinderea s-a facut la X=105 "
+                 "(intre gaura mare si gaurile din dreapta)."],
+           ["8", "d = m·z = 60; da = d + 2m = 65; df = d - 2,5m = 53,75 mm."],
+           ["9", "Ipotenuza = radical(90² + 60²) = 108,166538; R inscris = (90 + 60 - 108,166538) / 2 = "
+                 "20,916731, centrul in 20,916731;20,916731. Cercul R5: centrul X=73,486122 Y=5."],
+           ["10", "Offset +5: coltul interior in 45;35 (conturul merge de la -5;-5 la 105;85). Offset -5: coltul "
+                  "interior in 35;25."],
+           ["11", "Prima linie ajunge la 60;0 (80 - 20). Coltul este in 50;50."],
+           ["12", "Pas 5: material curatat total. Pas 9 fara bifa: raman zone (rosu); cu bifa: curatat total. "
+                  "Traseul ramane la cel putin 5 mm (raza sculei) de pereti si de cerc."]], [1.2, 15.2])
+
+    # ---------------- 13 probleme
+    H1("Intrebari frecvente")
+    TABLE([["Problema", "Rezolvare"],
+           ["Nu vad desenul deschis.", "Apasati Incadreaza. Daca fisierul nu are unitati, se considera mm."],
+           ["Racordarea spune ca nu e colt.", "In acel punct elementele sunt deja tangente sau in prelungire."],
+           ["Raza nu incape.", "Mesajul arata raza maxima; scurtati intai elementele vecine."],
+           ["Offset-ul e refuzat.", "Distanta e prea mare spre interior: o latura sau un arc ar disparea "
+                                    "(ex. racordare R10 cu offset -12). Alegeti o distanta mai mica."],
+           ["Modificarea cotei e refuzata.", "O cota impusa ar fi schimbata - mesajul spune care. Debifati-o sau "
+                                             "alegeti alt capat."],
+           ["Unghiul nu se poate modifica.", "Coltul este racordat: faceti-l intai ascutit (Racordare R0)."],
+           ["Masina nu citeste fisierul.", "Folositi Export profil DXF cu R12."]], [5.2, 11.2])
+
+    H1("Istoricul versiunilor manualului")
+    TABLE([["Versiune", "Data", "Ce s-a schimbat"]] + [list(r) for r in ISTORIC], [2, 2.6, 11.8])
+
+
+# ==================================================================== document
+class Doc(BaseDocTemplate):
+    def __init__(self, fn):
+        super().__init__(fn, pagesize=A4, leftMargin=2.2 * cm, rightMargin=2.2 * cm, topMargin=2 * cm,
+                         bottomMargin=1.8 * cm, title="DXF Manager - Manual de utilizare",
+                         author="DXF Manager", subject="Manual")
+        fr = Frame(self.leftMargin, self.bottomMargin, self.width, self.height, id="f")
+        self.addPageTemplates([PageTemplate("p", [fr], onPage=self.deco)])
+
+    def deco(self, c, doc):
+        if doc.page == 1:
+            return
+        c.saveState()
+        c.setFont("Arial", 8)
+        c.setFillColor(colors.HexColor("#666666"))
+        c.drawString(2.2 * cm, A4[1] - 1.2 * cm, "DXF Manager - Manual de utilizare")
+        c.drawRightString(A4[0] - 2.2 * cm, A4[1] - 1.2 * cm, f"versiunea {VERSIUNE} - {DATA}")
+        c.setStrokeColor(colors.HexColor("#c8d0da"))
+        c.line(2.2 * cm, A4[1] - 1.35 * cm, A4[0] - 2.2 * cm, A4[1] - 1.35 * cm)
+        c.drawCentredString(A4[0] / 2, 1 * cm, str(doc.page))
+        c.restoreState()
+
+    def afterFlowable(self, f):
+        lvl = getattr(f, "toc_level", None)
+        if lvl is not None:
+            self.notify("TOCEntry", (lvl, f.getPlainText(), self.page))
+
+
+def main():
+    if "--imagini" in sys.argv:
+        r = subprocess.run([sys.executable, os.path.join(HERE, "imagini.py")])
+        if r.returncode:
+            print("ATENTIE: unele verificari ale exemplelor au esuat - vezi mesajele de mai sus")
+    continut()
+    Doc(OUT).multiBuild(story)
+    print("Manual:", OUT)
+    if os.path.isdir(os.path.dirname(DESKTOP_COPY)):
+        shutil.copy(OUT, DESKTOP_COPY)
+        print("Copiat:", DESKTOP_COPY)
+
+
+if __name__ == "__main__":
+    main()

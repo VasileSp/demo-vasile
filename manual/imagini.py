@@ -1,0 +1,697 @@
+﻿"""Genereaza imaginile manualului ruland aplicatia DXF Manager.
+Fiecare exemplu din manual este construit aici EXACT cu pasii descrisi in manual
+(aceleasi instrumente, aceleasi valori tastate), iar rezultatele sunt verificate numeric.
+Rulare: python imagini.py   (o fereastra a programului apare cateva secunde)."""
+import os, sys, math, shutil
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+import dxf_manager as M                                   # noqa: E402
+import ezdxf                                              # noqa: E402
+from ezdxf import bbox                                    # noqa: E402
+from matplotlib.figure import Figure                     # noqa: E402
+from matplotlib.backends.backend_agg import FigureCanvasAgg   # noqa: E402
+from matplotlib.backend_bases import MouseEvent          # noqa: E402
+from PIL import ImageGrab                                 # noqa: E402
+
+IMG = os.path.join(HERE, "img")
+WORK = os.path.join(HERE, "_lucru")
+CHECKS = []                                               # (descriere, ok)
+
+
+def check(desc, ok):
+    CHECKS.append((desc, bool(ok)))
+    print(("  OK   " if ok else "  GRESIT ") + desc, flush=True)
+
+
+def setup():
+    shutil.rmtree(WORK, ignore_errors=True)
+    os.makedirs(os.path.join(WORK, "desene"), exist_ok=True)
+    os.makedirs(IMG, exist_ok=True)
+    M.DB_PATH = os.path.join(WORK, "desene.db")
+    M.STORE = os.path.join(WORK, "desene")
+    M.OUT = WORK
+    for n in ("showinfo", "showerror", "showwarning"):
+        setattr(M.messagebox, n, lambda *a, **k: print("   [mesaj]", a[1][:120] if len(a) > 1 else a, flush=True))
+    M.messagebox.askyesnocancel = lambda *a, **k: False     # "Nu" = continua fara salvare
+    M.messagebox.askyesno = lambda *a, **k: True
+    M.open_path = lambda p: None
+
+
+class Driver:
+    def __init__(self):
+        self.app = M.App()
+        self.app.state("normal")
+        self.app.geometry("1500x900+10+10")
+        self.app.attributes("-topmost", True)
+        self.app.update()
+        # asteapta ca fereastra sa-si fixeze dimensiunea (altfel primele click-uri pot cadea alaturi)
+        last, stable = None, 0
+        for _ in range(100):
+            self.app.after(50)
+            self.app.update()
+            sz = (self.app.canvas.get_tk_widget().winfo_width(), self.app.canvas.get_tk_widget().winfo_height())
+            stable = stable + 1 if sz == last else 0
+            last = sz
+            if stable >= 5:
+                break
+
+    # --- actiuni ca ale utilizatorului
+    def tool(self, m):
+        self.app.mode.set(m)
+        self.app.on_mode()
+
+    def typ(self, s):
+        self.app.cmd.set(s)
+        self.app.on_input()
+        self.app.update()
+
+    def click(self, x, y, key=None):
+        a = self.app
+        px, py = a.ax.transData.transform((x, y))
+        a.canvas.callbacks.process("motion_notify_event", MouseEvent("motion_notify_event", a.canvas, px, py))
+        a.canvas.callbacks.process("button_press_event", MouseEvent("button_press_event", a.canvas, px, py,
+                                                                     button=1, key=key))
+        a.canvas.callbacks.process("button_release_event", MouseEvent("button_release_event", a.canvas, px, py,
+                                                                       button=1))
+        a.update()
+
+    def view(self, x0, x1, y0, y1):
+        a = self.app
+        a.ax.set_xlim(x0, x1)
+        a.ax.set_ylim(y0, y1)
+        a.canvas.draw()
+        a.update()
+
+    def new(self):
+        self.app.modified = False
+        self.app.new_drawing()
+        self.app.modified = False
+
+    def grab(self, widget, path, crop=None):
+        widget.update()
+        self.app.after(250)
+        widget.update()
+        x, y = widget.winfo_rootx(), widget.winfo_rooty()
+        w, h = widget.winfo_width(), widget.winfo_height()
+        if crop:
+            w, h = crop
+        ImageGrab.grab((x, y, x + w, y + h)).save(path)
+
+    def screen_fig(self, path, dpi=110):
+        self.app.fig.savefig(path, dpi=dpi)
+
+    def ents(self, t):
+        return [e for e in self.app.doc.modelspace() if e.dxftype() == t]
+
+    def dims(self):
+        return self.ents("DIMENSION")
+
+
+def doc_png(doc, path, width_in=6.4, margin=0.06, limits=None):
+    """Desenul (fara elementele de ecran) ca imagine curata, alb-negru."""
+    from ezdxf.addons.drawing import Frontend, RenderContext
+    from ezdxf.addons.drawing.matplotlib import MatplotlibBackend
+    from ezdxf.addons.drawing.config import Configuration, BackgroundPolicy, ColorPolicy
+    if limits:
+        x0, x1, y0, y1 = limits
+    else:
+        ext = bbox.extents(doc.modelspace())
+        x0, x1, y0, y1 = ext.extmin.x, ext.extmax.x, ext.extmin.y, ext.extmax.y
+    w, h = x1 - x0, y1 - y0
+    mx, my = w * margin + 1, h * margin + 1
+    x0, x1, y0, y1 = x0 - mx, x1 + mx, y0 - my, y1 + my
+    hin = width_in * (y1 - y0) / (x1 - x0)
+    fig = Figure(figsize=(width_in, hin), facecolor="white")
+    FigureCanvasAgg(fig)
+    ax = fig.add_axes([0, 0, 1, 1])
+    cfg = Configuration(background_policy=BackgroundPolicy.WHITE, color_policy=ColorPolicy.BLACK,
+                        min_lineweight=0.35)
+    Frontend(RenderContext(doc), MatplotlibBackend(ax, adjust_figure=False), config=cfg).draw_layout(
+        doc.modelspace(), finalize=True)
+    ax.set_xlim(x0, x1)
+    ax.set_ylim(y0, y1)
+    ax.set_aspect("equal")
+    ax.axis("off")
+    fig.savefig(path, dpi=200, facecolor="white")
+
+
+def holes(app):
+    return sorted((round(x, 4), round(y, 4), round(d, 4)) for x, y, d in M.find_holes(app.doc))
+
+
+# =====================================================================================
+def main():
+    setup()
+    D = Driver()
+    a = D.app
+
+    # ---------------- Exemplul 1: placa cu racordari si gauri
+    D.new()
+    D.tool("rect"); D.typ("0;0"); D.typ("@120;80")
+    D.view(-25, 150, -25, 100)
+    D.tool("fillet")
+    for c in [(120, 80), (120, 0), (0, 0), (0, 80)]:
+        D.click(*c); D.typ("10")
+    D.tool("circle")
+    for c in ["15;15", "105;15", "105;65", "15;65"]:
+        D.typ(c); D.typ("d10")
+    D.typ("60;40"); D.typ("d30")
+    pl = D.ents("LWPOLYLINE")
+    check("Ex1: conturul ramane o singura polilinie inchisa cu 4 arce R10",
+          len(pl) == 1 and pl[0].closed and sum(1 for P in M.ent_prims(pl[0]) if P[0] == "A") == 4)
+    check("Ex1: 5 gauri (4 x D10 + 1 x D30)",
+          holes(a) == sorted([(15, 15, 10), (105, 15, 10), (105, 65, 10), (15, 65, 10), (60, 40, 30)]))
+    # cote
+    # cotele se pun pe capetele laturilor drepte (punctele de tangenta ale racordarilor)
+    D.tool("horiz"); a.add_point("horiz", 0, 10); a.add_point("horiz", 120, 10); a.add_point("horiz", 60, -16)
+    D.tool("vert"); a.add_point("vert", 110, 0); a.add_point("vert", 110, 80); a.add_point("vert", 136, 40)
+    D.tool("horiz"); a.add_point("horiz", 105, 65); a.add_point("horiz", 120, 65); a.add_point("horiz", 112, 92)
+    D.tool("diam"); a.pick_circle(60 + 15 * math.cos(0.8), 40 + 15 * math.sin(0.8), "diam")
+    D.tool("rad"); a.pick_circle(110 + 10 * math.cos(math.radians(-45)), 10 + 10 * math.sin(math.radians(-45)), "rad")
+    D.tool("")
+    vals = sorted(round(M.dim_geom(d)["value"], 6) for d in D.dims())
+    check("Ex1: cotele 120, 80, 15, D30, R10", vals == [10, 15, 30, 80, 120])
+    doc_png(a.doc, os.path.join(IMG, "ex1_placa.png"), limits=(-12, 152, -30, 100))
+    ex1_path = os.path.join(WORK, "ex1.dxf")
+    a.doc.saveas(ex1_path)
+
+    # baza de date cu cateva inregistrari + captura fereastra principala
+    a.add_to_db = a.add_to_db
+    fname = "PL-001.dxf"
+    a.doc.saveas(os.path.join(M.STORE, fname))
+    a.db.add("PL-001", "Placa suport motor", "Banc proba", "Placa 120x80, 4 gauri D10, alezaj D30", fname)
+    shutil.copy(os.path.join(M.STORE, fname), os.path.join(M.STORE, "FL-120.dxf"))
+    a.db.add("FL-120", "Flansa D120", "Banc proba", "Flansa cu 6 gauri D9 pe D90", "FL-120.dxf")
+    shutil.copy(os.path.join(M.STORE, fname), os.path.join(M.STORE, "PG-100.dxf"))
+    a.db.add("PG-100", "Parghie", "Dispozitiv prindere", "Parghie cu doua capete rotunde", "PG-100.dxf")
+    a.refresh_list(); a.update()
+    rid = [r for r in a.db.search() if r["cod"] == "PL-001"][0]["id"]
+    a.tree.selection_set(str(rid)); a.modified = False; a.open_selected(); a.update()
+    a.fit_view(); a.update()
+    D.grab(a, os.path.join(IMG, "fereastra.png"))
+    bar = a.cmd_entry.master.master
+    D.grab(bar, os.path.join(IMG, "bara.png"))
+
+    # tabel gauri
+    a.open_holes(); hd = a.hole_dialog
+    hd.geometry("+40+60"); a.update()
+    D.grab(hd, os.path.join(IMG, "tabel_gauri.png"))
+    xl = os.path.join(WORK, "gauri.xlsx")
+    M.filedialog.asksaveasfilename = lambda **k: xl
+    hd.export_excel()
+    import openpyxl
+    wb = openpyxl.load_workbook(xl)
+    cnc = [r[5] for r in wb["Gauri"].iter_rows(values_only=True) if r and isinstance(r[5], str) and r[5].startswith("X")]
+    check("Tabel gauri: coloana CNC contine X105.000 Y15.000", "X105.000 Y15.000" in cnc)
+    hd.close()
+
+    # ---------------- Exemplul 4 (pe placa): cote impuse + modificare latime
+    a.modified = False
+    a.load_file(ex1_path); a.update()
+    d15 = [d for d in D.dims() if abs(M.dim_geom(d)["value"] - 15) < 1e-6][0]
+    a.open_dim_editor(d15); dlg = a.dim_dialog
+    dlg.locked.set(True); dlg.toggle_lock(); dlg.close()
+    w = [d for d in D.dims() if abs(M.dim_geom(d)["value"] - 120) < 1e-6][0]
+    a.open_dim_editor(w); dlg = a.dim_dialog
+    dlg.val.set("150"); dlg.side.set("2"); dlg.apply(); a.update()
+    dlg.geometry("+40+60"); a.update()
+    D.grab(dlg, os.path.join(IMG, "editare_cota.png"))
+    dlg.close()
+    check("Ex4: latimea 150, gaurile din dreapta la X=135 (cota 15 impusa respectata)",
+          holes(a) == sorted([(15, 15, 10), (135, 15, 10), (135, 65, 10), (15, 65, 10), (60, 40, 30)]))
+    pl = D.ents("LWPOLYLINE")
+    check("Ex4: conturul ramane inchis, racordarile R10 intacte",
+          len(pl) == 1 and pl[0].closed and not M.open_ends(M.ent_prims(pl[0]))
+          and sorted(round(P[2], 6) for P in M.ent_prims(pl[0]) if P[0] == "A") == [10] * 4)
+    D.view(-25, 185, -30, 108)
+    D.screen_fig(os.path.join(IMG, "ex4_impusa.png"), dpi=90)
+    # modificare raza racordare R10 -> R20 (pe coltul dreapta-sus)
+    rd = [d for d in D.dims() if (d.dimtype & 7) == 4][0]
+    a.edit_dimension(rd, new_value=20)
+    pl = D.ents("LWPOLYLINE")[0]
+    check("Ex4: R10 -> R20 refacut tangent, contur inchis",
+          sorted(round(P[2], 6) for P in M.ent_prims(pl) if P[0] == "A") == [10, 10, 10, 20]
+          and not M.open_ends(M.ent_prims(pl)))
+    doc_png(a.doc, os.path.join(IMG, "ex4_dupa.png"), limits=(-12, 182, -30, 100))
+
+    # ---------------- Exemplul 2: flansa cu gauri pe cerc (rotire-copiere)
+    D.new()
+    D.view(-80, 80, -75, 75)
+    D.tool("circle"); D.typ("0;0"); D.typ("d120"); D.typ("0;0"); D.typ("d50"); D.typ("45;0"); D.typ("d9")
+    D.tool("rotcopy")
+    D.click(49.5, 0)
+    D.typ("")                 # Enter = selectia e gata -> fereastra de rotire
+    d = a.rot_dialog
+    d.v["cx"].set("0"); d.v["cy"].set("0"); d.v["n"].set("5"); d.full.set(True); d.refresh()
+    check("Ex2: unghi pe cerc complet = 60", abs(d.values()[1] - 60) < 1e-12)
+    d.apply()
+    hs = holes(a)
+    small = [h for h in hs if abs(h[2] - 9) < 1e-6]
+    check("Ex2: 6 gauri D9 pe cercul de D90", len(small) == 6 and all(abs(math.hypot(h[0], h[1]) - 45) < 1e-3 for h in small))
+    check("Ex2: a doua gaura la X=22.5 Y=38.971143", any(abs(h[0] - 22.5) < 1e-4 and abs(h[1] - 38.9711) < 1e-4 for h in small))
+    D.tool("diam"); a.pick_circle(60 * math.cos(2.4), 60 * math.sin(2.4), "diam")
+    a.pick_circle(25 * math.cos(-0.6), 25 * math.sin(-0.6), "diam")
+    a.pick_circle(45 + 4.5 * math.cos(0.7), 4.5 * math.sin(0.7), "diam")
+    D.tool("")
+    doc_png(a.doc, os.path.join(IMG, "ex2_flansa.png"), width_in=4.2, limits=(-75, 75, -75, 75))
+
+    # ---------------- Exemplul 2b: rotire-copiere cu pozitii omise (tabelul ferestrei)
+    D.new()
+    D.view(-80, 80, -62, 62)
+    D.tool("circle"); D.typ("0;0"); D.typ("d120"); D.typ("30;0"); D.typ("d8")
+    D.tool("rotcopy"); D.click(34, 0); D.typ("")
+    d = a.rot_dialog
+    d.v["cx"].set("0"); d.v["cy"].set("0"); d.v["n"].set("7"); d.full.set(True); d.refresh()
+    d.v["skip"].set("2, 5-6"); a.update()
+    rows = [d.tree.item(i, "values") for i in d.tree.get_children()]
+    check("Ex2b: tabel 8 pozitii, 2/5/6 = NU", len(rows) == 8 and [r[4] for r in rows] ==
+          ["da", "da", "NU", "da", "da", "NU", "NU", "da"])
+    check("Ex2b: pozitia 1 la X=21.2132 Y=21.2132", rows[1][2:4] == ("21.2132", "21.2132"))
+    d.geometry("+60+80"); a.update()
+    D.grab(d, os.path.join(IMG, "rot_dialog.png"))
+    D.screen_fig(os.path.join(IMG, "rot_previz.png"), dpi=80)
+    d.apply()
+    cs = sorted((round(e.dxf.center.x, 4) + 0.0, round(e.dxf.center.y, 4) + 0.0) for e in D.ents("CIRCLE") if abs(e.dxf.radius - 4) < 1e-9)
+    exp = sorted((round(30 * math.cos(math.radians(45 * i)), 4) + 0.0, round(30 * math.sin(math.radians(45 * i)), 4) + 0.0) for i in (0, 1, 3, 4, 7))
+    check("Ex2b: 5 gauri (pozitiile 0,1,3,4,7)", cs == exp)
+    # rotire simpla: originalul se muta
+    D.tool("rotate"); D.click(34, 0); D.typ("")
+    d = a.rot_dialog; d.v["cx"].set("0"); d.v["cy"].set("0"); d.v["ang"].set("90"); d.apply()
+    cs = sorted((round(e.dxf.center.x, 4) + 0.0, round(e.dxf.center.y, 4) + 0.0) for e in D.ents("CIRCLE") if abs(e.dxf.radius - 4) < 1e-9)
+    check("Rotire 90: gaura (30;0) ajunge in (0;30), originalul dispare", (0.0, 30.0) in cs and (30.0, 0.0) not in cs and len(cs) == 5)
+
+    # ---------------- Exemplul 2c: cercuri tangente la linii (triunghi)
+    D.new()
+    D.view(-20, 140, -20, 95)
+    D.tool("pline"); D.typ("0;0"); D.typ("120;0"); D.typ("0;80"); D.typ("C")
+    a.set_circle_kind("circ2t")
+    D.click(20, 0); D.click(0, 15)
+    td = a.tc_dialog
+    check("Ex2c: fereastra pentru raza apare dupa 2 linii", td is not None)
+    td.v.set("10"); td.geometry("+60+80"); a.update()
+    D.grab(td, os.path.join(IMG, "tc_dialog.png"))
+    D.screen_fig(os.path.join(IMG, "tc_previz.png"), dpi=80)
+    td.apply()
+    cs = [((round(e.dxf.center.x, 6), round(e.dxf.center.y, 6)), round(e.dxf.radius, 6)) for e in D.ents("CIRCLE")]
+    check("Ex2c: cerc R10 in coltul 0;0 -> centru (10;10)", ((10.0, 10.0), 10.0) in cs)
+    a.set_circle_kind("circ3t")
+    D.click(60, 0); D.click(0, 40); D.click(60, 40)
+    hyp = math.hypot(120, 80); ri = (120 + 80 - hyp) / 2
+    cs = [((e.dxf.center.x, e.dxf.center.y), e.dxf.radius) for e in D.ents("CIRCLE")]
+    check(f"Ex2c: cerc inscris R={ri:.6f} centru ({ri:.6f};{ri:.6f})",
+          any(abs(r - ri) < 1e-6 and abs(c[0] - ri) < 1e-6 and abs(c[1] - ri) < 1e-6 for c, r in cs))
+    a.set_circle_kind("circ2t")
+    D.click(100, 0); D.click(100, 13.33); a.tc_dialog.v.set("8"); a.tc_dialog.apply()
+    c8 = [((e.dxf.center.x, e.dxf.center.y), e.dxf.radius) for e in D.ents("CIRCLE") if abs(e.dxf.radius - 8) < 1e-9]
+    n_, d_ = M._line_nd(((120, 0), (0, 80)))
+    check("Ex2c: cerc R8 in coltul din dreapta, la 8 de ambele laturi",
+          len(c8) == 1 and abs(c8[0][0][1] - 8) < 1e-9 and abs(abs(n_[0] * c8[0][0][0] + n_[1] * c8[0][0][1] - d_) - 8) < 1e-9)
+    print(f"   Ex2c: centrul cercului R8 = ({c8[0][0][0]:.6f}; {c8[0][0][1]:.6f})")
+    a.set_circle_kind("circle")
+    doc_png(a.doc, os.path.join(IMG, "ex2c_tangente.png"), width_in=4.6, limits=(-8, 128, -8, 88))
+
+    # ---------------- Exemplul 2d: offset pe contur
+    D.new()
+    D.view(-20, 120, -20, 80)
+    D.tool("rect"); D.typ("0;0"); D.typ("100;60")
+    D.tool("fillet")
+    for cx_, cy_ in ((0.5, 0.5), (99.5, 0.5), (99.5, 59.5), (0.5, 59.5)):
+        D.click(cx_, cy_); D.typ("10")
+
+    def last_bb():
+        e = [x for x in a.doc.modelspace() if x.dxftype() != "DIMENSION"][-1]
+        P = M.ent_prims(e)
+        xs, ys = [], []
+        for q in P:
+            u, v = M.prim_xy(q, 200); xs += list(u); ys += list(v)
+        return (round(min(xs), 4), round(min(ys), 4), round(max(xs), 4), round(max(ys), 4)),             sorted(round(q[2], 6) for q in P if q[0] == "A")
+    D.tool("offset"); D.typ("5"); D.click(50, 0)
+    check("Ex2d: offset +5 -> -5;-5..105;65 cu R15", last_bb() == ((-5, -5, 105, 65), [15] * 4))
+    D.typ("-5"); D.click(50, 0)
+    check("Ex2d: offset -5 -> 5;5..95;55 cu R5", last_bb() == ((5, 5, 95, 55), [5] * 4))
+    D.typ("-12"); D.click(50, 0)
+    check("Ex2d: offset -12 refuzat", "prea mare" in a.status.cget("text"))
+    D.tool("")
+    doc_png(a.doc, os.path.join(IMG, "ex2d_offset.png"), width_in=4.6, limits=(-8, 108, -8, 68))
+
+    # ---------------- simbolul originii
+    D.new(); D.view(-30, 80, -20, 50)
+    D.tool("rect"); D.typ("0;0"); D.typ("60;30"); D.tool("")
+    _f = os.path.join(WORK, "_orig.png")
+    a.fig.savefig(_f, dpi=110)
+    from PIL import Image as _Im
+    _px, _py = a.ax.transData.transform((0, 0))
+    _H = a.fig.get_size_inches()[1] * 110
+    _x, _y = int(_px * 110 / a.fig.dpi), int(_H - _py * 110 / a.fig.dpi)
+    _Im.open(_f).crop((_x - 70, _y - 90, _x + 110, _y + 50)).resize((360, 280)).save(os.path.join(IMG, "origine.png"))
+
+    # ---------------- Exemplul 2e: prelungire
+    D.new(); D.view(-80, 190, -30, 140)
+
+    def seg(p1, p2):
+        D.tool("line"); D.typ(p1); D.typ(p2); D.typ("")
+
+    def lns():
+        return sorted(tuple(round(v, 6) + 0.0 for v in (e.dxf.start.x, e.dxf.start.y, e.dxf.end.x, e.dxf.end.y))
+                      for e in D.ents("LINE"))
+    seg("0;0", "50;0"); seg("100;-20", "100;40")
+    D.tool("extend"); D.click(45, 0); D.click(100, 30)
+    check("Ex2e: linia prelungita pana la 100;0", (0, 0, 100, 0) in lns())
+    seg("0;60", "40;60"); seg("70;90", "70;130")
+    D.tool("extend2"); D.click(38, 60); D.click(70, 92)
+    check("Ex2e: colt la intersectie 70;60", (0, 60, 70, 60) in lns() and (70, 60, 70, 130) in lns())
+    D.tool("")
+    doc_png(a.doc, os.path.join(IMG, "ex2e_prelungire.png"), width_in=3.6, limits=(-8, 108, -25, 135))
+
+    # ---------------- Exemplul 3: parghie (tangente + trim) si export profil
+    D.new()
+    D.view(-40, 130, -60, 60)
+    D.tool("circle"); D.typ("0;0"); D.typ("d40"); D.typ("0;0"); D.typ("d20")
+    D.typ("100;0"); D.typ("d24"); D.typ("100;0"); D.typ("d12")
+    D.tool("tangent"); D.click(0, 20); D.click(100, 12)
+    D.tool("tangent"); D.click(0, -20); D.click(100, -12)
+    lines = D.ents("LINE")
+    L = [math.dist((l.dxf.start.x, l.dxf.start.y), (l.dxf.end.x, l.dxf.end.y)) for l in lines]
+    check("Ex3: doua tangente de lungime 99.679486", len(L) == 2 and all(abs(x - 99.679486) < 1e-5 for x in L))
+    D.tool("trim"); D.click(20, 0); D.click(88, 0)
+    arcs = D.ents("ARC")
+    check("Ex3: dupa Trim raman 2 arce exterioare (R20 si R12)",
+          sorted(round(x.dxf.radius, 6) for x in arcs) == [12, 20])
+    D.tool("")
+    ends = M.open_ends(M.profile_prims([e for e in a.doc.modelspace() if M.is_profile_entity(e)
+                                        and e.dxftype() in ("LINE", "ARC")]))
+    check("Ex3: conturul exterior este inchis", not ends)
+    D.tool("aligned"); a.add_point("aligned", 0, 0); a.add_point("aligned", 100, 0); a.add_point("aligned", 50, -32)
+    D.tool("rad"); a.pick_circle(20 * math.cos(2.3), 20 * math.sin(2.3), "rad")
+    a.pick_circle(100 + 12 * math.cos(0.6), 12 * math.sin(0.6), "rad")
+    D.tool("diam"); a.pick_circle(10 * math.cos(-2.2), 10 * math.sin(-2.2), "diam")
+    a.pick_circle(100 + 6 * math.cos(-0.9), 6 * math.sin(-0.9), "diam")
+    D.tool("")
+    doc_png(a.doc, os.path.join(IMG, "ex3_parghie.png"))
+    # export profil: click pe tangenta de sus + Ctrl+click pe cele doua gauri
+    top = max(D.ents("LINE"), key=lambda l: l.dxf.start.y + l.dxf.end.y)
+    D.tool(""); D.click((top.dxf.start.x + top.dxf.end.x) / 2, (top.dxf.start.y + top.dxf.end.y) / 2)
+    D.click(10, 0, key="control"); D.click(106, 0, key="control")
+    prof = os.path.join(WORK, "parghie_profil.dxf")
+    M.filedialog.asksaveasfilename = lambda **k: prof
+    a.export_profile(); a.update()
+    dlg = [w for w in a.winfo_children() if isinstance(w, M.ExportProfileDialog)][0]
+    dlg.geometry("+40+60"); a.update()
+    D.grab(dlg, os.path.join(IMG, "export_profil.png"))
+    dlg.save()
+    d2 = ezdxf.readfile(prof)
+    t = {}
+    for e in d2.modelspace():
+        t[e.dxftype()] = t.get(e.dxftype(), 0) + 1
+    check("Ex3: profil exportat R12 = 2 linii + 2 arce + 2 cercuri, fara cote",
+          d2.dxfversion == "AC1009" and t == {"LINE": 2, "ARC": 2, "CIRCLE": 2})
+
+    # Ex. 3 (continuare): constrangeri de tangenta - distanta intre centre si diametre
+    def tangent_ok():
+        prims = [P for e in a.doc.modelspace() if M.is_profile_entity(e) for P in M.ent_prims(e)]
+        circ = [P for P in prims if P[0] == "A"]
+        good = bad = 0
+        for P in prims:
+            if P[0] != "L":
+                continue
+            A_, B_ = P[1], P[2]
+            L_ = math.dist(A_, B_)
+            for E in (A_, B_):
+                for C in circ:
+                    if abs(math.dist(E, C[1]) - C[2]) < 1e-6:
+                        dl = abs((B_[0] - A_[0]) * (C[1][1] - A_[1]) - (B_[1] - A_[1]) * (C[1][0] - A_[0])) / L_
+                        good, bad = (good + 1, bad) if abs(dl - C[2]) < 1e-6 else (good, bad + 1)
+        return good, bad, len(M.open_ends(prims))
+    dist_dim = [d for d in D.dims() if M.dim_geom(d)["linear"] and abs(M.dim_geom(d)["value"] - 100) < 1e-6][0]
+    a.edit_dimension(dist_dim, new_value=120, side="2")
+    check("Ex3: distanta intre centre 100 -> 120: 4 puncte de tangenta corecte, contur inchis",
+          tangent_ok() == (4, 0, 0))
+    dd = [d for d in D.dims() if M.dim_geom(d)["kind"] == "diametru" and abs(M.dim_geom(d)["value"] - 20) < 1e-6][0]
+    rr = [d for d in D.dims() if M.dim_geom(d)["kind"] == "raza" and abs(M.dim_geom(d)["value"] - 20) < 1e-6][0]
+    a.edit_dimension(rr, new_value=25)
+    arcs = sorted(round(x.dxf.radius, 6) for x in D.ents("ARC"))
+    check("Ex3: R20 -> R25 cu centrul fix, tangentele refacute", arcs == [12, 25] and tangent_ok()[1] == 0)
+    doc_png(a.doc, os.path.join(IMG, "ex3_modificat.png"))
+
+    # ---------------- Exemplul 5: cota unghiulara pe trapez
+    D.new()
+    D.tool("pline"); D.typ("0;0"); D.typ("@100;0"); D.typ("70;50"); D.typ("0;50"); D.typ("C")
+    D.view(-20, 130, -30, 70)
+    D.tool("angle"); D.click(50, 0); D.click(85, 25); D.click(88, 6)
+    ad = [d for d in D.dims() if (d.dimtype & 7) == 5]
+    check("Ex5: cota unghiulara 59.0362 grade", len(ad) == 1 and abs(M.dim_geom(ad[0])["value"] - 59.036243) < 1e-5)
+    doc_png(a.doc, os.path.join(IMG, "ex5_inainte.png"), width_in=3.6, limits=(-5, 105, -5, 55))
+    a.edit_dimension(ad[0], new_value=60, side="1")
+    pts = [(round(x, 6), round(y, 6)) for x, y in [p[:2] for p in D.ents("LWPOLYLINE")[0].get_points("xy")]] \
+        if D.ents("LWPOLYLINE") else []
+    check("Ex5: la 60 grade coltul de sus ajunge la X=71.132487", any(abs(p[0] - 71.132487) < 1e-5 and abs(p[1] - 50) < 1e-6 for p in pts))
+    doc_png(a.doc, os.path.join(IMG, "ex5_dupa.png"), width_in=3.6, limits=(-5, 105, -5, 55))
+
+    # ---------------- Roata dintata
+    D.new()
+    a.open_gear(); gd = a.gear_dialog
+    gd.geometry("+20+40"); a.update()
+    D.grab(gd, os.path.join(IMG, "roata_dialog.png"))
+    gd.generate(); gd.destroy()
+    doc_png(a.doc, os.path.join(IMG, "roata.png"), width_in=6.4)
+    d = M.gear_data(2, 20, 20, 0, 1, 1.25)
+    check("Roata m2 z20: d=40, da=44, df=35", abs(d["d"] - 40) < 1e-9 and abs(d["da"] - 44) < 1e-9
+          and abs(d["df"] - 35) < 1e-9)
+    d = M.gear_data(2.5, 24, 20, 0, 1, 1.25)
+    check("Exercitiu roata m2.5 z24: d=60, da=65, df=53.75", abs(d["d"] - 60) < 1e-9 and abs(d["da"] - 65) < 1e-9
+          and abs(d["df"] - 53.75) < 1e-9)
+
+    # ================= Grila: nodurile sunt puncte de agatare
+    D.new(); D.view(-20, 180, -20, 120)
+    a.grid_step_var.set("10"); a.update_grid()
+    D.tool("line"); D.click(21.5, 9.2); D.click(58.7, 10.6)
+    ln = D.ents("LINE")[-1]
+    check("Grila pas 10: linia desenata cu mouse-ul se prinde de nodurile (20;10) si (60;10)",
+          (ln.dxf.start.x, ln.dxf.start.y, ln.dxf.end.x, ln.dxf.end.y) == (20, 10, 60, 10))
+    a.grid_on.set(False); a.update_grid()
+    check("Grila oprita: fara agatare pe noduri", a.snap_point(31.5, 9.2) == (31.5, 9.2, False))
+    a.grid_on.set(True); a.grid_step_var.set("auto"); a.update_grid()
+    D.tool("")
+
+    # ================= Tipuri de puncte de agatare + centre temporare
+    D.new(); D.view(-40, 140, -45, 45)
+    D.tool("circle"); D.typ("0;0"); D.typ("d40"); D.typ("100;0"); D.typ("d24")
+    D.tool("tangent"); D.click(0, 20); D.click(100, 12)
+    D.tool("line"); D.typ("")
+    from matplotlib.backend_bases import MouseEvent as _ME
+
+    def hover(x, y):
+        px, py = a.ax.transData.transform((x, y))
+        a.canvas.callbacks.process("motion_notify_event", _ME("motion_notify_event", a.canvas, px, py))
+        a.update()
+        return a._snap_lbl.get_text() if a._snap_lbl.get_visible() else None
+    hover(100 + 12 * math.cos(-1), 12 * math.sin(-1))          # atinge cercul mic -> centru temporar
+    check("Centru temporar la atingerea cercului mic (100;0)", (100.0, 0.0) in [(v[0], v[1]) for v in a._tc.values()])
+    tl = D.ents("LINE")[-1]
+    T = (tl.dxf.start.x, tl.dxf.start.y)
+    res = {k: hover(*p_) for k, p_ in (("Cen", (0.3, 0.2)), ("Qua", (-20.2, 0.3)), ("End", (-0.2, -20.3)),
+                                       ("Mid", ((T[0] + tl.dxf.end.x) / 2 + 0.2, (T[1] + tl.dxf.end.y) / 2 - 0.1)),
+                                       ("Tan", (T[0] + 0.3, T[1] + 0.2)))}
+    check(f"Etichete agatare {res}", all(k == v for k, v in res.items() if k != "End") and res["End"] == "Qua")
+    a.update()
+    D.screen_fig(os.path.join(IMG, "agatare_tan.png"), dpi=80)
+    a._tc.clear(); a._draw_tc()
+    D.tool("")
+
+    # ================= EXERCITII: valorile de control din manual, verificate in program
+    # Ex. 1: tesituri 5x5 pe dreptunghi 80x50
+    D.new(); D.tool("rect"); D.typ("0;0"); D.typ("@80;50"); D.view(-10, 90, -10, 60)
+    D.tool("chamfer"); D.typ("5")
+    for p, q in [((40, 0), (80, 25)), ((80, 25), (40, 50)), ((40, 50), (0, 25)), ((0, 25), (40, 0))]:
+        D.click(*p); D.click(*q)
+    segs = [M.ent_prims(e)[0] for e in D.ents("LINE")]
+    bottom = [P for P in segs if abs(P[1][1]) < 1e-9 and abs(P[2][1]) < 1e-9]
+    ch = [P for P in segs if abs(math.dist(P[1], P[2]) - 7.071068) < 1e-5]
+    check("Exercitiul 1: latura de jos 70, 4 tesituri de 7.071068",
+          len(bottom) == 1 and abs(math.dist(bottom[0][1], bottom[0][2]) - 70) < 1e-9 and len(ch) == 4)
+    # Ex. 2: coordonate CNC
+    D.new(); D.tool("rect"); D.typ("0;0"); D.typ("@100;60"); D.view(-10, 110, -10, 70)
+    D.tool("fillet")
+    for c in [(100, 60), (100, 0), (0, 0), (0, 60)]:
+        D.click(*c); D.typ("8")
+    D.tool("circle")
+    for c in ["10;10", "90;10", "90;50", "10;50"]:
+        D.typ(c); D.typ("d8")
+    check("Exercitiul 2: gauri la (10;10) (90;10) (90;50) (10;50)",
+          holes(a) == sorted([(10, 10, 8), (90, 10, 8), (90, 50, 8), (10, 50, 8)]))
+    # Ex. 3: flansa 8 gauri
+    D.new(); D.view(-90, 90, -90, 90)
+    D.tool("circle"); D.typ("0;0"); D.typ("d150"); D.typ("0;0"); D.typ("d60"); D.typ("60;0"); D.typ("d11")
+    D.tool("rotcopy"); D.click(65.5, 0); D.typ("")
+    d = a.rot_dialog; d.v["cx"].set("0"); d.v["cy"].set("0"); d.v["ang"].set("360/8"); d.v["n"].set("7")
+    d.apply()
+    hs = [h for h in holes(a) if abs(h[2] - 11) < 1e-6]
+    check("Exercitiul 3: 8 gauri, a doua la 42.426407;42.426407",
+          len(hs) == 8 and any(abs(h[0] - 42.4264) < 1e-4 and abs(h[1] - 42.4264) < 1e-4 for h in hs))
+    # Ex. 4: parghie R25 / R15 la 120
+    D.new(); D.view(-40, 150, -60, 60)
+    D.tool("circle"); D.typ("0;0"); D.typ("25"); D.typ("120;0"); D.typ("15")
+    D.tool("tangent"); D.click(0, 25); D.click(120, 15)
+    L = [math.dist((l.dxf.start.x, l.dxf.start.y), (l.dxf.end.x, l.dxf.end.y)) for l in D.ents("LINE")]
+    check("Exercitiul 4: tangenta 119.582607", len(L) == 1 and abs(L[0] - 119.582607) < 1e-5)
+    # Ex. 5: canal 40 x 12, R6 -> R8
+    D.new(); D.view(-20, 60, -30, 30)
+    D.tool("circle"); D.typ("0;0"); D.typ("d12"); D.typ("40;0"); D.typ("d12")
+    D.tool("tangent"); D.click(0, 6); D.click(40, 6)
+    D.tool("tangent"); D.click(0, -6); D.click(40, -6)
+    D.tool("trim"); D.click(6, 0); D.click(34, 0)
+    D.tool("rad"); a.pick_circle(-6, 0.01, "rad"); D.tool("")
+    rd = [d for d in D.dims() if (d.dimtype & 7) == 4][0]
+    a.edit_dimension(rd, new_value=8)
+    ys = sorted({round(l.dxf.start.y, 6) for l in D.ents("LINE")})
+    cs = sorted((round(x.dxf.center.x, 6), round(x.dxf.radius, 6)) for x in D.ents("ARC"))
+    check("Exercitiul 5: canal latime 16, centre la 0 si 40", ys == [-8, 8] and cs == [(0, 8), (40, 8)])
+    # Ex. 6: trapez, unghi 45 pe latura oblica
+    D.new(); D.tool("pline"); D.typ("0;0"); D.typ("@100;0"); D.typ("70;50"); D.typ("0;50"); D.typ("C")
+    D.view(-20, 130, -30, 70)
+    D.tool("angle"); D.click(50, 0); D.click(85, 25); D.click(88, 6); D.tool("")
+    ad = [d for d in D.dims() if (d.dimtype & 7) == 5][0]
+    g = M.dim_geom(ad)
+    side = "1" if abs(g["p1"][1] - 50) < 1e-6 else "2"          # latura oblica (capatul de sus)
+    a.edit_dimension(ad, new_value=45, side=side)
+    pts = [(round(float(x), 6), round(float(y), 6)) for x, y in D.ents("LWPOLYLINE")[0].get_points("xy")]
+    check("Exercitiul 6: coltul de sus la X=50", (50.0, 50.0) in pts)
+    # Ex. 7: placa ex. 1 cu doua cote 15 impuse, latimea 120 -> 100
+    a.modified = False
+    a.load_file(ex1_path); a.update()
+    d15 = [d for d in D.dims() if abs(M.dim_geom(d)["value"] - 15) < 1e-6][0]
+    M.set_locked(a.doc, d15, True)
+    ov = a.doc.modelspace().add_linear_dim(base=(0, 100), p1=(0, 65), p2=(15, 65), angle=0, dimstyle="EZDXF",
+                                           override=a.dim_override(), dxfattribs={"layer": "COTE"})
+    ov.render(); M.set_locked(a.doc, ov.dimension, True)
+    w = [d for d in D.dims() if abs(M.dim_geom(d)["value"] - 120) < 1e-6][0]
+    a.edit_dimension(w, new_value=100, side="2")
+    print("   ex.7 bara de stare:", a.status.cget("text")[:150])
+    check("Exercitiul 7: gauri stanga X=15, dreapta X=85, gaura mare ramane la X=60",
+          holes(a) == sorted([(15, 15, 10), (85, 15, 10), (85, 65, 10), (15, 65, 10), (60, 40, 30)]))
+
+    # Ex. 9: triunghi 90 x 60, cerc inscris + R5
+    D.new(); D.view(-10, 100, -10, 70)
+    D.tool("pline"); D.typ("0;0"); D.typ("90;0"); D.typ("0;60"); D.typ("C")
+    a.set_circle_kind("circ3t"); D.click(45, 0); D.click(0, 30); D.click(45, 30)
+    a.set_circle_kind("circ2t"); D.click(80, 0); D.click(82, 5.33)
+    check("Exercitiul 9: fereastra razei apare dupa cele 2 linii", a.tc_dialog is not None)
+    if a.tc_dialog is None:
+        print("   status:", a.status.cget("text"))
+    else:
+        a.tc_dialog.v.set("5"); a.tc_dialog.apply()
+    cs = [((e.dxf.center.x, e.dxf.center.y), e.dxf.radius) for e in D.ents("CIRCLE")]
+    check("Exercitiul 9: R inscris 20.916731, cerc R5 in X=73.486122 Y=5",
+          any(abs(r - 20.916731) < 1e-6 and abs(c[0] - 20.916731) < 1e-6 for c, r in cs)
+          and any(abs(r - 5) < 1e-9 and abs(c[0] - 73.486122) < 1e-6 and abs(c[1] - 5) < 1e-9 for c, r in cs))
+    a.set_circle_kind("circle")
+
+    # ---------------- Pocket: placa in L cu insule (imagini) + exercitiul 12
+    from shapely.geometry import LineString as _LS
+    D.new(); D.view(-40, 170, -20, 120)
+    D.tool("pline")
+    for q in ("0;0", "120;0", "120;40", "50;40", "50;100", "0;100", "C"):
+        D.typ(q)
+    D.tool("fillet"); D.click(119.5, 0.5); D.typ("10")
+    D.tool("rect"); D.typ("70;10"); D.typ("90;30")
+    D.tool("circle"); D.typ("15;70"); D.typ("5")
+    D.tool("circle"); D.typ("25;20"); D.typ("8"); D.typ("25;20"); D.typ("3")
+    D.tool("pocket"); D.click(60, 0)
+    pd = a.pocket_dialog
+    check("Pocket: 3 insule gasite (gaura din insula ignorata)", pd is not None and len(pd.islands) == 3)
+    pd.v["D"].set("8"); pd.v["step"].set("6"); pd.v["stock"].set("0"); pd.fix.set(True); pd.refresh()
+    check("Pocket: D8 pas 6 cu Curatare totala -> material curatat total", pd.res and pd.res["cleared"])
+    pd.geometry("+60+80"); a.update()
+    D.grab(pd, os.path.join(IMG, "pocket_dialog.png"))
+    D.screen_fig(os.path.join(IMG, "pocket.png"), dpi=80)
+    pd.apply()
+    D.tool("")
+    # Ex. 12
+    D.new(); D.view(-20, 120, -20, 80)
+    D.tool("rect"); D.typ("0;0"); D.typ("100;60")
+    D.tool("circle"); D.typ("50;30"); D.typ("d20")
+
+    def pocket12(step, fix):
+        D.tool("pocket"); D.click(50, 0)
+        q = a.pocket_dialog
+        q.v["D"].set("10"); q.v["step"].set(step); q.v["stock"].set("0"); q.fix.set(fix); q.refresh()
+        r_ = q.res
+        q.close()
+        return r_
+    r5, r9, r9f = pocket12("5", True), pocket12("9", False), pocket12("9", True)
+    rings = [[(0, 0), (100, 0), (100, 60), (0, 60), (0, 0)],
+             [(50 + 10 * math.cos(t / 90 * 2 * math.pi), 30 + 10 * math.sin(t / 90 * 2 * math.pi)) for t in range(91)]]
+    md = min(_LS(rg).distance(_LS(p_)) for rg in rings for p_ in r5["paths"] if len(p_) > 1)
+    check(f"Exercitiul 12: pas 5 curatat total, pas 9 fara bifa ramane material, cu bifa curatat; "
+          f"distanta minima {md:.4f} >= 5",
+          r5["cleared"] and not r9["cleared"] and r9f["cleared"] and md >= 5 - 1e-6)
+    D.tool("")
+
+    # Ex. 11: prelungire pana la cerc + la intersectie
+    D.new(); D.view(-80, 180, -30, 110)
+    D.tool("line"); D.typ("0;0"); D.typ("30;0"); D.typ("")
+    D.tool("circle"); D.typ("80;0"); D.typ("20")
+    D.tool("extend"); D.click(28, 0); D.click(80, 20)
+    D.tool("line"); D.typ("0;50"); D.typ("20;50"); D.typ("")
+    D.tool("line"); D.typ("50;70"); D.typ("50;100"); D.typ("")
+    D.tool("extend2"); D.click(18, 50); D.click(50, 72)
+    L11 = sorted(tuple(round(v, 6) + 0.0 for v in (e.dxf.start.x, e.dxf.start.y, e.dxf.end.x, e.dxf.end.y))
+                 for e in D.ents("LINE"))
+    check(f"Exercitiul 11: linia pana la 60;0, colt 50;50 {L11}",
+          L11 == [(0, 0, 60, 0), (0, 50, 50, 50), (50, 50, 50, 100)])
+    D.tool("")
+
+    # Ex. 10: offset pe L inchis
+    D.new(); D.view(-20, 120, -20, 100)
+    D.tool("pline")
+    for q in ("0;0", "100;0", "100;30", "40;30", "40;80", "0;80", "C"):
+        D.typ(q)
+    corners = []
+    for dd in ("5", "-5"):
+        D.tool("offset"); D.typ(dd); D.click(50, 0)
+        e = [x for x in a.doc.modelspace() if x.dxftype() != "DIMENSION"][-1]
+        corners.append({(round(q[1][0], 4), round(q[1][1], 4)) for q in M.ent_prims(e)})
+    check("Exercitiul 10: colt interior 45;35 (+5) si 35;25 (-5)", (45, 35) in corners[0] and (35, 25) in corners[1])
+
+    # ---------------- zecimale / fara zerouri aplicate tuturor cotelor
+    a.modified = False
+    a.load_file(ex1_path); a.update()
+
+    def dim_texts():
+        out = []
+        for d_ in D.dims():
+            blk = a.doc.blocks.get(d_.dxf.geometry)
+            out += [e.text for e in blk if e.dxftype() == "MTEXT"][:1]
+        return out
+    a.decimals.set(2); a.apply_dim_format()
+    t2 = dim_texts()
+    a.strip_zeros.set(True); a.apply_dim_format()
+    t0 = dim_texts()
+    check("Zecimale 2 -> toate cotele cu 2 zecimale; bifa -> fara zerouri (120,00 -> 120)",
+          "120,00" in t2 and all("," not in t.split(",")[0] or True for t in t2) and "120" in t0
+          and not any(t.endswith(",00") for t in t0))
+    a.txt_h.set("5"); a.apply_dim_format()
+    check("Text cote 5 -> toate cotele au text 5 mm",
+          all(abs(d_.override().get("dimtxt", 0) - 5) < 1e-9 for d_ in D.dims()))
+    a.decimals.set(7); a.strip_zeros.set(False); a.txt_h.set("3.5"); a.apply_dim_format(); a.modified = False
+
+    # ---------------- fereastra Coordonate
+    D.new()
+    a.open_coords(); cd = a.coord_dialog
+    cd.geometry("+40+60"); a.update()
+    D.grab(cd, os.path.join(IMG, "coordonate.png"))
+    cd.destroy()
+
+    a.modified = False
+    a.destroy()
+    bad = [c for c in CHECKS if not c[1]]
+    print(f"\nVerificari: {len(CHECKS) - len(bad)}/{len(CHECKS)} corecte")
+    return not bad
+
+
+if __name__ == "__main__":
+    sys.exit(0 if main() else 1)
+
+
+

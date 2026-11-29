@@ -1,0 +1,7379 @@
+# -*- coding: utf-8 -*-
+"""
+DXF Manager
+-----------
+- vizualizare fisiere DXF (zoom cu rotita, pan cu butonul din mijloc / bara de unelte)
+- cotare: aliniata, orizontala, verticala, diametru, raza (cu agatare pe puncte)
+- baza de date SQLite cu desene: cod, denumire, destinatie, descriere
+- cautare/filtrare dupa orice camp
+- export PDF la scara standard, cu cartus
+- generare nota de comanda (PDF), optional cu desenele atasate
+
+Pornire:  python dxf_manager.py   (sau dublu-click pe DXF_Manager.bat)
+"""
+import os
+import re
+import sys
+import math
+import shutil
+import sqlite3
+import datetime
+import time
+import textwrap
+import logging
+
+import tkinter as tk
+from tkinter import ttk, filedialog, messagebox
+
+import numpy as np
+import matplotlib
+matplotlib.use("TkAgg")
+from matplotlib.figure import Figure
+from matplotlib.patches import Rectangle
+from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolbar2Tk
+
+import ezdxf
+from ezdxf import recover, bbox, disassemble
+from ezdxf.addons.drawing import RenderContext, Frontend
+from ezdxf.addons.drawing.matplotlib import MatplotlibBackend
+from ezdxf.addons.drawing.config import Configuration, BackgroundPolicy, ColorPolicy
+
+logging.getLogger("ezdxf").setLevel(logging.ERROR)
+# tastele rapide matplotlib (l, g, s, p, o, ...) ar incurca tastarea coordonatelor
+for _k in list(matplotlib.rcParams):
+    if _k.startswith("keymap."):
+        matplotlib.rcParams[_k] = []
+
+BASE = os.path.dirname(os.path.abspath(__file__))
+DB_PATH = os.path.join(BASE, "desene.db")
+STORE = os.path.join(BASE, "desene")        # aici se pastreaza DXF-urile din baza
+OUT = os.path.join(BASE, "export")          # aici ies PDF-urile si notele de comanda
+os.makedirs(STORE, exist_ok=True)
+os.makedirs(OUT, exist_ok=True)
+
+FIELDS = [("cod", "Cod"), ("denumire", "Denumire"),
+          ("destinatie", "Destinatie"), ("descriere", "Descriere")]
+FIELD_BY_LABEL = {lbl: f for f, lbl in FIELDS}
+
+PAPER = {"A4": (297, 210), "A3": (420, 297), "A2": (594, 420), "A1": (841, 594)}
+# mm reali pe 1 mm de hartie (scari standard)
+STD_SCALES = [0.1, 0.2, 0.5, 1, 2, 2.5, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000]
+UNIT_MM = {1: 25.4, 2: 304.8, 4: 1.0, 5: 10.0, 6: 1000.0}   # $INSUNITS -> mm
+TEXT_HEIGHTS = [0.25, 0.35, 0.5, 0.7, 1, 1.4, 2, 2.5, 3.5, 5, 7, 10, 14, 20, 25, 35, 50, 70, 100]
+
+
+def safe_name(s):
+    s = re.sub(r"[^\w\-]+", "_", fara_diacritice(s).strip(), flags=re.UNICODE).strip("_")
+    return s or "desen"
+
+
+def today():
+    return datetime.date.today().strftime("%d.%m.%Y")
+
+
+def open_path(p):
+    try:
+        os.startfile(p)
+    except Exception:
+        pass
+
+
+# ============================================================ baza de date
+class DB:
+    def __init__(self, path):
+        self.con = sqlite3.connect(path)
+        self.con.row_factory = sqlite3.Row
+        c = self.con
+        c.execute("""CREATE TABLE IF NOT EXISTS desene(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            cod TEXT UNIQUE NOT NULL,
+            denumire TEXT NOT NULL,
+            destinatie TEXT DEFAULT '',
+            descriere TEXT DEFAULT '',
+            fisier TEXT NOT NULL,
+            data_adaugare TEXT,
+            data_modificare TEXT)""")
+        c.execute("CREATE TABLE IF NOT EXISTS setari(cheie TEXT PRIMARY KEY, valoare TEXT)")
+        c.execute("""CREATE TABLE IF NOT EXISTS comenzi(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            numar INTEGER, data TEXT, furnizor TEXT, termen TEXT,
+            pozitii TEXT, fisier_pdf TEXT)""")
+        c.commit()
+
+    def search(self, field=None, value=""):
+        value = (value or "").strip()
+        sql = "SELECT * FROM desene"
+        args = []
+        if value:
+            if field in dict(FIELDS):
+                sql += f" WHERE {field} LIKE ?"
+                args = [f"%{value}%"]
+            else:  # toate campurile
+                sql += " WHERE " + " OR ".join(f"{f} LIKE ?" for f, _ in FIELDS)
+                args = [f"%{value}%"] * len(FIELDS)
+        sql += " ORDER BY cod"
+        return self.con.execute(sql, args).fetchall()
+
+    def get(self, rid):
+        return self.con.execute("SELECT * FROM desene WHERE id=?", (rid,)).fetchone()
+
+    def cod_exists(self, cod, exclude_id=None):
+        r = self.con.execute("SELECT id FROM desene WHERE cod=?", (cod,)).fetchone()
+        return r is not None and r["id"] != exclude_id
+
+    def add(self, cod, denumire, destinatie, descriere, fisier):
+        now = datetime.datetime.now().isoformat(timespec="seconds")
+        cur = self.con.execute(
+            "INSERT INTO desene(cod,denumire,destinatie,descriere,fisier,data_adaugare,data_modificare)"
+            " VALUES(?,?,?,?,?,?,?)", (cod, denumire, destinatie, descriere, fisier, now, now))
+        self.con.commit()
+        return cur.lastrowid
+
+    def update(self, rid, **kw):
+        kw["data_modificare"] = datetime.datetime.now().isoformat(timespec="seconds")
+        cols = ", ".join(f"{k}=?" for k in kw)
+        self.con.execute(f"UPDATE desene SET {cols} WHERE id=?", (*kw.values(), rid))
+        self.con.commit()
+
+    def delete(self, rid):
+        self.con.execute("DELETE FROM desene WHERE id=?", (rid,))
+        self.con.commit()
+
+    def distinct(self, field):
+        return [r[0] for r in self.con.execute(
+            f"SELECT DISTINCT {field} FROM desene WHERE {field}<>'' ORDER BY {field}")]
+
+    def setting(self, key, default=""):
+        r = self.con.execute("SELECT valoare FROM setari WHERE cheie=?", (key,)).fetchone()
+        return r[0] if r else default
+
+    def set_setting(self, key, value):
+        self.con.execute("INSERT OR REPLACE INTO setari(cheie,valoare) VALUES(?,?)", (key, str(value)))
+        self.con.commit()
+
+    def add_order(self, numar, data, furnizor, termen, pozitii, fisier):
+        self.con.execute("INSERT INTO comenzi(numar,data,furnizor,termen,pozitii,fisier_pdf)"
+                         " VALUES(?,?,?,?,?,?)", (numar, data, furnizor, termen, pozitii, fisier))
+        self.con.commit()
+
+
+# ============================================================ DXF helpers
+def read_dxf(path):
+    try:
+        doc = ezdxf.readfile(path)
+    except ezdxf.DXFStructureError:
+        doc, _aud = recover.readfile(path)
+    # fara $INSUNITS in fisier, ezdxf presupune metri -> pentru desene tehnice consideram mm
+    try:
+        with open(path, "rb") as fh:
+            has_units = b"$INSUNITS" in fh.read(4_000_000)
+    except OSError:
+        has_units = True
+    if not has_units or doc.units == 0:
+        doc.units = 4
+    return prepare_doc(doc)
+
+
+def new_doc():
+    doc = ezdxf.new("R2010", setup=True)
+    doc.units = 4
+    return prepare_doc(doc)
+
+
+def prepare_doc(doc):
+    if "EZDXF" not in doc.dimstyles:
+        ezdxf.setup_dimstyles(doc)
+    # dimrnd=0 salvat in fisier e interpretat de ezdxf ca rotunjire la intreg -> il eliminam
+    doc.dimstyles.get("EZDXF").dxf.discard("dimrnd")
+    if "COTE" not in doc.layers:
+        doc.layers.add("COTE", color=1)
+    # DXF-uri minimale (fara sectiunea TABLES): straturile folosite nu sunt definite si
+    # ezdxf le deseneaza cu alb -> invizibile pe fond alb. Le definim cu culoarea 7.
+    known = {l.dxf.name.lower() for l in doc.layers}
+    layouts = [doc.modelspace()] + [b for b in doc.blocks]
+    for lay in layouts:
+        for e in lay:
+            try:
+                ln = e.dxf.get("layer", "0")
+            except Exception:
+                continue
+            if ln and ln.lower() not in known:
+                doc.layers.add(ln, color=7)
+                known.add(ln.lower())
+    return doc
+
+
+def dim_override(h=3.5, dec=7, strip_zeros=False):
+    """Parametri de cota: valoare reala (dimlfac=1), sageti pline, text deasupra liniei."""
+    return {"dimlfac": 1.0, "dimscale": 1.0, "dimtxt": h, "dimasz": h, "dimexe": h * 0.5,
+            "dimexo": h * 0.5, "dimgap": h * 0.25, "dimdec": dec, "dimtad": 1,
+            "dimzin": 8 if strip_zeros else 0,
+            "dimadec": min(dec, 4), "dimazin": 2 if strip_zeros else 0, "dimaunit": 0,   # unghiuri: grade zecimale
+            "dimtsz": 0.0, "dimblk": "", "dimblk1": "", "dimblk2": "", "dimsah": 0,
+            "dimdsep": ord(","), "dimclrd": 0, "dimclre": 0, "dimclrt": 0}   # 0 = BYBLOCK
+
+
+def find_holes(doc):
+    """Gauri rotunde: CIRCLE + polilinii inchise formate numai din arce cu acelasi centru
+    (ex. 2 semicercuri cu bulge=1). Returneaza lista (x, y, diametru), fara dubluri."""
+    from ezdxf.math import bulge_to_arc
+    holes = []
+    for e in disassemble.recursive_decompose(doc.modelspace()):
+        t = e.dxftype()
+        try:
+            if t == "CIRCLE":
+                c = e.dxf.center
+                holes.append((c.x, c.y, 2 * e.dxf.radius))
+                continue
+            if t == "LWPOLYLINE":
+                verts = [(x, y, b) for x, y, b in e.get_points("xyb")]
+                closed = e.closed
+            elif t == "POLYLINE":
+                verts = [(v.dxf.location.x, v.dxf.location.y, v.dxf.get("bulge", 0)) for v in e.vertices]
+                closed = e.is_closed
+            else:
+                continue
+            if len(verts) > 1 and math.dist(verts[0][:2], verts[-1][:2]) < 1e-6:
+                verts, closed = verts[:-1], True
+            if not closed or len(verts) < 2:
+                continue
+            n, centers, total = len(verts), [], 0.0
+            for i, (x, y, b) in enumerate(verts):
+                if not b:
+                    break
+                x2, y2, _ = verts[(i + 1) % n]
+                c, _sa, _ea, r = bulge_to_arc((x, y), (x2, y2), b)
+                centers.append((c.x, c.y, r))
+                total += abs(4 * math.atan(b))
+            else:
+                cx, cy, r = centers[0]
+                tol = max(r * 1e-4, 1e-6)
+                if abs(total - 2 * math.pi) < 1e-3 and all(
+                        abs(a - cx) < tol and abs(b_ - cy) < tol and abs(rr - r) < tol for a, b_, rr in centers):
+                    holes.append((cx, cy, 2 * r))
+        except Exception:
+            continue
+    uniq = {}
+    for x, y, d in holes:
+        uniq.setdefault((round(x, 4), round(y, 4), round(d, 4)), (x, y, d))
+    return list(uniq.values())
+
+
+# ============================================================ geometrie 2D
+# primitive: ("L", (x1,y1), (x2,y2))  sau  ("A", (cx,cy), r, a_start, a_end, cerc_complet)
+def ent_prims(e):
+    t = e.dxftype()
+    if t == "LINE":
+        s, n = e.dxf.start, e.dxf.end
+        return [("L", (s.x, s.y), (n.x, n.y))]
+    if t == "CIRCLE":
+        c = e.dxf.center
+        return [("A", (c.x, c.y), e.dxf.radius, 0.0, 360.0, True)]
+    if t == "ARC":
+        c = e.dxf.center
+        return [("A", (c.x, c.y), e.dxf.radius, e.dxf.start_angle % 360, e.dxf.end_angle % 360, False)]
+    if t in ("LWPOLYLINE", "POLYLINE"):
+        out = []
+        for v in e.virtual_entities():
+            out += ent_prims(v)
+        return out
+    return []
+
+
+# ---------------------------------------------------- calculator pentru campuri
+import ast
+import operator as _op
+
+_OPS = {ast.Add: _op.add, ast.Sub: _op.sub, ast.Mult: _op.mul, ast.Div: _op.truediv,
+        ast.Pow: _op.pow, ast.Mod: _op.mod}
+_FUN = {
+    "sqrt": math.sqrt, "rad": math.sqrt, "abs": abs, "round": round,
+    "sin": lambda d: math.sin(math.radians(d)), "cos": lambda d: math.cos(math.radians(d)),
+    "tan": lambda d: math.tan(math.radians(d)), "tg": lambda d: math.tan(math.radians(d)),
+    "asin": lambda v: math.degrees(math.asin(v)), "acos": lambda v: math.degrees(math.acos(v)),
+    "atan": lambda v: math.degrees(math.atan(v)), "arctg": lambda v: math.degrees(math.atan(v)),
+}
+_CONST = {"pi": math.pi}
+
+
+def calc(s):
+    """Evalueaza o expresie simpla: 12,5+3*2  (100-2*7.5)/2  2^3  sqrt(2)  25:2  cos(30)*40  pi*20.
+    Virgula este separator zecimal, ':' = impartire, '^' = putere, unghiurile sunt in grade."""
+    t = s.strip().replace(",", ".").replace("^", "**").replace("×", "*").replace(":", "/") \
+        .replace("÷", "/").replace("π", "pi")
+    t = re.sub(r"√\s*([\d.]+)", r"sqrt(\1)", t).replace("√", "sqrt")
+    if not t:
+        raise ValueError("camp gol")
+    try:
+        node = ast.parse(t, mode="eval")
+    except SyntaxError:
+        raise ValueError(f"expresie gresita: {s}")
+
+    def ev(n):
+        if isinstance(n, ast.Expression):
+            return ev(n.body)
+        if isinstance(n, ast.Constant) and isinstance(n.value, (int, float)) and not isinstance(n.value, bool):
+            return float(n.value)
+        if isinstance(n, ast.BinOp) and type(n.op) in _OPS:
+            a, b = ev(n.left), ev(n.right)
+            if isinstance(n.op, ast.Pow) and abs(b) > 64:
+                raise ValueError("exponent prea mare")
+            return float(_OPS[type(n.op)](a, b))
+        if isinstance(n, ast.UnaryOp) and isinstance(n.op, (ast.USub, ast.UAdd)):
+            v = ev(n.operand)
+            return -v if isinstance(n.op, ast.USub) else v
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id.lower() in _FUN \
+                and len(n.args) == 1 and not n.keywords:
+            return float(_FUN[n.func.id.lower()](ev(n.args[0])))
+        if isinstance(n, ast.Name) and n.id.lower() in _CONST:
+            return _CONST[n.id.lower()]
+        raise ValueError(f"expresie nepermisa: {s}")
+    try:
+        return round(ev(node), 10) + 0.0      # fara zgomot numeric (cos 60° * 40 = 20, nu 20.000000000000004)
+    except ZeroDivisionError:
+        raise ValueError("impartire la zero")
+
+
+def polar(x, y, L, deg):
+    """Punct la distanta L si unghiul deg; elimina zgomotul numeric (cos 90° = 6e-17)."""
+    a = math.radians(deg)
+    return round(x + L * math.cos(a), 10) + 0.0, round(y + L * math.sin(a), 10) + 0.0
+
+
+def _ang(c, p):
+    return math.degrees(math.atan2(p[1] - c[1], p[0] - c[0])) % 360
+
+
+def _span(A):
+    return 360.0 if A[5] else ((A[4] - A[3]) % 360 or 360.0)
+
+
+def on_arc(A, ang):
+    return A[5] or (ang - A[3]) % 360 <= _span(A) + 1e-7
+
+
+def seg_seg(a, b, c, d):
+    r = (b[0] - a[0], b[1] - a[1])
+    s = (d[0] - c[0], d[1] - c[1])
+    den = r[0] * s[1] - r[1] * s[0]
+    if abs(den) < 1e-14:
+        return []
+    q = (c[0] - a[0], c[1] - a[1])
+    t = (q[0] * s[1] - q[1] * s[0]) / den
+    u = (q[0] * r[1] - q[1] * r[0]) / den
+    if -1e-9 <= t <= 1 + 1e-9 and -1e-9 <= u <= 1 + 1e-9:
+        return [(a[0] + t * r[0], a[1] + t * r[1])]
+    return []
+
+
+def seg_arc(L, A):
+    (x1, y1), (x2, y2) = L[1], L[2]
+    (cx, cy), r = A[1], A[2]
+    dx, dy, fx, fy = x2 - x1, y2 - y1, x1 - cx, y1 - cy
+    a = dx * dx + dy * dy
+    if a < 1e-20:
+        return []
+    # distanta centru–dreapta: la tangenta e egala cu raza (cu toleranta pentru rotunjiri)
+    t0 = -(fx * dx + fy * dy) / a
+    h = math.hypot(fx + t0 * dx, fy + t0 * dy)
+    tol = 1e-7 * max(1.0, r)
+    if h > r + tol:
+        return []
+    if abs(h - r) <= tol:
+        ts = {t0}                                   # tangenta: un singur punct de contact
+    else:
+        w = math.sqrt(max(r * r - h * h, 0.0) / a)
+        ts = {t0 - w, t0 + w}
+    res = []
+    for t in ts:
+        if -1e-9 <= t <= 1 + 1e-9:
+            p = (x1 + t * dx, y1 + t * dy)
+            if on_arc(A, _ang((cx, cy), p)):
+                res.append(p)
+    return res
+
+
+def arc_arc(A, B):
+    (x0, y0), r0 = A[1], A[2]
+    (x1, y1), r1 = B[1], B[2]
+    d = math.hypot(x1 - x0, y1 - y0)
+    if d < 1e-12 or d > r0 + r1 + 1e-9 or d < abs(r0 - r1) - 1e-9:
+        return []
+    a = (r0 * r0 - r1 * r1 + d * d) / (2 * d)
+    h = math.sqrt(max(r0 * r0 - a * a, 0.0))
+    xm, ym = x0 + a * (x1 - x0) / d, y0 + a * (y1 - y0) / d
+    pts = {(xm + h * (y1 - y0) / d, ym - h * (x1 - x0) / d), (xm - h * (y1 - y0) / d, ym + h * (x1 - x0) / d)}
+    return [p for p in pts if on_arc(A, _ang((x0, y0), p)) and on_arc(B, _ang((x1, y1), p))]
+
+
+# ------------------------------------------------------------ tipuri de puncte de agatare
+SNAP_PRIO = {"Tan": 7, "Int": 6, "End": 5, "Mid": 4, "Cen": 3, "Qua": 2, "Nod": 1}
+SNAP_NAME = {"Tan": "tangenta", "Int": "intersectie", "End": "capat", "Mid": "mijloc", "Cen": "centru",
+             "Qua": "cadran", "Nod": "punct"}
+SNAP_MARK = {"Tan": "o", "Int": "x", "End": "s", "Mid": "^", "Cen": "o", "Qua": "D", "Nod": "s"}
+
+
+def _is_tangent(P, Q, X, tol=1e-6):
+    """P si Q se ating tangent in X (linie-arc sau arc-arc)."""
+    if P[0] == "L" and Q[0] == "L":
+        return False
+    if P[0] == "A" and Q[0] == "L":
+        P, Q = Q, P
+    if P[0] == "L":
+        (x1, y1), (x2, y2) = P[1], P[2]
+        L = math.hypot(x2 - x1, y2 - y1)
+        if L < 1e-12:
+            return False
+        c, R = Q[1], Q[2]
+        dl = abs((x2 - x1) * (c[1] - y1) - (y2 - y1) * (c[0] - x1)) / L
+        return abs(dl - R) <= tol * max(1.0, R)
+    d = math.dist(P[1], Q[1])
+    if d < 1e-12:
+        return False
+    return min(abs(d - (P[2] + Q[2])), abs(d - abs(P[2] - Q[2]))) <= tol * max(1.0, P[2], Q[2])
+
+
+def typed_snap_points(prims, extra=(), max_pairs=600):
+    """Puncte de agatare cu tip: End, Mid, Cen, Qua, Int, Tan (+ extra = [(x, y, tip)]).
+    La acelasi loc ramane tipul cel mai important (Tan > Int > End > Mid > Cen > Qua > Nod)."""
+    best = {}
+
+    def add(q, t):
+        k = (round(float(q[0]), 6), round(float(q[1]), 6))
+        if k not in best or SNAP_PRIO[t] > SNAP_PRIO[best[k][2]]:
+            best[k] = (float(q[0]), float(q[1]), t)
+
+    ends_of = []
+    for P in prims:
+        if P[0] == "L":
+            add(P[1], "End"); add(P[2], "End")
+            add(((P[1][0] + P[2][0]) / 2, (P[1][1] + P[2][1]) / 2), "Mid")
+            ends_of.append((tuple(P[1]), tuple(P[2])))
+        else:
+            c, r = P[1], P[2]
+            add(c, "Cen")
+            for a in (0, 90, 180, 270):
+                if P[5] or on_arc(P, a):
+                    add((c[0] + r * math.cos(math.radians(a)), c[1] + r * math.sin(math.radians(a))), "Qua")
+            if P[5]:
+                ends_of.append(())
+            else:
+                a1, sp = P[3], _span(P)
+                e1, e2 = _pt_at(P, a1), _pt_at(P, a1 + sp)
+                add(e1, "End"); add(e2, "End"); add(_pt_at(P, a1 + sp / 2), "Mid")
+                ends_of.append((e1, e2))
+    for q in extra:
+        add(q[:2], q[2])
+    if len(prims) <= max_pairs:
+        for i in range(len(prims)):
+            for j in range(i + 1, len(prims)):
+                try:
+                    xs = inter_prims(prims[i], prims[j])
+                except Exception:
+                    continue
+                for X in xs:
+                    X = (float(X[0]), float(X[1]))
+                    if _is_tangent(prims[i], prims[j], X):
+                        add(X, "Tan")
+                        continue
+                    tol = 1e-6 * max(1.0, abs(X[0]), abs(X[1]))
+                    shared = any(math.dist(X, e) <= tol for e in ends_of[i]) and \
+                        any(math.dist(X, e) <= tol for e in ends_of[j])
+                    add(X, "End" if shared else "Int")
+    return list(best.values())
+
+
+# ------------------------------------------------------------ prelungire (extend)
+def _prim_geo(P):
+    if P[0] == "L":
+        d = np.subtract(P[2], P[1])
+        return ("l", tuple(P[1]), d / max(np.hypot(*d), 1e-300))
+    return ("c", tuple(P[1]), P[2])
+
+
+def _end_pt(P, end):
+    if P[0] == "L":
+        return tuple(P[1]) if end == "s" else tuple(P[2])
+    return _pt_at(P, P[3] if end == "s" else P[4])
+
+
+def _move_end(P, end, X):
+    """Primitiva P cu capatul `end` mutat in X (X trebuie sa fie pe dreapta / cercul lui P)."""
+    X = (float(X[0]), float(X[1]))
+    if P[0] == "L":
+        return ("L", X, tuple(P[2])) if end == "s" else ("L", tuple(P[1]), X)
+    a = _ang(P[1], X)
+    return ("A", P[1], P[2], a, P[4], False) if end == "s" else ("A", P[1], P[2], P[3], a, False)
+
+
+def _advance(P, end, X):
+    """Cat 'inainteaza' capatul `end` al lui P pana in X: >0 = prelungire, <0 = scurtare (mm / grade)."""
+    if P[0] == "L":
+        A, O = (P[2], P[1]) if end == "e" else (P[1], P[2])
+        u = np.subtract(A, O)
+        L = float(np.hypot(*u))
+        return float(np.dot(np.subtract(X, O), u / L)) - L
+    a = _ang(P[1], X)
+    gap = (P[3] - P[4]) % 360                                 # golul arcului (partea lipsa)
+    adv = (a - P[4]) % 360 if end == "e" else (P[3] - a) % 360
+    return adv if adv <= gap + 1e-9 else adv - 360
+
+
+def extend_to(P, end, boundary):
+    """Prelungeste capatul `end` al primitivei P pana la cea mai apropiata intersectie cu primitivele
+    `boundary` (intai elementul real, apoi prelungirea lui). -> (P_nou, X) sau mesaj."""
+    g = _prim_geo(P)
+    for real in (True, False):
+        best = None
+        for Q in boundary:
+            for X in _xsect(g, _prim_geo(Q)):
+                X = (float(X[0]), float(X[1]))
+                if real and prim_dist(Q, X) > 1e-7 * max(1.0, abs(X[0]), abs(X[1])):
+                    continue
+                adv = _advance(P, end, X)
+                if adv > 1e-9 and (best is None or adv < best[0]):
+                    best = (adv, X)
+        if best:
+            return _move_end(P, end, best[1]), best[1]
+    return "elementul nu intalneste limita (nici prelungita) in directia capatului ales"
+
+
+def _pos(P, q):
+    """Pozitia lui q de-a lungul lui P (mm pe linie, grade pe arc, de la capatul 's') si lungimea lui P."""
+    if P[0] == "L":
+        u = np.subtract(P[2], P[1])
+        L = float(np.hypot(*u))
+        return float(np.dot(np.subtract(q, P[1]), u / L)), L
+    return (_ang(P[1], q) - P[3]) % 360, _span(P)
+
+
+def _end_for(P, X, k):
+    """Capatul care se muta in X: daca X e in afara elementului, capatul cel mai apropiat de X;
+    daca X cade pe element, ramane partea pe care s-a dat click (k)."""
+    tX, L = _pos(P, X)
+    if P[0] == "L":
+        if tX >= L - 1e-9:
+            return "e"
+        if tX <= 1e-9:
+            return "s"
+    elif tX > L + 1e-9:
+        return "e" if tX - L <= 360 - tX else "s"
+    tk = _pos(P, k)[0]
+    return "e" if tk < tX else "s"
+
+
+def extend_pair(P1, k1, P2, k2):
+    """Ambele elemente prelungite / scurtate pana la intersectia lor (k1, k2 = punctele de click).
+    -> (P1_nou, P2_nou, X) sau mesaj."""
+    xs = _xsect(_prim_geo(P1), _prim_geo(P2))
+    if not xs:
+        return "elementele nu se intersecteaza nici prelungite (linii paralele / cercuri departate)"
+    X = min(((float(q[0]), float(q[1])) for q in xs), key=lambda q: math.dist(q, k1) + math.dist(q, k2))
+    e1, e2 = _end_for(P1, X, k1), _end_for(P2, X, k2)
+    out = []
+    for P, e in ((P1, e1), (P2, e2)):
+        if P[0] == "L":
+            O = P[1] if e == "e" else P[2]
+            A = _end_pt(P, e)
+            if np.dot(np.subtract(X, O), np.subtract(A, O)) <= 1e-12:
+                return "intersectia e de cealalta parte a liniei (linia s-ar intoarce) – alegeti celalalt capat"
+        else:
+            other = _pt_at(P, P[4] if e == "s" else P[3])
+            if math.dist(X, other) < 1e-9:
+                return "intersectia cade in celalalt capat al arcului"
+        out.append(_move_end(P, e, X))
+    return out[0], out[1], X
+
+
+def inter_prims(p, q):
+    if p[0] == "L" and q[0] == "L":
+        return seg_seg(p[1], p[2], q[1], q[2])
+    if p[0] == "L":
+        return seg_arc(p, q)
+    if q[0] == "L":
+        return seg_arc(q, p)
+    return arc_arc(p, q)
+
+
+def prim_dist(P, p):
+    if P[0] == "L":
+        (x1, y1), (x2, y2) = P[1], P[2]
+        dx, dy = x2 - x1, y2 - y1
+        L2 = dx * dx + dy * dy
+        t = 0.0 if L2 < 1e-30 else min(max(((p[0] - x1) * dx + (p[1] - y1) * dy) / L2, 0.0), 1.0)
+        return math.hypot(x1 + t * dx - p[0], y1 + t * dy - p[1])
+    c, r = P[1], P[2]
+    if on_arc(P, _ang(c, p)):
+        return abs(math.dist(c, p) - r)
+    ends = [(c[0] + r * math.cos(math.radians(a)), c[1] + r * math.sin(math.radians(a))) for a in (P[3], P[4])]
+    return min(math.dist(e, p) for e in ends)
+
+
+def trim_prim(T, cutters, pick):
+    """Taie din primitiva T portiunea dintre cele mai apropiate intersectii din jurul punctului pick.
+    Returneaza lista primitivelor ramase sau None daca nu exista intersectii."""
+    pts = []
+    tol = 1e-6 * max(1.0, T[2] if T[0] == "A" else math.dist(T[1], T[2]))
+    for c in cutters:
+        pts += inter_prims(T, c)
+        # capetele obiectelor care ating T (ex. tangenta care porneste din cerc) sunt si ele taieturi
+        if c[0] == "L":
+            ends = [c[1], c[2]]
+        elif not c[5]:
+            ends = [(c[1][0] + c[2] * math.cos(math.radians(a)), c[1][1] + c[2] * math.sin(math.radians(a)))
+                    for a in (c[3], c[4])]
+        else:
+            ends = []
+        pts += [p for p in ends if prim_dist(T, p) <= tol]
+    if T[0] == "L":
+        (x1, y1), (x2, y2) = T[1], T[2]
+        dx, dy = x2 - x1, y2 - y1
+        L2 = dx * dx + dy * dy
+        par = lambda p: ((p[0] - x1) * dx + (p[1] - y1) * dy) / L2
+        ts = sorted(t for t in map(par, pts) if 1e-9 < t < 1 - 1e-9)
+        if not ts:
+            return None
+        tp = min(max(par(pick), 0.0), 1.0)
+        lo = max([t for t in ts if t < tp], default=0.0)
+        hi = min([t for t in ts if t > tp], default=1.0)
+        out = []
+        if lo > 1e-9:
+            out.append(("L", (x1, y1), (x1 + lo * dx, y1 + lo * dy)))
+        if hi < 1 - 1e-9:
+            out.append(("L", (x1 + hi * dx, y1 + hi * dy), (x2, y2)))
+        return out
+    c, r, a1 = T[1], T[2], T[3]
+    angs = [_ang(c, p) for p in pts]
+    ap = _ang(c, pick)
+    if T[5]:                                   # cerc complet: trebuie minim 2 taieturi
+        u = sorted({round(a, 9) for a in angs})
+        if len(u) < 2:
+            return None
+        rel = sorted(((a - ap) % 360, a) for a in u)
+        return [("A", c, r, rel[0][1], rel[-1][1], False)]
+    span = _span(T)
+    ss = sorted(s for s in ((a - a1) % 360 for a in angs) if 1e-9 < s < span - 1e-9)
+    if not ss:
+        return None
+    sp = (ap - a1) % 360
+    if sp > span:
+        sp = span if sp - span < 360 - sp else 0.0
+    lo = max([s for s in ss if s < sp], default=0.0)
+    hi = min([s for s in ss if s > sp], default=span)
+    out = []
+    if lo > 1e-9:
+        out.append(("A", c, r, a1, (a1 + lo) % 360, False))
+    if hi < span - 1e-9:
+        out.append(("A", c, r, (a1 + hi) % 360, (a1 + span) % 360, False))
+    return out
+
+
+def tangent_lines(c1, r1, c2, r2):
+    """Toate tangentele comune la 2 cercuri (r=0 -> punct). Lista de (t1, t2)."""
+    dx, dy = c2[0] - c1[0], c2[1] - c1[1]
+    d = math.hypot(dx, dy)
+    if d < 1e-12:
+        return []
+    vx, vy = dx / d, dy / d
+    res = []
+    for s in (1, -1):
+        c = (r1 - s * r2) / d
+        if c * c > 1 + 1e-12:
+            continue
+        h = math.sqrt(max(0.0, 1 - c * c))
+        for k in (1, -1):
+            nx, ny = vx * c - k * h * vy, vy * c + k * h * vx
+            res.append(((c1[0] + r1 * nx, c1[1] + r1 * ny), (c2[0] + s * r2 * nx, c2[1] + s * r2 * ny)))
+    return res
+
+
+def choose_tangent(c1, r1, k1, c2, r2, k2):
+    """Alege tangenta care atinge fiecare cerc pe partea pe care s-a dat click (fata de linia centrelor):
+    click-uri de aceeasi parte -> tangenta exterioara; parti opuse -> tangenta interioara (in cruce).
+    Punctele de tangenta se recalculeaza pentru ambele cercuri (nu se folosesc punctele de click)."""
+    cand = tangent_lines(c1, r1, c2, r2)
+    if not cand:
+        return None
+    vx, vy = c2[0] - c1[0], c2[1] - c1[1]
+    side = lambda p, c: vx * (p[1] - c[1]) - vy * (p[0] - c[0])
+
+    def score(t):
+        bad = 0
+        if r1 > 0 and side(t[0], c1) * side(k1, c1) < 0:
+            bad += 1
+        if r2 > 0 and side(t[1], c2) * side(k2, c2) < 0:
+            bad += 1
+        return bad, (math.dist(t[0], k1) if r1 > 0 else 0) + (math.dist(t[1], k2) if r2 > 0 else 0)
+    t1, t2 = min(cand, key=score)
+    R = lambda p: (round(p[0], 10) + 0.0, round(p[1], 10) + 0.0)
+    return R(t1), R(t2)
+
+
+def add_prim(msp, P, attribs=None):
+    attribs = attribs or {}
+    if P[0] == "L":
+        return msp.add_line(P[1], P[2], dxfattribs=attribs)
+    if P[5]:
+        return msp.add_circle(P[1], P[2], dxfattribs=attribs)
+    return msp.add_arc(P[1], P[2], P[3], P[4], dxfattribs=attribs)
+
+
+def ent_attribs(e):
+    return {k: e.dxf.get(k) for k in ("layer", "color", "linetype", "lineweight") if e.dxf.hasattr(k)}
+
+
+def corner_geom(L1, L2, c1, c2, kind, a, b=None):
+    """Fillet (kind='fillet', a=raza) sau chamfer (kind='chamfer', a/b = distante pe linia 1/2)
+    intre doua segmente. c1/c2 = punctele de click (indica ce parte a fiecarei linii ramane).
+    Returneaza (linie1_noua | None, linie2_noua | None, arc/tesitura | None) sau text de eroare."""
+    p1, q1 = np.array(L1[1]), np.array(L1[2])
+    p2, q2 = np.array(L2[1]), np.array(L2[2])
+    d1, d2 = q1 - p1, q2 - p2
+    n1, n2 = np.linalg.norm(d1), np.linalg.norm(d2)
+    if n1 < 1e-12 or n2 < 1e-12:
+        return "linie de lungime zero"
+    d1, d2 = d1 / n1, d2 / n2
+    cr = lambda u, v: u[0] * v[1] - u[1] * v[0]
+    den = cr(d1, d2)
+    if abs(den) < 1e-12:
+        return "liniile sunt paralele"
+    P = p1 + d1 * (cr(p2 - p1, d2) / den)
+    u1 = d1 if np.dot(np.array(c1) - P, d1) >= 0 else -d1
+    u2 = d2 if np.dot(np.array(c2) - P, d2) >= 0 else -d2
+    f1 = max((p1, q1), key=lambda p: np.dot(p - P, u1))
+    f2 = max((p2, q2), key=lambda p: np.dot(p - P, u2))
+    theta = math.acos(max(-1.0, min(1.0, float(np.dot(u1, u2)))))
+    if theta < 1e-9 or theta > math.pi - 1e-9:
+        return "liniile sunt coliniare"
+    extra = None
+    if kind == "fillet":
+        r = a
+        if r <= 1e-12:
+            T1 = T2 = P
+        else:
+            t = r / math.tan(theta / 2)
+            T1, T2 = P + u1 * t, P + u2 * t
+            bis = (u1 + u2) / np.linalg.norm(u1 + u2)
+            C = P + bis * (r / math.sin(theta / 2))
+            a1, a2 = _ang(C, T1), _ang(C, T2)
+            if (a2 - a1) % 360 > 180:
+                a1, a2 = a2, a1
+            extra = ("A", (float(C[0]), float(C[1])), r, a1, a2, False)
+    else:
+        T1, T2 = P + u1 * a, P + u2 * (a if b is None else b)
+        if np.linalg.norm(T1 - T2) > 1e-12:
+            extra = ("L", tuple(map(float, T1)), tuple(map(float, T2)))
+    if np.dot(f1 - P, u1) < np.linalg.norm(T1 - P) - 1e-9:
+        return "prima linie e prea scurta pentru valoarea data"
+    if np.dot(f2 - P, u2) < np.linalg.norm(T2 - P) - 1e-9:
+        return "a doua linie e prea scurta pentru valoarea data"
+    mk = lambda f, T: ("L", tuple(map(float, f)), tuple(map(float, T))) if np.linalg.norm(f - T) > 1e-12 else None
+    return mk(f1, T1), mk(f2, T2), extra
+
+
+# ------------------------------------------- racordare adevarata la colt (linie/arc)
+_RN = lambda v: round(float(v), 10) + 0.0
+_RP = lambda p: (_RN(p[0]), _RN(p[1]))
+
+
+def _pt_at(A, deg):
+    a = math.radians(deg)
+    return (A[1][0] + A[2] * math.cos(a), A[1][1] + A[2] * math.sin(a))
+
+
+def prim_branches(P, V, tol=1e-6):
+    """Ramurile primitivei P care pleaca din punctul V (capat sau punct interior).
+    Ramura = (primitiva ramurii, 's'/'e' = V e la inceputul/sfarsitul arcului, u = directia din V)."""
+    out = []
+    if P[0] == "L":
+        for F in (P[1], P[2]):
+            d = math.dist(F, V)
+            if d > tol:
+                out.append((("L", tuple(V), tuple(F)), "s", ((F[0] - V[0]) / d, (F[1] - V[1]) / d)))
+        if len(out) == 2 and (math.dist(P[1], V) <= tol or math.dist(P[2], V) <= tol):
+            out = out[:1]
+        return out
+    if P[5]:
+        return []                                       # cerc complet: fara colt
+    c, r, a1, a2 = P[1], P[2], P[3], P[4]
+    aV = _ang(c, V)
+    at_s, at_e = math.dist(_pt_at(P, a1), V) <= tol, math.dist(_pt_at(P, a2), V) <= tol
+    ccw = lambda a: (-math.sin(math.radians(a)), math.cos(math.radians(a)))
+    if not at_e:                                        # ramura spre sfarsit (sens trigonometric)
+        out.append((("A", c, r, a1 if at_s else aV, a2, False), "s", ccw(a1 if at_s else aV)))
+    if not at_s:                                        # ramura spre inceput (sens orar)
+        b = a2 if at_e else aV
+        u = ccw(b)
+        out.append((("A", c, r, a1, b, False), "e", (-u[0], -u[1])))
+    return out
+
+
+def _xsect(g1, g2):
+    """Intersectia a doua curbe infinite: ('l', punct, directie) sau ('c', centru, raza)."""
+    if g1[0] == "c" and g2[0] == "l":
+        g1, g2 = g2, g1
+    if g1[0] == "l" and g2[0] == "l":
+        p, u, q, v = np.array(g1[1]), np.array(g1[2]), np.array(g2[1]), np.array(g2[2])
+        den = u[0] * v[1] - u[1] * v[0]
+        if abs(den) < 1e-14:
+            return []
+        w = q - p
+        t = (w[0] * v[1] - w[1] * v[0]) / den
+        return [p + u * t]
+    if g1[0] == "l":
+        p, u, c, R = np.array(g1[1]), np.array(g1[2]), np.array(g2[1]), g2[2]
+        f = p - c
+        b, cc = float(np.dot(f, u)), float(np.dot(f, f)) - R * R
+        D = b * b - cc
+        if D < -1e-12:
+            return []
+        s = math.sqrt(max(D, 0.0))
+        return [p + u * (-b - s), p + u * (-b + s)]
+    (x0, y0), r0, (x1, y1), r1 = g1[1], g1[2], g2[1], g2[2]
+    d = math.hypot(x1 - x0, y1 - y0)
+    if d < 1e-12 or d > r0 + r1 + 1e-9 or d < abs(r0 - r1) - 1e-9:
+        return []
+    a = (r0 * r0 - r1 * r1 + d * d) / (2 * d)
+    h = math.sqrt(max(r0 * r0 - a * a, 0.0))
+    xm, ym = x0 + a * (x1 - x0) / d, y0 + a * (y1 - y0) / d
+    return [np.array((xm + h * (y1 - y0) / d, ym - h * (x1 - x0) / d)),
+            np.array((xm - h * (y1 - y0) / d, ym + h * (x1 - x0) / d))]
+
+
+def fillet_branches(B1, B2, V, r):
+    """Racordare de raza r intre doua ramuri care pleaca din coltul V (linie-linie, linie-arc, arc-arc).
+    Returneaza (ramura1_scurtata | None, ramura2_scurtata | None, arc_racordare | None) sau text de eroare."""
+    (P1, s1, u1), (P2, s2, u2) = B1, B2
+    V = np.array(V, float)
+    u1, u2 = np.array(u1), np.array(u2)
+    if abs(u1[0] * u2[1] - u1[1] * u2[0]) < 1e-9:
+        return "elementele sunt tangente sau in prelungire – nu exista colt de rotunjit"
+    if r <= 0:
+        return P1, P2, None
+
+    def normal_to(u, w):
+        n = np.array((-u[1], u[0]))
+        return n if np.dot(n, w) > 0 else -n
+
+    def offset(P, u, n):
+        if P[0] == "L":
+            return ("l", V + n * r, u)
+        O = np.array(P[1])
+        Rr = P[2] + r if np.dot(V - O, n) > 0 else P[2] - r
+        if Rr <= 1e-9:
+            return None
+        return ("c", P[1], Rr)
+
+    g1, g2 = offset(P1, u1, normal_to(u1, u2)), offset(P2, u2, normal_to(u2, u1))
+    if g1 is None or g2 is None:
+        return "raza este mai mare decat raza arcului (racordarea nu incape)"
+
+    def touch(P, s, u, C):
+        """Punctul de tangenta pe ramura si distanta lui fata de V (None daca e in afara ramurii)."""
+        if P[0] == "L":
+            F = np.array(P[2])
+            t = float(np.dot(C - V, u))
+            if t < -1e-9 or t > np.linalg.norm(F - V) + 1e-9:
+                return None
+            return V + u * t, t
+        O, R = np.array(P[1]), P[2]
+        w = C - O
+        if np.linalg.norm(w) < 1e-12:
+            return None
+        T = O + w / np.linalg.norm(w) * R
+        aT = _ang(P[1], T)
+        d = (aT - P[3]) % 360 if s == "s" else (P[4] - aT) % 360
+        if d > 360 - 1e-7:
+            d = 0.0
+        if d > _span(P) + 1e-7:
+            return None
+        return T, math.radians(d) * R
+
+    best = None
+    for C in _xsect(g1, g2):
+        k1, k2 = touch(P1, s1, u1, C), touch(P2, s2, u2, C)
+        if k1 and k2 and (best is None or k1[1] + k2[1] < best[0]):
+            best = (k1[1] + k2[1], C, k1[0], k2[0])
+    if best is None:
+        return "raza prea mare – racordarea nu incape pe elementele coltului"
+    _, C, T1, T2 = best
+
+    def shorten(P, s, T):
+        if P[0] == "L":
+            return ("L", _RP(T), P[2]) if math.dist(T, P[2]) > 1e-9 else None
+        aT = _RN(_ang(P[1], T))
+        Q = ("A", P[1], P[2], aT, P[4], False) if s == "s" else ("A", P[1], P[2], P[3], aT, False)
+        return Q if math.radians((Q[4] - Q[3]) % 360) * P[2] > 1e-9 else None
+
+    a, b = _ang(C, T1), _ang(C, T2)
+    mid = math.radians(a + ((b - a) % 360) / 2)
+    if math.cos(mid) * (V[0] - C[0]) + math.sin(mid) * (V[1] - C[1]) < 0:
+        a, b = b, a
+    arc = ("A", _RP(C), r, _RN(a), _RN(b), False)
+    return shorten(P1, s1, T1), shorten(P2, s2, T2), arc
+
+
+def _prim_ends(P):
+    if P[0] == "L":
+        return [P[1], P[2]]
+    return [] if P[5] else [_pt_at(P, P[3]), _pt_at(P, P[4])]
+
+
+def _refillet(N1, S, N2, E, A, r):
+    """Reface racordarea A (intre vecinii N1 la capatul S si N2 la capatul E) cu raza r:
+    prelungeste vecinii pana la coltul virtual si racordeaza din nou, tangent."""
+    def curve(N):
+        if N[0] == "L":
+            d = np.array(N[2], float) - np.array(N[1], float)
+            return ("l", N[1], d / np.linalg.norm(d))
+        return ("c", N[1], N[2])
+    cands = _xsect(curve(N1), curve(N2))
+    if not cands:
+        return "elementele vecine racordarii nu se intersecteaza"
+    mid = _pt_at(A, A[3] + _span(A) / 2)
+    V = min(cands, key=lambda p: math.dist(p, mid))
+    V = (float(V[0]), float(V[1]))
+
+    def extend(N, P):
+        if N[0] == "L":
+            far = N[2] if math.dist(N[1], P) < math.dist(N[2], P) else N[1]
+            return ("L", V, far)
+        aV = _ang(N[1], V)
+        if math.dist(_pt_at(N, N[3]), P) < math.dist(_pt_at(N, N[4]), P):
+            return ("A", N[1], N[2], aV, N[4], False)
+        return ("A", N[1], N[2], N[3], aV, False)
+    B1, B2 = prim_branches(extend(N1, S), V), prim_branches(extend(N2, E), V)
+    if not B1 or not B2:
+        return "coltul virtual nu poate fi reconstruit"
+    return fillet_branches(B1[0], B2[0], V, r)
+
+
+def refillet_plan(items, c, r0, r1, tol):
+    """Pentru cota R/Ø pe o racordare: arcele (c, r0) legate la ambele capete de alte elemente
+    se refac tangent cu raza r1. items = [(entitate, primitive)].
+    Returneaza ({id(e): [e, primitive_noi]} pentru entitatile schimbate, [(arc_vechi, arc_nou)]) sau text."""
+    lists = {id(e): [e, list(p)] for e, p in items}
+    ends = {}
+    for e, prims in items:
+        for k, P in enumerate(prims):
+            for q in _prim_ends(P):
+                ends.setdefault(_nkey(q), []).append((id(e), k))
+    same = lambda P: P[0] == "A" and math.dist(P[1], c) <= tol and abs(P[2] - r0) <= tol
+    changed, moved = set(), []
+    for e, prims in items:
+        for k, P in enumerate(prims):
+            if P[0] != "A" or P[5] or not same(P):
+                continue
+            S, E = _pt_at(P, P[3]), _pt_at(P, P[4])
+            nS = [x for x in ends.get(_nkey(S), []) if x != (id(e), k)]
+            nE = [x for x in ends.get(_nkey(E), []) if x != (id(e), k)]
+            if len(nS) != 1 or len(nE) != 1 or nS[0] == nE[0]:
+                continue
+            (ia, ka), (ib, kb) = nS[0], nE[0]
+            N1, N2 = lists[ia][1][ka], lists[ib][1][kb]
+            if N1 is None or N2 is None or same(N1) or same(N2):
+                continue                                  # parte din acelasi cerc (gaura), nu racordare
+            # capat de canal: semicerc intre doua linii paralele -> se schimba latimea canalului
+            if N1[0] == "L" and N2[0] == "L" and abs(_span(P) - 180) < 1e-4:
+                d1 = np.subtract(N1[2], N1[1]); d2 = np.subtract(N2[2], N2[1])
+                if abs(d1[0] * d2[1] - d1[1] * d2[0]) < 1e-9 * np.linalg.norm(d1) * np.linalg.norm(d2):
+                    far = lambda N, Q: N[2] if math.dist(N[1], Q) < math.dist(N[2], Q) else N[1]
+                    F1, F2 = far(N1, S), far(N2, E)
+                    cand = [x for x in ends.get(_nkey(F1), []) if x != (ia, ka)]
+                    B = lists[cand[0][0]][1][cand[0][1]] if len(cand) == 1 else None
+                    if not (B and B[0] == "A" and not B[5] and abs(B[2] - r0) <= tol
+                            and abs(_span(B) - 180) < 1e-4 and any(math.dist(q, F2) < 1e-6 for q in _prim_ends(B))):
+                        return ("arcul de 180° e capatul unui canal deschis (intre doua linii paralele); "
+                                "latimea canalului depinde si de alte elemente – modificati-o cu o cota liniara")
+                    dk = r1 - r0
+
+                    def off(N):
+                        a, b = np.array(N[1], float), np.array(N[2], float)
+                        d = (b - a) / np.linalg.norm(b - a)
+                        n = np.array((-d[1], d[0]))
+                        if np.dot(a - np.array(c), n) < 0:
+                            n = -n
+                        return ("L", _RP(a + n * dk), _RP(b + n * dk))
+                    ic, kc = cand[0]
+                    newA = ("A", P[1], r1, P[3], P[4], False)
+                    lists[ia][1][ka], lists[ib][1][kb] = off(N1), off(N2)
+                    lists[id(e)][1][k] = newA
+                    lists[ic][1][kc] = ("A", B[1], r1, B[3], B[4], False)
+                    changed |= {ia, ib, ic, id(e)}
+                    moved.append((P, newA))
+                    continue
+            res = _refillet(N1, S, N2, E, P, r1)
+            if isinstance(res, str) and "prea mare" in res:
+                lo, hi = 0.0, r1                          # cea mai mare raza care incape
+                for _ in range(50):
+                    mid = (lo + hi) / 2
+                    if isinstance(_refillet(N1, S, N2, E, P, mid), str):
+                        hi = mid
+                    else:
+                        lo = mid
+                return (f"raza R{r1:g} nu incape: elementele vecine racordarii sunt prea scurte. "
+                        f"Aici incape cel mult R{math.floor(lo * 1e4) / 1e4:g} (R actual {r0:g}). "
+                        "Pentru mai mult, scurtati intai elementele vecine (alte racordari / linii).")
+            if isinstance(res, str):
+                return res
+            n1, n2, arc = res
+            if arc is None:
+                return "raza noua nu poate fi 0"
+            lists[ia][1][ka], lists[ib][1][kb], lists[id(e)][1][k] = n1, n2, arc
+            changed |= {ia, ib, id(e)}
+            moved.append((P, arc))
+    return {i: lists[i] for i in changed}, moved
+
+
+# ------------------------------------------- constrangeri automate de tangenta
+def tangent_links(items, tol=1e-6):
+    """Liniile tangente la cercuri/arce: [(A, B, capat_A, capat_B)], capat = (primitiva_cerc, parte) sau None.
+    parte = de ce parte a dreptei orientate A->B se afla centrul (+1 stanga, -1 dreapta)."""
+    circ = {}
+    for _, prims in items:
+        for P in prims:
+            if P[0] == "A" and P[2] > 1e-9:
+                circ.setdefault((_nkey(P[1]), round(P[2], 6)), P)
+    if not circ:
+        return []
+    C = list(circ.values())
+    cx = np.array([P[1][0] for P in C]); cy = np.array([P[1][1] for P in C]); cr = np.array([P[2] for P in C])
+    links = []
+    for _, prims in items:
+        for P in prims:
+            if P[0] != "L":
+                continue
+            A, B = P[1], P[2]
+            L = math.dist(A, B)
+            if L < 1e-9:
+                continue
+            d = ((B[0] - A[0]) / L, (B[1] - A[1]) / L)
+            ends = []
+            for E in (A, B):
+                ex, ey = E[0] - cx, E[1] - cy
+                on = np.abs(np.hypot(ex, ey) - cr) < tol * np.maximum(1, cr)
+                perp = np.abs(d[0] * ex + d[1] * ey) < 1e-6 * np.maximum(1, cr)
+                idx = np.where(on & perp)[0]
+                if len(idx):
+                    Q = C[int(idx[0])]
+                    side = 1 if d[0] * (Q[1][1] - E[1]) - d[1] * (Q[1][0] - E[0]) > 0 else -1
+                    ends.append((Q, side))
+                else:
+                    ends.append(None)
+            if ends[0] or ends[1]:
+                links.append((A, B, ends[0], ends[1]))
+    return links
+
+
+def _side(u, T, c):
+    return 1 if u[0] * (c[1] - T[1]) - u[1] * (c[0] - T[0]) > 0 else -1
+
+
+def tangent_cc(c1, r1, s1, c2, r2, s2, near1, near2):
+    """Tangenta T1->T2 la doua cercuri, cu centrele de partile s1, s2 ale dreptei (cea mai apropiata de near)."""
+    dx, dy = c2[0] - c1[0], c2[1] - c1[1]
+    d = math.hypot(dx, dy)
+    if d < 1e-12:
+        return None
+    phi = math.atan2(dy, dx)
+    best = None
+    for o1 in (1, -1):
+        for o2 in (1, -1):
+            k = (o2 * r2 - o1 * r1) / d
+            if abs(k) > 1 + 1e-12:
+                continue
+            a = math.acos(max(-1.0, min(1.0, k)))
+            for th in (phi + a, phi - a):
+                n = (math.cos(th), math.sin(th))
+                T1 = (c1[0] - o1 * r1 * n[0], c1[1] - o1 * r1 * n[1])
+                T2 = (c2[0] - o2 * r2 * n[0], c2[1] - o2 * r2 * n[1])
+                L = math.dist(T1, T2)
+                if L < 1e-9:
+                    continue
+                u = ((T2[0] - T1[0]) / L, (T2[1] - T1[1]) / L)
+                if (r1 > 1e-9 and _side(u, T1, c1) != s1) or (r2 > 1e-9 and _side(u, T2, c2) != s2):
+                    continue
+                sc = math.dist(T1, near1) + math.dist(T2, near2)
+                if best is None or sc < best[0]:
+                    best = (sc, T1, T2)
+    return (best[1], best[2]) if best else None
+
+
+def tangent_pc(F, c, r, s, at_start, near):
+    """Punctul de tangenta pe cercul (c, r) al dreptei prin F; at_start = tangenta e la inceputul liniei."""
+    D = math.dist(F, c)
+    if D <= r + 1e-12:
+        return None
+    base = math.atan2(F[1] - c[1], F[0] - c[0])
+    a = math.acos(r / D)
+    best = None
+    for ang in (base + a, base - a):
+        T = (c[0] + r * math.cos(ang), c[1] + r * math.sin(ang))
+        L = math.dist(T, F)
+        u = ((F[0] - T[0]) / L, (F[1] - T[1]) / L) if at_start else ((T[0] - F[0]) / L, (T[1] - F[1]) / L)
+        if _side(u, T, c) != s:
+            continue
+        if best is None or math.dist(T, near) < best[0]:
+            best = (math.dist(T, near), T)
+    return best[1] if best else None
+
+
+def _seg_ends(P):
+    if P[0] == "L":
+        return tuple(P[1]), tuple(P[2]), 0.0
+    return _pt_at(P, P[3]), _pt_at(P, P[4]), math.tan(math.radians(_span(P)) / 4)
+
+
+def prims_to_chains(prims, tol=1e-6):
+    """Grupeaza primitivele (in ordine) in lanturi continue orientate: [(start, end, bulge), ...]."""
+    near = lambda p, q: math.dist(p, q) <= tol
+    chains, cur = [], None
+    for P in prims:
+        if P is None:
+            continue
+        s, e, b = _seg_ends(P)
+        if cur:
+            last = cur[-1][1]
+            if near(s, last):
+                cur.append((s, e, b)); continue
+            if near(e, last):
+                cur.append((e, s, -b)); continue
+            if len(cur) == 1:
+                s0, e0, b0 = cur[0]
+                if near(s, s0) or near(e, s0):
+                    cur[0] = (e0, s0, -b0)
+                    cur.append((s, e, b) if near(s, s0) else (e, s, -b)); continue
+            chains.append(cur)
+        cur = [(s, e, b)]
+    if cur:
+        chains.append(cur)
+    if len(chains) > 1 and near(chains[-1][-1][1], chains[0][0][0]):
+        chains[0] = chains.pop() + chains[0]
+    return chains
+
+
+# ------------------------------------------------------------ offset de contur (cu semn)
+def order_segments(prims, nd=4):
+    """Primitive (L / A, fara cercuri intregi) -> lant orientat [{'k','s','e','c','R','ccw'}], inchis?
+    Returneaza None daca primitivele nu formeaza un singur lant simplu."""
+    segs = []
+    for P in prims:
+        if P[0] == "L":
+            segs.append({"k": "L", "s": tuple(P[1][:2]), "e": tuple(P[2][:2])})
+        else:
+            if P[5]:
+                return None
+            segs.append({"k": "A", "s": _pt_at(P, P[3]), "e": _pt_at(P, P[4]), "c": tuple(P[1][:2]),
+                         "R": P[2], "ccw": True})
+    if not segs:
+        return None
+    K = lambda q: _key(q, nd)
+    ends = {}
+    for i, g in enumerate(segs):
+        ends.setdefault(K(g["s"]), []).append(i)
+        ends.setdefault(K(g["e"]), []).append(i)
+    if any(len(v) > 2 for v in ends.values()):
+        return None                                           # ramificatie
+    free = [k for k, v in ends.items() if len(v) == 1]
+    if len(free) not in (0, 2):
+        return None
+    flip = lambda g: dict(g, s=g["e"], e=g["s"], ccw=not g.get("ccw", True))
+    if free:
+        i0 = ends[free[0]][0]
+        g = segs[i0] if K(segs[i0]["s"]) == free[0] else flip(segs[i0])
+    else:
+        i0, g = 0, segs[0]
+    out, used = [g], {i0}
+    while len(used) < len(segs):
+        nxt = [i for i in ends.get(K(out[-1]["e"]), []) if i not in used]
+        if not nxt:
+            return None                                       # mai multe lanturi
+        i = nxt[0]
+        h = segs[i] if K(segs[i]["s"]) == K(out[-1]["e"]) else flip(segs[i])
+        out.append(h)
+        used.add(i)
+    closed = not free and K(out[-1]["e"]) == K(out[0]["s"])
+    return out, closed
+
+
+def _arc_theta(g):
+    a = math.atan2(g["s"][1] - g["c"][1], g["s"][0] - g["c"][0])
+    b = math.atan2(g["e"][1] - g["c"][1], g["e"][0] - g["c"][0])
+    t = (b - a) % (2 * math.pi) if g["ccw"] else (a - b) % (2 * math.pi)
+    return t if t > 1e-12 else 2 * math.pi
+
+
+def _seg_bulge(g):
+    if g["k"] == "L":
+        return 0.0
+    t = math.tan(_arc_theta(g) / 4)
+    return t if g["ccw"] else -t
+
+
+def chain_area(segs):
+    """Aria cu semn (CCW > 0) a lantului inchis imaginar intre capete; arcele contribuie cu segmentul lor."""
+    A = 0.0
+    for g in segs:
+        (x1, y1), (x2, y2) = g["s"], g["e"]
+        A += x1 * y2 - x2 * y1
+    A /= 2
+    if segs[-1]["e"] != segs[0]["s"]:
+        (x1, y1), (x2, y2) = segs[-1]["e"], segs[0]["s"]
+        A += (x1 * y2 - x2 * y1) / 2
+    for g in segs:
+        if g["k"] == "A":
+            t = _arc_theta(g)
+            A += (1 if g["ccw"] else -1) * g["R"] ** 2 / 2 * (t - math.sin(t))
+    return A
+
+
+def offset_chain(segs, closed, d):
+    """Offset al lantului: d > 0 = spre exterior, d < 0 = spre interior (la lanturi deschise, exteriorul
+    formei inchise imaginar intre capete; la o linie dreapta: + = in sus / la dreapta).
+    -> lista de segmente noi sau mesaj de eroare."""
+    A = chain_area(segs)
+    scale = max(max(abs(v) for g in segs for q in (g["s"], g["e"]) for v in q), 1.0)
+    if abs(A) > 1e-9 * scale * scale:
+        delta = -d if A > 0 else d                 # deplasare spre STANGA sensului de parcurgere
+    else:                                          # lant drept: + = normala cu y > 0 (sau x > 0)
+        (x1, y1), (x2, y2) = segs[0]["s"], segs[0]["e"]
+        L = math.hypot(x2 - x1, y2 - y1) or 1.0
+        nl = (-(y2 - y1) / L, (x2 - x1) / L)
+        up = nl[1] > 1e-12 or (abs(nl[1]) <= 1e-12 and nl[0] > 0)
+        delta = d if up else -d
+    new = []
+    for g in segs:
+        if g["k"] == "L":
+            (x1, y1), (x2, y2) = g["s"], g["e"]
+            L = math.hypot(x2 - x1, y2 - y1)
+            if L < 1e-12:
+                continue
+            n = (-(y2 - y1) / L * delta, (x2 - x1) / L * delta)
+            new.append({"k": "L", "s": (x1 + n[0], y1 + n[1]), "e": (x2 + n[0], y2 + n[1]),
+                        "o": g, "V0": g["s"], "V1": g["e"]})
+        else:
+            R2 = g["R"] - delta if g["ccw"] else g["R"] + delta
+            if R2 <= 1e-9:
+                return f"distanta prea mare: arcul R{g['R']:.6g} ar disparea (raza ≤ 0)"
+            c = g["c"]
+            f = lambda q: (c[0] + (q[0] - c[0]) * R2 / g["R"], c[1] + (q[1] - c[1]) * R2 / g["R"])
+            new.append({"k": "A", "s": f(g["s"]), "e": f(g["e"]), "c": c, "R": R2, "ccw": g["ccw"],
+                        "o": g, "V0": g["s"], "V1": g["e"], "t0": _arc_theta(g)})
+    if not new:
+        return "conturul nu are elemente"
+    geo = lambda g: ("l", g["s"], np.subtract(g["e"], g["s"]) / max(math.dist(g["s"], g["e"]), 1e-300)) \
+        if g["k"] == "L" else ("c", g["c"], g["R"])
+    joins = range(len(new)) if closed else range(len(new) - 1)
+    extra = {}
+    for i in joins:
+        a, b = new[i], new[(i + 1) % len(new)]
+        if math.dist(a["e"], b["s"]) < 1e-9:
+            continue
+        V = a["V1"]
+        xs = _xsect(geo(a), geo(b))
+        if xs:
+            X = min(xs, key=lambda q: math.dist(q, V))
+            if math.dist(X, V) <= abs(d) * 50 + 1e-9:
+                a["e"] = b["s"] = (float(X[0]), float(X[1]))
+                continue
+        # fara intersectie utila: colt rotunjit in jurul varfului original
+        ccw = (a["e"][0] - V[0]) * (b["s"][1] - V[1]) - (a["e"][1] - V[1]) * (b["s"][0] - V[0]) > 0
+        extra[i] = {"k": "A", "s": a["e"], "e": b["s"], "c": tuple(V), "R": abs(delta), "ccw": ccw}
+    out = []
+    for i, g in enumerate(new):
+        if g["k"] == "L":
+            o = g["o"]
+            if np.dot(np.subtract(g["e"], g["s"]), np.subtract(o["e"], o["s"])) <= 1e-12:
+                return "distanta prea mare: o latura a conturului ar disparea sau s-ar intoarce"
+        else:
+            if _arc_theta(g) - g["t0"] > math.pi + 1e-9 or _arc_theta(g) < 1e-9:
+                return "distanta prea mare: un arc al conturului ar disparea"
+        out.append(g)
+        if i in extra:
+            out.append(extra[i])
+    return out
+
+
+def segs_to_chain(segs):
+    return [(g["s"], g["e"], _seg_bulge(g)) for g in segs]
+
+
+def segs_xy(segs, n=40):
+    xs, ys = [], []
+    for g in segs:
+        if g["k"] == "L":
+            xs += [g["s"][0], g["e"][0]]
+            ys += [g["s"][1], g["e"][1]]
+        else:
+            a = math.atan2(g["s"][1] - g["c"][1], g["s"][0] - g["c"][0])
+            t = _arc_theta(g) * (1 if g["ccw"] else -1)
+            for k in range(n + 1):
+                u = a + t * k / n
+                xs.append(g["c"][0] + g["R"] * math.cos(u))
+                ys.append(g["c"][1] + g["R"] * math.sin(u))
+        xs.append(np.nan)
+        ys.append(np.nan)
+    return xs, ys
+
+
+def chain_items(chains, typ, attribs, tol=1e-6):
+    """Lanturi -> elemente pentru App.replace_entities: polilinie (tip original) sau linie/arc singular."""
+    from ezdxf.math import bulge_to_arc
+    out = []
+    for ch in chains:
+        if len(ch) == 1:
+            s, e, b = ch[0]
+            if abs(b) < 1e-12:
+                out.append((("L", _RP(s), _RP(e)), attribs))
+            else:
+                c, a1, a2, R = bulge_to_arc(s, e, b)
+                out.append((("A", _RP(c), _RN(R), _RN(math.degrees(a1) % 360), _RN(math.degrees(a2) % 360),
+                             False), attribs))
+            continue
+        closed = math.dist(ch[-1][1], ch[0][0]) <= tol
+        pts = [(*_RP(s), _RN(b)) for s, e, b in ch]
+        if not closed:
+            pts.append((*_RP(ch[-1][1]), 0.0))
+        out.append((("POLY", typ, pts, closed), attribs))
+    return out
+
+
+def prim_xy(P, n=60):
+    if P[0] == "L":
+        return [P[1][0], P[2][0]], [P[1][1], P[2][1]]
+    c, r = P[1], P[2]
+    a1 = P[3]
+    a2 = a1 + _span(P)
+    t = np.radians(np.linspace(a1, a2, n))
+    return list(c[0] + r * np.cos(t)), list(c[1] + r * np.sin(t))
+
+
+def mirror_entity(msp, e, A, B):
+    """Copie oglindita a lui e fata de dreapta AB. Returneaza lista entitatilor noi."""
+    from ezdxf.math import Matrix44
+    ax_, ay_ = A
+    phi = math.atan2(B[1] - ay_, B[0] - ax_)
+    cs, sn = math.cos(2 * phi), math.sin(2 * phi)
+
+    def refl(p):
+        x, y = p[0] - ax_, p[1] - ay_
+        return (round(ax_ + x * cs + y * sn, 10) + 0.0, round(ay_ + x * sn - y * cs, 10) + 0.0)
+
+    t = e.dxftype()
+    at = ent_attribs(e)
+    phid = math.degrees(phi)
+    if t == "LINE":
+        return [msp.add_line(refl(e.dxf.start), refl(e.dxf.end), dxfattribs=at)]
+    if t == "CIRCLE":
+        return [msp.add_circle(refl(e.dxf.center), e.dxf.radius, dxfattribs=at)]
+    if t == "ARC":
+        return [msp.add_arc(refl(e.dxf.center), e.dxf.radius, (2 * phid - e.dxf.end_angle) % 360,
+                            (2 * phid - e.dxf.start_angle) % 360, dxfattribs=at)]
+    if t == "POINT":
+        return [msp.add_point(refl(e.dxf.location), dxfattribs=at)]
+    if t == "LWPOLYLINE":
+        pts = [(*refl((x, y)), s, w, -b) for x, y, s, w, b in e.get_points("xyseb")]
+        return [msp.add_lwpolyline(pts, format="xyseb", close=e.closed, dxfattribs=at)]
+    if t == "POLYLINE":
+        out = []
+        for P in ent_prims(e):
+            if P[0] == "L":
+                out.append(msp.add_line(refl(P[1]), refl(P[2]), dxfattribs=at))
+            else:
+                out.append(add_prim(msp, ("A", refl(P[1]), P[2], (2 * phid - P[4]) % 360,
+                                          (2 * phid - P[3]) % 360, P[5]), at))
+        return out
+    m = Matrix44.chain(Matrix44.translate(-ax_, -ay_, 0), Matrix44.z_rotate(-phi), Matrix44.scale(1, -1, 1),
+                       Matrix44.z_rotate(phi), Matrix44.translate(ax_, ay_, 0))
+    c = e.copy()
+    msp.add_entity(c)
+    c.transform(m)
+    clean_entity(c)
+    return [c]
+
+
+def clean_entity(e, nd=10):
+    """Rotunjeste coordonatele la nd zecimale (elimina zgomotul numeric dupa rotiri/oglindiri)."""
+    R = lambda v: round(v, nd) + 0.0
+    RP = lambda p: (R(p[0]), R(p[1]), R(p[2]) if len(p) > 2 else 0.0)
+    try:
+        t = e.dxftype()
+        if t == "LINE":
+            e.dxf.start, e.dxf.end = RP(e.dxf.start), RP(e.dxf.end)
+        elif t in ("CIRCLE", "ARC"):
+            e.dxf.center = RP(e.dxf.center)
+            if t == "ARC":
+                e.dxf.start_angle, e.dxf.end_angle = R(e.dxf.start_angle % 360), R(e.dxf.end_angle % 360)
+        elif t == "POINT":
+            e.dxf.location = RP(e.dxf.location)
+        elif t == "LWPOLYLINE":
+            e.set_points([(R(x), R(y), s, w, b) for x, y, s, w, b in e.get_points("xyseb")], format="xyseb")
+    except Exception:
+        pass
+
+
+# ---------------------------------------------------- cote parametrice
+DIM_PTS = ("defpoint", "defpoint2", "defpoint3", "defpoint4", "defpoint5")
+
+
+def line_x(P1, P2):
+    """Intersectia dreptelor-suport a doua segmente (None daca sunt paralele)."""
+    (a, b), (c, d) = (P1[1], P1[2]), (P2[1], P2[2])
+    r = (b[0] - a[0], b[1] - a[1])
+    s = (d[0] - c[0], d[1] - c[1])
+    den = r[0] * s[1] - r[1] * s[0]
+    if abs(den) < 1e-12 * max(1.0, math.hypot(*r) * math.hypot(*s)):
+        return None
+    t = ((c[0] - a[0]) * s[1] - (c[1] - a[1]) * s[0]) / den
+    return (a[0] + t * r[0], a[1] + t * r[1])
+
+
+def angle_rays(P1, P2, loc):
+    """Cota unghiulara intre doua linii: alege sectorul (<180°) in care se afla `loc`.
+    Returneaza (varf, punct pe raza 1, punct pe raza 2, unghi in grade) cu masurarea in sens
+    trigonometric de la raza 1 la raza 2, sau None daca liniile sunt paralele."""
+    V = line_x(P1, P2)
+    if V is None:
+        return None
+    unit = lambda P: (lambda dx, dy, L: (dx / L, dy / L))(P[2][0] - P[1][0], P[2][1] - P[1][1],
+                                                         math.hypot(P[2][0] - P[1][0], P[2][1] - P[1][1]))
+    d1, d2 = unit(P1), unit(P2)
+    w = (loc[0] - V[0], loc[1] - V[1])
+    cr = lambda a, b: a[0] * b[1] - a[1] * b[0]
+    best = None
+    for s1 in (1, -1):
+        for s2 in (1, -1):
+            r1, r2 = (d1[0] * s1, d1[1] * s1), (d2[0] * s2, d2[1] * s2)
+            c12 = cr(r1, r2)
+            if cr(r1, w) * c12 >= 0 and cr(w, r2) * c12 >= 0:
+                best = (r1, r2) if c12 > 0 else (r2, r1)
+    if best is None:
+        best = (d1, d2) if cr(d1, d2) > 0 else (d2, d1)
+    r1, r2 = best
+
+    def ray_pt(r):
+        for P in (P1, P2):
+            ends = [P[1], P[2]]
+            if abs(cr((P[2][0] - P[1][0], P[2][1] - P[1][1]), r)) < 1e-9 * math.dist(P[1], P[2]):
+                t = max((q[0] - V[0]) * r[0] + (q[1] - V[1]) * r[1] for q in ends)
+                if t > 1e-9:
+                    return (V[0] + r[0] * t, V[1] + r[1] * t)
+        L = max(math.hypot(*w), 1.0) * 0.6
+        return (V[0] + r[0] * L, V[1] + r[1] * L)
+    ang = math.degrees(math.atan2(cr(r1, r2), r1[0] * r2[0] + r1[1] * r2[1])) % 360
+    return V, ray_pt(r1), ray_pt(r2), ang
+
+
+def ang_value(V, p1, p2):
+    """Unghiul masurat trigonometric de la V->p1 la V->p2, in grade (0..360)."""
+    return (math.degrees(math.atan2(p2[1] - V[1], p2[0] - V[0]) - math.atan2(p1[1] - V[1], p1[0] - V[0]))) % 360
+
+
+def ent_points(e):
+    """Punctele caracteristice ale unei entitati (pentru intindere / stretch)."""
+    t = e.dxftype()
+    try:
+        if t == "LINE":
+            return [e.dxf.start, e.dxf.end]
+        if t == "LWPOLYLINE":
+            return [(x, y) for x, y in e.get_points("xy")]
+        if t == "POLYLINE":
+            return [v.dxf.location for v in e.vertices]
+        if t in ("CIRCLE", "ARC", "ELLIPSE"):
+            return [e.dxf.center]
+        if t == "POINT":
+            return [e.dxf.location]
+        if t in ("TEXT", "MTEXT", "INSERT"):
+            return [e.dxf.insert]
+        if t == "DIMENSION":
+            return [e.dxf.get(a) for a in DIM_PTS if e.dxf.hasattr(a)]
+    except Exception:
+        pass
+    return []
+
+
+def map_entity(e, fn):
+    """Aplica fn((x,y)) -> (x,y) pe toate punctele caracteristice ale lui e."""
+    t = e.dxftype()
+    F = lambda p: (*fn((p[0], p[1])), p[2] if len(p) > 2 else 0.0)
+    if t == "LINE":
+        e.dxf.start, e.dxf.end = F(e.dxf.start), F(e.dxf.end)
+    elif t == "LWPOLYLINE":
+        e.set_points([(*fn((x, y)), s, w, b) for x, y, s, w, b in e.get_points("xyseb")], format="xyseb")
+    elif t == "POLYLINE":
+        for v in e.vertices:
+            v.dxf.location = F(v.dxf.location)
+    elif t in ("CIRCLE", "ARC", "ELLIPSE"):
+        e.dxf.center = F(e.dxf.center)
+    elif t == "POINT":
+        e.dxf.location = F(e.dxf.location)
+    elif t in ("TEXT", "MTEXT", "INSERT"):
+        e.dxf.insert = F(e.dxf.insert)
+        if t == "TEXT" and e.dxf.hasattr("align_point"):
+            e.dxf.align_point = F(e.dxf.align_point)
+    elif t == "DIMENSION":
+        for a in DIM_PTS:
+            if e.dxf.hasattr(a):
+                e.dxf.set(a, F(e.dxf.get(a)))
+
+
+def _nkey(p):
+    return (round(p[0], 5) + 0.0, round(p[1], 5) + 0.0)
+
+
+def _akey(P):
+    return (_nkey(P[1]), round(P[2], 6), round(P[3] % 360, 5), round(P[4] % 360, 5), P[5])
+
+
+LOCK_APPID = "DXFMGR"
+
+
+def is_locked(dim):
+    """Cota impusa (blocata): nu se modifica atunci cand se editeaza alte cote."""
+    try:
+        return dim.has_xdata(LOCK_APPID) and any(t.value == "IMPUSA" for t in dim.get_xdata(LOCK_APPID))
+    except Exception:
+        return False
+
+
+def set_locked(doc, dim, flag):
+    if flag:
+        if LOCK_APPID not in doc.appids:
+            doc.appids.new(LOCK_APPID)
+        dim.set_xdata(LOCK_APPID, [(1000, "IMPUSA")])
+    elif dim.has_xdata(LOCK_APPID):
+        dim.discard_xdata(LOCK_APPID)
+
+
+def stretch_prep(msp):
+    """Geometria pentru intindere: noduri (capete), arce rigide si linii elastice."""
+    pts, arcs, lines = {}, [], []
+    for e in msp:
+        if e.dxftype() not in ("LINE", "ARC", "CIRCLE", "LWPOLYLINE", "POLYLINE"):
+            continue
+        try:
+            prims = ent_prims(e)
+        except Exception:
+            continue
+        for P in prims:
+            if P[0] == "L":
+                q = [P[1], P[2]]
+                lines.append(P)
+            else:
+                q = [] if P[5] else [_pt_at(P, P[3]), _pt_at(P, P[4])]
+                arcs.append((P, [_nkey(p) for p in q]))
+            for p in q:
+                pts.setdefault(_nkey(p), p)
+    return pts, arcs, lines
+
+
+def stretch_plan(msp, moves, tol, prep=None):
+    """Plan de intindere care pastreaza profilul coerent.
+    moves = [(punct mobil, directie exterioara, distanta)].
+    Liniile sunt elastice (capetele se muta separat); arcele si cercurile sunt rigide: un arc se muta
+    INTREG daca un capat sau centrul lui e in zona mobila, iar capetele lui antreneaza liniile legate.
+    Returneaza (deplasare pe nod {cheie: (dx,dy)}, deplasare pe arc {cheie_arc: (dx,dy)})."""
+    def rshift(p):
+        sx = sy = 0.0
+        for pm, uo, d in moves:
+            if (p[0] - pm[0]) * uo[0] + (p[1] - pm[1]) * uo[1] >= -tol:
+                sx, sy = sx + uo[0] * d, sy + uo[1] * d
+        return sx, sy
+    nz = lambda v: abs(v[0]) > 1e-15 or abs(v[1]) > 1e-15
+    pts, arcs, _ = prep or stretch_prep(msp)
+    node = {k: rshift(p) for k, p in pts.items()}
+    arc_sh = {}
+    for _ in range(200):                                   # propagare prin lanturi de arce
+        changed = False
+        for P, ks in arcs:
+            ak = _akey(P)
+            s = arc_sh.get(ak)
+            if s is None:
+                cands = [node[k] for k in ks if nz(node[k])] + [rshift(P[1])]
+                s = next((c for c in cands if nz(c)), None)
+                if s is None:
+                    continue
+                arc_sh[ak] = s
+                changed = True
+            for k in ks:
+                if node[k] != s:
+                    node[k] = s
+                    changed = True
+        if not changed:
+            break
+    for P, ks in arcs:                                     # centrele arcelor mutate (pentru cote Ø/R)
+        s = arc_sh.get(_akey(P))
+        if s:
+            node.setdefault(_nkey(P[1]), s)
+    return node, arc_sh
+
+
+def dim_geom(dim):
+    """Tipul cotei si geometria ei: dict(kind, value, p1, p2, u) sau (center, r)."""
+    t = dim.dimtype & 7
+    if t == 5:                                             # unghiulara prin 3 puncte (varf + 2 raze)
+        c, a, b = dim.dxf.defpoint4, dim.dxf.defpoint2, dim.dxf.defpoint3
+        V, p1, p2 = (c.x, c.y), (a.x, a.y), (b.x, b.y)
+        return dict(kind="unghiulara", linear=False, angular=True, value=ang_value(V, p1, p2),
+                    vertex=V, p1=p1, p2=p2, center=None, r=None)
+    if t == 2:                                             # unghiulara intre 2 linii (din alte programe)
+        try:
+            val = dim.get_measurement()
+        except Exception:
+            val = 0.0
+        return dict(kind="unghiulara", linear=False, angular=True, value=val, vertex=None,
+                    p1=None, p2=None, center=None, r=None)
+    if t in (0, 1):
+        p1, p2 = dim.dxf.defpoint2, dim.dxf.defpoint3
+        if t == 0:
+            a = math.radians(dim.dxf.get("angle", 0.0))
+            u = (math.cos(a), math.sin(a))
+        else:
+            L = math.hypot(p2.x - p1.x, p2.y - p1.y) or 1.0
+            u = ((p2.x - p1.x) / L, (p2.y - p1.y) / L)
+        val = abs((p2.x - p1.x) * u[0] + (p2.y - p1.y) * u[1])
+        kind = "aliniata" if t == 1 else ("orizontala" if abs(u[1]) < 1e-9 else
+                                          "verticala" if abs(u[0]) < 1e-9 else "liniara rotita")
+        return dict(kind=kind, linear=True, value=val, p1=(p1.x, p1.y), p2=(p2.x, p2.y), u=u)
+    if t in (3, 4):
+        a, b = dim.dxf.defpoint, dim.dxf.defpoint4
+        if t == 3:
+            c = ((a.x + b.x) / 2, (a.y + b.y) / 2)
+            r = math.hypot(b.x - a.x, b.y - a.y) / 2
+            return dict(kind="diametru", linear=False, value=2 * r, center=c, r=r)
+        r = math.hypot(b.x - a.x, b.y - a.y)
+        return dict(kind="raza", linear=False, value=r, center=(a.x, a.y), r=r)
+    return dict(kind="nesuportata", linear=False, value=dim.get_measurement() if hasattr(dim, "get_measurement")
+                else 0.0, center=None, r=None)
+
+
+def arc_3p(p1, p2, p3):
+    """Arc prin 3 puncte (start, punct pe arc, final) -> (centru, raza, unghi_start, unghi_final)
+    in sens trigonometric, cum cere DXF. None daca punctele sunt coliniare."""
+    (x1, y1), (x2, y2), (x3, y3) = p1, p2, p3
+    d = 2 * (x1 * (y2 - y3) + x2 * (y3 - y1) + x3 * (y1 - y2))
+    if abs(d) < 1e-12:
+        return None
+    s1, s2, s3 = x1 * x1 + y1 * y1, x2 * x2 + y2 * y2, x3 * x3 + y3 * y3
+    cx = (s1 * (y2 - y3) + s2 * (y3 - y1) + s3 * (y1 - y2)) / d
+    cy = (s1 * (x3 - x2) + s2 * (x1 - x3) + s3 * (x2 - x1)) / d
+    r = math.hypot(x1 - cx, y1 - cy)
+    ang = lambda x, y: math.degrees(math.atan2(y - cy, x - cx)) % 360
+    a1, am, a3 = ang(x1, y1), ang(x2, y2), ang(x3, y3)
+    span = (a3 - a1) % 360
+    if (am - a1) % 360 <= span:        # punctul din mijloc e pe drumul trigonometric 1 -> 3
+        return (cx, cy), r, a1, a3
+    return (cx, cy), r, a3, a1
+
+
+# ============================================================ roata dintata (evolventa)
+def _bulge(C, P, Q):
+    """Bulge pentru arcul mic de la P la Q cu centrul C (pozitiv = trigonometric)."""
+    a1 = math.atan2(P[1] - C[1], P[0] - C[0])
+    a2 = math.atan2(Q[1] - C[1], Q[0] - C[0])
+    d = (a2 - a1 + math.pi) % (2 * math.pi) - math.pi
+    return math.tan(d / 4)
+
+
+def inv_fn(a):
+    return math.tan(a) - a
+
+
+def gear_data(m, z, alpha_deg=20.0, x=0.0, ha=1.0, hf=1.25):
+    a = math.radians(alpha_deg)
+    d = m * z
+    db = d * math.cos(a)
+    da = d + 2 * m * (ha + x)
+    df = d - 2 * m * (hf - x)
+    k = max(2, int(round(z * alpha_deg / 180.0 + 0.5)))
+    Wk = m * math.cos(a) * (math.pi * (k - 0.5) + z * inv_fn(a)) + 2 * x * m * math.sin(a)
+    zmin = 2 * (ha - x) / math.sin(a) ** 2
+    return dict(d=d, db=db, da=da, df=df, p=math.pi * m, k=k, Wk=Wk, zmin=zmin,
+                s=m * (math.pi / 2 + 2 * x * math.tan(a)))
+
+
+def gear_profile(m, z, alpha_deg=20.0, x=0.0, ha=1.0, hf=1.25, rho_f=0.38, npts=30, rot_deg=0.0):
+    """Profil exterior de roata dintata cilindrica cu dinti drepti, centrul in origine.
+    Returneaza (varfuri [(x, y, bulge)], avertismente). Flancuri: evolventa (puncte);
+    cap, fund si racordare la picior: arce reale. Sub cercul de baza flancul continua radial."""
+    if m <= 0:
+        raise ValueError("modulul trebuie > 0")
+    if z < 3 or z != int(z):
+        raise ValueError("numarul de dinti trebuie intreg ≥ 3")
+    z = int(z)
+    npts = max(5, int(npts))
+    a = math.radians(alpha_deg)
+    if not 5 <= alpha_deg <= 40:
+        raise ValueError("unghiul de presiune trebuie intre 5° si 40°")
+    rp = m * z / 2
+    rb = rp * math.cos(a)
+    ra = rp + m * (ha + x)
+    rf = rp - m * (hf - x)
+    if rf <= 0:
+        raise ValueError("diametrul de picior ar fi ≤ 0")
+    if ra <= rb:
+        raise ValueError("cercul de cap e sub cercul de baza")
+    psi = (math.pi / 2 + 2 * x * math.tan(a)) / z          # jumatatea grosimii dintelui pe divizare [rad]
+    th = lambda r: psi + inv_fn(a) - inv_fn(math.acos(min(1.0, rb / r)))
+    half = math.pi / z
+    warn = []
+    if th(ra) <= 0:
+        raise ValueError("dinte ascutit (varful dispare) – micsorati x sau ha*")
+    if th(ra) * 2 * ra < 0.2 * m:
+        warn.append(f"varf foarte subtire: sa = {2 * ra * th(ra):.3f} mm")
+    r0 = max(rb, rf)
+    if th(r0) >= half:
+        raise ValueError("dintii se suprapun la picior – verificati x / hf*")
+    gd = gear_data(m, z, alpha_deg, x, ha, hf)
+    if z < gd["zmin"] - 1e-9:
+        warn.append(f"z < z_min = {gd['zmin']:.1f}: roata reala ar fi subtaiata; profilul generat "
+                    "nu modeleaza subtaierea")
+    rho = 0.0
+    if rf < rb:
+        thb = th(rb)
+        beta = half - thb
+        rmax1 = (rb * rb - rf * rf) / (2 * rf)
+        rmax2 = rf * math.sin(beta) / (1 - math.sin(beta)) if 0 < beta < math.pi / 2 else 0.0
+        rho = max(0.0, min(rho_f * m, rmax1, rmax2))
+        if rho < rho_f * m - 1e-9:
+            warn.append(f"raza de racordare redusa la {rho:.4f} mm (nu incape {rho_f * m:.4f})")
+        if rho > 1e-9:
+            dline = math.sqrt(rf * rf + 2 * rf * rho)
+            thc = thb + math.asin(rho / (rf + rho))
+        else:
+            dline, thc = rf, thb
+    t0 = math.tan(math.acos(min(1.0, rb / r0)))
+    ta = math.tan(math.acos(rb / ra))
+    rs = [rb * math.sqrt(1 + (t0 + (ta - t0) * i / (npts - 1)) ** 2) for i in range(npts)]
+    rs[0], rs[-1] = r0, ra
+    rot = math.radians(rot_deg)
+    R = lambda v: round(v, 10) + 0.0
+    P = lambda r, ang: (R(r * math.cos(ang)), R(r * math.sin(ang)))
+    V = []                                                   # [x, y, bulge]
+    step = 2 * math.pi / z
+    for k in range(z):
+        phi = rot + k * step
+        nxt = phi + step
+        # --- partea din stanga (sens orar) a dintelui: racordare + linie radiala
+        if rf < rb:
+            if rho > 1e-9:
+                A, B = P(rf, phi - thc), P(dline, phi - thb)
+                V.append([*A, _bulge(P(rf + rho, phi - thc), A, B)])
+                V.append([*B, 0.0])
+            else:
+                V.append([*P(rf, phi - thb), 0.0])
+        # --- flancul urcator
+        for r in rs:
+            V.append([*P(r, phi - th(r)), 0.0])
+        V[-1][2] = _bulge((0, 0), P(ra, phi - th(ra)), P(ra, phi + th(ra)))      # arcul de cap
+        # --- flancul coborator
+        for r in reversed(rs):
+            V.append([*P(r, phi + th(r)), 0.0])
+        # --- racordare + fundul golului pana la dintele urmator
+        if rf < rb:
+            if rho > 1e-9:
+                B, A = P(dline, phi + thb), P(rf, phi + thc)
+                V.append([*B, _bulge(P(rf + rho, phi + thc), B, A)])
+                V.append([*A, _bulge((0, 0), A, P(rf, nxt - thc))])
+            else:
+                A = P(rf, phi + thb)
+                V.append([*A, _bulge((0, 0), A, P(rf, nxt - thb))])
+        else:
+            V[-1][2] = _bulge((0, 0), V[-1][:2], P(rf, nxt - th(rf)))
+    # elimina varfurile duble consecutive (ex. linie radiala de lungime zero)
+    out = []
+    for v in V:
+        if out and math.dist(out[-1][:2], v[:2]) < 1e-9:
+            out[-1][2] = v[2] if v[2] else out[-1][2]
+            continue
+        out.append(v)
+    if math.dist(out[0][:2], out[-1][:2]) < 1e-9:
+        out.pop()
+    return [tuple(v) for v in out], warn
+
+
+def flank_deviation(m, z, alpha_deg, x, ha, hf, npts):
+    """Abaterea maxima coarda–evolventa pentru numarul de puncte ales [mm]."""
+    a = math.radians(alpha_deg)
+    rp = m * z / 2
+    rb, ra, rf = rp * math.cos(a), rp + m * (ha + x), rp - m * (hf - x)
+    r0 = max(rb, rf)
+    t0, ta = math.tan(math.acos(min(1.0, rb / r0))), math.tan(math.acos(rb / ra))
+    f = lambda t: (rb * (math.cos(t) + t * math.sin(t)), rb * (math.sin(t) - t * math.cos(t)))
+    ts = [t0 + (ta - t0) * i / (npts - 1) for i in range(npts)]
+    mx = 0.0
+    for i in range(npts - 1):
+        p, q, c = f(ts[i]), f(ts[i + 1]), f((ts[i] + ts[i + 1]) / 2)
+        dx, dy = q[0] - p[0], q[1] - p[1]
+        mx = max(mx, abs(dx * (p[1] - c[1]) - (p[0] - c[0]) * dy) / (math.hypot(dx, dy) or 1))
+    return mx
+
+
+_NO_DIA = str.maketrans("ăâîșțşţĂÂÎȘȚŞŢ",
+                        "aaistst" + "AAISTST")
+
+
+def fara_diacritice(s):
+    """Elimina diacriticele romanesti (a-caciula, i-caciula, s, t cu virgula sau sedila)."""
+    return "" if s is None else str(s).translate(_NO_DIA)
+
+
+dxf_ro = fara_diacritice
+
+
+# ---------------------------------------------------- profil pentru masina
+GEOM_TYPES = ("LINE", "ARC", "CIRCLE", "LWPOLYLINE", "POLYLINE", "SPLINE", "ELLIPSE")
+NON_PROFILE_LAYERS = {"COTE", "CONSTRUCTIE", "TABEL", "TABEL_GAURI", "DEFPOINTS"}
+
+
+def is_profile_entity(e):
+    return e.dxftype() in GEOM_TYPES and e.dxf.get("layer", "0").upper() not in NON_PROFILE_LAYERS
+
+
+def ent_ends(e):
+    """Capetele unei entitati deschise ([] pentru contururi inchise / cercuri)."""
+    from ezdxf import path as ezpath
+    if e.dxftype() == "CIRCLE":
+        return []
+    try:
+        p = ezpath.make_path(e)
+        s, n = (p.start.x, p.start.y), (p.end.x, p.end.y)
+    except Exception:
+        return []
+    return [] if math.dist(s, n) < 1e-7 else [s, n]
+
+
+def _key(p, nd=4):
+    return (round(p[0], nd), round(p[1], nd))
+
+
+def chain_of(start, candidates, nd=4):
+    """Toate entitatile legate cap la cap de `start` (contur)."""
+    ends = {}
+    for e in candidates:
+        for p in ent_ends(e):
+            ends.setdefault(_key(p, nd), []).append(e)
+    seen, stack = {id(start): start}, [start]
+    while stack:
+        e = stack.pop()
+        for p in ent_ends(e):
+            for o in ends.get(_key(p, nd), []):
+                if id(o) not in seen:
+                    seen[id(o)] = o
+                    stack.append(o)
+    return list(seen.values())
+
+
+def profile_prims(ents, tol=0.001):
+    """Primitive de masina (L/A/cerc). SPLINE/ELLIPSE -> linii cu abatere <= tol."""
+    from ezdxf import path as ezpath
+    out = []
+    for e in ents:
+        t = e.dxftype()
+        if t in ("SPLINE", "ELLIPSE"):
+            pts = [(v.x, v.y) for v in ezpath.make_path(e).flattening(tol)]
+            out += [("L", pts[i], pts[i + 1]) for i in range(len(pts) - 1) if math.dist(pts[i], pts[i + 1]) > 1e-9]
+        else:
+            out += ent_prims(e)
+    return out
+
+
+def open_ends(prims, nd=4):
+    """Capetele libere (contur neinchis) dintr-o lista de primitive."""
+    cnt = {}
+    for P in prims:
+        if P[0] == "L":
+            pts = [P[1], P[2]]
+        elif P[5]:
+            continue
+        else:
+            c, r = P[1], P[2]
+            pts = [(c[0] + r * math.cos(math.radians(a)), c[1] + r * math.sin(math.radians(a))) for a in (P[3], P[4])]
+        for p in pts:
+            k = _key(p, nd)
+            cnt[k] = cnt.get(k, 0) + 1
+    return [k for k, v in cnt.items() if v % 2]
+
+
+def write_machine_dxf(path, ents, version="R12", explode=True):
+    """DXF curat: doar geometrie, strat 0, fara cote/texte/blocuri. Returneaza statistici."""
+    ver = {"R12": "R12", "R2000": "R2000"}[version]
+    doc = ezdxf.new(ver)
+    if ver != "R12":
+        doc.units = 4
+    doc.header["$MEASUREMENT"] = 1
+    msp = doc.modelspace()
+    at = {"layer": "0"}
+    stats = {"LINE": 0, "ARC": 0, "CIRCLE": 0, "LWPOLYLINE": 0}
+    prims_all = []
+    for e in ents:
+        if not explode and ver != "R12" and e.dxftype() == "LWPOLYLINE":
+            msp.add_lwpolyline(list(e.get_points("xyseb")), format="xyseb", close=e.closed, dxfattribs=at)
+            stats["LWPOLYLINE"] += 1
+            prims_all += ent_prims(e)
+            continue
+        for P in profile_prims([e]):
+            add_prim(msp, P, at)
+            stats["LINE" if P[0] == "L" else ("CIRCLE" if P[5] else "ARC")] += 1
+            prims_all.append(P)
+    doc.saveas(path)
+    ext = bbox.extents(msp)
+    stats["open"] = open_ends(prims_all)
+    stats["size"] = (ext.size.x, ext.size.y) if ext.has_data else (0, 0)
+    stats["min"] = (ext.extmin.x, ext.extmin.y) if ext.has_data else (0, 0)
+    return stats
+
+
+def draw_table(msp, x0, ytop, title, rows, cw, h, layer):
+    """Tabel DXF (linii + texte). rows: lista de tupluri cu len(cw) coloane. Returneaza entitatile."""
+    from ezdxf.enums import TextEntityAlignment as TA
+    at = {"layer": layer}
+    ents = []
+    rh = 2 * h
+    W = sum(cw)
+    n = len(rows) + 1
+    ybot = ytop - n * rh
+    for k in range(n + 1):
+        ents.append(msp.add_line((x0, ytop - k * rh), (x0 + W, ytop - k * rh), dxfattribs=at))
+    ents.append(msp.add_line((x0, ytop), (x0, ybot), dxfattribs=at))
+    ents.append(msp.add_line((x0 + W, ytop), (x0 + W, ybot), dxfattribs=at))
+    xc = x0
+    for w in cw[:-1]:
+        xc += w
+        ents.append(msp.add_line((xc, ytop - rh), (xc, ybot), dxfattribs=at))
+
+    def txt(s, x, y, align, hh):
+        t = msp.add_text(dxf_ro(s), height=hh, dxfattribs=at)
+        t.set_placement((x, y), align=align)
+        ents.append(t)
+    txt(title, x0 + W / 2, ytop - rh / 2, TA.MIDDLE_CENTER, h * 1.1)
+    for i, row in enumerate(rows):
+        y = ytop - (i + 1.5) * rh
+        xl = x0
+        for j, s in enumerate(row):
+            if j == 0:
+                txt(s, xl + 0.5 * h, y, TA.MIDDLE_LEFT, h * 0.9)
+            else:
+                txt(s, xl + cw[j] / 2, y, TA.MIDDLE_CENTER, h * 0.9)
+            xl += cw[j]
+    return ents
+
+
+def bore_with_key(dia, b=0.0, t2=0.0):
+    """Alezaj Ø dia cu canal de pana (latime b, fundul canalului la y = dia/2 + t2). Varfuri (x, y, bulge)."""
+    r = dia / 2
+    if b <= 0 or t2 <= 0:
+        return None
+    if b >= dia:
+        raise ValueError("latimea penei trebuie < diametrul alezajului")
+    y0 = math.sqrt(r * r - (b / 2) ** 2)
+    a_start = math.atan2(y0, -b / 2)              # (−b/2, y0)
+    a_end = math.atan2(y0, b / 2) + 2 * math.pi   # (b/2, y0), mergand trigonometric prin partea de jos
+    bul = math.tan((a_end - a_start) / 4)
+    return [(b / 2, r + t2, 0.0), (-b / 2, r + t2, 0.0), (-b / 2, y0, bul), (b / 2, y0, 0.0)]
+
+
+def fmt_num(v, dec):
+    return f"{v:.{dec}f}".replace(".", ",")
+
+
+def scale_label(r):
+    if r < 1:
+        return f"{1 / r:g}:1"
+    return f"1:{r:g}"
+
+
+def make_sheet(doc, rec, fmt="A4", bw=True):
+    """Construieste o plansa (matplotlib Figure) cu desenul la scara si cartus."""
+    W, H = PAPER[fmt]
+    fig = Figure(figsize=(W / 25.4, H / 25.4))
+    fa = fig.add_axes([0, 0, 1, 1])
+    fa.set_xlim(0, W)
+    fa.set_ylim(0, H)
+    fa.axis("off")
+
+    ml, m = 20, 10                     # margine stanga (indosariere) / restul
+    fa.add_patch(Rectangle((ml, m), W - ml - m, H - 2 * m, fill=False, lw=1.0))
+
+    tbw, tbh = 180, 36
+    tx0, ty0 = W - m - tbw, m
+
+    # zona desenului: deasupra cartusului
+    dx0, dy0, dx1, dy1 = ml + 4, ty0 + tbh + 4, W - m - 4, H - m - 4
+    aw, ah = dx1 - dx0, dy1 - dy0
+    ax = fig.add_axes([dx0 / W, dy0 / H, aw / W, ah / H])
+
+    msp = doc.modelspace()
+    cfg = Configuration(background_policy=BackgroundPolicy.WHITE,
+                        color_policy=ColorPolicy.BLACK if bw else ColorPolicy.COLOR)
+    Frontend(RenderContext(doc), MatplotlibBackend(ax, adjust_figure=False),
+             config=cfg).draw_layout(msp, finalize=True)
+
+    scale_txt = "-"
+    ext = bbox.extents(msp)
+    if ext.has_data:
+        ufac = UNIT_MM.get(doc.units, 1.0)
+        ew, eh = ext.size.x * ufac, ext.size.y * ufac
+        need = max(ew / aw, eh / ah, 1e-9) * 1.04
+        r = next((s for s in STD_SCALES if s >= need), None)
+        if r is None:
+            r = need
+            scale_txt = "fara scara"
+        else:
+            scale_txt = scale_label(r)
+        cx, cy = ext.center.x, ext.center.y
+        hw, hh = aw * r / ufac / 2, ah * r / ufac / 2
+        ax.set_aspect("auto")
+        ax.set_xlim(cx - hw, cx + hw)
+        ax.set_ylim(cy - hh, cy + hh)
+    ax.axis("off")
+
+    # ---- cartus
+    rh = tbh / 4
+    fa.add_patch(Rectangle((tx0, ty0), tbw, tbh, fill=False, lw=1.0))
+    for i in range(1, 4):
+        fa.plot([tx0, tx0 + tbw], [ty0 + i * rh] * 2, color="k", lw=0.5)
+    split = tx0 + 130
+    fa.plot([split, split], [ty0, ty0 + 3 * rh], color="k", lw=0.5)
+
+    def cell(x, y, label, value, fs=8.5, bold=False, width=None):
+        value = fara_diacritice(value)
+        fa.text(x + 1.5, y + rh - 1.0, label, fontsize=5.5, va="top", color="0.35")
+        if width:
+            value = textwrap.shorten(str(value), width=width, placeholder="…")
+        fa.text(x + 1.5, y + rh * 0.36, value, fontsize=fs, va="center",
+                fontweight="bold" if bold else "normal")
+
+    y3, y2, y1, y0 = ty0 + 3 * rh, ty0 + 2 * rh, ty0 + rh, ty0
+    cell(tx0, y3, "Denumire", rec["denumire"], fs=11, bold=True, width=60)
+    cell(tx0, y2, "Cod", rec["cod"], fs=10, bold=True, width=45)
+    cell(split, y2, "Scara", scale_txt)
+    cell(tx0, y1, "Destinatie", rec["destinatie"] or "-", width=55)
+    cell(split, y1, "Format", fmt)
+    cell(tx0, y0, "Descriere", (rec["descriere"] or "-").replace("\n", " "), fs=7, width=85)
+    cell(split, y0, "Data", today())
+    return fig
+
+
+def sheet_to_pdf(doc, rec, path, fmt="A4", bw=True):
+    fig = make_sheet(doc, rec, fmt, bw)
+    fig.savefig(path, format="pdf")
+
+
+def merge_pdfs(paths, out):
+    try:
+        import pymupdf
+    except ImportError:
+        import fitz as pymupdf
+    res = pymupdf.open()
+    for p in paths:
+        with pymupdf.open(p) as d:
+            res.insert_pdf(d)
+    res.save(out)
+    res.close()
+
+
+# ============================================================ nota de comanda
+def _register_fonts():
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont
+    if "RO" in pdfmetrics.getRegisteredFontNames():
+        return "RO", "RO-B"
+    fdir = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts")
+    for reg, bold in (("arial.ttf", "arialbd.ttf"), ("calibri.ttf", "calibrib.ttf"),
+                      ("DejaVuSans.ttf", "DejaVuSans-Bold.ttf")):
+        if os.path.exists(os.path.join(fdir, reg)):
+            pdfmetrics.registerFont(TTFont("RO", os.path.join(fdir, reg)))
+            bp = os.path.join(fdir, bold)
+            pdfmetrics.registerFont(TTFont("RO-B", bp if os.path.exists(bp) else os.path.join(fdir, reg)))
+            return "RO", "RO-B"
+    return "Helvetica", "Helvetica-Bold"
+
+
+def order_pdf(path, info, items):
+    """info: dict(numar, data, beneficiar, furnizor, termen, observatii, anexe)
+       items: list of dict(cod, denumire, destinatie, descriere, cantitate, um)"""
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.units import mm
+    from reportlab.lib import colors
+    from reportlab.lib.styles import ParagraphStyle
+    from reportlab.platypus import SimpleDocTemplate, Paragraph, Table, TableStyle, Spacer
+
+    f, fb = _register_fonts()
+    st = ParagraphStyle("n", fontName=f, fontSize=10, leading=13)
+    st_small = ParagraphStyle("s", parent=st, fontSize=8.5, leading=10.5)
+    st_b = ParagraphStyle("b", parent=st, fontName=fb)
+    st_title = ParagraphStyle("t", parent=st, fontName=fb, fontSize=16, leading=20, alignment=1)
+    st_center = ParagraphStyle("c", parent=st, alignment=1)
+
+    def P(t, s=st):
+        t = fara_diacritice(t).replace("&", "&amp;").replace("<", "&lt;").replace("\n", "<br/>")
+        return Paragraph(t, s)
+
+    doc = SimpleDocTemplate(path, pagesize=A4, leftMargin=18 * mm, rightMargin=15 * mm,
+                            topMargin=15 * mm, bottomMargin=15 * mm,
+                            title=f"Nota de comanda nr. {info['numar']}")
+    story = []
+    hdr = Table([[P(info.get("beneficiar") or "", st_b),
+                  P(f"Nr. {info['numar']} / {info['data']}", ParagraphStyle("r", parent=st, alignment=2))]],
+                colWidths=[110 * mm, 67 * mm])
+    hdr.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP")]))
+    story += [hdr, Spacer(1, 10 * mm), P("NOTA DE COMANDA", st_title),
+              P(f"nr. {info['numar']} din {info['data']}", st_center), Spacer(1, 8 * mm)]
+
+    meta = [[P("Catre (furnizor / executant):", st_b), P(info.get("furnizor") or "")],
+            [P("Termen de livrare:", st_b), P(info.get("termen") or "")]]
+    t = Table(meta, colWidths=[55 * mm, 122 * mm])
+    t.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("BOTTOMPADDING", (0, 0), (-1, -1), 4)]))
+    story += [t, Spacer(1, 4 * mm),
+              P("Va rugam sa ne livrati / executati urmatoarele repere, conform desenelor anexate:"),
+              Spacer(1, 3 * mm)]
+
+    rows = [[P(h, st_b) for h in ("Nr.", "Cod desen", "Denumire", "Destinatie", "Descriere", "Cant.", "UM")]]
+    for i, it in enumerate(items, 1):
+        rows.append([P(i, st_small), P(it["cod"], st_small), P(it["denumire"], st_small),
+                     P(it["destinatie"], st_small), P(it["descriere"], st_small),
+                     P(it["cantitate"], st_small), P(it["um"], st_small)])
+    cw = [11, 28, 38, 30, 45, 14, 11]
+    tbl = Table(rows, colWidths=[c * mm for c in cw], repeatRows=1)
+    tbl.setStyle(TableStyle([
+        ("GRID", (0, 0), (-1, -1), 0.5, colors.black),
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#E6E6E6")),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("ALIGN", (5, 1), (5, -1), "RIGHT"),
+    ]))
+    story += [tbl, Spacer(1, 6 * mm)]
+    if info.get("observatii"):
+        story += [P("Observatii:", st_b), P(info["observatii"]), Spacer(1, 4 * mm)]
+    if info.get("anexe"):
+        story += [P(f"Anexe: {info['anexe']}"), Spacer(1, 4 * mm)]
+    story.append(Spacer(1, 14 * mm))
+    sig = Table([[P("Intocmit,", st_center), P("Aprobat,", st_center)],
+                 [P(info.get("intocmit") or "", st_center), P("", st_center)],
+                 [P("Semnatura ......................", st_center),
+                  P("Semnatura ......................", st_center)]],
+                colWidths=[88 * mm, 88 * mm])
+    story.append(sig)
+    doc.build(story)
+
+
+# ============================================================ dialoguri
+class RecordDialog(tk.Toplevel):
+    def __init__(self, master, db, title, rec=None, exclude_id=None):
+        super().__init__(master)
+        self.db, self.exclude_id, self.result = db, exclude_id, None
+        self.title(title)
+        self.transient(master)
+        self.resizable(False, False)
+        frm = ttk.Frame(self, padding=12)
+        frm.pack(fill="both", expand=True)
+        self.vars = {}
+        for i, (f, lbl) in enumerate(FIELDS[:3]):
+            ttk.Label(frm, text=lbl + ":").grid(row=i, column=0, sticky="w", pady=3)
+            v = tk.StringVar(value=(rec[f] if rec else "") or "")
+            if f == "destinatie":
+                w = ttk.Combobox(frm, textvariable=v, width=48, values=db.distinct("destinatie"))
+            else:
+                w = ttk.Entry(frm, textvariable=v, width=50)
+            w.grid(row=i, column=1, sticky="we", pady=3)
+            self.vars[f] = v
+            if i == 0:
+                w.focus_set()
+        ttk.Label(frm, text="Descriere:").grid(row=3, column=0, sticky="nw", pady=3)
+        self.txt = tk.Text(frm, width=50, height=6, wrap="word", font=("Segoe UI", 9))
+        self.txt.grid(row=3, column=1, sticky="we", pady=3)
+        if rec:
+            self.txt.insert("1.0", rec["descriere"] or "")
+        b = ttk.Frame(frm)
+        b.grid(row=4, column=0, columnspan=2, sticky="e", pady=(10, 0))
+        ttk.Button(b, text="Salveaza", command=self.ok).pack(side="left", padx=4)
+        ttk.Button(b, text="Renunta", command=self.destroy).pack(side="left")
+        self.bind("<Escape>", lambda e: self.destroy())
+        self.grab_set()
+        self.wait_window()
+
+    def ok(self):
+        d = {f: fara_diacritice(v.get().strip()) for f, v in self.vars.items()}
+        d["descriere"] = fara_diacritice(self.txt.get("1.0", "end").strip())
+        if not d["cod"] or not d["denumire"]:
+            messagebox.showwarning("Date lipsa", "Codul si denumirea sunt obligatorii.", parent=self)
+            return
+        if self.db.cod_exists(d["cod"], self.exclude_id):
+            messagebox.showwarning("Cod existent", f"Codul „{d['cod']}” exista deja in baza.", parent=self)
+            return
+        self.result = d
+        self.destroy()
+
+
+class ExportDialog(tk.Toplevel):
+    """Alegere format + alb-negru pentru export PDF."""
+    def __init__(self, master, n):
+        super().__init__(master)
+        self.result = None
+        self.title("Export PDF")
+        self.transient(master)
+        self.resizable(False, False)
+        frm = ttk.Frame(self, padding=12)
+        frm.pack()
+        ttk.Label(frm, text=f"Se exporta {n} desen(e).").grid(row=0, column=0, columnspan=2, sticky="w")
+        ttk.Label(frm, text="Format:").grid(row=1, column=0, sticky="w", pady=6)
+        self.fmt = tk.StringVar(value="A4")
+        ttk.Combobox(frm, textvariable=self.fmt, values=list(PAPER), width=6, state="readonly").grid(
+            row=1, column=1, sticky="w")
+        self.bw = tk.BooleanVar(value=True)
+        ttk.Checkbutton(frm, text="Alb-negru", variable=self.bw).grid(row=2, column=0, columnspan=2, sticky="w")
+        self.merge = tk.BooleanVar(value=True)
+        ttk.Checkbutton(frm, text="Si un PDF comun cu toate desenele", variable=self.merge).grid(
+            row=3, column=0, columnspan=2, sticky="w")
+        b = ttk.Frame(frm)
+        b.grid(row=4, column=0, columnspan=2, sticky="e", pady=(10, 0))
+        ttk.Button(b, text="Exporta", command=self.ok).pack(side="left", padx=4)
+        ttk.Button(b, text="Renunta", command=self.destroy).pack(side="left")
+        self.grab_set()
+        self.wait_window()
+
+    def ok(self):
+        self.result = dict(fmt=self.fmt.get(), bw=self.bw.get(), merge=self.merge.get())
+        self.destroy()
+
+
+class OrderDialog(tk.Toplevel):
+    def __init__(self, master, db, recs):
+        super().__init__(master)
+        self.db, self.recs, self.result = db, recs, None
+        self.title("Nota de comanda")
+        self.transient(master)
+        self.geometry("760x620")
+        frm = ttk.Frame(self, padding=10)
+        frm.pack(fill="both", expand=True)
+
+        self.v = {}
+        fields = [("numar", "Nr. comanda", db.setting("nr_comanda_urmator", "1")),
+                  ("data", "Data", today()),
+                  ("beneficiar", "Beneficiar (firma noastra)", db.setting("beneficiar", "")),
+                  ("furnizor", "Furnizor / executant", db.setting("ultim_furnizor", "")),
+                  ("termen", "Termen de livrare", ""),
+                  ("intocmit", "Intocmit (nume)", db.setting("intocmit", ""))]
+        for i, (k, lbl, val) in enumerate(fields):
+            ttk.Label(frm, text=lbl + ":").grid(row=i, column=0, sticky="w", pady=2)
+            var = tk.StringVar(value=val)
+            ttk.Entry(frm, textvariable=var, width=60).grid(row=i, column=1, columnspan=3, sticky="we", pady=2)
+            self.v[k] = var
+        r = len(fields)
+        ttk.Label(frm, text="Observatii:").grid(row=r, column=0, sticky="nw", pady=2)
+        self.obs = tk.Text(frm, height=3, width=60, wrap="word", font=("Segoe UI", 9))
+        self.obs.grid(row=r, column=1, columnspan=3, sticky="we", pady=2)
+
+        r += 1
+        opt = ttk.Frame(frm)
+        opt.grid(row=r, column=0, columnspan=4, sticky="w", pady=6)
+        self.attach = tk.BooleanVar(value=True)
+        ttk.Checkbutton(opt, text="Ataseaza desenele (PDF comun: nota + desene)",
+                        variable=self.attach).pack(side="left")
+        ttk.Label(opt, text="   Format:").pack(side="left")
+        self.fmt = tk.StringVar(value="A4")
+        ttk.Combobox(opt, textvariable=self.fmt, values=list(PAPER), width=5, state="readonly").pack(side="left")
+        self.bw = tk.BooleanVar(value=True)
+        ttk.Checkbutton(opt, text="Alb-negru", variable=self.bw).pack(side="left", padx=6)
+
+        r += 1
+        ttk.Label(frm, text="Pozitii (cantitate si UM se pot modifica):").grid(
+            row=r, column=0, columnspan=4, sticky="w", pady=(6, 2))
+        r += 1
+        box = ttk.Frame(frm, relief="sunken", borderwidth=1)
+        box.grid(row=r, column=0, columnspan=4, sticky="nsew")
+        frm.rowconfigure(r, weight=1)
+        frm.columnconfigure(1, weight=1)
+        cv = tk.Canvas(box, highlightthickness=0)
+        sb = ttk.Scrollbar(box, orient="vertical", command=cv.yview)
+        inner = ttk.Frame(cv)
+        inner.bind("<Configure>", lambda e: cv.configure(scrollregion=cv.bbox("all")))
+        cv.create_window((0, 0), window=inner, anchor="nw")
+        cv.configure(yscrollcommand=sb.set)
+        cv.pack(side="left", fill="both", expand=True)
+        sb.pack(side="right", fill="y")
+        for j, h in enumerate(("Cod", "Denumire", "Destinatie", "Cant.", "UM")):
+            ttk.Label(inner, text=h, font=("Segoe UI", 9, "bold")).grid(row=0, column=j, sticky="w", padx=4)
+        self.rows = []
+        for i, rec in enumerate(recs, 1):
+            ttk.Label(inner, text=rec["cod"]).grid(row=i, column=0, sticky="w", padx=4)
+            ttk.Label(inner, text=textwrap.shorten(rec["denumire"], 40)).grid(row=i, column=1, sticky="w", padx=4)
+            ttk.Label(inner, text=textwrap.shorten(rec["destinatie"] or "", 25)).grid(row=i, column=2, sticky="w", padx=4)
+            q = tk.StringVar(value="1")
+            ttk.Spinbox(inner, from_=1, to=100000, textvariable=q, width=7).grid(row=i, column=3, padx=4, pady=1)
+            um = tk.StringVar(value="buc")
+            ttk.Entry(inner, textvariable=um, width=6).grid(row=i, column=4, padx=4)
+            self.rows.append((rec, q, um))
+
+        b = ttk.Frame(frm)
+        b.grid(row=r + 1, column=0, columnspan=4, sticky="e", pady=(10, 0))
+        ttk.Button(b, text="Genereaza", command=self.ok).pack(side="left", padx=4)
+        ttk.Button(b, text="Renunta", command=self.destroy).pack(side="left")
+        self.grab_set()
+        self.wait_window()
+
+    def ok(self):
+        info = {k: v.get().strip() for k, v in self.v.items()}
+        info["observatii"] = self.obs.get("1.0", "end").strip()
+        if not info["numar"]:
+            messagebox.showwarning("Date lipsa", "Completati numarul comenzii.", parent=self)
+            return
+        items = []
+        for rec, q, um in self.rows:
+            items.append(dict(id=rec["id"], cod=rec["cod"], denumire=rec["denumire"],
+                              destinatie=rec["destinatie"] or "", descriere=rec["descriere"] or "",
+                              cantitate=q.get().strip(), um=um.get().strip()))
+        self.result = dict(info=info, items=items, attach=self.attach.get(),
+                           fmt=self.fmt.get(), bw=self.bw.get())
+        self.destroy()
+
+
+class HoleDialog(tk.Toplevel):
+    """Tabel cu centrele gaurilor si diametrele lor; inserare in desen si export Excel."""
+    ORIGINS = ["Originea desenului (0,0)", "Colt stanga-jos", "Colt stanga-sus", "Punct ales pe desen"]
+
+    def __init__(self, app):
+        super().__init__(app)
+        self.app = app
+        self.title("Tabel gauri")
+        self.transient(app)
+        self.geometry("560x600")
+        self.picked = None
+        frm = ttk.Frame(self, padding=8)
+        frm.pack(fill="both", expand=True)
+
+        r1 = ttk.Frame(frm)
+        r1.pack(fill="x")
+        ttk.Label(r1, text="Origine:").pack(side="left")
+        self.origin = tk.StringVar(value=self.ORIGINS[0])
+        cb = ttk.Combobox(r1, textvariable=self.origin, values=self.ORIGINS, state="readonly", width=26)
+        cb.pack(side="left", padx=4)
+        cb.bind("<<ComboboxSelected>>", lambda e: self.on_origin())
+        ttk.Button(r1, text="Alege punct pe desen…", command=self.pick_origin).pack(side="left")
+
+        r2 = ttk.Frame(frm)
+        r2.pack(fill="x", pady=4)
+        self.group = tk.BooleanVar(value=False)
+        ttk.Checkbutton(r2, text="Grupeaza dupa diametru", variable=self.group,
+                        command=self.refresh).pack(side="left")
+        ttk.Label(r2, text="   Zecimale:").pack(side="left")
+        self.dec = tk.IntVar(value=6)
+        for v in (6, 3):
+            ttk.Radiobutton(r2, text=str(v), value=v, variable=self.dec,
+                            command=self.refresh).pack(side="left", padx=2)
+
+        tf = ttk.Frame(frm)
+        tf.pack(fill="both", expand=True)
+        cols = (("nr", "Nr.", 50), ("x", "X", 140), ("y", "Y", 140), ("d", "Ø", 120))
+        self.tree = ttk.Treeview(tf, columns=[c[0] for c in cols], show="headings")
+        for c, t, w in cols:
+            self.tree.heading(c, text=t)
+            self.tree.column(c, width=w, anchor="e" if c != "nr" else "center")
+        ys = ttk.Scrollbar(tf, orient="vertical", command=self.tree.yview)
+        self.tree.configure(yscrollcommand=ys.set)
+        self.tree.pack(side="left", fill="both", expand=True)
+        ys.pack(side="right", fill="y")
+        self.tree.bind("<<TreeviewSelect>>", lambda e: self.highlight())
+
+        self.summary = ttk.Label(frm, text="", wraplength=520, justify="left")
+        self.summary.pack(fill="x", pady=4)
+        b = ttk.Frame(frm)
+        b.pack(fill="x")
+        ttk.Button(b, text="Numeroteaza + tabel in desen", command=self.insert_in_drawing).pack(side="left")
+        ttk.Button(b, text="Export Excel…", command=self.export_excel).pack(side="left", padx=4)
+        ttk.Button(b, text="Inchide", command=self.close).pack(side="right")
+        self.protocol("WM_DELETE_WINDOW", self.close)
+        self._hl = None
+        self.refresh()
+
+    # ---- origine
+    def on_origin(self):
+        if self.origin.get() == self.ORIGINS[3] and self.picked is None:
+            self.pick_origin()
+        else:
+            self.refresh()
+
+    def pick_origin(self):
+        self.app.set_status("Click pe desen pentru originea tabelului de gauri (agatare activa)")
+        self.app.pick_origin_cb = self.set_picked
+        self.app.focus_set()
+
+    def set_picked(self, x, y):
+        self.picked = (x, y)
+        self.origin.set(self.ORIGINS[3])
+        self.refresh()
+        self.lift()
+
+    def origin_point(self):
+        o = self.origin.get()
+        if o == self.ORIGINS[3] and self.picked:
+            return self.picked
+        if o in self.ORIGINS[1:3]:
+            ext = bbox.extents(self.app.doc.modelspace())
+            if ext.has_data:
+                return (ext.extmin.x, ext.extmin.y if o == self.ORIGINS[1] else ext.extmax.y)
+        return (0.0, 0.0)
+
+    def origin_text(self):
+        ox, oy = self.origin_point()
+        return f"{self.origin.get()} (X={fmt_num(ox, 3)}, Y={fmt_num(oy, 3)} in coordonatele desenului)"
+
+    # ---- tabel
+    def refresh(self):
+        if self.app.doc is None:
+            self.rows = []
+            return
+        ox, oy = self.origin_point()
+        holes = find_holes(self.app.doc)
+        if self.group.get():
+            holes.sort(key=lambda h: (-round(h[2], 3), -round(h[1], 2), h[0]))
+        else:
+            holes.sort(key=lambda h: (-round(h[1], 2), h[0]))
+        self.rows = [(i, x, y, d, x - ox, y - oy) for i, (x, y, d) in enumerate(holes, 1)]
+        dec = int(self.dec.get())
+        self.tree.delete(*self.tree.get_children())
+        for i, x, y, d, X, Y in self.rows:
+            self.tree.insert("", "end", iid=str(i), values=(i, fmt_num(X, dec), fmt_num(Y, dec), fmt_num(d, dec)))
+        cnt = {}
+        for *_, d, _X, _Y in self.rows:
+            k = fmt_num(d, dec)
+            cnt[k] = cnt.get(k, 0) + 1
+        self.summary.configure(text=f"{len(self.rows)} gauri.  " +
+                               ",  ".join(f"Ø{k} × {v}" for k, v in sorted(cnt.items(), key=lambda kv: -float(kv[0].replace(',', '.'))))
+                               + f"\nOrigine: {self.origin_text()}")
+
+    def highlight(self):
+        ax = self.app.ax
+        if self._hl is not None:
+            try:
+                self._hl.remove()
+            except Exception:
+                pass
+            self._hl = None
+        sel = [int(s) for s in self.tree.selection()]
+        pts = [(r[1], r[2]) for r in self.rows if r[0] in sel]
+        if pts:
+            (self._hl,) = ax.plot([p[0] for p in pts], [p[1] for p in pts], "o", ms=16, mfc="none",
+                                  mec="#ff6600", mew=2, zorder=1e6)
+        self.app.canvas.draw_idle()
+
+    def close(self):
+        if self._hl is not None:
+            try:
+                self._hl.remove()
+            except Exception:
+                pass
+            self.app.canvas.draw_idle()
+        self.app.pick_origin_cb = None
+        self.app.hole_dialog = None
+        self.destroy()
+
+    # ---- inserare in DXF
+    def insert_in_drawing(self):
+        app = self.app
+        if not self.rows:
+            messagebox.showinfo("Tabel gauri", "Nu am gasit gauri rotunde in desen.", parent=self)
+            return
+        from ezdxf.enums import TextEntityAlignment as TA
+        doc, msp = app.doc, app.doc.modelspace()
+        if "TABEL_GAURI" not in doc.layers:
+            doc.layers.add("TABEL_GAURI", color=7)
+        try:
+            h = float(app.txt_h.get().replace(",", "."))
+        except ValueError:
+            h = 3.5
+        dec = int(self.dec.get())
+        at = {"layer": "TABEL_GAURI"}
+        ext = bbox.extents(msp)
+        ents = []
+
+        def txt(s, x, y, align, hh=h):
+            t = msp.add_text(dxf_ro(s), height=hh, dxfattribs=at)
+            t.set_placement((x, y), align=align)
+            ents.append(t)
+
+        def line(p1, p2):
+            ents.append(msp.add_line(p1, p2, dxfattribs=at))
+
+        # numere langa gauri
+        for i, x, y, d, _X, _Y in self.rows:
+            o = d / 2 * 0.7071 + h * 0.15
+            txt(str(i), x + o, y + o, TA.BOTTOM_LEFT, h * 0.8)
+        # marcaj origine
+        ox, oy = self.origin_point()
+        line((ox - 2 * h, oy), (ox + 2 * h, oy))
+        line((ox, oy - 2 * h), (ox, oy + 2 * h))
+        txt("X0,Y0", ox + h * 0.4, oy - h * 0.4, TA.TOP_LEFT, h * 0.7)
+        # tabel in dreapta piesei
+        cw = [5 * h, (6 + dec) * h, (6 + dec) * h, (4 + dec) * h]
+        rh = 2 * h
+        x0 = ext.extmax.x + 8 * h
+        ytop = ext.extmax.y
+        W = sum(cw)
+        nrows = len(self.rows) + 2          # titlu + cap de tabel
+        ybot = ytop - nrows * rh
+        for k in range(nrows + 1):
+            y = ytop - k * rh
+            line((x0, y), (x0 + W, y))
+        line((x0, ytop), (x0, ybot))
+        line((x0 + W, ytop), (x0 + W, ybot))
+        xc = x0
+        for w in cw[:-1]:
+            xc += w
+            line((xc, ytop - rh), (xc, ybot))
+        txt("TABEL GAURI", x0 + W / 2, ytop - rh / 2, TA.MIDDLE_CENTER)
+        xs = [x0 + sum(cw[:j]) + cw[j] / 2 for j in range(4)]
+        for j, s in enumerate(("Nr.", "X", "Y", "%%c")):     # %%c = Ø in DXF
+            txt(s, xs[j], ytop - 1.5 * rh, TA.MIDDLE_CENTER)
+        for k, (i, _x, _y, d, X, Y) in enumerate(self.rows):
+            y = ytop - (k + 2.5) * rh
+            for j, s in enumerate((str(i), fmt_num(X, dec), fmt_num(Y, dec), fmt_num(d, dec))):
+                txt(s, xs[j], y, TA.MIDDLE_CENTER, h * 0.9)
+        app.added_dims.append(ents)          # se poate anula cu „Anuleaza cota”
+        app.modified = True
+        app.collect_geometry()
+        app.render(keep_view=False)
+        app.update_info()
+        if self._hl is not None:
+            self._hl = None
+        app.set_status(f"Tabel cu {len(self.rows)} gauri inserat (stratul TABEL_GAURI). Ctrl+Z il anuleaza.")
+
+    # ---- Excel
+    def export_excel(self):
+        if not self.rows:
+            messagebox.showinfo("Tabel gauri", "Nu am gasit gauri rotunde in desen.", parent=self)
+            return
+        import openpyxl
+        from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+        app = self.app
+        if app.current_id:
+            r = app.db.get(app.current_id)
+            name, title = r["cod"], f"{r['cod']} – {r['denumire']}"
+        else:
+            name = os.path.splitext(os.path.basename(app.doc_path or "desen"))[0]
+            title = os.path.basename(app.doc_path or "desen")
+        p = filedialog.asksaveasfilename(parent=self, title="Export Excel", initialdir=OUT,
+                                         initialfile=f"{safe_name(name)}_gauri.xlsx",
+                                         defaultextension=".xlsx", filetypes=[("Excel", "*.xlsx")])
+        if not p:
+            return
+        dec = int(self.dec.get())
+        nf = "0" if dec == 0 else "0." + "0" * dec
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "Gauri"
+        bold = Font(bold=True)
+        thin = Side(style="thin")
+        border = Border(left=thin, right=thin, top=thin, bottom=thin)
+        fill = PatternFill("solid", fgColor="DDDDDD")
+        ws["A1"] = "Tabel gauri"
+        ws["A1"].font = Font(bold=True, size=14)
+        ws["A2"], ws["B2"] = "Desen:", fara_diacritice(title)
+        ws["A3"], ws["B3"] = "Origine:", self.origin_text()
+        ws["A4"], ws["B4"] = "Data:", today()
+        cnc = lambda X, Y: f"X{round(X, 3) + 0.0:.3f} Y{round(Y, 3) + 0.0:.3f}"   # format CNC, fara -0.000
+        hdr = ["Nr.", "X", "Y", "Ø", "Raza", "Cicluri gaurire (CNC)"]
+        ws.append([])
+        ws.append(hdr)
+        hr = ws.max_row
+        for c in range(1, 7):
+            cell = ws.cell(hr, c)
+            cell.font, cell.fill, cell.border = bold, fill, border
+            cell.alignment = Alignment(horizontal="center")
+        for i, _x, _y, d, X, Y in self.rows:
+            ws.append([i, round(X, 6), round(Y, 6), round(d, 6), round(d / 2, 6), cnc(X, Y)])
+            rr = ws.max_row
+            for c in range(1, 7):
+                ws.cell(rr, c).border = border
+                if 1 < c < 6:
+                    ws.cell(rr, c).number_format = nf
+            ws.cell(rr, 6).font = Font(name="Consolas")
+        ws.freeze_panes = ws.cell(hr + 1, 1)
+        for col, w in zip("ABCDEF", (10, 14, 14, 12, 12, 28)):
+            ws.column_dimensions[col].width = w
+        # foaie separata doar cu liniile CNC, grupate pe diametre (de copiat direct in program)
+        cs = wb.create_sheet("CNC")
+        cs["A1"] = f"Coordonate centre gauri – origine: {fara_diacritice(self.origin_text())}"
+        cs["A1"].font = bold
+        row = 3
+        for dval in sorted({round(r[3], 6) for r in self.rows}, reverse=True):
+            cs.cell(row, 1, f"(GAURI D{dval:.3f})").font = Font(name="Consolas", bold=True)
+            row += 1
+            for i, _x, _y, d, X, Y in self.rows:
+                if abs(round(d, 6) - dval) < 1e-9:
+                    cs.cell(row, 1, cnc(X, Y)).font = Font(name="Consolas")
+                    row += 1
+            row += 1
+        cs.column_dimensions["A"].width = 40
+        # sumar pe diametre
+        s = wb.create_sheet("Sumar")
+        s.append(["Ø", "Bucati"])
+        for c in (1, 2):
+            s.cell(1, c).font, s.cell(1, c).fill, s.cell(1, c).border = bold, fill, border
+        cnt = {}
+        for *_, d, _X, _Y in self.rows:
+            k = round(d, dec)
+            cnt[k] = cnt.get(k, 0) + 1
+        for d, n in sorted(cnt.items(), reverse=True):
+            s.append([d, n])
+            s.cell(s.max_row, 1).number_format = nf
+            for c in (1, 2):
+                s.cell(s.max_row, c).border = border
+        s.append(["Total", len(self.rows)])
+        s.cell(s.max_row, 1).font = s.cell(s.max_row, 2).font = bold
+        s.column_dimensions["A"].width = 12
+        s.column_dimensions["B"].width = 10
+        try:
+            wb.save(p)
+        except PermissionError:
+            messagebox.showerror("Export Excel", f"Nu pot scrie fisierul (e deschis in Excel?):\n{p}", parent=self)
+            return
+        app.set_status(f"Excel salvat: {p}")
+        open_path(p)
+
+
+class GearDialog(tk.Toplevel):
+    """Macro: profil de roata dintata cilindrica cu dinti drepti (evolventa), centrul in origine."""
+    FIELDS = [("Modul m [mm]", "m", "2"), ("Numar dinti z", "z", "20"),
+              ("Unghi de presiune α [°]", "alpha", "20"), ("Deplasare profil x", "x", "0"),
+              ("Coef. inaltime cap ha*", "ha", "1"), ("Coef. inaltime picior hf*", "hf", "1,25"),
+              ("Coef. raza racordare picior ρf*", "rho", "0,38"), ("Puncte pe flanc", "npts", "100"),
+              ("Rotire [°] (0 = dinte pe axa X)", "rot", "0"),
+              ("Diametru alezaj (0 = fara)", "bore", "0"), ("Latime canal pana b (0 = fara)", "kb", "0"),
+              ("Canal pana t2 (adancime in butuc)", "kt", "0")]
+
+    def __init__(self, app):
+        super().__init__(app)
+        self.app = app
+        self.title("Roata dintata – profil evolventic")
+        self.transient(app)
+        self.resizable(False, False)
+        frm = ttk.Frame(self, padding=10)
+        frm.pack(fill="both", expand=True)
+        self.v = {}
+        for i, (lbl, key, val) in enumerate(self.FIELDS):
+            ttk.Label(frm, text=lbl + ":").grid(row=i, column=0, sticky="w", pady=2)
+            var = tk.StringVar(value=val)
+            e = ttk.Entry(frm, textvariable=var, width=14)
+            e.grid(row=i, column=1, padx=4, pady=2)
+            e.bind("<Return>", lambda ev: self.generate())
+            var.trace_add("write", lambda *a: self.update_info())
+            self.v[key] = var
+        n = len(self.FIELDS)
+        self.circ = tk.BooleanVar(value=True)
+        ttk.Checkbutton(frm, text="Cerc de divizare + axe (strat CONSTRUCTIE)", variable=self.circ).grid(
+            row=n, column=0, columnspan=2, sticky="w", pady=(6, 0))
+        self.table = tk.BooleanVar(value=True)
+        ttk.Checkbutton(frm, text="Tabel cu datele rotii in dreapta desenului", variable=self.table).grid(
+            row=n + 1, column=0, columnspan=2, sticky="w")
+        inf = ttk.Frame(frm)
+        inf.grid(row=0, column=2, rowspan=n + 2, sticky="nsew", padx=(14, 0))
+        self.info = tk.Text(inf, width=78, height=30, font=("Consolas", 9), relief="solid", bd=1,
+                            wrap="word", padx=8, pady=6, background="#fbfcfe")
+        sb = ttk.Scrollbar(inf, orient="vertical", command=self.info.yview)
+        self.info.configure(yscrollcommand=sb.set)
+        self.info.pack(side="left", fill="both", expand=True)
+        sb.pack(side="right", fill="y")
+        self.info.tag_configure("h", font=("Segoe UI", 10, "bold"), foreground="#1f4e79", spacing1=6, spacing3=2)
+        self.info.tag_configure("v", foreground="#000", font=("Consolas", 9, "bold"))
+        self.info.tag_configure("n", foreground="#555")
+        self.info.tag_configure("w", foreground="#b00", font=("Segoe UI", 9, "bold"))
+        n += 1
+        b = ttk.Frame(frm)
+        b.grid(row=n + 1, column=0, columnspan=3, sticky="we", pady=(10, 0))
+        ttk.Button(b, text="Genereaza in desen", command=self.generate).pack(side="left")
+        ttk.Button(b, text="Inchide", command=self.destroy).pack(side="right")
+        self.update_info()
+
+    def params(self):
+        p = {}
+        for lbl, key, _ in self.FIELDS:
+            s = self.v[key].get().strip()
+            try:
+                p[key] = calc(s) if s else 0.0
+            except ValueError as ex:
+                raise ValueError(f"„{lbl}”: {ex}")
+        if abs(p["z"] - round(p["z"])) > 1e-9:
+            raise ValueError("numarul de dinti trebuie intreg")
+        p["z"], p["npts"] = int(round(p["z"])), int(round(p["npts"]))
+        if not 5 <= p["npts"] <= 1000:
+            raise ValueError("puncte pe flanc: intre 5 si 1000")
+        return p
+
+    def update_info(self):
+        T = self.info
+        T.configure(state="normal")
+        T.delete("1.0", "end")
+        put = lambda s, tag=None: T.insert("end", s, tag)
+        try:
+            p = self.params()
+            if p["m"] <= 0 or p["z"] < 3:
+                raise ValueError("m > 0 si z ≥ 3")
+            m, z, al, x, ha, hf = p["m"], p["z"], p["alpha"], p["x"], p["ha"], p["hf"]
+            g = gear_data(m, z, al, x, ha, hf)
+            f = lambda v: f"{v:.6f}".replace(".", ",")
+            dev = flank_deviation(m, z, al, x, ha, hf, p["npts"])
+            ar = math.radians(al)
+
+            def row(sym, formula, val, expl):
+                put(f"{sym:<4}= {formula:<34}", None)
+                put(f"= {val:>14}", "v")
+                put(f"\n      {expl}\n", "n")
+            put("DATE CALCULATE\n", "h")
+            row("d", f"m·z = {m:g}·{z}", f(g["d"]),
+                "diametrul de divizare – cercul pe care rostogoleste cremaliera de referinta")
+            row("da", f"d + 2·m·(ha*+x)", f(g["da"]), "diametrul de cap (exterior) – varful dintilor")
+            row("df", f"d − 2·m·(hf*−x)", f(g["df"]), "diametrul de picior – fundul golurilor dintre dinti")
+            row("db", f"d·cos α = d·cos {al:g}°", f(g["db"]),
+                "diametrul cercului de baza – de aici porneste evolventa (flancul activ)")
+            row("h", "(da − df)/2 = m·(ha*+hf*)", f((g["da"] - g["df"]) / 2), "inaltimea dintelui")
+            row("p", "π·m", f(g["p"]), "pasul – distanta dintre doi dinti masurata pe cercul de divizare")
+            row("s", "m·(π/2 + 2·x·tg α)", f(g["s"]), "grosimea dintelui (pe arc) pe cercul de divizare")
+            row("ρf", f"ρf*·m = {p['rho']:g}·{m:g}", f(p["rho"] * m),
+                "raza de racordare de la piciorul dintelui (concentrator de tensiuni)")
+            row(f"W{g['k']}", f"m·cos α·[π(k−0,5)+z·inv α]+2xm·sin α", f(g["Wk"]),
+                f"cota peste k={g['k']} dinti – se masoara cu micrometrul cu talere (control la executie)")
+            row("inv α", "tg α − α", f"{inv_fn(ar):.8f}".replace(".", ","), "functia evolventa a unghiului de presiune")
+            row("z min", "2·(ha* − x)/sin²α", f"{g['zmin']:.2f}".replace(".", ","),
+                "sub acest numar de dinti apare subtaierea la danturare (x pozitiv o evita)")
+            row("abat.", f"coarda–evolventa, {p['npts']} puncte", f"{dev:.7f}".replace(".", ","),
+                "abaterea maxima a poliliniei fata de evolventa teoretica [mm] (mai multe puncte = mai mic)")
+            try:
+                _, warn = gear_profile(m, z, al, x, ha, hf, p["rho"], 5)
+                for w in warn:
+                    put(f"\n⚠ {w}\n", "w")
+            except ValueError as ex:
+                put(f"\n✖ {ex}\n", "w")
+            put("\nSEMNIFICATIA PARAMETRILOR\n", "h")
+            for s in (
+                "m – modulul [mm]: marimea dintelui; standardizat (0,5 · 1 · 1,25 · 1,5 · 2 · 2,5 · 3 · 4 · 5 · 6 · 8 · 10 …).",
+                "z – numarul de dinti: impreuna cu m da diametrul de divizare d = m·z.",
+                "α – unghiul de presiune al cremalierei de referinta; standard 20° (ISO 53).",
+                "x – coeficientul deplasarii de profil: x > 0 departeaza scula → dinte mai gros la baza, "
+                "evita subtaierea, dar varful devine mai subtire; x < 0 invers.",
+                "ha* – coeficientul inaltimii capului (standard 1): capul dintelui = ha*·m.",
+                "hf* – coeficientul inaltimii piciorului (standard 1,25): piciorul = hf*·m; diferenta de 0,25·m "
+                "este jocul la fund fata de roata conjugata.",
+                "ρf* – coeficientul razei de racordare la picior (standard 0,38): ρf = ρf*·m.",
+                "Puncte pe flanc – cate puncte aproximeaza evolventa in polilinie; arcele (cap, fund, racordari) "
+                "sunt arce reale.",
+                "Rotire – roteste roata in jurul originii (0° = un dinte centrat pe axa X).",
+                "Alezaj / pana – gaura centrala Ø si canalul de pana: latimea b, fundul canalului la R_alezaj + t2.",
+            ):
+                put("• " + s + "\n", "n")
+            put("\nOBSERVATII\n", "h")
+            put("• Profil pentru roata cilindrica exterioara cu dinti drepti, centrul in origine 0,0.\n"
+                "• Sub cercul de baza flancul continua radial si se racordeaza cu raza ρf (aproximarea uzuala "
+                "in CAD; nu e trohoida exacta generata de cremaliera).\n"
+                "• Pentru electroeroziune: compensarea firului (offset) se face in masina / CAM.\n", "n")
+        except Exception as ex:
+            put(f"✖ {ex}", "w")
+        T.configure(state="disabled")
+
+    def generate(self):
+        app = self.app
+        try:
+            p = self.params()
+            V, warn = gear_profile(p["m"], p["z"], p["alpha"], p["x"], p["ha"], p["hf"], p["rho"],
+                                   p["npts"], p["rot"])
+            key = bore_with_key(p["bore"], p["kb"], p["kt"]) if p["bore"] > 0 else None
+            if p["bore"] > 0 and p["bore"] >= gear_data(p["m"], p["z"], p["alpha"], p["x"],
+                                                        p["ha"], p["hf"])["df"]:
+                raise ValueError("alezajul e mai mare decat diametrul de picior")
+            if key and p["bore"] / 2 + p["kt"] >= gear_data(p["m"], p["z"], p["alpha"], p["x"],
+                                                            p["ha"], p["hf"])["df"] / 2:
+                raise ValueError("canalul de pana iese din roata")
+        except ValueError as ex:
+            messagebox.showerror("Roata dintata", str(ex), parent=self)
+            return
+        if app.doc is None:
+            app.new_drawing()
+        doc, msp = app.doc, app.doc.modelspace()
+        ents = [msp.add_lwpolyline(V, format="xyb", close=True)]
+        if p["bore"] > 0:
+            if key:
+                ents.append(msp.add_lwpolyline(key, format="xyb", close=True))
+            else:
+                ents.append(msp.add_circle((0, 0), p["bore"] / 2))
+        if self.circ.get():
+            if "CONSTRUCTIE" not in doc.layers:
+                lt = "CENTER" if "CENTER" in doc.linetypes else "CONTINUOUS"
+                doc.layers.add("CONSTRUCTIE", color=8, linetype=lt)
+            at = {"layer": "CONSTRUCTIE"}
+            g = gear_data(p["m"], p["z"], p["alpha"], p["x"], p["ha"], p["hf"])
+            L = g["da"] / 2 + 2 * p["m"]
+            ents.append(msp.add_circle((0, 0), g["d"] / 2, dxfattribs=at))
+            ents.append(msp.add_line((-L, 0), (L, 0), dxfattribs=at))
+            ents.append(msp.add_line((0, -L), (0, L), dxfattribs=at))
+        if self.table.get():
+            g = gear_data(p["m"], p["z"], p["alpha"], p["x"], p["ha"], p["hf"])
+            if "TABEL" not in doc.layers:
+                doc.layers.add("TABEL", color=7)
+            h = min(TEXT_HEIGHTS, key=lambda v: abs(math.log(v / max(g["da"] / 30, 1.0))))
+            f6 = lambda v: f"{v:.6f}".replace(".", ",")
+            g6 = lambda v: f"{v:g}".replace(".", ",")
+            rows = [
+                ("Modul", "m", g6(p["m"])),
+                ("Numar de dinti", "z", str(p["z"])),
+                ("Unghi de presiune", "α", g6(p["alpha"]) + "°"),
+                ("Deplasare de profil", "x", g6(p["x"])),
+                ("Profil de referinta", "", f"ha*={g6(p['ha'])} hf*={g6(p['hf'])} ρf*={g6(p['rho'])}"),
+                ("Diametru de divizare", "d", f6(g["d"])),
+                ("Diametru de cap", "da", f6(g["da"])),
+                ("Diametru de picior", "df", f6(g["df"])),
+                ("Diametru de baza", "db", f6(g["db"])),
+                ("Pas", "p", f6(g["p"])),
+                ("Grosime dinte pe d", "s", f6(g["s"])),
+                ("Nr. dinti pentru masurare", "k", str(g["k"])),
+                ("Cota peste k dinti", f"W{g['k']}", f6(g["Wk"])),
+            ]
+            ents += draw_table(msp, g["da"] / 2 + max(8 * h, 0.25 * g["da"]), g["da"] / 2,
+                               "DATE ROATA DINTATA", rows, [17 * h, 4 * h, 15 * h], h, "TABEL")
+        app.added_dims.append(ents)
+        app.modified = True
+        app.collect_geometry()
+        app.render(keep_view=False)
+        app.update_info()
+        app.set_status(f"Roata dintata m={p['m']:g} z={p['z']} generata ({len(V)} varfuri)."
+                       + (" Atentie: " + "; ".join(warn) if warn else "") + "  Ctrl+Z = anuleaza")
+
+
+class CoordDialog(tk.Toplevel):
+    """Desenare exacta prin valori numerice (virgula sau punctul ca separator zecimal)."""
+    TABS = {
+        "Punct": [("X", "0"), ("Y", "0")],
+        "Linie": [("X1", "0"), ("Y1", "0"), ("X2", ""), ("Y2", ""),
+                  ("sau Lungime", ""), ("Unghi [°]", "0")],
+        "Cerc": [("Xc", "0"), ("Yc", "0"), ("Diametru", ""), ("sau Raza", "")],
+        "Arc": [("Xc", "0"), ("Yc", "0"), ("Raza", ""), ("Unghi start [°]", "0"), ("Unghi final [°]", "90")],
+        "Dreptunghi": [("X colt", "0"), ("Y colt", "0"), ("Latime", ""), ("Inaltime", "")],
+    }
+
+    def __init__(self, app):
+        super().__init__(app)
+        self.app = app
+        self.title("Desenare prin coordonate")
+        self.transient(app)
+        self.resizable(False, False)
+        nb = ttk.Notebook(self, padding=6)
+        nb.pack(fill="both", expand=True)
+        self.vars = {}
+        self.line_kind = tk.StringVar(value="libera")
+        self.entries = {}
+        for tab, fields in self.TABS.items():
+            f = ttk.Frame(nb, padding=8)
+            nb.add(f, text=tab)
+            self.vars[tab] = {}
+            r0 = 0
+            if tab == "Linie":
+                rk = ttk.Frame(f)
+                rk.grid(row=0, column=0, columnspan=3, sticky="w", pady=(0, 6))
+                ttk.Label(rk, text="Tip:").pack(side="left")
+                for k in ("libera", "orizontala", "verticala"):
+                    ttk.Radiobutton(rk, text=k.capitalize(), value=k, variable=self.line_kind,
+                                    command=self.update_line_fields).pack(side="left", padx=4)
+                r0 = 1
+            for i, (lbl, val) in enumerate(fields):
+                ttk.Label(f, text=lbl + ":").grid(row=r0 + i, column=0, sticky="w", pady=2)
+                v = tk.StringVar(value=val)
+                e = ttk.Entry(f, textvariable=v, width=22)
+                e.grid(row=r0 + i, column=1, pady=2, padx=4)
+                e.bind("<Return>", lambda ev, t=tab: self.draw(t))
+                res = ttk.Label(f, text="", foreground="#06c", width=16)
+                res.grid(row=r0 + i, column=2, sticky="w")
+                v.trace_add("write", lambda *a, v=v, res=res: self.show_result(v, res))
+                self.show_result(v, res)
+                self.vars[tab][lbl] = v
+                self.entries[(tab, lbl)] = e
+            n = r0 + len(fields)
+            if tab == "Linie":
+                self.line_note = ttk.Label(f, text="", foreground="#666", wraplength=330, justify="left")
+                self.line_note.grid(row=n, column=0, columnspan=3, sticky="w")
+            ttk.Button(f, text="Deseneaza", command=lambda t=tab: self.draw(t)).grid(
+                row=n + 1, column=0, columnspan=3, sticky="we", pady=(8, 0))
+        ttk.Label(self, text="In campuri se pot scrie calcule: 12,5+3*2   (100-2*7,5)/2   25:2   2^3   "
+                             "sqrt(2)   cos(30)*40   pi*20  (unghiuri in grade)",
+                  foreground="#666", padding=(8, 0), wraplength=420, justify="left").pack(fill="x")
+        self.msg = ttk.Label(self, text="", foreground="#0a5", padding=(8, 2, 8, 6), wraplength=420)
+        self.msg.pack(fill="x")
+        self.update_line_fields()
+
+    @staticmethod
+    def show_result(v, lbl):
+        s = v.get().strip()
+        if not s or re.fullmatch(r"-?\d+([.,]\d*)?", s):
+            lbl.configure(text="")          # numar simplu – nu e nevoie de rezultat
+            return
+        try:
+            lbl.configure(text=f"= {calc(s):.7g}".replace(".", ","), foreground="#06c")
+        except Exception:
+            lbl.configure(text="?", foreground="#c00")
+
+    def update_line_fields(self):
+        k = self.line_kind.get()
+        enable = {"libera": ("X2", "Y2", "sau Lungime", "Unghi [°]"),
+                  "orizontala": ("X2", "sau Lungime"),
+                  "verticala": ("Y2", "sau Lungime")}[k]
+        for key in ("X2", "Y2", "sau Lungime", "Unghi [°]"):
+            self.entries[("Linie", key)].configure(state="normal" if key in enable else "disabled")
+        self.line_note.configure(text={
+            "libera": "Dati X2 si Y2, sau (daca X2/Y2 sunt goale) lungimea si unghiul.",
+            "orizontala": "Y2 = Y1. Dati X2, sau lungimea (negativa = spre stanga).",
+            "verticala": "X2 = X1. Dati Y2, sau lungimea (negativa = in jos)."}[k])
+
+    def val(self, tab, key, required=True):
+        s = self.vars[tab][key].get().strip()
+        if not s:
+            if required:
+                raise ValueError(f"completati „{key}”")
+            return None
+        try:
+            return calc(s)
+        except ValueError as ex:
+            raise ValueError(f"„{key}”: {ex}")
+
+    def draw(self, tab):
+        app = self.app
+        msp = app.doc.modelspace()
+        try:
+            if tab == "Punct":
+                x, y = self.val(tab, "X"), self.val(tab, "Y")
+                app.add_point("point", x, y)
+                txt = f"Punct ({x:g}; {y:g})"
+            elif tab == "Linie":
+                x1, y1 = self.val(tab, "X1"), self.val(tab, "Y1")
+                kind = self.line_kind.get()
+                if kind == "orizontala":
+                    x2 = self.val(tab, "X2", False)
+                    if x2 is None:
+                        x2 = x1 + self.val(tab, "sau Lungime")
+                    y2 = y1
+                elif kind == "verticala":
+                    y2 = self.val(tab, "Y2", False)
+                    if y2 is None:
+                        y2 = y1 + self.val(tab, "sau Lungime")
+                    x2 = x1
+                else:
+                    x2, y2 = self.val(tab, "X2", False), self.val(tab, "Y2", False)
+                    if x2 is None or y2 is None:
+                        x2, y2 = polar(x1, y1, self.val(tab, "sau Lungime"), self.val(tab, "Unghi [°]"))
+                if math.dist((x1, y1), (x2, y2)) < 1e-12:
+                    raise ValueError("punctele coincid")
+                app.add_entity(msp.add_line((x1, y1), (x2, y2)))
+                txt = f"Linie ({x1:g}; {y1:g}) → ({x2:.7g}; {y2:.7g})"
+            elif tab == "Cerc":
+                xc, yc = self.val(tab, "Xc"), self.val(tab, "Yc")
+                d = self.val(tab, "Diametru", False)
+                r = d / 2 if d is not None else self.val(tab, "sau Raza")
+                if r <= 0:
+                    raise ValueError("raza trebuie > 0")
+                app.add_entity(msp.add_circle((xc, yc), r))
+                txt = f"Cerc centru ({xc:g}; {yc:g}) Ø{2 * r:g}"
+            elif tab == "Arc":
+                xc, yc, r = self.val(tab, "Xc"), self.val(tab, "Yc"), self.val(tab, "Raza")
+                a1, a2 = self.val(tab, "Unghi start [°]"), self.val(tab, "Unghi final [°]")
+                if r <= 0:
+                    raise ValueError("raza trebuie > 0")
+                app.add_entity(msp.add_arc((xc, yc), r, a1, a2))
+                txt = f"Arc R{r:g} de la {a1:g}° la {a2:g}° (sens trigonometric)"
+            else:
+                x, y = self.val(tab, "X colt"), self.val(tab, "Y colt")
+                w, h = self.val(tab, "Latime"), self.val(tab, "Inaltime")
+                app.add_entity(msp.add_lwpolyline([(x, y), (x + w, y), (x + w, y + h), (x, y + h)], close=True))
+                txt = f"Dreptunghi {w:g} × {h:g} din ({x:g}; {y:g})"
+        except Exception as ex:
+            self.msg.configure(text=f"Eroare: {ex}", foreground="#c00")
+            return
+        self.msg.configure(text=f"Desenat: {txt}   (Ctrl+Z in fereastra principala = anuleaza)",
+                           foreground="#0a5")
+
+
+class ExportProfileDialog(tk.Toplevel):
+    """Export DXF curat pentru masina (electroeroziune, laser, CNC): doar geometria profilului."""
+
+    def __init__(self, app, ents, source):
+        super().__init__(app)
+        self.app, self.ents = app, ents
+        self.title("Export profil DXF pentru masina")
+        self.transient(app)
+        self.resizable(False, False)
+        frm = ttk.Frame(self, padding=14)
+        frm.pack(fill="both", expand=True)
+        F = ("Segoe UI", 10)
+        ttk.Label(frm, text=f"Se exporta: {source}", font=("Segoe UI", 11, "bold"),
+                  foreground="#1f4e79").grid(row=0, column=0, columnspan=2, sticky="w")
+        prims = profile_prims(ents)
+        op = open_ends(prims)
+        nL = sum(P[0] == "L" for P in prims)
+        nA = sum(P[0] == "A" and not P[5] for P in prims)
+        nC = sum(P[0] == "A" and P[5] for P in prims)
+        ext = bbox.extents(ents)
+        dims = f"{ext.size.x:.4f} x {ext.size.y:.4f} mm" if ext.has_data else "-"
+        info = (f"{len(ents)} obiecte  ->  {nL} linii, {nA} arce, {nC} cercuri\n"
+                f"Gabarit: {dims}\n"
+                f"Contur: " + ("INCHIS - gata de prelucrare" if not op else
+                               f"DESCHIS - {len(op)} capete libere (ex. X={op[0][0]:g} Y={op[0][1]:g})"))
+        ttk.Label(frm, text=info, font=F, justify="left",
+                  foreground="#0a5" if not op else "#b00").grid(row=1, column=0, columnspan=2, sticky="w",
+                                                                  pady=(4, 10))
+        ttk.Label(frm, text="Format DXF:", font=F).grid(row=2, column=0, sticky="w")
+        self.ver = tk.StringVar(value="R12")
+        vf = ttk.Frame(frm)
+        vf.grid(row=2, column=1, sticky="w")
+        ttk.Radiobutton(vf, text="R12 (AC1009) - compatibil cu orice masina", value="R12",
+                        variable=self.ver, command=self.sync).pack(anchor="w")
+        ttk.Radiobutton(vf, text="R2000 (AC1015)", value="R2000", variable=self.ver,
+                        command=self.sync).pack(anchor="w")
+        self.explode = tk.BooleanVar(value=True)
+        self.cb = ttk.Checkbutton(frm, text="Descompune poliliniile in linii si arce (recomandat)",
+                                  variable=self.explode)
+        self.cb.grid(row=3, column=0, columnspan=2, sticky="w", pady=(8, 0))
+        ttk.Label(frm, text="Se scriu doar LINE / ARC / CIRCLE pe stratul 0, coordonate exacte in mm,\n"
+                            "fara cote, texte, axe, tabele, hasuri sau blocuri. Originea ramane cea din desen.\n"
+                            "SPLINE / ELIPSE se aproximeaza cu linii (abatere max. 0,001 mm).",
+                  foreground="#555", justify="left").grid(row=4, column=0, columnspan=2, sticky="w", pady=(8, 0))
+        b = ttk.Frame(frm)
+        b.grid(row=5, column=0, columnspan=2, sticky="we", pady=(14, 0))
+        ttk.Button(b, text="Salveaza DXF...", command=self.save).pack(side="left")
+        ttk.Button(b, text="Renunta", command=self.destroy).pack(side="right")
+        self.sync()
+        self.grab_set()
+
+    def sync(self):
+        if self.ver.get() == "R12":
+            self.explode.set(True)
+            self.cb.state(["disabled"])
+        else:
+            self.cb.state(["!disabled"])
+
+    def save(self):
+        app = self.app
+        if app.current_id:
+            base = app.db.get(app.current_id)["cod"]
+        else:
+            base = os.path.splitext(os.path.basename(app.doc_path or "profil"))[0]
+        p = filedialog.asksaveasfilename(parent=self, title="Salveaza profil DXF", initialdir=OUT,
+                                         initialfile=f"{safe_name(base)}_profil.dxf",
+                                         defaultextension=".dxf", filetypes=[("DXF", "*.dxf")])
+        if not p:
+            return
+        try:
+            st = write_machine_dxf(p, self.ents, self.ver.get(), self.explode.get())
+        except Exception as ex:
+            messagebox.showerror("Export profil", f"Eroare la salvare:\n{ex}", parent=self)
+            return
+        msg = (f"Salvat: {p}\n\n{st['LINE']} linii, {st['ARC']} arce, {st['CIRCLE']} cercuri"
+               + (f", {st['LWPOLYLINE']} polilinii" if st["LWPOLYLINE"] else "")
+               + f"\nGabarit {st['size'][0]:.4f} x {st['size'][1]:.4f} mm\n"
+               + ("Contur inchis." if not st["open"] else f"ATENTIE: contur deschis ({len(st['open'])} capete libere)."))
+        app.set_status(f"Profil exportat: {p}")
+        messagebox.showinfo("Export profil", msg, parent=self)
+        self.destroy()
+
+
+def parse_positions(s):
+    """'2, 4-6' -> {2, 4, 5, 6}"""
+    out = set()
+    for part in re.split(r"[,; ]+", s.strip()):
+        if not part:
+            continue
+        m = re.fullmatch(r"(\d+)-(\d+)", part)
+        if m:
+            a, b = int(m.group(1)), int(m.group(2))
+            if b < a or b - a > 10000:
+                raise ValueError(f"interval invalid „{part}”")
+            out.update(range(a, b + 1))
+        elif part.isdigit():
+            out.add(int(part))
+        else:
+            raise ValueError(f"pozitie invalida „{part}”")
+    return out
+
+
+def fmt_positions(nums):
+    """{2, 4, 5, 6} -> '2, 4-6'"""
+    nums, out, i = sorted(nums), [], 0
+    while i < len(nums):
+        j = i
+        while j + 1 < len(nums) and nums[j + 1] == nums[j] + 1:
+            j += 1
+        out.append(str(nums[i]) if j == i else f"{nums[i]}-{nums[j]}")
+        i = j + 1
+    return ", ".join(out)
+
+
+# ------------------------------------------------------------ cercuri tangente la linii
+def _line_nd(L):
+    """Linie (A, B) -> (n, d): normala unitara si n·X = d."""
+    (ax_, ay_), (bx, by) = L
+    dx, dy = bx - ax_, by - ay_
+    ln = math.hypot(dx, dy)
+    if ln < 1e-12:
+        raise ValueError("linie de lungime zero")
+    n = (-dy / ln, dx / ln)
+    return n, n[0] * ax_ + n[1] * ay_
+
+
+def _foot(c, L):
+    n, d = _line_nd(L)
+    s_ = n[0] * c[0] + n[1] * c[1] - d
+    return (c[0] - s_ * n[0], c[1] - s_ * n[1])
+
+
+def _pick_score(c, lines, picks):
+    return sum(math.dist(_foot(c, L), k) for L, k in zip(lines, picks))
+
+
+def circle_2lines_r(L1, L2, r, k1, k2):
+    """Cerc de raza r tangent la dreptele L1, L2; se alege solutia cu punctele de tangenta cele mai
+    apropiate de punctele de click k1, k2.  -> (centru, [punctele de tangenta]) sau mesaj de eroare."""
+    if r <= 0:
+        return "raza trebuie sa fie > 0"
+    (n1, d1), (n2, d2) = _line_nd(L1), _line_nd(L2)
+    det = n1[0] * n2[1] - n1[1] * n2[0]
+    cands = []
+    if abs(det) < 1e-12:                                    # linii paralele
+        if n1[0] * n2[0] + n1[1] * n2[1] < 0:
+            n2, d2 = (-n2[0], -n2[1]), -d2
+        D = abs(d2 - d1)
+        if D < 1e-12:
+            return "liniile sunt suprapuse"
+        if abs(D - 2 * r) > 1e-9 * max(1.0, D):
+            return f"liniile sunt paralele: raza trebuie sa fie jumatate din distanta, R = {D / 2:.6f}"
+        dm = (d1 + d2) / 2
+        u = (-n1[1], n1[0])
+        m = ((k1[0] + k2[0]) / 2, (k1[1] + k2[1]) / 2)
+        t = u[0] * m[0] + u[1] * m[1]
+        cands = [(u[0] * t + n1[0] * dm, u[1] * t + n1[1] * dm)]
+    else:
+        for s1 in (1, -1):
+            for s2 in (1, -1):
+                e1, e2 = d1 + s1 * r, d2 + s2 * r
+                cands.append(((e1 * n2[1] - n1[1] * e2) / det, (n1[0] * e2 - e1 * n2[0]) / det))
+    c = min(cands, key=lambda q: _pick_score(q, (L1, L2), (k1, k2)))
+    return c, [_foot(c, L1), _foot(c, L2)]
+
+
+def circle_3lines(L1, L2, L3, k1, k2, k3):
+    """Cerc tangent la 3 drepte (inscris sau exinscris), ales dupa punctele de click.
+    -> (centru, raza, [punctele de tangenta]) sau mesaj de eroare."""
+    Ls, ks = (L1, L2, L3), (k1, k2, k3)
+    nd = [_line_nd(L) for L in Ls]
+    cands = []
+    for s2 in (1, -1):
+        for s3 in (1, -1):
+            sg = (1, s2, s3)
+            M_ = [[nd[i][0][0], nd[i][0][1], -sg[i]] for i in range(3)]
+            b = [nd[i][1] for i in range(3)]
+            for flip in (1, -1):                              # r > 0 pentru una din orientari
+                A = [[row[0], row[1], row[2] * flip] for row in M_]
+                det = (A[0][0] * (A[1][1] * A[2][2] - A[1][2] * A[2][1])
+                       - A[0][1] * (A[1][0] * A[2][2] - A[1][2] * A[2][0])
+                       + A[0][2] * (A[1][0] * A[2][1] - A[1][1] * A[2][0]))
+                if abs(det) < 1e-12:
+                    continue
+
+                def cram(col):
+                    B = [row[:] for row in A]
+                    for i in range(3):
+                        B[i][col] = b[i]
+                    return (B[0][0] * (B[1][1] * B[2][2] - B[1][2] * B[2][1])
+                            - B[0][1] * (B[1][0] * B[2][2] - B[1][2] * B[2][0])
+                            + B[0][2] * (B[1][0] * B[2][1] - B[1][1] * B[2][0])) / det
+                cx, cy, r = cram(0), cram(1), cram(2)
+                if r > 1e-9:
+                    cands.append(((cx, cy), r))
+    if not cands:
+        return "nu exista cerc tangent la cele 3 linii (sunt paralele sau trec prin acelasi punct)"
+    c, r = min(cands, key=lambda q: _pick_score(q[0], Ls, ks))
+    return c, r, [_foot(c, L) for L in Ls]
+
+
+class TanCircleDialog(tk.Toplevel):
+    """Raza cercului tangent la 2 linii; previzualizare in timp real."""
+
+    def __init__(self, app, L1, L2, k1, k2):
+        super().__init__(app)
+        self.app, self.L, self.k = app, (L1, L2), (k1, k2)
+        self.title("Cerc tangent la 2 linii")
+        self.transient(app)
+        self.resizable(False, False)
+        self._art = []
+        f = ttk.Frame(self, padding=10)
+        f.pack(fill="both", expand=True)
+        ttk.Label(f, text="Raza:").grid(row=0, column=0, sticky="w")
+        self.v = tk.StringVar(value=f"{app.tc_r:g}" if getattr(app, "tc_r", None) else "")
+        self.e = ttk.Entry(f, textvariable=self.v, width=16)
+        self.e.grid(row=0, column=1, padx=6)
+        self.kind = tk.StringVar(value="R")
+        ttk.Radiobutton(f, text="raza", value="R", variable=self.kind, command=self.refresh).grid(row=0, column=2)
+        ttk.Radiobutton(f, text="diametru", value="D", variable=self.kind,
+                        command=self.refresh).grid(row=0, column=3)
+        self.msg = ttk.Label(f, text="", foreground="#06c", wraplength=330, justify="left")
+        self.msg.grid(row=1, column=0, columnspan=4, sticky="w", pady=(6, 0))
+        bf = ttk.Frame(f)
+        bf.grid(row=2, column=0, columnspan=4, sticky="e", pady=(8, 0))
+        ttk.Button(bf, text="Deseneaza", command=self.apply).pack(side="left", padx=4)
+        ttk.Button(bf, text="Renunta", command=self.close).pack(side="left")
+        self.e.bind("<Return>", lambda ev: self.apply())
+        self.bind("<Escape>", lambda ev: self.close())
+        self.protocol("WM_DELETE_WINDOW", self.close)
+        self.v.trace_add("write", lambda *a: self.refresh())
+        try:
+            px, py = app.winfo_pointerxy()
+            self.geometry(f"+{px + 20}+{py + 20}")
+        except Exception:
+            pass
+        self.refresh()
+        self.e.focus_set()
+        self.e.select_range(0, "end")
+
+    def result(self):
+        r = calc(self.v.get())
+        if self.kind.get() == "D":
+            r /= 2
+        res = circle_2lines_r(*self.L, r, *self.k)
+        if isinstance(res, str):
+            raise ValueError(res)
+        return r, res
+
+    def _clear(self):
+        for a in self._art:
+            try:
+                a.remove()
+            except Exception:
+                pass
+        self._art = []
+
+    def refresh(self):
+        self._clear()
+        ax = self.app.ax
+        for L in self.L:
+            (ln,) = ax.plot([L[0][0], L[1][0]], [L[0][1], L[1][1]], color="#ff8c00", lw=2.5, zorder=1e6)
+            self._art.append(ln)
+        try:
+            if not self.v.get().strip():
+                raise ValueError("tastati raza")
+            r, (c, tps) = self.result()
+            t = np.linspace(0, 2 * np.pi, 120)
+            (ln,) = ax.plot(c[0] + r * np.cos(t), c[1] + r * np.sin(t), "--", color="#0070ff", lw=1.3, zorder=1e6)
+            (pt,) = ax.plot([q[0] for q in tps] + [c[0]], [q[1] for q in tps] + [c[1]], "o", ms=5,
+                            color="#c00000", zorder=1e6 + 1)
+            self._art += [ln, pt]
+            self.msg.config(foreground="#06c", text=f"Centru X = {c[0]:.6f}  Y = {c[1]:.6f}   R = {r:.6f}")
+        except ValueError as ex:
+            self.msg.config(foreground="#c00", text=str(ex))
+        self.app.canvas.draw_idle()
+
+    def apply(self):
+        try:
+            r, (c, tps) = self.result()
+        except ValueError as ex:
+            self.msg.config(foreground="#c00", text=str(ex))
+            return
+        self._clear()
+        self.app.tc_r = r
+        self.app.add_entity(self.app.doc.modelspace().add_circle(c, r))
+        self.app.set_status(f"Cerc tangent la 2 linii: centru ({c[0]:.6f}; {c[1]:.6f}), R = {r:.6f}.  "
+                            + MODE_HINT["circ2t"])
+        self.app.tc_dialog = None
+        self.destroy()
+
+    def close(self):
+        self._clear()
+        self.app.canvas.draw_idle()
+        self.app.tc_dialog = None
+        self.app.set_status(MODE_HINT["circ2t"])
+        self.destroy()
+
+
+# ------------------------------------------------------------ POCKET (golire cu insule)
+POCKET_LAYER = "POCKET"
+
+
+def segs_ring(segs, tol=0.001):
+    """Lant inchis orientat -> lista de puncte (arcele aproximate cu abatere <= tol)."""
+    pts = []
+    for g in segs:
+        pts.append(tuple(g["s"]))
+        if g["k"] == "A":
+            th = _arc_theta(g)
+            R = g["R"]
+            da = 2 * math.acos(max(-1.0, 1 - tol / R)) if R > tol else th
+            n = max(2, int(math.ceil(th / max(da, 1e-6))))
+            a0 = math.atan2(g["s"][1] - g["c"][1], g["s"][0] - g["c"][0])
+            sg = 1 if g["ccw"] else -1
+            for k in range(1, n):
+                u = a0 + sg * th * k / n
+                pts.append((g["c"][0] + R * math.cos(u), g["c"][1] + R * math.sin(u)))
+    return pts
+
+
+def circle_ring(c, R, tol=0.001):
+    da = 2 * math.acos(max(-1.0, 1 - tol / R)) if R > tol else math.pi / 2
+    n = max(16, int(math.ceil(2 * math.pi / da)))
+    return [(c[0] + R * math.cos(2 * math.pi * k / n), c[1] + R * math.sin(2 * math.pi * k / n)) for k in range(n)]
+
+
+def closed_contours(ents):
+    """Entitatile de profil -> [(lista_entitati, inel_puncte)] doar pentru contururile INCHISE."""
+    out, seen = [], set()
+    cand = [e for e in ents if e.dxftype() in ("LINE", "ARC", "LWPOLYLINE", "POLYLINE")]
+    for e in ents:
+        if e.dxftype() == "CIRCLE":
+            out.append(([e], circle_ring((e.dxf.center.x, e.dxf.center.y), e.dxf.radius)))
+    for e in cand:
+        if id(e) in seen:
+            continue
+        ch = chain_of(e, cand)
+        seen.update(id(o) for o in ch)
+        try:
+            prims = [P for o in ch for P in ent_prims(o)]
+        except Exception:
+            continue
+        full = [P for P in prims if P[0] == "A" and P[5]]
+        for P in full:                                   # arc complet (din polilinie cu 2 semicercuri etc.)
+            out.append((ch, circle_ring(P[1], P[2])))
+        prims = [P for P in prims if not (P[0] == "A" and P[5])]
+        if not prims:
+            continue
+        res = order_segments(prims)
+        if res and res[1]:
+            out.append((ch, segs_ring(res[0])))
+    return out
+
+
+def pocket_region(outer_ring, island_rings):
+    """Zona de golit: conturul exterior minus insulele (shapely)."""
+    from shapely.geometry import Polygon
+    from shapely.ops import unary_union
+    from shapely.validation import make_valid
+    outer = make_valid(Polygon(outer_ring))
+    isl = [make_valid(Polygon(r)) for r in island_rings]
+    return outer.difference(unary_union(isl)) if isl else outer
+
+
+def _rings_of(geom):
+    """Toate inelele (exterior + interioare) ale unei geometrii (Multi)Polygon, ca liste de puncte."""
+    out = []
+    polys = getattr(geom, "geoms", [geom])
+    for p in polys:
+        if p.is_empty or p.geom_type != "Polygon":
+            continue
+        out.append(list(p.exterior.coords))
+        out += [list(i.coords) for i in p.interiors]
+    return out
+
+
+def pocket_paths(region, D, step, stock=0.0, fix=True, qs=64):
+    """Traiectoria centrului sculei pentru golire prin offseturi succesive (contur paralel).
+    D = diametrul sculei, step = pasul lateral, stock = adaos lasat pe pereti si pe insule.
+    fix = unde ramane material (pas prea mare / zone inguste), se adauga treceri cu pas micsorat.
+    -> dict(paths=[[(x,y),...], ...] (deschise), cleared, residual_area, levels, extra, length, retracts)
+    sau mesaj de eroare."""
+    from shapely.geometry import LineString, Point, MultiLineString
+    from shapely.ops import unary_union, nearest_points
+    r = D / 2.0
+    if D <= 0 or step <= 0:
+        return "diametrul sculei si pasul trebuie sa fie > 0"
+    # +0.003 mm rezerva: arcele sunt aproximate prin coarde (abatere <= 0.001) -> scula nu atinge peretii
+    C = region.buffer(-(r + stock + 0.003), quad_segs=qs)
+    if C.is_empty or C.area < 1e-9:
+        return "scula nu incape in zona de golit (diametru prea mare sau adaos prea mare)"
+    # 1) niveluri de offset: d = 0, step, 2*step, ...
+    loops = []                               # (adancime, inel)
+    k = 0
+    while True:
+        Ck = C if k == 0 else C.buffer(-k * step, quad_segs=qs)
+        if Ck.is_empty or Ck.area < 1e-12:
+            break
+        for ring in _rings_of(Ck):
+            loops.append((k * step, ring))
+        k += 1
+        if k > 5000:
+            return "prea multe treceri (pas prea mic fata de piesa)"
+    levels = k
+    reach = C.buffer(r, quad_segs=qs)        # tot ce poate atinge scula (fara colturile mai mici ca raza)
+    tolA = (0.002 * D) ** 2
+
+    def residual(lines):
+        cut = unary_union([LineString(l).buffer(r, quad_segs=qs) if len(l) > 1 else Point(l[0]).buffer(r, quad_segs=qs)
+                           for l in lines])
+        res = reach.difference(cut.buffer(1e-7))
+        return [g for g in getattr(res, "geoms", [res]) if not g.is_empty and g.area > tolA]
+
+    lines = [ring for _, ring in loops]
+    extra, xlev = [], []
+    res = residual(lines)
+    if fix and res:
+        # 2) pas micsorat local: offseturi intermediare (1/2, 1/4, 1/8 din pas) doar langa zonele ramase
+        frac = 0.5
+        while res and frac >= 1 / 16:
+            zone = unary_union([g.buffer(r, quad_segs=qs) for g in res])
+            n_lv = int(math.ceil((levels + 1) / frac))
+            for i in range(1, n_lv):
+                d = i * frac * step
+                if abs(d / step - round(d / step)) < 1e-9:
+                    continue
+                Cd = C.buffer(-d, quad_segs=qs)
+                if Cd.is_empty:
+                    break
+                bnd = Cd.boundary.intersection(zone)
+                for g in getattr(bnd, "geoms", [bnd]):
+                    if g.is_empty:
+                        continue
+                    if g.geom_type == "LineString" and g.length > 1e-6:
+                        extra.append(list(g.coords)); xlev.append(d)
+                    elif g.geom_type == "MultiLineString":
+                        for q in g.geoms:
+                            if q.length > 1e-6:
+                                extra.append(list(q.coords)); xlev.append(d)
+            res = residual(lines + extra)
+            frac /= 2
+        # 3) ce mai ramane (zone mici, departe de inele): o trecere prin punctul din mijlocul zonei
+        for g in res:
+            p = g.representative_point()
+            if not C.buffer(1e-9).contains(p):
+                p = nearest_points(C, p)[0]
+            extra.append([(p.x, p.y)]); xlev.append(levels * step)
+        res = residual(lines + extra)
+    # 4) ordonare + legaturi: drumuri deschise; legatura dreapta doar daca ramane in zona permisa
+    elems = [list(l) for l in lines + extra]
+    elev = [d for d, _ in loops] + xlev
+    if not elems:
+        return "nu s-a putut genera traiectoria"
+    Cok = C.buffer(1e-6)
+    # din interior spre exterior: se porneste din trecerea cea mai adanca; urmatoarea = cea mai apropiata,
+    # cu penalizare pentru salturi intre niveluri (mai ales spre interior)
+    used = [False] * len(elems)
+    first = max(range(len(elems)), key=lambda i: elev[i])
+    cur, clev = elems[first][0], elev[first]
+    paths, path = [], []
+    for _ in range(len(elems)):
+        best, bi, bj = None, -1, 0
+        for i, e in enumerate(elems):
+            if used[i]:
+                continue
+            dl = clev - elev[i]
+            pen = (dl - step if dl > step + 1e-9 else 0.0) * 2 + (-dl * 4 if dl < -1e-9 else 0.0)
+            closed = len(e) > 2 and math.dist(e[0], e[-1]) < 1e-9
+            idx = range(len(e) - 1) if closed else ([0, len(e) - 1] if len(e) > 1 else [0])
+            for j in idx:
+                dd = math.dist(cur, e[j]) + pen
+                if best is None or dd < best:
+                    best, bi, bj = dd, i, j
+        e = elems[bi]
+        used[bi] = True
+        closed = len(e) > 2 and math.dist(e[0], e[-1]) < 1e-9
+        if closed:
+            seq = e[bj:-1] + e[:bj] + [e[bj]]
+        else:
+            seq = e if bj == 0 else e[::-1]
+        if path:
+            link = LineString([path[-1], seq[0]]) if math.dist(path[-1], seq[0]) > 1e-9 else None
+            if link is not None and not Cok.contains(link):
+                paths.append(path)
+                path = []
+        path += seq if not path or math.dist(path[-1], seq[0]) > 1e-9 else seq[1:]
+        cur, clev = path[-1], elev[bi]
+    if path:
+        paths.append(path)
+    paths = [[(round(x, 5) + 0.0, round(y, 5) + 0.0) for x, y in p] for p in paths]
+    allres = residual([p for p in paths])
+    area = sum(g.area for g in allres)
+    length = sum(LineString(p).length for p in paths if len(p) > 1)
+    return {"paths": paths, "cleared": not allres, "residual_area": area, "residual": allres,
+            "levels": levels, "extra": len(extra), "length": length, "retracts": len(paths) - 1,
+            "reach": reach, "C": C}
+
+class PocketDialog(tk.Toplevel):
+    """Pocket: diametru scula, pas, adaos; previzualizare si verificarea materialului ramas."""
+
+    def __init__(self, app, outer, islands):
+        super().__init__(app)
+        self.app, self.outer, self.islands = app, outer, islands      # (entitati, inel)
+        self.title("Pocket (golire)")
+        self.transient(app)
+        self.resizable(False, False)
+        self._art, self.res = [], None
+        last = getattr(app, "_last_pocket", None) or {"D": "10", "step": "5", "stock": "0", "fix": True}
+        f = ttk.Frame(self, padding=10)
+        f.pack(fill="both", expand=True)
+        ttk.Label(f, text=f"Contur exterior + {len(islands)} insule gasite in interior.",
+                  font=("Segoe UI", 10, "bold")).grid(row=0, column=0, columnspan=3, sticky="w", pady=(0, 6))
+        self.v = {}
+        for i, (lbl, k, hint) in enumerate((("Diametru scula [mm]", "D", ""),
+                                            ("Pas lateral [mm]", "step", ""),
+                                            ("Adaos pe pereti / insule [mm]", "stock", "0 = la cota"))):
+            ttk.Label(f, text=lbl + ":").grid(row=i + 1, column=0, sticky="w", pady=2)
+            self.v[k] = tk.StringVar(value=last[k])
+            e = ttk.Entry(f, textvariable=self.v[k], width=12)
+            e.grid(row=i + 1, column=1, sticky="w", padx=4)
+            e.bind("<Return>", lambda ev: self.refresh())
+            ttk.Label(f, text=hint, foreground="#666").grid(row=i + 1, column=2, sticky="w")
+        self.pct = ttk.Label(f, text="", foreground="#666")
+        self.pct.grid(row=2, column=2, sticky="w")
+        self.fix = tk.BooleanVar(value=last["fix"])
+        ttk.Checkbutton(f, text="Curatare totala: unde ramane material, pasul se micsoreaza local "
+                                "(treceri suplimentare)", variable=self.fix, command=self.refresh).grid(
+            row=4, column=0, columnspan=3, sticky="w", pady=(6, 2))
+        self.info = ttk.Label(f, text="", justify="left", wraplength=470)
+        self.info.grid(row=5, column=0, columnspan=3, sticky="w", pady=(6, 0))
+        bf = ttk.Frame(f)
+        bf.grid(row=6, column=0, columnspan=3, sticky="e", pady=(10, 0))
+        ttk.Button(bf, text="Previzualizare", command=self.refresh).pack(side="left", padx=4)
+        ttk.Button(bf, text="Genereaza", command=self.apply).pack(side="left", padx=4)
+        ttk.Button(bf, text="Renunta", command=self.close).pack(side="left")
+        for k in self.v:
+            self.v[k].trace_add("write", lambda *a: self._schedule())
+        self._job = None
+        self.protocol("WM_DELETE_WINDOW", self.close)
+        self.bind("<Escape>", lambda e: self.close())
+        self.refresh()
+
+    def _schedule(self):
+        if self._job:
+            self.after_cancel(self._job)
+        self._job = self.after(500, self.refresh)
+
+    def values(self):
+        D, st, sk = (calc(self.v[k].get()) for k in ("D", "step", "stock"))
+        if D <= 0 or st <= 0 or sk < 0:
+            raise ValueError("diametrul si pasul > 0, adaosul >= 0")
+        return D, st, sk
+
+    def _clear(self):
+        for a in self._art:
+            try:
+                a.remove()
+            except Exception:
+                pass
+        self._art = []
+
+    def refresh(self):
+        self._job = None
+        self._clear()
+        ax = self.app.ax
+        for ring, col in [(self.outer[1], "#0050c0")] + [(i[1], "#ff8c00") for i in self.islands]:
+            xs, ys = zip(*(list(ring) + [ring[0]]))
+            (ln,) = ax.plot(xs, ys, color=col, lw=2.4, alpha=0.6, zorder=1e5)
+            self._art.append(ln)
+        try:
+            D, st, sk = self.values()
+            self.pct.config(text=f"= {st / D * 100:.0f}% din diametru")
+            self.config(cursor="watch"); self.update_idletasks()
+            region = pocket_region(self.outer[1], [i[1] for i in self.islands])
+            res = pocket_paths(region, D, st, sk, self.fix.get())
+        except ValueError as ex:
+            self.res = None
+            self.info.config(foreground="#c00", text=f"Valoare invalida: {ex}")
+            self.app.canvas.draw_idle()
+            return
+        except Exception as ex:                       # shapely lipsa sau geometrie imposibila
+            self.res = None
+            self.info.config(foreground="#c00", text=f"Nu pot calcula pocketul: {ex}")
+            self.app.canvas.draw_idle()
+            return
+        finally:
+            self.config(cursor="")
+        if isinstance(res, str):
+            self.res = None
+            self.info.config(foreground="#c00", text=res)
+            self.app.canvas.draw_idle()
+            return
+        self.res = res
+        for p in res["paths"]:
+            xs, ys = zip(*p)
+            (ln,) = ax.plot(xs, ys, color="#00a000", lw=1.0, zorder=1e5 + 1)
+            (a0,) = ax.plot([xs[0]], [ys[0]], "o", ms=6, color="#00a000", zorder=1e5 + 2)
+            self._art += [ln, a0]
+        for g in res["residual"]:
+            for poly in getattr(g, "geoms", [g]):
+                if poly.geom_type == "Polygon":
+                    (fl,) = ax.fill(*poly.exterior.xy, color="#ff0000", alpha=0.45, zorder=1e5 + 3)
+                    self._art.append(fl)
+        ok = res["cleared"]
+        msg = (f"Treceri: {res['levels']} niveluri de offset" +
+               (f" + {res['extra']} treceri cu pas micsorat" if res["extra"] else "") +
+               f".  Lungime traseu: {res['length']:.1f} mm.\n"
+               f"Drumuri deschise: {len(res['paths'])}" +
+               (f" ({res['retracts']} retrageri - o legatura dreapta ar trece prin insula / perete)"
+                if res["retracts"] else " (traseu continuu)") + ".\n")
+        msg += ("Material curatat TOTAL (in afara colturilor interioare mai mici decat raza sculei)." if ok else
+                f"RAMANE MATERIAL: {len(res['residual'])} zone, {res['residual_area']:.2f} mm² (rosu pe desen). "
+                "Micsorati pasul sau bifati Curatare totala.")
+        self.info.config(foreground="#060" if ok else "#c00", text=msg)
+        self.app.canvas.draw_idle()
+
+    def apply(self):
+        self.refresh()
+        if not self.res:
+            return
+        D, st, sk = self.values()
+        self.app._last_pocket = {"D": self.v["D"].get(), "step": self.v["step"].get(),
+                                 "stock": self.v["stock"].get(), "fix": self.fix.get()}
+        self._clear()
+        self.app.add_pocket(self.res, D, st, sk)
+        self.app.pocket_dialog = None
+        self.destroy()
+
+    def close(self):
+        if self._job:
+            self.after_cancel(self._job)
+        self._clear()
+        self.app.canvas.draw_idle()
+        self.app.pocket_dialog = None
+        self.destroy()
+
+
+class RotDialog(tk.Toplevel):
+    """Rotire / rotire-copiere: centru, unghi, numar de repetari, pozitii omise (tabel)."""
+
+    def __init__(self, app, mode):
+        super().__init__(app)
+        self.app, self.mode = app, mode
+        self.title("Rotire" if mode == "rotate" else "Rotire-copiere")
+        self.transient(app)
+        self.resizable(False, True)
+        self._art = []
+        prims = []
+        for e in app.sel:
+            if e.dxftype() == "DIMENSION":
+                continue
+            try:
+                prims += ent_prims(e)
+            except Exception:
+                pass
+        self.prims = prims
+        self.sel = list(app.sel)
+        xs, ys = [], []
+        for P in prims:                       # incadrare exacta (capete + extremele arcelor)
+            if P[0] == "L":
+                pts = [P[1], P[2]]
+            else:
+                c, r, a1 = P[1], P[2], P[3]
+                sp = _span(P)
+                angs = [a1, a1 + sp] + [k * 90.0 for k in range(-4, 9) if 0 <= (k * 90.0 - a1) % 360 <= sp]
+                pts = [(c[0] + r * math.cos(math.radians(t)), c[1] + r * math.sin(math.radians(t))) for t in angs]
+            xs += [q[0] for q in pts]
+            ys += [q[1] for q in pts]
+        self.ref = ((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2) if xs else (0.0, 0.0)
+        last = getattr(app, "_last_rot", None) or {}
+        c0 = last.get("c") or (0.0, 0.0)
+        f = ttk.Frame(self, padding=8)
+        f.pack(fill="both", expand=True)
+        self.v = {}
+        rows = [("Centru X", "cx", f"{c0[0]:g}"), ("Centru Y", "cy", f"{c0[1]:g}"),
+                ("Unghi intre pozitii [°]", "ang", last.get("ang", "90" if mode == "rotate" else "45")),
+                ("Numar repetari (copii)", "n", "1" if mode == "rotate" else last.get("n", "7")),
+                ("Pozitii care NU apar", "skip", "0" if mode == "rotate" else "")]
+        self.entries = {}
+        for i, (lbl, k, val) in enumerate(rows):
+            ttk.Label(f, text=lbl + ":").grid(row=i, column=0, sticky="w", pady=2)
+            self.v[k] = tk.StringVar(value=val)
+            e = ttk.Entry(f, textvariable=self.v[k], width=18)
+            e.grid(row=i, column=1, sticky="we", pady=2, padx=4)
+            e.bind("<Return>", lambda ev: self.apply())
+            self.v[k].trace_add("write", lambda *a: self.refresh())
+            self.entries[k] = e
+        ttk.Button(f, text="⌖ Centrul pe desen", command=self.pick_center).grid(
+            row=0, column=2, rowspan=2, sticky="ns", padx=4)
+        self.full = tk.BooleanVar(value=False)
+        ttk.Checkbutton(f, text="Pe cerc complet (unghi = 360 / (repetari + 1))", variable=self.full,
+                        command=self.refresh).grid(row=5, column=0, columnspan=3, sticky="w", pady=(2, 4))
+        ttk.Label(f, text="Pozitia 0 = obiectele originale (0 la „NU apar” = originalul se muta).\n"
+                          "Pozitii: ex. 2, 4-6.   Click pe un rand din tabel = apare / nu apare.",
+                  foreground="#666", justify="left").grid(row=6, column=0, columnspan=3, sticky="w")
+        cols = ("poz", "unghi", "x", "y", "apare")
+        tf = ttk.Frame(f)
+        tf.grid(row=7, column=0, columnspan=3, sticky="nsew", pady=4)
+        f.rowconfigure(7, weight=1)
+        self.tree = ttk.Treeview(tf, columns=cols, show="headings", height=10, selectmode="none")
+        for c, t, w in zip(cols, ("Poz.", "Unghi [°]", "X centru obiect", "Y centru obiect", "Apare"),
+                           (60, 90, 115, 115, 55)):
+            self.tree.heading(c, text=t)
+            self.tree.column(c, width=w, anchor="center")
+        sb = ttk.Scrollbar(tf, orient="vertical", command=self.tree.yview)
+        self.tree.configure(yscrollcommand=sb.set)
+        self.tree.pack(side="left", fill="both", expand=True)
+        sb.pack(side="left", fill="y")
+        self.tree.tag_configure("nu", foreground="#999999", background="#f0f0f0")
+        self.tree.bind("<ButtonRelease-1>", self.toggle_row)
+        self.msg = ttk.Label(f, text="", foreground="#c00", wraplength=440, justify="left")
+        self.msg.grid(row=8, column=0, columnspan=3, sticky="w")
+        bf = ttk.Frame(f)
+        bf.grid(row=9, column=0, columnspan=3, sticky="e", pady=(6, 0))
+        ttk.Button(bf, text="Aplica", command=self.apply).pack(side="left", padx=4)
+        ttk.Button(bf, text="Renunta", command=self.close).pack(side="left")
+        self.protocol("WM_DELETE_WINDOW", self.close)
+        self.bind("<Escape>", lambda e: self.close())
+        self.refresh()
+
+    # ---------------------------------------------------------------
+    def values(self):
+        cx, cy = calc(self.v["cx"].get()), calc(self.v["cy"].get())
+        n = calc(self.v["n"].get())
+        if abs(n - round(n)) > 1e-9 or n < 0 or n > 1000:
+            raise ValueError("numarul de repetari: intreg intre 0 si 1000")
+        n = int(round(n))
+        ang = 360.0 / (n + 1) if self.full.get() else calc(self.v["ang"].get())
+        skip = parse_positions(self.v["skip"].get())
+        bad = sorted(k for k in skip if k > n)
+        if bad:
+            raise ValueError(f"pozitia {bad[0]} nu exista (pozitii 0..{n})")
+        return (cx, cy), ang, n, skip
+
+    def _pos(self, c, a):
+        rx, ry = self.ref[0] - c[0], self.ref[1] - c[1]
+        return c[0] + rx * math.cos(a) - ry * math.sin(a), c[1] + rx * math.sin(a) + ry * math.cos(a)
+
+    def refresh(self):
+        if getattr(self, "_busy", False):
+            return
+        self.tree.delete(*self.tree.get_children())
+        self.entries["ang"].configure(state="disabled" if self.full.get() else "normal")
+        try:
+            c, ang, n, skip = self.values()
+            if self.full.get():
+                self._busy = True
+                self.v["ang"].set(f"{ang:.10g}")
+                self._busy = False
+        except ValueError as ex:
+            self.msg.config(text=f"Valoare invalida: {ex}")
+            self.preview(None)
+            return
+        self.msg.config(text="" if any(i not in skip for i in range(n + 1)) else
+                        "Toate pozitiile sunt omise – nu ramane nimic.")
+        for i in range(n + 1):
+            x, y = self._pos(c, math.radians(ang * i))
+            ok = i not in skip
+            self.tree.insert("", "end", iid=str(i),
+                             values=(i if i else "0 (orig.)", f"{ang * i:.4f}", f"{round(x, 4) + 0.0:.4f}",
+                                     f"{round(y, 4) + 0.0:.4f}",
+                                     "da" if ok else "NU"), tags=() if ok else ("nu",))
+        self.preview((c, ang, n, skip))
+
+    def toggle_row(self, ev):
+        iid = self.tree.identify_row(ev.y)
+        if not iid:
+            return
+        try:
+            skip = parse_positions(self.v["skip"].get())
+        except ValueError:
+            skip = set()
+        skip ^= {int(iid)}
+        self.v["skip"].set(fmt_positions(skip))
+
+    def preview(self, data):
+        ax = self.app.ax
+        for a in self._art:
+            try:
+                a.remove()
+            except Exception:
+                pass
+        self._art = []
+        if data:
+            c, ang, n, skip = data
+            for i in range(n + 1):
+                a = math.radians(ang * i)
+                ca, sa = math.cos(a), math.sin(a)
+                ok = i not in skip
+                if i:
+                    xs, ys = [], []
+                    for P in self.prims:
+                        px, py = prim_xy(P, 40)
+                        xs += [c[0] + (u - c[0]) * ca - (v - c[1]) * sa for u, v in zip(px, py)] + [np.nan]
+                        ys += [c[1] + (u - c[0]) * sa + (v - c[1]) * ca for u, v in zip(px, py)] + [np.nan]
+                    (ln,) = ax.plot(xs, ys, "--" if ok else ":", color="#0070ff" if ok else "#bbbbbb",
+                                    lw=1.2 if ok else 0.8, zorder=1e6)
+                    self._art.append(ln)
+                tx, ty = self._pos(c, a)
+                col = "#c00000" if ok else "#999999"
+                self._art.append(ax.text(tx, ty, str(i), color=col, fontsize=10, fontweight="bold",
+                                         ha="center", va="center", zorder=1e6 + 1,
+                                         bbox=dict(boxstyle="circle,pad=0.25", fc="white", ec=col, lw=1)))
+            (cm,) = ax.plot([c[0]], [c[1]], "+", ms=14, mew=2, color="#c00000", zorder=1e6 + 2)
+            self._art.append(cm)
+        self.app.canvas.draw_idle()
+
+    def pick_center(self):
+        self.app.set_status("Rotire: click pe centrul de rotatie (agatarea e activa)")
+
+        def cb(x, y):
+            self.v["cx"].set(f"{x:.6f}".rstrip("0").rstrip("."))
+            self.v["cy"].set(f"{y:.6f}".rstrip("0").rstrip("."))
+            self.lift()
+        self.app.pick_origin_cb = cb
+
+    def apply(self):
+        try:
+            c, ang, n, skip = self.values()
+        except ValueError as ex:
+            self.msg.config(text=f"Valoare invalida: {ex}")
+            return
+        if all(i in skip for i in range(n + 1)):
+            self.msg.config(text="Toate pozitiile sunt omise – nu ramane nimic.")
+            return
+        self.app._last_rot = {"c": c, "ang": self.v["ang"].get(), "n": self.v["n"].get()}
+        self.preview(None)
+        self.app.pick_origin_cb = None
+        self.app.sel = self.sel
+        self.app.do_rotate(c, ang, n, skip)
+        self.destroy()
+
+    def close(self):
+        self.preview(None)
+        self.app.pick_origin_cb = None
+        self.app.sel, self.app.xphase = [], "select"
+        self.app.draw_selection()
+        self.app.set_status(MODE_HINT.get(self.app.mode.get(), ""))
+        self.destroy()
+
+
+
+class DimEditDialog(tk.Toplevel):
+    """Editarea unei cote: valoare (recalculeaza desenul), text, tolerante, zecimale, pozitie."""
+    TOL = ["fara", "simetrica ±", "abateri (sup / inf)"]
+
+    def __init__(self, app, dim):
+        super().__init__(app)
+        self.app, self.dim = app, dim
+        self.title("Editare cota")
+        self.transient(app)
+        self.resizable(False, False)
+        self.protocol("WM_DELETE_WINDOW", self.close)
+        self._marks = []
+        F = ("Segoe UI", 10)
+        frm = ttk.Frame(self, padding=12)
+        frm.pack(fill="both", expand=True)
+        self.head = ttk.Label(frm, font=("Segoe UI", 11, "bold"), foreground="#1f4e79")
+        self.head.grid(row=0, column=0, columnspan=3, sticky="w")
+        self.sub = ttk.Label(frm, foreground="#555", justify="left")
+        self.sub.grid(row=1, column=0, columnspan=3, sticky="w", pady=(0, 8))
+
+        r = 2
+        ttk.Label(frm, text="Valoare noua:", font=F).grid(row=r, column=0, sticky="w")
+        self.val = tk.StringVar()
+        e = tk.Entry(frm, textvariable=self.val, font=("Consolas", 12), width=18, relief="solid", bd=1)
+        e.grid(row=r, column=1, sticky="w", pady=3)
+        e.bind("<Return>", lambda ev: self.apply())
+        self.val_res = ttk.Label(frm, foreground="#06c")
+        self.val_res.grid(row=r, column=2, sticky="w", padx=4)
+        self.val.trace_add("write", lambda *a: CoordDialog.show_result(self.val, self.val_res))
+        r += 1
+        self.regen = tk.BooleanVar(value=True)
+        ttk.Checkbutton(frm, text="Recalculeaza desenul dupa valoarea noua", variable=self.regen).grid(
+            row=r, column=0, columnspan=3, sticky="w")
+        r += 1
+        self.locked = tk.BooleanVar(value=False)
+        lk = tk.Checkbutton(frm, text="🔒 Cota impusa (constransa) – ramane neschimbata cand se editeaza alte cote",
+                            variable=self.locked, command=self.toggle_lock, font=("Segoe UI", 10, "bold"),
+                            foreground="#b00000", activeforeground="#b00000")
+        lk.grid(row=r, column=0, columnspan=3, sticky="w", pady=(2, 0))
+        Tooltip(lk, "Cota impusa\nBifata: la modificarea oricarei alte cote, programul cauta o solutie care "
+                    "pastreaza aceasta cota exact. Daca nu exista, primiti mesaj si desenul nu se schimba.\n"
+                    "Cota impusa se poate modifica direct (ramane impusa cu noua valoare).\n"
+                    "Pe desen e marcata cu eticheta rosie IMPUSA (doar pe ecran). Se salveaza in DXF.")
+        r += 1
+        self.side_fr = ttk.Frame(frm)
+        self.side_fr.grid(row=r, column=0, columnspan=3, sticky="w", pady=(2, 6))
+        ttk.Label(self.side_fr, text="Se muta:", font=F).pack(side="left")
+        self.side = tk.StringVar(value="2")
+        for t, v in (("capatul 2 (albastru)", "2"), ("capatul 1 (rosu)", "1"), ("simetric", "sym")):
+            ttk.Radiobutton(self.side_fr, text=t, value=v, variable=self.side).pack(side="left", padx=4)
+        r += 1
+        self.rm_fr = ttk.Frame(frm)
+        self.rm_fr.grid(row=r, column=0, columnspan=3, sticky="w", pady=(0, 6))
+        ttk.Label(self.rm_fr, text="Raza noua:", font=F).pack(side="left")
+        self.rmode = tk.StringVar(value="auto")
+        for t, v in (("automat", "auto"), ("cerc cu centru fix (tangentele urmeaza)", "cerc"),
+                     ("racordare intre laturi", "racordare")):
+            ttk.Radiobutton(self.rm_fr, text=t, value=v, variable=self.rmode).pack(side="left", padx=4)
+        Tooltip(self.rm_fr, "Cum se aplica raza / diametrul nou\n"
+                            "• cerc cu centru fix: cercul/arcul isi pastreaza centrul; liniile tangente la el "
+                            "se recalculeaza tangente (constrangere automata).\n"
+                            "• racordare: arcul dintre doua laturi se reface tangent la ele (centrul se muta).\n"
+                            "• automat: cota Ø sau un arc cu centrul 'legat' (gaura concentrica, cota la centru) "
+                            "= cerc; altfel, un arc intre doua laturi = racordare.")
+        r += 1
+        ttk.Separator(frm).grid(row=r, column=0, columnspan=3, sticky="we", pady=6)
+        r += 1
+        ttk.Label(frm, text="Text cota:", font=F).grid(row=r, column=0, sticky="w")
+        self.text = tk.StringVar(value=dim.dxf.get("text", "") or "<>")
+        ttk.Entry(frm, textvariable=self.text, width=24).grid(row=r, column=1, sticky="w", pady=3)
+        ttk.Label(frm, text="<> = valoarea;  ex: Ø<> H7   4x Ø<>   <> ±0,02",
+                  foreground="#666").grid(row=r, column=2, sticky="w", padx=4)
+        r += 1
+        ov = dim.override()
+        ttk.Label(frm, text="Toleranta:", font=F).grid(row=r, column=0, sticky="w")
+        self.tol = tk.StringVar(value=self.TOL[0] if not ov.get("dimtol", 0) else
+                                (self.TOL[1] if abs(ov.get("dimtp", 0) - ov.get("dimtm", 0)) < 1e-12 else self.TOL[2]))
+        ttk.Combobox(frm, textvariable=self.tol, values=self.TOL, state="readonly", width=20).grid(
+            row=r, column=1, sticky="w", pady=3)
+        r += 1
+        tf = ttk.Frame(frm)
+        tf.grid(row=r, column=0, columnspan=3, sticky="w")
+        ttk.Label(tf, text="Abatere superioara:").pack(side="left")
+        self.tp = tk.StringVar(value=f"{ov.get('dimtp', 0.0):g}".replace(".", ","))
+        ttk.Entry(tf, textvariable=self.tp, width=10).pack(side="left", padx=(2, 12))
+        ttk.Label(tf, text="Abatere inferioara:").pack(side="left")
+        self.tm = tk.StringVar(value=f"{ov.get('dimtm', 0.0):g}".replace(".", ","))
+        ttk.Entry(tf, textvariable=self.tm, width=10).pack(side="left", padx=2)
+        ttk.Label(tf, text="(pozitiva = sub cota)", foreground="#666").pack(side="left", padx=4)
+        r += 1
+        ff = ttk.Frame(frm)
+        ff.grid(row=r, column=0, columnspan=3, sticky="w", pady=(6, 0))
+        ttk.Label(ff, text="Zecimale:").pack(side="left")
+        self.dec = tk.IntVar(value=int(ov.get("dimadec" if (dim.dimtype & 7) in (2, 5) else "dimdec",
+                                              app.decimals.get())))
+        ttk.Spinbox(ff, from_=0, to=8, textvariable=self.dec, width=3).pack(side="left", padx=(2, 12))
+        ttk.Label(ff, text="Inaltime text:").pack(side="left")
+        self.h = tk.StringVar(value=f"{ov.get('dimtxt', 3.5):g}".replace(".", ","))
+        ttk.Entry(ff, textvariable=self.h, width=7).pack(side="left", padx=2)
+        r += 1
+        b = ttk.Frame(frm)
+        b.grid(row=r, column=0, columnspan=3, sticky="we", pady=(12, 0))
+        ttk.Button(b, text="✔ Aplica", command=self.apply).pack(side="left")
+        self.move_btn = ttk.Button(b, text="↕ Muta linia de cota…", command=self.move)
+        self.move_btn.pack(side="left", padx=6)
+        ttk.Button(b, text="🗑 Sterge cota", command=self.delete).pack(side="left")
+        ttk.Button(b, text="Inchide", command=self.close).pack(side="right")
+        self.msg = ttk.Label(frm, foreground="#0a5", wraplength=520)
+        self.msg.grid(row=r + 1, column=0, columnspan=3, sticky="w", pady=(6, 0))
+        self.load(dim)
+
+    def load(self, dim):
+        self.dim = dim
+        g = dim_geom(dim)
+        self.g = g
+        if g.get("center") is not None and not g["linear"]:
+            self.rm_fr.grid()
+        else:
+            self.rm_fr.grid_remove()
+        self.head.configure(text=f"Cota {g['kind']}:  {g['value']:.7f}".rstrip("0").rstrip(".").replace(".", ",")
+                            + ("°" if g.get("angular") else ""))
+        if g.get("angular"):
+            for w, t in zip(self.side_fr.winfo_children()[1:], ("latura 2 (albastra)", "latura 1 (rosie)", "ambele")):
+                w.configure(text=t)
+            if g["vertex"]:
+                V = g["vertex"]
+                self.sub.configure(text=f"Varf:  X={V[0]:.6f}  Y={V[1]:.6f}\n"
+                                        "Valoare noua (grade) → latura aleasa se roteste in jurul varfului;\n"
+                                        "linia legata de capatul ei isi pastreaza directia (conturul ramane inchis).")
+                self.side_fr.grid()
+            else:
+                self.sub.configure(text="Cota unghiulara din alt program: se pot modifica textul si formatul.")
+                self.side_fr.grid_remove()
+            self.move_btn.state(["disabled"])
+            self.val.set(f"{g['value']:.7f}".rstrip("0").rstrip(".").replace(".", ","))
+            self.locked.set(is_locked(dim))
+            self.mark()
+            return
+        for w, t in zip(self.side_fr.winfo_children()[1:], ("capatul 2 (albastru)", "capatul 1 (rosu)", "simetric")):
+            w.configure(text=t)
+        if g["linear"]:
+            self.sub.configure(text=f"Capatul 1 (rosu):  X={g['p1'][0]:.6f}  Y={g['p1'][1]:.6f}\n"
+                                    f"Capatul 2 (albastru):  X={g['p2'][0]:.6f}  Y={g['p2'][1]:.6f}\n"
+                                    "Valoare noua → tot ce e dincolo de capatul care se muta se deplaseaza.")
+            self.side_fr.grid()
+            self.move_btn.state(["!disabled"])
+        else:
+            c = g.get("center")
+            self.sub.configure(text=(f"Centru X={c[0]:.6f}  Y={c[1]:.6f},  R={g['r']:.6f}\n"
+                                     "Valoare noua → cercul / arcul isi schimba raza; liniile tangente la el raman "
+                                     "tangente (constrangere automata).")
+                               if c else "Acest tip de cota nu se poate recalcula.")
+            self.side_fr.grid_remove()
+            self.move_btn.state(["disabled"])
+        self.val.set(f"{g['value']:.7f}".rstrip("0").rstrip(".").replace(".", ","))
+        self.locked.set(is_locked(dim))
+        self.mark()
+
+    def toggle_lock(self):
+        set_locked(self.app.doc, self.dim, self.locked.get())
+        self.app.modified = True
+        self.app.render(keep_view=True)
+        self._marks = []
+        self.mark()
+        n = sum(1 for d in self.app.doc.modelspace() if d.dxftype() == "DIMENSION" and is_locked(d))
+        self.msg.configure(text=("Cota este acum IMPUSA. " if self.locked.get() else "Cota nu mai este impusa. ")
+                           + f"Cote impuse in desen: {n}.", foreground="#b00000" if self.locked.get() else "#0a5")
+
+    def mark(self):
+        self.unmark()
+        ax = self.app.ax
+        if self.g.get("angular"):
+            if self.g["vertex"]:
+                V = self.g["vertex"]
+                for p, c in ((self.g["p1"], "#d00000"), (self.g["p2"], "#0050ff")):
+                    self._marks += ax.plot([V[0], p[0]], [V[1], p[1]], "-", color=c, lw=2.5, alpha=0.6, zorder=1e6)
+                self._marks += ax.plot([V[0]], [V[1]], "x", ms=10, color="#000", mew=2, zorder=1e6)
+        elif self.g["linear"]:
+            for p, c in ((self.g["p1"], "#d00000"), (self.g["p2"], "#0050ff")):
+                self._marks += ax.plot([p[0]], [p[1]], "o", ms=11, mfc="none", mec=c, mew=2.2, zorder=1e6)
+        elif self.g.get("center"):
+            c = self.g["center"]
+            self._marks += ax.plot([c[0]], [c[1]], "x", ms=10, color="#0050ff", mew=2, zorder=1e6)
+        self.app.canvas.draw_idle()
+
+    def unmark(self):
+        for a in self._marks:
+            try:
+                a.remove()
+            except Exception:
+                pass
+        self._marks = []
+
+    def fmt(self):
+        num = lambda s: calc(s) if s.strip() else 0.0
+        h = num(self.h.get())
+        dec = int(self.dec.get())
+        vars_ = {"dimdec": dec, "dimtdec": dec, "dimadec": dec, "dimtxt": h, "dimasz": h, "dimgap": h * 0.25}
+        t = self.tol.get()
+        tol = None
+        if t == self.TOL[1]:
+            v = abs(num(self.tp.get()))
+            tol = (v, v)
+        elif t == self.TOL[2]:
+            tol = (num(self.tp.get()), num(self.tm.get()))
+        text = self.text.get().strip()
+        return {"vars": vars_, "tol": tol, "text": "" if text in ("", "<>") else fara_diacritice(text)}
+
+    def _run(self, **kw):
+        try:
+            f = self.fmt()
+            new = self.app.edit_dimension(self.dim, fmt=f, **kw)
+        except Exception as ex:
+            self.msg.configure(text=f"Eroare: {ex}", foreground="#c00")
+            return
+        self._marks = []                       # desenul a fost redesenat
+        self.load(new)
+        self.msg.configure(text=self.app.status.cget("text"), foreground="#0a5")
+
+    def apply(self):
+        nv = None
+        try:
+            v = calc(self.val.get())
+            if self.regen.get() and abs(v - self.g["value"]) > 1e-7:     # 7 zecimale afisate
+                nv = v
+        except ValueError as ex:
+            self.msg.configure(text=f"Valoare: {ex}", foreground="#c00")
+            return
+        self._run(new_value=nv, side=self.side.get(), rmode=self.rmode.get())
+
+    def move(self):
+        self.msg.configure(text="Click pe desen pentru noua pozitie a liniei de cota…", foreground="#06c")
+        self.app.set_status("Click pentru noua pozitie a liniei de cota")
+        self.app.pick_origin_cb = lambda x, y: self._run(move_to=(x, y))
+
+    def delete(self):
+        self.app.replace_entities([self.dim], [], "Cota stearsa. Ctrl+Z = anuleaza")
+        self.close()
+
+    def close(self):
+        self.unmark()
+        self.app.canvas.draw_idle()
+        self.app.dim_dialog = None
+        self.destroy()
+
+
+def _round_img(fill, edge, r=7, size=28, ss=4):
+    """Dreptunghi rotunjit (antialiasat) pentru fundalul butoanelor; colturile sunt transparente."""
+    from PIL import Image as _Im, ImageDraw as _Dr, ImageTk as _Tk
+    big = _Im.new("RGBA", (size * ss, size * ss), (0, 0, 0, 0))
+    d = _Dr.Draw(big)
+    d.rounded_rectangle((0, 0, size * ss - 1, size * ss - 1), radius=r * ss, fill=fill, outline=edge, width=ss)
+    return _Tk.PhotoImage(big.resize((size, size), _Im.LANCZOS))
+
+
+def install_round_buttons(root):
+    """Toate butoanele (ttk) primesc fond bleu deschis si colturi rotunjite.
+    Stiluri: TButton (toate ferestrele), Tool.TButton / ToolBold.TButton (bara de sus),
+    Tool.TRadiobutton (instrumentele din bara - apasat = instrument activ)."""
+    st = ttk.Style(root)
+    imgs = {k: _round_img(*v) for k, v in {
+        "n": ("#e4f0fc", "#a9c9ea"),       # normal
+        "h": ("#d2e6fa", "#7fb0e0"),       # mouse deasupra
+        "p": ("#b9d7f5", "#5a97d4"),       # apasat
+        "s": ("#a8cdf2", "#3b7fc4"),       # instrument activ (selectat)
+        "d": ("#eef2f6", "#cfd8e2"),       # dezactivat
+    }.items()}
+    root._round_imgs = imgs                # pastreaza referintele (altfel imaginile dispar)
+    st.element_create("RoundBtn.border", "image", imgs["n"],
+                      ("disabled", imgs["d"]), ("pressed", imgs["p"]), ("active", imgs["h"]),
+                      border=8, padding=(3, 2), sticky="nsew")
+    st.element_create("RoundTool.border", "image", imgs["n"],
+                      ("disabled", imgs["d"]), ("selected", imgs["s"]), ("pressed", imgs["p"]),
+                      ("active", imgs["h"]), border=8, padding=(3, 2), sticky="nsew")
+    lay = lambda el: [(el, {"sticky": "nswe", "children": [
+        ("Button.padding", {"sticky": "nswe", "children": [("Button.label", {"sticky": "nswe"})]})]})]
+    for name, el in (("TButton", "RoundBtn.border"), ("Tool.TButton", "RoundBtn.border"),
+                     ("ToolBold.TButton", "RoundBtn.border"), ("Tool.TRadiobutton", "RoundTool.border")):
+        st.layout(name, lay(el))
+    st.configure("TButton", padding=(8, 2), foreground="#10243a", anchor="center")
+    st.map("TButton", foreground=[("disabled", "#9aa5b1")])
+    st.configure("Tool.TButton", padding=(6, 2), font=("Segoe UI", 10), foreground="#10243a")
+    st.configure("ToolBold.TButton", padding=(6, 2), font=("Segoe UI", 10, "bold"), foreground="#1f4e79")
+    st.configure("Tool.TRadiobutton", padding=(6, 2), font=("Segoe UI", 10), foreground="#10243a",
+                 anchor="center")
+    st.map("Tool.TRadiobutton", foreground=[("selected", "#0b2f57")])
+
+
+class Tooltip:
+    """Explicatie care apare cand mouse-ul sta pe un buton."""
+    def __init__(self, widget, text, delay=450):
+        self.w, self.text, self.delay = widget, text, delay
+        self.tip = self.job = None
+        if text:
+            widget.bind("<Enter>", self._schedule, add="+")
+            widget.bind("<Leave>", self._hide, add="+")
+            widget.bind("<ButtonPress>", self._hide, add="+")
+
+    def _schedule(self, _e=None):
+        self._cancel()
+        self.job = self.w.after(self.delay, self._show)
+
+    def _cancel(self):
+        if self.job:
+            self.w.after_cancel(self.job)
+            self.job = None
+
+    def _show(self):
+        if self.tip or not self.w.winfo_viewable():
+            return
+        title, _, body = self.text.partition("\n")
+        x = self.w.winfo_rootx() + 4
+        y = self.w.winfo_rooty() + self.w.winfo_height() + 4
+        self.tip = tw = tk.Toplevel(self.w)
+        tw.wm_overrideredirect(True)
+        tw.attributes("-topmost", True)
+        fr = tk.Frame(tw, background="#fffdf0", bd=1, relief="solid", padx=10, pady=7)
+        fr.pack()
+        tk.Label(fr, text=title, font=("Segoe UI", 10, "bold"), background="#fffdf0",
+                 foreground="#1f4e79", justify="left").pack(anchor="w")
+        if body:
+            tk.Label(fr, text=body, font=("Segoe UI", 9), background="#fffdf0", justify="left",
+                     wraplength=420).pack(anchor="w", pady=(3, 0))
+        tw.update_idletasks()
+        sw = self.w.winfo_screenwidth()
+        if x + tw.winfo_width() > sw:
+            x = sw - tw.winfo_width() - 8
+        tw.wm_geometry(f"+{x}+{y}")
+
+    def _hide(self, _e=None):
+        self._cancel()
+        if self.tip:
+            self.tip.destroy()
+            self.tip = None
+
+
+HELP = {
+    "open": "Deschide un fisier DXF\nAfiseaza desenul; cotele si modificarile se pot salva apoi in baza.",
+    "new": "Desen nou\nFoaie goala, in milimetri, cu originea 0,0 marcata.",
+    "save": "Salveaza\nSalveaza modificarile desenului deschis din baza (daca nu e in baza, il adauga).",
+    "saveas": "Salveaza ca…\nSalveaza desenul ca fisier DXF oriunde pe disc.",
+    "adddb": "Adauga in baza\nPune desenul curent in baza de date (cod, denumire, destinatie, descriere).",
+    "fit": "Incadreaza\nArata tot desenul in fereastra (originea 0,0 ramane vizibila).\n"
+           "Zoom: rotita mouse-ului. Deplasare: rotita apasata.",
+    "": "Selectare\nClick pe o linie/arc = selecteaza tot conturul legat cap la cap (portocaliu).\n"
+        "Ctrl+click = adauga/scoate un singur obiect.  Esc = deselecteaza.\n"
+        "Dublu-click pe o cota = editarea cotei.",
+    "export_profile": "Export profil DXF pentru masina\nSalveaza DOAR geometria profilului selectat "
+                      "(sau a intregului desen, daca nu e nimic selectat): linii, arce, cercuri pe stratul 0.\n"
+                      "Fara cote, texte, axe, tabele sau blocuri. DXF R12 implicit - acceptat de orice masina "
+                      "(electroeroziune, laser, CNC). Verifica si daca conturul e inchis.",
+    "horiz": "Cota orizontala\n1) primul punct  2) al doilea punct  3) pozitia liniei de cota.\n"
+             "Masoara doar distanta pe X. Punctele se pot da si tastat (X;Y).",
+    "vert": "Cota verticala\n1) primul punct  2) al doilea punct  3) pozitia liniei de cota.\nMasoara doar distanta pe Y.",
+    "aligned": "Cota aliniata\nMasoara distanta reala (oblica) dintre doua puncte.\n"
+               "1) primul punct  2) al doilea punct  3) pozitia liniei de cota.",
+    "diam": "Cota de diametru\nClick pe conturul unui cerc/arc; locul click-ului da directia textului.",
+    "rad": "Cota de raza\nClick pe conturul unui cerc/arc.",
+    "angle": "Cota unghiulara\n1) click pe prima linie  2) click pe a doua linie  3) click unde sa fie arcul cotei.\n"
+             "Locul ultimului click alege unghiul masurat (unghiul ascutit, obtuz sau opus) – se vede in timp real.\n"
+             "Merge si pe laturile drepte ale poliliniilor. Valoarea se poate modifica apoi parametric "
+             "(dublu-click pe cota): latura 2 se roteste in jurul varfului.",
+    "dimedit": "Editeaza cota (parametric)\nClick pe o cota (sau dublu-click oriunde fara instrument).\n"
+               "• Valoare noua → desenul se RECALCULEAZA: la cote liniare geometria de dincolo de capatul "
+               "ales se intinde (arcele se muta intregi, conturul ramane inchis); la R pe o racordare "
+               "aceasta se reface tangent; la Ø cercul isi schimba raza.\n"
+               "• Bifa 'Cota impusa' = cota constransa: programul cauta o solutie care o pastreaza.\n"
+               "• Text, tolerante, zecimale, inaltime text, mutarea liniei de cota.",
+    "holes": "Tabel gauri\nListeaza centrele si diametrele gaurilor; le numeroteaza in desen si le exporta in Excel.",
+    "coords": "Desenare prin coordonate\nFereastra cu campuri pentru punct, linie (libera / orizontala / "
+              "verticala), cerc, arc, dreptunghi. Campurile accepta calcule (ex. 100-2*7,5).",
+    "gear": "Roata dintata (macro)\nGenereaza profilul evolventic centrat in origine, cu alezaj si pana "
+            "optional si tabel cu datele rotii.",
+    "point": "Punct\nClick sau coordonate X;Y + Enter.",
+    "line": "Linie intre 2 puncte\nClick pe 2 puncte sau tastati: X;Y   @dx;dy (relativ)   @L<unghi   "
+            "sau doar lungimea (pe directia mouse-ului).",
+    "pline": "Polilinie\nPuncte succesive. Enter gol / click dreapta = gata; C = inchide conturul.",
+    "rect": "Dreptunghi\nPrimul colt, apoi coltul opus (ex. @100;50).",
+    "circle": "Cerc\nCentrul, apoi raza (numar), diametrul (d20) sau un click pe circumferinta.\n"
+              "Sageata ▾ de langa buton: cerc tangent la 2 linii + raza, cerc tangent la 3 linii.",
+    "circ2t": "Cerc tangent la 2 linii + raza\nClick pe prima linie, click pe a doua (langa locul tangentei),\n"
+              "apoi raza in fereastra. Pozitia se alege dupa locurile in care ati dat click.",
+    "circ3t": "Cerc tangent la 3 linii\nClick pe cele 3 linii, langa locurile in care cercul trebuie sa le atinga\n"
+              "(cerc inscris in triunghi sau exinscris, dupa locul click-urilor).",
+    "arc3": "Arc prin 3 puncte\nPunct de start, un punct de pe arc, punct final.",
+    "tangent": "Tangenta\nClick pe primul cerc pe partea dorita, apoi pe al doilea.\n"
+               "Aceeasi parte = tangenta exterioara, parti opuse = interioara. Se vede in timp real.",
+    "trim": "Trim (taiere)\nClick pe portiunea de eliminat; se taie pana la cele mai apropiate intersectii.",
+    "pocket": "Pocket (golire)\nClick pe conturul INCHIS de golit; insulele (contururi inchise din interior)\n"
+              "se gasesc singure. In fereastra: diametrul sculei, pasul lateral, adaosul.\n"
+              "Rezulta traseul centrului sculei ca polilinie DESCHISA pe stratul POCKET.",
+    "extend": "Prelungire pana la un element\nClick pe elementul de prelungit, langa capatul care creste,\n"
+              "apoi click pe elementul limita. Daca limita nu e atinsa, se foloseste prelungirea ei.\n"
+              "Merge pe linii, arce si capetele poliliniilor deschise.",
+    "extend2": "Prelungire la intersectie\nClick pe primul element langa capatul de prelungit, apoi pe al doilea.\n"
+               "Amandoua se prelungesc (sau se scurteaza) pana in punctul lor de intersectie.",
+    "offset": "Offset (paralela) pe tot conturul\nTastati distanta + Enter: 5 = spre exterior, -5 = spre interior.\n"
+              "Click pe contur (linie, arc, cerc, polilinie) - se ia tot conturul legat.\n"
+              "Contur deschis: exteriorul formei inchise imaginar intre capete; linie dreapta: + = sus / dreapta.",
+    "fillet": "Racordare (fillet)\nClick pe coltul de rotunjit, tastati raza + Enter.\n"
+              "Merge intre linii si arce (linie-linie, linie-arc, arc-arc), si in polilinii.\n"
+              "La doua linii care se intersecteaza: click in coltul care ramane.\n"
+              "Raza 0 = colt ascutit. Raza ramane memorata: click + Enter pentru acelasi R.",
+    "chamfer": "Tesire (chamfer)\nTastati distanta (5) sau distantele (5;3) + Enter, apoi click pe cele 2 linii.",
+    "mirror": "Oglindire\nClick pe obiecte (T = toate), Enter, apoi 2 puncte ale axei.\n"
+              "Puteti pastra originalul sau il puteti muta in oglinda.",
+    "rotate": "Rotire in jurul unui punct\nSelectati obiectele (T = toate), Enter; in fereastra: centrul X, Y\n"
+              "(sau click pe desen) si unghiul. Originalul se muta.",
+    "rotcopy": "Rotire-copiere in jurul unui punct\nSelectati obiectele, Enter; in fereastra: centrul, unghiul,\n"
+               "numarul de repetari si pozitiile care nu apar (tabel cu toate pozitiile).",
+    "erase": "Sterge\nClick pe obiectul de sters.",
+    "undo": "Anuleaza (Ctrl+Z)\nAnuleaza ultima operatie (cote, desenare, trim, editare cota…).",
+    "cmd": "Linia de comanda\nCoordonate: 10;20   @50;0   @80<30\nValori: raza, distanta, unghi;copii.\n"
+           "Accepta calcule: (100-2*7,5)/2   sqrt(2)*10   cos(30)*40.\nPuteti tasta direct pe desen.",
+    "ortho": "Orto (F8)\nLiniile desenate cu mouse-ul sunt doar orizontale/verticale.",
+    "snap": "Agatare (F3)\nCursorul se prinde de capete, mijloace, centre, intersectii (patrat verde).",
+    "grid": "Grila (F7)\nRetea de linii ajutatoare pe ecran, pornind din originea 0,0 (nu intra in DXF/PDF).\n"
+            "Nodurile grilei sunt puncte de agatare: cursorul se prinde de nodul cel mai apropiat "
+            "(patrat verde). Punctele desenului (capete, centre...) au prioritate fata de noduri.",
+    "gridstep": "Pasul grilei [mm]\nauto = se adapteaza la zoom (1, 2, 5, 10, 20, 50...).\n"
+                "Sau alegeti / tastati un pas fix (ex. 2,5) + Enter.",
+    "txth": "Inaltimea textului cotelor [mm]\nLa schimbare se actualizeaza toate cotele din desen "
+            "(text, sageti, distante).\nCtrl+Z = anuleaza.",
+    "dec": "Zecimale\nNumarul de zecimale al cotelor. La schimbare se actualizeaza toate cotele din desen\n"
+           "(Ctrl+Z = anuleaza).",
+    "zeros": "Fara zerouri finale\nBifat: 290 in loc de 290,0000000. Se aplica imediat tuturor cotelor din desen.",
+}
+
+
+# ============================================================ aplicatia
+MODES = [("Fara", None), ("Aliniata", "aligned"), ("Orizontala", "horiz"),
+         ("Verticala", "vert"), ("Diametru Ø", "diam"), ("Raza R", "rad")]
+MODE_HINT = {
+    "aligned": "Cota aliniata: primul punct",
+    "horiz": "Cota orizontala: primul punct",
+    "vert": "Cota verticala: primul punct",
+    "diam": "Cota diametru: click pe cerc / arc (unghiul da pozitia textului)",
+    "rad": "Cota raza: click pe cerc / arc",
+    "angle": "Cota unghiulara: click pe prima linie",
+    "dimedit": "Editeaza cota: click pe o cota (valoare noua = desenul se recalculeaza)",
+    "point": "Punct: click sau coordonate X;Y + Enter",
+    "line": "Linie: primul punct (click sau coordonate X;Y + Enter)",
+    "tangent": "Tangenta: click pe primul cerc/arc (langa locul tangentei) sau pe un punct",
+    "trim": "Trim: click pe portiunea de taiat (se taie pana la cele mai apropiate intersectii)",
+    "extend": "Prelungire: click pe elementul de prelungit, langa capatul care trebuie sa creasca",
+    "pocket": "Pocket: click pe conturul inchis de golit (insulele din interior se gasesc singure)",
+    "extend2": "Prelungire la intersectie: click pe primul element, langa capatul de prelungit",
+    "offset": "Offset: tastati distanta + Enter (5 = spre exterior, -5 = spre interior), apoi click pe contur",
+    "fillet": "Racordare: click pe coltul de rotunjit (patratul verde arata coltul), apoi raza + Enter",
+    "chamfer": "Chamfer: tastati distanta (ex. 5 sau 5;3) + Enter, apoi click pe cele 2 linii",
+    "mirror": "Oglindire: click pe obiecte (T = toate), apoi Enter / click dreapta",
+    "rotate": "Rotire: click pe obiecte (T = toate), apoi Enter / click dreapta",
+    "rotcopy": "Rotire-copiere: click pe obiecte (T = toate), apoi Enter / click dreapta",
+    "pline": "Polilinie: puncte succesive. Click dreapta / Enter gol = gata, C = inchide",
+    "rect": "Dreptunghi: primul colt",
+    "circle": "Cerc: centrul",
+    "circ2t": "Cerc tangent la 2 linii: click pe prima linie (langa locul tangentei)",
+    "circ3t": "Cerc tangent la 3 linii: click pe prima linie (langa locul tangentei)",
+    "arc3": "Arc prin 3 puncte: punctul de start",
+    "erase": "Sterge: click pe obiectul de sters",
+}
+DRAW_ROW = [("Punct", "point"), ("Linie", "line"), ("Polilinie", "pline"), ("Dreptunghi", "rect"),
+            ("Cerc", "circle"), ("Arc 3p", "arc3"), ("Tangenta", "tangent")]
+EDIT_ROW = [("Trim", "trim"), ("Prelungire", "extend"), ("Prelungire la intersectie", "extend2"),
+            ("Offset", "offset"), ("Fillet (racordare)", "fillet"),
+            ("Chamfer (tesire)", "chamfer"), ("Oglindire", "mirror"),
+            ("Rotire", "rotate"), ("Rotire-copiere", "rotcopy"), ("Sterge", "erase")]
+DRAW_TOOLS = DRAW_ROW + EDIT_ROW
+PICK_TOOLS = ("erase", "trim", "offset", "tangent", "fillet", "chamfer", "mirror", "rotate", "rotcopy",
+              "circ2t", "circ3t", "extend", "extend2", "pocket")
+CIRCLE_KINDS = [("◯ Cerc", "circle", "Centru + raza / diametru"),
+                ("◯ Cerc 2T+R", "circ2t", "Tangent la 2 linii + raza"),
+                ("◯ Cerc 3T", "circ3t", "Tangent la 3 linii")]
+SEL_TOOLS = ("mirror", "rotate", "rotcopy")                        # au faza de selectie
+DRAW_MODES = {m for _, m in DRAW_TOOLS}
+DIM_LINEAR = ("aligned", "horiz", "vert")
+NEXT_HINT = {
+    ("line", 1): "Linie: al doilea punct (click sau X;Y, @dx;dy, @L<unghi, sau lungime)",
+    ("tangent", 1): "Tangenta: click pe al doilea cerc/arc sau punct",
+    ("pline", 1): "Polilinie: punctul urmator",
+    ("rect", 1): "Dreptunghi: coltul opus (ex. @100;50)",
+    ("circle", 1): "Cerc: raza (numar), d+diametru (ex. d20) sau click pe circumferinta",
+    ("arc3", 1): "Arc: un punct de pe arc",
+    ("arc3", 2): "Arc: punctul final",
+}
+
+
+class App(tk.Tk):
+    def __init__(self):
+        super().__init__()
+        self.title("DXF Manager")
+        self.geometry("1400x850")
+        try:
+            self.state("zoomed")
+        except tk.TclError:
+            pass
+        self.db = DB(DB_PATH)
+
+        self.doc = None
+        self.doc_path = None
+        self.current_id = None
+        self.modified = False
+        self.snap_pts = np.zeros((0, 2))
+        self.circles = []
+        self.picks = []
+        self.added_dims = []
+        self._marker = self._preview = None
+        self._tc, self._tc_job = {}, None          # centre temporare de cerc
+        self._pan = None
+        self.pick_origin_cb = None
+        self.hole_dialog = None
+
+        self.mode = tk.StringVar(value="")
+        self.snap = tk.BooleanVar(value=True)
+        self.grid_on = tk.BooleanVar(value=True)
+        self.grid_step_var = tk.StringVar(value="auto")
+        self._grid_art, self._grid_cids, self._grid_s = [], [], None
+        self.txt_h = tk.StringVar(value="3.5")
+        self.decimals = tk.IntVar(value=7)
+        self.strip_zeros = tk.BooleanVar(value=False)
+        self.ortho = tk.BooleanVar(value=False)
+        self.cmd = tk.StringVar()
+        self._cursor = (0.0, 0.0)
+        self._line_start = None
+        self.sel, self._sel_art = [], []
+        self.xphase, self.xcenter = "select", None
+        self.fillet_r = None
+        self.chamfer_d = None
+        self.fcorner = None
+        self.offset_sel = None
+
+        self._build_ui()
+        self.cmd.trace_add("write", self._fillet_live)
+        self.refresh_list()
+        self.protocol("WM_DELETE_WINDOW", self.on_close)
+        if len(sys.argv) > 1 and os.path.isfile(sys.argv[1]):
+            self.after(200, lambda: self.load_file(sys.argv[1]))
+
+    # ------------------------------------------------------------ UI
+    def _build_ui(self):
+        style = ttk.Style(self)
+        try:
+            style.theme_use("vista")
+        except tk.TclError:
+            pass
+
+        import tkinter.font as tkfont
+        for fn in ("TkDefaultFont", "TkTextFont", "TkMenuFont", "TkHeadingFont"):
+            try:
+                tkfont.nametofont(fn).configure(size=10)
+            except tk.TclError:
+                pass
+        style.configure("Treeview", rowheight=24)
+        style.configure("Group.TLabelframe.Label", font=("Segoe UI", 9, "bold"), foreground="#1f4e79")
+        style.configure("Group.TLabelframe", padding=(4, 0, 4, 3))
+        self.tool_font = ("Segoe UI", 10)
+        self._tips = []
+
+        def group(parent, title):
+            g = ttk.LabelFrame(parent, text=title, style="Group.TLabelframe")
+            g.pack(side="left", padx=(0, 6), pady=2, fill="y")
+            return g
+
+        install_round_buttons(self)
+
+        def tool(parent, text, mode):
+            b = ttk.Radiobutton(parent, text=text, value=mode, variable=self.mode, command=self.on_mode,
+                                style="Tool.TRadiobutton", cursor="hand2", takefocus=False)
+            b.pack(side="left", padx=2, pady=2)
+            self._tips.append(Tooltip(b, HELP.get(mode, "")))
+            return b
+
+        def action(parent, text, cmd, key, bold=False):
+            b = ttk.Button(parent, text=text, command=cmd, style="ToolBold.TButton" if bold else "Tool.TButton",
+                           cursor="hand2", takefocus=False)
+            b.pack(side="left", padx=2, pady=2)
+            self._tips.append(Tooltip(b, HELP.get(key, "")))
+            return b
+
+        bar = tk.Frame(self, background="#eef1f5")
+        bar.pack(side="top", fill="x")
+        r1 = tk.Frame(bar, background="#eef1f5", padx=6, pady=2)
+        r1.pack(side="top", fill="x")
+        g = group(r1, "Fisier")
+        action(g, "📂 Deschide", self.open_dxf, "open")
+        action(g, "🗋 Desen nou", self.new_drawing, "new")
+        action(g, "💾 Salveaza", self.save_changes, "save")
+        action(g, "Salveaza ca…", self.save_as, "saveas")
+        action(g, "➕ In baza", self.add_to_db, "adddb")
+        g = group(r1, "Vizualizare")
+        action(g, "⛶ Incadreaza", self.fit_view, "fit")
+        tool(g, "⬚ Selectare", "")
+        g = group(r1, "Masina")
+        action(g, "⬇ Export profil DXF", self.export_profile, "export_profile", bold=True)
+        tool(g, "▦ Pocket", "pocket")
+        g = group(r1, "Macro")
+        action(g, "⌨ Coordonate…", self.open_coords, "coords")
+        action(g, "⚙ Roata dintata…", self.open_gear, "gear")
+
+        r2 = tk.Frame(bar, background="#eef1f5", padx=6, pady=2)
+        r2.pack(side="top", fill="x")
+        g = group(r2, "Desenare")
+        for lbl, m in (("• Punct", "point"), ("╱ Linie", "line"), ("⌇ Polilinie", "pline"),
+                       ("▭ Dreptunghi", "rect"), ("◯ Cerc", "circle"), ("◠ Arc 3 puncte", "arc3"),
+                       ("⟋◯ Tangenta", "tangent")):
+            b = tool(g, lbl, m)
+            if m == "circle":
+                self.circ_btn = b
+                mb = ttk.Button(g, text="▾", width=2, style="Tool.TButton", cursor="hand2", takefocus=False)
+                mb.configure(command=lambda w=mb: self.circle_menu(w))
+                mb.pack(side="left", padx=(0, 2), pady=2)
+                self._tips.append(Tooltip(mb, "Alte cercuri: tangent la 2 linii + raza, tangent la 3 linii"))
+        g = group(r2, "Cotare")
+        for lbl, m in (("↔ Orizontala", "horiz"), ("↕ Verticala", "vert"), ("⤢ Aliniata", "aligned"),
+                       ("Ø Diametru", "diam"), ("R Raza", "rad"), ("∠ Unghiulara", "angle"),
+                       ("✎ Editeaza cota", "dimedit")):
+            tool(g, lbl, m)
+        action(g, "⊕ Tabel gauri", self.open_holes, "holes")
+
+        r2b = tk.Frame(bar, background="#eef1f5", padx=6, pady=2)
+        r2b.pack(side="top", fill="x")
+        g = group(r2b, "Modificare")
+        for lbl, m in (("✂ Trim", "trim"), ("⟼ Prelungire", "extend"), ("⟼⟻ La intersectie", "extend2"),
+                       ("⇉ Offset", "offset"), ("◜ Racordare", "fillet"),
+                       ("◸ Tesire", "chamfer"), ("⇋ Oglindire", "mirror"), ("↻ Rotire", "rotate"),
+                       ("⟳ Rotire-copiere", "rotcopy"), ("🗑 Sterge", "erase")):
+            tool(g, lbl, m)
+        action(g, "↶ Anuleaza", self.undo_dim, "undo")
+
+        r3 = tk.Frame(bar, background="#eef1f5", padx=8, pady=4)
+        r3.pack(side="top", fill="x")
+        tk.Label(r3, text="Comanda / coordonate:", font=("Segoe UI", 10, "bold"),
+                 background="#eef1f5").pack(side="left")
+        self.cmd_entry = tk.Entry(r3, textvariable=self.cmd, width=30, font=("Consolas", 12),
+                                  relief="solid", bd=1)
+        self.cmd_entry.pack(side="left", padx=6, ipady=2)
+        self._tips.append(Tooltip(self.cmd_entry, HELP["cmd"]))
+        self.cmd_entry.bind("<Return>", lambda e: self.on_input())
+        self.cmd_entry.bind("<Escape>", lambda e: self.cancel_pick())
+        for txt, var, key in (("Orto (F8)", self.ortho, "ortho"), ("Agatare (F3)", self.snap, "snap")):
+            c = tk.Checkbutton(r3, text=txt, variable=var, font=self.tool_font, background="#eef1f5",
+                               activebackground="#eef1f5")
+            c.pack(side="left", padx=4)
+            self._tips.append(Tooltip(c, HELP[key]))
+        c = tk.Checkbutton(r3, text="Grila (F7)", variable=self.grid_on, command=self.update_grid,
+                           font=self.tool_font, background="#eef1f5", activebackground="#eef1f5")
+        c.pack(side="left", padx=(4, 2))
+        self._tips.append(Tooltip(c, HELP["grid"]))
+        tk.Label(r3, text="pas:", font=self.tool_font, background="#eef1f5").pack(side="left")
+        gcb = ttk.Combobox(r3, textvariable=self.grid_step_var, width=5,
+                           values=["auto", "0,1", "0,5", "1", "2", "5", "10", "20", "50", "100"])
+        gcb.pack(side="left", padx=(2, 2))
+        gcb.bind("<<ComboboxSelected>>", lambda e: self.update_grid())
+        gcb.bind("<Return>", lambda e: self.update_grid())
+        gcb.bind("<FocusOut>", lambda e: self.update_grid())
+        self._tips.append(Tooltip(gcb, HELP["gridstep"]))
+        self.grid_lbl = tk.Label(r3, text="", font=("Segoe UI", 9), foreground="#557", background="#eef1f5",
+                                 width=9, anchor="w")
+        self.grid_lbl.pack(side="left")
+        ttk.Separator(r3, orient="vertical").pack(side="left", fill="y", padx=10)
+        tk.Label(r3, text="Text cote:", font=self.tool_font, background="#eef1f5").pack(side="left")
+        cb = ttk.Combobox(r3, textvariable=self.txt_h, values=[f"{h:g}" for h in TEXT_HEIGHTS], width=5)
+        cb.pack(side="left", padx=(2, 8))
+        self._tips.append(Tooltip(cb, HELP["txth"]))
+        tk.Label(r3, text="Zecimale:", font=self.tool_font, background="#eef1f5").pack(side="left")
+        sp = ttk.Spinbox(r3, from_=0, to=8, textvariable=self.decimals, width=3)
+        sp.pack(side="left", padx=(2, 8))
+        self._tips.append(Tooltip(sp, HELP["dec"]))
+        c = tk.Checkbutton(r3, text="Fara zerouri finale", variable=self.strip_zeros, font=self.tool_font,
+                           background="#eef1f5", activebackground="#eef1f5")
+        c.pack(side="left")
+        self._tips.append(Tooltip(c, HELP["zeros"]))
+        self._fmt_job = None
+        self.decimals.trace_add("write", lambda *a: self._schedule_dim_format())
+        self.strip_zeros.trace_add("write", lambda *a: self._schedule_dim_format())
+        self._fmt_quiet = False
+        self.txt_h.trace_add("write", lambda *a: self._schedule_dim_format())
+        self.bind("<F8>", lambda e: self.ortho.set(not self.ortho.get()))
+        self.bind("<F3>", lambda e: self.snap.set(not self.snap.get()))
+        self.bind("<F7>", lambda e: (self.grid_on.set(not self.grid_on.get()), self.update_grid()))
+
+        pw = ttk.PanedWindow(self, orient="horizontal")
+        pw.pack(fill="both", expand=True)
+
+        # ---- stanga: baza de date
+        left = ttk.Frame(pw, padding=4)
+        pw.add(left, weight=0)
+        sf = ttk.LabelFrame(left, text="Cautare in baza", padding=4)
+        sf.pack(fill="x")
+        self.s_field = tk.StringVar(value="Toate campurile")
+        ttk.Combobox(sf, textvariable=self.s_field, state="readonly", width=15,
+                     values=["Toate campurile"] + [l for _, l in FIELDS]).grid(row=0, column=0, padx=2)
+        self.s_value = tk.StringVar()
+        e = ttk.Entry(sf, textvariable=self.s_value, width=24)
+        e.grid(row=0, column=1, padx=2, sticky="we")
+        e.bind("<Return>", lambda ev: self.refresh_list())
+        ttk.Button(sf, text="Cauta", command=self.refresh_list).grid(row=0, column=2, padx=2)
+        ttk.Button(sf, text="Toate", command=self.clear_search).grid(row=0, column=3, padx=2)
+        sf.columnconfigure(1, weight=1)
+
+        tf = ttk.Frame(left)
+        tf.pack(fill="both", expand=True, pady=4)
+        cols = [f for f, _ in FIELDS]
+        self.tree = ttk.Treeview(tf, columns=cols, show="headings", selectmode="extended")
+        widths = {"cod": 90, "denumire": 150, "destinatie": 110, "descriere": 170}
+        for f, lbl in FIELDS:
+            self.tree.heading(f, text=lbl)
+            self.tree.column(f, width=widths[f], anchor="w")
+        ys = ttk.Scrollbar(tf, orient="vertical", command=self.tree.yview)
+        self.tree.configure(yscrollcommand=ys.set)
+        self.tree.pack(side="left", fill="both", expand=True)
+        ys.pack(side="right", fill="y")
+        self.tree.bind("<Double-1>", lambda e: self.open_selected())
+
+        bf = ttk.Frame(left)
+        bf.pack(fill="x")
+        for i, (t, c) in enumerate([("Deschide", self.open_selected), ("Editeaza date", self.edit_selected),
+                                    ("Sterge", self.delete_selected), ("Selecteaza tot", self.select_all)]):
+            ttk.Button(bf, text=t, command=c).grid(row=0, column=i, sticky="we", padx=1, pady=1)
+        ttk.Button(bf, text="📄 Export PDF", command=self.export_pdf).grid(
+            row=1, column=0, columnspan=2, sticky="we", padx=1, pady=1)
+        ttk.Button(bf, text="🧾 Nota de comanda", command=self.make_order).grid(
+            row=1, column=2, columnspan=2, sticky="we", padx=1, pady=1)
+        for i in range(4):
+            bf.columnconfigure(i, weight=1)
+        ttk.Label(left, text="Export / nota: randurile selectate; daca nu e nimic selectat,\n"
+                             "toate randurile afisate (rezultatul cautarii).",
+                  foreground="#555").pack(anchor="w", pady=(4, 0))
+
+        # ---- dreapta: vizualizare
+        right = ttk.Frame(pw)
+        pw.add(right, weight=1)
+        self.info = ttk.Label(right, text="Niciun desen deschis", font=("Segoe UI", 10, "bold"), padding=4)
+        self.info.pack(anchor="w")
+        self.fig = Figure(facecolor="white")
+        self.ax = self.fig.add_axes([0, 0, 1, 1])
+        self.ax.axis("off")
+        self.canvas = FigureCanvasTkAgg(self.fig, master=right)
+        self.toolbar = NavigationToolbar2Tk(self.canvas, right, pack_toolbar=False)
+        self.toolbar.update()
+        self.toolbar.pack(side="bottom", fill="x")
+        self.canvas.get_tk_widget().pack(fill="both", expand=True)
+        self.canvas.mpl_connect("scroll_event", self.on_scroll)
+        self.canvas.mpl_connect("button_press_event", self.on_press)
+        self.canvas.mpl_connect("button_release_event", self.on_release)
+        self.canvas.mpl_connect("motion_notify_event", self.on_motion)
+        self.canvas.mpl_connect("resize_event", lambda e: self.update_grid())
+        cw = self.canvas.get_tk_widget()
+        cw.bind("<Enter>", lambda e: cw.focus_set(), add="+")
+        cw.bind("<Key>", self._forward_key, add="+")
+
+        self.status = tk.Label(self, text="", relief="sunken", anchor="w", padx=8, pady=3,
+                               font=("Segoe UI", 10), background="#f3f6fa")
+        self.status.pack(side="bottom", fill="x")
+        self.bind("<Escape>", lambda e: self.cancel_pick())
+        self.bind("<Control-z>", lambda e: self.undo_dim())
+
+    def _forward_key(self, ev):
+        """Tastare direct pe desen -> campul de coordonate."""
+        if ev.keysym in ("Return", "KP_Enter"):
+            self.on_input()
+            return "break"
+        if ev.char and ev.char in "0123456789.,;@<-+dDcCiI":
+            self.cmd_entry.focus_set()
+            if self.cmd_entry.selection_present():
+                self.cmd_entry.delete("sel.first", "sel.last")
+            self.cmd_entry.insert("insert", ev.char)
+            return "break"
+
+    def set_status(self, t):
+        self.status.configure(text=t)
+
+    def update_info(self):
+        if not self.doc:
+            self.info.configure(text="Niciun desen deschis")
+            return
+        if self.current_id:
+            r = self.db.get(self.current_id)
+            t = f"[{r['cod']}] {r['denumire']}  —  {r['destinatie'] or ''}"
+        else:
+            t = f"{os.path.basename(self.doc_path or 'nou')}  (nu este in baza)"
+        if self.modified:
+            t += "   ● modificat"
+        self.info.configure(text=t)
+
+    # ------------------------------------------------------------ lista
+    def clear_search(self):
+        self.s_value.set("")
+        self.refresh_list()
+
+    def refresh_list(self):
+        field = FIELD_BY_LABEL.get(self.s_field.get())
+        rows = self.db.search(field, self.s_value.get())
+        self.tree.delete(*self.tree.get_children())
+        for r in rows:
+            self.tree.insert("", "end", iid=str(r["id"]),
+                             values=(r["cod"], r["denumire"], r["destinatie"] or "",
+                                     (r["descriere"] or "").replace("\n", " ")))
+        self.set_status(f"{len(rows)} desen(e) in lista")
+
+    def select_all(self):
+        self.tree.selection_set(self.tree.get_children())
+
+    def target_records(self):
+        ids = self.tree.selection() or self.tree.get_children()
+        return [self.db.get(int(i)) for i in ids]
+
+    # ------------------------------------------------------------ fisiere
+    def confirm_discard(self):
+        if not self.modified:
+            return True
+        a = messagebox.askyesnocancel("Modificari nesalvate",
+                                      "Desenul curent are modificari nesalvate. Le salvez?")
+        if a is None:
+            return False
+        if a:
+            return self.save_changes()
+        return True
+
+    def open_dxf(self):
+        if not self.confirm_discard():
+            return
+        p = filedialog.askopenfilename(title="Deschide DXF", filetypes=[("DXF", "*.dxf"), ("Toate", "*.*")])
+        if p:
+            self.load_file(p)
+
+    def load_file(self, path, rid=None):
+        self._cancel_fmt()
+        self.config(cursor="watch")
+        self.update_idletasks()
+        try:
+            self.doc = read_dxf(path)
+        except Exception as ex:
+            messagebox.showerror("Eroare", f"Nu pot citi fisierul:\n{path}\n\n{ex}")
+            return
+        finally:
+            self.config(cursor="")
+        self.doc_path, self.current_id = path, rid
+        self.modified = False
+        self.added_dims = []
+        self.picks = []
+        self.collect_geometry()
+        self.auto_text_height()
+        self.render(keep_view=False)
+        self.toolbar.update()
+        self.update_info()
+        self.set_status(f"Deschis: {path}")
+
+    def save_as(self):
+        if not self.doc:
+            return
+        p = filedialog.asksaveasfilename(defaultextension=".dxf", filetypes=[("DXF", "*.dxf")])
+        if p:
+            self.doc.saveas(p)
+            if not self.current_id:
+                self.doc_path, self.modified = p, False
+                self.update_info()
+            self.set_status(f"Salvat: {p}")
+
+    def new_drawing(self):
+        """Desen nou, gol, in mm, cu originea 0,0 pe ecran."""
+        if not self.confirm_discard():
+            return
+        self._cancel_fmt()
+        self.doc = new_doc()
+        self.doc_path, self.current_id, self.modified = None, None, False
+        self.added_dims, self.picks = [], []
+        self.collect_geometry()
+        self._quiet_txt_h("3.5")
+        self.render(keep_view=False)
+        self.toolbar.update()
+        self.mode.set("line")
+        self.on_mode()
+        self.update_info()
+        self.cmd_entry.focus_set()
+
+    def add_to_db(self):
+        if not self.doc:
+            messagebox.showinfo("DXF Manager", "Deschideti intai un fisier DXF.")
+            return
+        d = RecordDialog(self, self.db, "Adauga desen in baza").result
+        if not d:
+            return
+        fname = safe_name(d["cod"]) + ".dxf"
+        k = 1
+        while os.path.exists(os.path.join(STORE, fname)):
+            fname = f"{safe_name(d['cod'])}_{k}.dxf"
+            k += 1
+        dest = os.path.join(STORE, fname)
+        self.doc.saveas(dest)
+        rid = self.db.add(d["cod"], d["denumire"], d["destinatie"], d["descriere"], fname)
+        self.current_id, self.doc_path, self.modified = rid, dest, False
+        self.refresh_list()
+        if self.tree.exists(str(rid)):
+            self.tree.selection_set(str(rid))
+            self.tree.see(str(rid))
+        self.update_info()
+        self.set_status(f"Adaugat in baza: {d['cod']}")
+
+    def save_changes(self):
+        if not self.doc:
+            return False
+        if not self.current_id:
+            if messagebox.askyesno("Salvare", "Desenul nu este in baza. Il adaug acum?"):
+                self.add_to_db()
+                return not self.modified
+            return False
+        self.doc.saveas(self.doc_path)
+        self.db.update(self.current_id)
+        self.modified = False
+        self.update_info()
+        self.set_status(f"Salvat: {self.doc_path}")
+        return True
+
+    def open_selected(self):
+        sel = self.tree.selection()
+        if not sel or not self.confirm_discard():
+            return
+        r = self.db.get(int(sel[0]))
+        p = os.path.join(STORE, r["fisier"])
+        if not os.path.exists(p):
+            messagebox.showerror("Lipsa fisier", f"Fisierul nu exista:\n{p}")
+            return
+        self.load_file(p, rid=r["id"])
+
+    def edit_selected(self):
+        sel = self.tree.selection()
+        if not sel:
+            return
+        r = self.db.get(int(sel[0]))
+        d = RecordDialog(self, self.db, "Editeaza date desen", rec=r, exclude_id=r["id"]).result
+        if not d:
+            return
+        self.db.update(r["id"], cod=d["cod"], denumire=d["denumire"],
+                       destinatie=d["destinatie"], descriere=d["descriere"])
+        self.refresh_list()
+        self.update_info()
+
+    def delete_selected(self):
+        sel = self.tree.selection()
+        if not sel:
+            return
+        recs = [self.db.get(int(i)) for i in sel]
+        names = "\n".join(f"  {r['cod']} – {r['denumire']}" for r in recs[:15])
+        if not messagebox.askyesno("Stergere", f"Stergeti din baza {len(recs)} desen(e)?\n{names}\n\n"
+                                               "Fisierele DXF se muta in folderul desene\\_sterse."):
+            return
+        trash = os.path.join(STORE, "_sterse")
+        os.makedirs(trash, exist_ok=True)
+        for r in recs:
+            src = os.path.join(STORE, r["fisier"])
+            if os.path.exists(src):
+                shutil.move(src, os.path.join(trash, f"{datetime.datetime.now():%Y%m%d_%H%M%S}_{r['fisier']}"))
+            self.db.delete(r["id"])
+            if r["id"] == self.current_id:
+                self.current_id = None
+        self.refresh_list()
+        self.update_info()
+
+    # ------------------------------------------------------------ randare
+    def collect_geometry(self):
+        pts, circles, extra = [], [], []
+        try:
+            ents = disassemble.recursive_decompose(self.doc.modelspace())
+            for e in ents:
+                t = e.dxftype()
+                try:
+                    if t == "LINE":
+                        s, en = e.dxf.start, e.dxf.end
+                        pts += [(s.x, s.y), (en.x, en.y), ((s.x + en.x) / 2, (s.y + en.y) / 2)]
+                    elif t == "LWPOLYLINE":
+                        self._poly_geom([(x, y, b) for x, y, b in e.get_points("xyb")],
+                                        e.closed, pts, circles)
+                    elif t == "POLYLINE":
+                        self._poly_geom([(v.dxf.location.x, v.dxf.location.y, v.dxf.get("bulge", 0))
+                                         for v in e.vertices], e.is_closed, pts, circles)
+                    elif t in ("CIRCLE", "ARC"):
+                        c, r = e.dxf.center, e.dxf.radius
+                        circles.append((c.x, c.y, r))
+                        pts.append((c.x, c.y))
+                        if t == "ARC":
+                            pts += [(e.start_point.x, e.start_point.y), (e.end_point.x, e.end_point.y)]
+                        else:
+                            pts += [(c.x + r, c.y), (c.x - r, c.y), (c.x, c.y + r), (c.x, c.y - r)]
+                    elif t == "POINT":
+                        extra.append((e.dxf.location.x, e.dxf.location.y, "Nod"))
+                    elif t == "ELLIPSE":
+                        extra.append((e.dxf.center.x, e.dxf.center.y, "Cen"))
+                    elif t == "SPLINE":
+                        cp = list(e.control_points)
+                        if cp:
+                            extra += [(cp[0][0], cp[0][1], "End"), (cp[-1][0], cp[-1][1], "End")]
+                except Exception:
+                    continue
+        except Exception:
+            pass
+        # puncte de intersectie (pentru agatare) – doar la desene de marime rezonabila
+        prims = []
+        try:
+            for e in disassemble.recursive_decompose(self.doc.modelspace()):
+                try:
+                    prims += ent_prims(e)
+                except Exception:
+                    pass
+        except Exception:
+            pass
+        typed = typed_snap_points(prims, extra)
+        self.snap_kinds = [t for _, _, t in typed]
+        self.snap_pts = np.array([(x_, y_) for x_, y_, _ in typed], dtype=float) if typed else np.zeros((0, 2))
+        uniq = {}
+        for cx, cy, r in circles:
+            uniq.setdefault((round(cx, 4), round(cy, 4), round(r, 4)), (cx, cy, r))
+        self.circles = list(uniq.values())
+
+    @staticmethod
+    def _poly_geom(verts, closed, pts, circles):
+        """Varfuri + arce din polilinii cu bulge (gaurile sunt adesea 2 semicercuri)."""
+        from ezdxf.math import bulge_to_arc
+        n = len(verts)
+        for i, (x, y, b) in enumerate(verts):
+            pts.append((x, y))
+            if b and (i < n - 1 or closed) and n > 1:
+                x2, y2, _ = verts[(i + 1) % n]
+                if (x, y) == (x2, y2):
+                    continue
+                c, _sa, _ea, r = bulge_to_arc((x, y), (x2, y2), b)
+                circles.append((c.x, c.y, r))
+                pts.append((c.x, c.y))
+            elif i < n - 1 or closed:
+                x2, y2, _ = verts[(i + 1) % n]
+                pts.append(((x + x2) / 2, (y + y2) / 2))
+
+    def auto_text_height(self):
+        ext = bbox.extents(self.doc.modelspace(), fast=True)
+        if not ext.has_data:
+            return
+        diag = math.hypot(ext.size.x, ext.size.y)
+        target = diag / 70
+        h = min(TEXT_HEIGHTS, key=lambda v: abs(math.log(v / target)) if target > 0 else 0)
+        self._quiet_txt_h(f"{h:g}")
+
+    def draw_origin(self):
+        """Simbolul de origine ca la masinile unelte (punct zero piesa): cerc cu doua cadrane pline,
+        cruce si sagetile axelor X / Y. Marime constanta pe ecran; nu intra in DXF / PDF."""
+        from matplotlib.path import Path as _P
+        z, col = 1e5, "#1a1a1a"
+        quads = _P.make_compound_path(_P.wedge(0, 90), _P.wedge(180, 270))
+        ax = self.ax
+        ax.plot([0], [0], marker="o", ms=17, mfc="white", mec=col, mew=1.4, zorder=z)
+        ax.plot([0], [0], marker=quads, ms=17, mfc=col, mec=col, mew=0.6, linestyle="none", zorder=z + 1)
+        ax.plot([0], [0], marker="o", ms=17, mfc="none", mec=col, mew=1.4, zorder=z + 2)
+        ax.plot([0], [0], marker="+", ms=27, mew=1.1, color=col, zorder=z + 2)
+        arrow = dict(arrowstyle="<|-", color="#c00000", lw=1.4, shrinkA=4, shrinkB=9, mutation_scale=11)
+        for lbl, dx, dy in (("X", 46, 0), ("Y", 0, 46)):
+            ax.annotate(lbl, (0, 0), xytext=(dx, dy), textcoords="offset points", color="#c00000",
+                        fontsize=9, fontweight="bold", ha="left" if dx else "center",
+                        va="center" if dx else "bottom", arrowprops=arrow, zorder=z + 3)
+        ax.annotate("0,0", (0, 0), xytext=(8, -16), textcoords="offset points",
+                    color="#c00000", fontsize=8, zorder=z + 3)
+
+    def render(self, keep_view=True):
+        xl, yl = self.ax.get_xlim(), self.ax.get_ylim()
+        self.ax.clear()
+        self._marker = self._preview = None
+        if self._tc:
+            self._draw_tc()
+        self._sel_art = []
+        self._grid_art = []
+        if self.doc is None:
+            self.canvas.draw_idle()
+            return
+        cfg = Configuration(background_policy=BackgroundPolicy.WHITE)
+        try:
+            Frontend(RenderContext(self.doc), MatplotlibBackend(self.ax, adjust_figure=False),
+                     config=cfg).draw_layout(
+                self.doc.modelspace(), finalize=True)
+        except Exception as ex:
+            messagebox.showerror("Eroare randare", str(ex))
+        self.ax.set_axis_off()
+        self.ax.set_aspect("equal", adjustable="datalim")
+        self.ax.set_autoscale_on(False)
+        # originea 0,0 – marcata permanent pe ecran (nu intra in DXF)
+        self.draw_origin()
+        # cotele impuse – eticheta rosie (doar pe ecran)
+        for d in self.doc.modelspace():
+            if d.dxftype() == "DIMENSION" and is_locked(d):
+                p = d.dxf.get("text_midpoint") or d.dxf.get("defpoint")
+                if p is not None:
+                    self.ax.annotate("IMPUSA", (p[0], p[1]), xytext=(0, 9), textcoords="offset points",
+                                     ha="center", fontsize=7, fontweight="bold", color="white", zorder=1e5,
+                                     bbox=dict(boxstyle="round,pad=0.15", fc="#c00000", ec="none"))
+        if keep_view:
+            self.ax.set_xlim(xl)
+            self.ax.set_ylim(yl)
+        else:
+            self.fit_view(draw=False)
+        if self.sel:
+            self.sel = [e for e in self.sel if e.is_alive]
+            self.draw_selection(draw=False)
+        self._grid_connect()
+        self.update_grid()
+        self.canvas.draw_idle()
+
+    def fit_view(self, draw=True):
+        """Incadreaza tot desenul in fereastra – originea 0,0 ramane mereu vizibila."""
+        if self.doc is None:
+            return
+        ext = bbox.extents(self.doc.modelspace())
+        if ext.has_data:
+            ext.extend([(0, 0, 0)])
+        else:
+            ext = bbox.BoundingBox([(-20, -20, 0), (200, 150, 0)])
+        bb = self.ax.get_window_extent()
+        aw, ah = max(bb.width, 1), max(bb.height, 1)
+        w, h = max(ext.size.x, 1e-6) * 1.08, max(ext.size.y, 1e-6) * 1.08
+        if w / h < aw / ah:
+            w = h * aw / ah
+        else:
+            h = w * ah / aw
+        cx, cy = ext.center.x, ext.center.y
+        self.ax.set_xlim(cx - w / 2, cx + w / 2)
+        self.ax.set_ylim(cy - h / 2, cy + h / 2)
+        if draw:
+            self.canvas.draw_idle()
+
+    # ------------------------------------------------------------ mouse
+    def px_tol(self, px=10):
+        bb = self.ax.get_window_extent()
+        xl = self.ax.get_xlim()
+        return px * abs(xl[1] - xl[0]) / max(bb.width, 1)
+
+    def snap_point(self, x, y):
+        """Agatare: intai punctele desenului (True), apoi nodurile grilei ("grid")."""
+        tol = self.px_tol(12)
+        if self.snap.get() and len(self.snap_pts):
+            d = np.hypot(self.snap_pts[:, 0] - x, self.snap_pts[:, 1] - y)
+            i = int(np.argmin(d))
+            if d[i] <= tol:
+                # la egalitate de distanta (puncte suprapuse) castiga tipul cel mai important
+                kinds = getattr(self, "snap_kinds", [])
+                near_ = np.nonzero(d <= d[i] + tol * 0.15)[0]
+                if len(kinds) == len(self.snap_pts) and len(near_) > 1:
+                    i = int(max(near_, key=lambda k: (SNAP_PRIO.get(kinds[k], 0), -d[k])))
+                self._snap_kind = kinds[i] if i < len(kinds) else None
+                return float(self.snap_pts[i, 0]), float(self.snap_pts[i, 1]), True
+        if self.grid_on.get() and self._grid_s:
+            s = self._grid_s
+            gx, gy = round(x / s) * s, round(y / s) * s
+            if math.hypot(gx - x, gy - y) <= tol:
+                return round(gx, 10) + 0.0, round(gy, 10) + 0.0, "grid"
+        return x, y, False
+
+    # ------------------------------------------------------------ grila
+    def grid_step(self):
+        """Pasul grilei: fix (din camp) sau auto - 1, 2, 5 x 10^n, minim ~18 pixeli intre linii."""
+        v = self.grid_step_var.get().strip().lower()
+        if v and v != "auto":
+            try:
+                s = calc(v)
+                if s > 0:
+                    return s
+            except ValueError:
+                pass
+        xl = self.ax.get_xlim()
+        upp = abs(xl[1] - xl[0]) / max(self.ax.get_window_extent().width, 1)
+        target = 18 * upp
+        if target <= 0:
+            return 10.0
+        e = 10 ** math.floor(math.log10(target))
+        for m in (1, 2, 5, 10):
+            if m * e >= target - 1e-12:
+                return m * e
+        return 10 * e
+
+    def update_grid(self, *_):
+        """Redeseneaza grila pentru zona vizibila (doar pe ecran)."""
+        from matplotlib.collections import LineCollection
+        for a in self._grid_art:
+            try:
+                a.remove()
+            except Exception:
+                pass
+        self._grid_art = []
+        if not self.grid_on.get() or self.doc is None:
+            self._grid_s = None
+            if hasattr(self, "grid_lbl"):
+                self.grid_lbl.configure(text="")
+            self.canvas.draw_idle()
+            return
+        s = self.grid_step()
+        self._grid_s = s
+        xl, yl = sorted(self.ax.get_xlim()), sorted(self.ax.get_ylim())
+        ppu = max(self.ax.get_window_extent().width, 1) / max(xl[1] - xl[0], 1e-12)    # pixeli pe mm
+        i0, i1 = math.floor(xl[0] / s), math.ceil(xl[1] / s)
+        j0, j1 = math.floor(yl[0] / s), math.ceil(yl[1] / s)
+        k = 1                                         # pas fix prea des: se arata doar fiecare a k-a linie
+        while s * k * ppu < 6 or (i1 - i0 + j1 - j0) / k > 1500:
+            k *= 5 if str(k)[0] == "1" else 2
+        minor, major = [], []
+        for i in range(i0 - i0 % k, i1 + 1, k):
+            x = i * s
+            (major if i % (5 * k) == 0 else minor).append([(x, yl[0]), (x, yl[1])])
+        for j in range(j0 - j0 % k, j1 + 1, k):
+            y = j * s
+            (major if j % (5 * k) == 0 else minor).append([(xl[0], y), (xl[1], y)])
+        for segs, col, lw in ((minor, "#e4eaf1", 0.6), (major, "#c7d3e0", 0.9)):
+            if segs:
+                lc = LineCollection(segs, colors=col, linewidths=lw, zorder=-10)
+                self.ax.add_collection(lc, autolim=False)
+                self._grid_art.append(lc)
+        txt = f"= {s:g} mm".replace(".", ",")
+        if k > 1:
+            txt += f" (linii la {s * k:g})".replace(".", ",")
+        self.grid_lbl.configure(text=txt, width=max(9, len(txt)))
+        self.canvas.draw_idle()
+
+    def _grid_connect(self):
+        for cid in self._grid_cids:
+            try:
+                self.ax.callbacks.disconnect(cid)
+            except Exception:
+                pass
+        self._grid_cids = [self.ax.callbacks.connect("xlim_changed", self.update_grid),
+                           self.ax.callbacks.connect("ylim_changed", self.update_grid)]
+
+    def on_scroll(self, ev):
+        if ev.inaxes != self.ax or ev.xdata is None:
+            return
+        f = 1 / 1.25 if ev.button == "up" else 1.25
+        x, y = ev.xdata, ev.ydata
+        xl, yl = self.ax.get_xlim(), self.ax.get_ylim()
+        self.ax.set_xlim(x - (x - xl[0]) * f, x + (xl[1] - x) * f)
+        self.ax.set_ylim(y - (y - yl[0]) * f, y + (yl[1] - y) * f)
+        self.canvas.draw_idle()
+
+    def on_press(self, ev):
+        if ev.inaxes != self.ax or self.doc is None:
+            return
+        if ev.button == 2:      # pan cu rotita apasata
+            self._pan = (ev.x, ev.y, self.ax.get_xlim(), self.ax.get_ylim())
+            return
+        if self.toolbar.mode:   # zoom/pan din bara matplotlib activ
+            return
+        if ev.button == 1 and self._tc:
+            cx_, cy_ = self._cursor
+            self.after_idle(lambda: self._consume_tc(cx_, cy_))
+        m = self.mode.get()
+        if ev.button == 3:
+            if m == "pline":
+                self.finish_pline()
+            elif m in SEL_TOOLS and self.xphase == "select":
+                self.finish_selection()
+            else:
+                self.cancel_pick()
+            return
+        if ev.button == 1 and self.pick_origin_cb and ev.xdata is not None:
+            x, y, _ = self.snap_point(ev.xdata, ev.ydata)
+            cb, self.pick_origin_cb = self.pick_origin_cb, None
+            self.set_status(f"Punct ales: X={x:.6f}  Y={y:.6f}")
+            cb(x, y)
+            return
+        if ev.button == 1 and ev.xdata is not None and not m and not ev.dblclick:
+            self.select_click(ev.xdata, ev.ydata, single=(ev.key in ("control", "ctrl")))
+            return
+        if ev.button == 1 and ev.xdata is not None and (m == "dimedit" or (not m and ev.dblclick)):
+            d = self.pick_entity(ev.xdata, ev.ydata, types=("DIMENSION",), px=12)
+            if d is not None:
+                self.open_dim_editor(d)
+            elif m == "dimedit":
+                self.set_status("Editare cota: click pe o cota (pe text sau pe linia de cota)")
+            return
+        if ev.button != 1 or not m or ev.xdata is None:
+            return
+        if m in ("diam", "rad"):
+            self.pick_circle(ev.xdata, ev.ydata, m)
+            return
+        if m == "angle":
+            self.angle_click(ev.xdata, ev.ydata)
+            return
+        if m == "erase":
+            self.erase_at(ev.xdata, ev.ydata)
+            return
+        if m == "trim":
+            self.trim_at(ev.xdata, ev.ydata)
+            return
+        if m == "offset":
+            self.offset_click(ev.xdata, ev.ydata)
+            return
+        if m == "tangent":
+            self.tangent_click(ev.xdata, ev.ydata)
+            return
+        if m in ("circ2t", "circ3t"):
+            self.tcircle_click(ev.xdata, ev.ydata)
+            return
+        if m in ("extend", "extend2"):
+            self.extend_click(ev.xdata, ev.ydata)
+            return
+        if m == "pocket":
+            self.pocket_click(ev.xdata, ev.ydata)
+            return
+        if m == "fillet":
+            self.fillet_click(ev.xdata, ev.ydata)
+            return
+        if m == "chamfer":
+            self.corner_click(m, ev.xdata, ev.ydata)
+            return
+        if m in SEL_TOOLS:
+            if self.xphase == "select":
+                self.toggle_select(ev.xdata, ev.ydata)
+            elif self.xphase in ("p1", "p2", "center"):
+                x, y, _ = self.snap_point(ev.xdata, ev.ydata)
+                if self.ortho.get() and self.xphase == "p2" and self.picks:
+                    lx, ly = self.picks[-1]
+                    x, y = (x, ly) if abs(x - lx) >= abs(y - ly) else (lx, y)
+                self.xform_point(x, y)
+            return
+        x, y = self.cursor_point(m, ev.xdata, ev.ydata)[:2]
+        self.add_point(m, x, y)
+
+    # ------------------------------------------------------------ selectie
+    def toggle_select(self, x, y):
+        e = self.pick_entity(x, y)
+        if e is None:
+            self.set_status(f"Nimic aici. Selectate: {len(self.sel)}. Enter / click dreapta = gata")
+            return
+        if e in self.sel:
+            self.sel.remove(e)
+        else:
+            self.sel.append(e)
+        self.draw_selection()
+        self.set_status(f"Selectate: {len(self.sel)} obiecte. Click = adauga/scoate, T = toate, "
+                        f"Enter / click dreapta = gata")
+
+    def select_all_entities(self):
+        self.sel = [e for e in self.doc.modelspace()]
+        self.draw_selection()
+
+    def clear_selection(self):
+        self.sel = []
+        self.draw_selection()
+
+    def draw_selection(self, draw=True):
+        for a in self._sel_art:
+            try:
+                a.remove()
+            except Exception:
+                pass
+        self._sel_art = []
+        for e in self.sel:
+            try:
+                prims = ent_prims(e)
+                if prims:
+                    for P in prims:
+                        xs, ys = prim_xy(P)
+                        self._sel_art += self.ax.plot(xs, ys, color="#ff7a00", lw=2.6, alpha=0.8, zorder=1e5)
+                else:
+                    bb = bbox.extents([e])
+                    if bb.has_data:
+                        x0, y0, x1, y1 = bb.extmin.x, bb.extmin.y, bb.extmax.x, bb.extmax.y
+                        self._sel_art += self.ax.plot([x0, x1, x1, x0, x0], [y0, y0, y1, y1, y0], "--",
+                                                      color="#ff7a00", lw=1.5, zorder=1e5)
+            except Exception:
+                continue
+        if draw:
+            self.canvas.draw_idle()
+
+    def finish_selection(self):
+        m = self.mode.get()
+        if not self.sel:
+            self.set_status("Nu e nimic selectat. " + MODE_HINT[m])
+            return
+        self.picks = []
+        if m == "mirror":
+            self.xphase = "p1"
+            self.set_status(f"Oglindire ({len(self.sel)} obiecte): primul punct al axei de simetrie "
+                            "(click sau X;Y)")
+        else:
+            self.xphase = "dialog"
+            self.set_status(f"{len(self.sel)} obiecte selectate: completati fereastra de rotire")
+            self.rot_dialog = RotDialog(self, m)
+
+    def xform_point(self, x, y):
+        m = self.mode.get()
+        if m == "mirror":
+            if self.xphase == "p1":
+                self.picks = [(x, y)]
+                self.xphase = "p2"
+                self.set_status("Oglindire: al doilea punct al axei (Orto F8 pentru axa orizontala/verticala)")
+                return
+            A = self.picks[0]
+            if math.dist(A, (x, y)) < 1e-12:
+                self.set_status("Axa are lungime zero – dati alt punct")
+                return
+            keep = messagebox.askyesno("Oglindire", "Pastrez obiectele originale?\n\n"
+                                       "Da = copie in oglinda\nNu = obiectele se muta in oglinda")
+            self.do_mirror(A, (x, y), keep)
+        elif m == "rotcopy" and self.xphase == "center":
+            self.xcenter = (x, y)
+            self.xphase = "angle"
+            self.picks = []
+            self.set_status(f"Centru ({x:.6f}; {y:.6f}). Tastati unghi;numar copii + Enter "
+                            "(ex. 30;5  sau  360/8;7;  0 copii = doar rotire)")
+            self.cmd_entry.focus_set()
+
+    def _finish_xform(self, removed, added, msg):
+        msp = self.doc.modelspace()
+        for e in removed:
+            msp.unlink_entity(e)
+        self.added_dims.append(("replace", removed, added))
+        self.modified = True
+        self.sel, self.picks, self.xphase = [], [], "select"
+        self.collect_geometry()
+        self.render(keep_view=True)
+        self.update_info()
+        self.set_status(msg + "  (Ctrl+Z = anuleaza).  " + MODE_HINT[self.mode.get()])
+
+    def do_mirror(self, A, B, keep):
+        msp = self.doc.modelspace()
+        added, bad = [], 0
+        for e in self.sel:
+            try:
+                added += mirror_entity(msp, e, A, B)
+            except Exception:
+                bad += 1
+        removed = [] if keep else [e for e in self.sel]
+        msg = f"Oglindite {len(self.sel) - bad} obiecte" + (f", {bad} nu s-au putut oglindi" if bad else "")
+        self._finish_xform(removed, added, msg)
+
+    def do_rotcopy(self, angle, count):
+        self.do_rotate(self.xcenter, angle, max(count, 1), {0} if count == 0 else set())
+
+    def do_rotate(self, center, angle, count, skip=()):
+        """Pozitiile 1..count la angle*i in jurul centrului; cele din skip nu apar (0 = originalul)."""
+        from ezdxf.math import Matrix44
+        msp = self.doc.modelspace()
+        cx, cy = center
+        added, bad = [], 0
+        steps = [i for i in range(1, count + 1) if i not in skip]
+        for i in steps:
+            m = Matrix44.chain(Matrix44.translate(-cx, -cy, 0), Matrix44.z_rotate(math.radians(angle * i)),
+                               Matrix44.translate(cx, cy, 0))
+            for e in self.sel:
+                try:
+                    c = e.copy()
+                    msp.add_entity(c)
+                    c.transform(m)
+                    clean_entity(c)
+                    added.append(c)
+                except Exception:
+                    bad += 1
+        removed = [e for e in self.sel] if 0 in skip else []
+        om = sorted(k for k in skip if k)
+        if 0 in skip and count == 1:
+            what = f"rotite cu {angle:g}° in jurul ({cx:g}; {cy:g})"
+        else:
+            what = (f"{len(steps)} copii la cate {angle:g}° in jurul ({cx:g}; {cy:g})"
+                    + (f", omise pozitiile {fmt_positions(om)}" if om else "")
+                    + (", originalul mutat" if 0 in skip else ""))
+        self._finish_xform(removed, added, f"{len(self.sel)} obiecte {what}"
+                           + (f" ({bad} nu s-au putut copia)" if bad else ""))
+
+    # ------------------------------------------------------------ fillet / chamfer
+    def _seg_pick(self, x, y):
+        e = self.pick_entity(x, y, types=("LINE", "LWPOLYLINE", "POLYLINE"))
+        if e is None:
+            return None
+        prims = ent_prims(e)
+        k = min(range(len(prims)), key=lambda i: prim_dist(prims[i], (x, y)))
+        return (e, k, (x, y)) if prims[k][0] == "L" else "arc"
+
+    # ---- racordare la colt: click pe colt + raza
+    def _corner_prims(self, cached=False):
+        msp = self.doc.modelspace()
+        key = len(msp)
+        if cached and getattr(self, "_cp_cache", None) and self._cp_cache[0] == key:
+            return self._cp_cache[1]
+        items = []
+        for e in msp:
+            if e.dxftype() not in ("LINE", "ARC", "LWPOLYLINE", "POLYLINE") or not is_profile_entity(e):
+                continue
+            try:
+                prims = ent_prims(e)
+            except Exception:
+                continue
+            items.append((e, prims))
+        self._cp_cache = (key, items)
+        return items
+
+    def find_corner(self, x, y, cached=False):
+        """Coltul cel mai apropiat de click: capete comune sau intersectia a doua elemente."""
+        tol = self.px_tol(14)
+        near = []
+        for e, prims in self._corner_prims(cached):
+            for k, P in enumerate(prims):
+                if prim_dist(P, (x, y)) <= tol:
+                    near.append((e, prims, k, P))
+        if len(near) < 2:
+            return None
+        cands = []
+        for i, (_, _, _, P) in enumerate(near):
+            if P[0] == "L":
+                cands += [P[1], P[2]]
+            elif not P[5]:
+                cands += [_pt_at(P, P[3]), _pt_at(P, P[4])]
+            for j in range(i + 1, len(near)):
+                try:
+                    cands += inter_prims(P, near[j][3])
+                except Exception:
+                    pass
+        best = None
+        for V in cands:
+            d = math.dist(V, (x, y))
+            if d > tol or (best is not None and d >= best[0]):
+                continue
+            through = [it for it in near if prim_dist(it[3], V) < 1e-6]
+            if len(through) >= 2:
+                best = (d, V, through)
+        if best is None:
+            return None
+        _, V, through = best
+        V = (float(V[0]), float(V[1]))
+        w = (x - V[0], y - V[1])
+        cr = lambda a, b: a[0] * b[1] - a[1] * b[0]
+        pairs = []
+        for i in range(len(through)):
+            for j in range(i + 1, len(through)):
+                for B1 in prim_branches(through[i][3], V):
+                    for B2 in prim_branches(through[j][3], V):
+                        u1, u2 = B1[2], B2[2]
+                        c12 = cr(u1, u2)
+                        if abs(c12) < 1e-9:
+                            continue
+                        inside = math.hypot(*w) < 1e-12 or (cr(u1, w) * c12 > 0 and cr(w, u2) * c12 > 0)
+                        ang = math.acos(max(-1.0, min(1.0, u1[0] * u2[0] + u1[1] * u2[1])))
+                        pairs.append((not inside, ang, through[i], B1, through[j], B2))
+        if not pairs:
+            self._corner_why = "aici elementele sunt tangente sau in prelungire – nu este un colt de rotunjit"
+            return None
+        pairs.sort(key=lambda p: (p[0], p[1]))
+        _, _, it1, B1, it2, B2 = pairs[0]
+        return {"V": V, "a": (it1, B1), "b": (it2, B2)}
+
+    def fillet_result(self, corner, r):
+        return fillet_branches(corner["a"][1], corner["b"][1], corner["V"], r)
+
+    def fillet_click(self, x, y):
+        self._corner_why = None
+        c = self.find_corner(x, y)
+        if c is None:
+            self.fcorner = None
+            self.set_status("Racordare: " + (self._corner_why or
+                            "niciun colt aici – click chiar langa varful coltului "
+                            "(capatul comun sau intersectia a doua linii/arce)"))
+            return
+        self.fcorner = c
+        self.cmd.set(f"{self.fillet_r:.10g}".replace(".", ",") if self.fillet_r is not None else "")
+        self.cmd_entry.focus_set()
+        self.cmd_entry.select_range(0, "end")
+        self.cmd_entry.icursor("end")
+        self.set_status(f"Racordare la coltul X={c['V'][0]:.4f} Y={c['V'][1]:.4f}: tastati raza + Enter"
+                        + (f" (Enter = R{self.fillet_r:g})" if self.fillet_r is not None else "")
+                        + ".  Esc = renunta")
+        self.update_preview()
+
+    def apply_fillet(self, r):
+        c, self.fcorner = self.fcorner, None
+        res = self.fillet_result(c, r)
+        if isinstance(res, str):
+            self.set_status(f"Racordare imposibila: {res}")
+            self.update_preview()
+            return
+        n1, n2, arc = res
+        (e1, prims1, k1, P1), B1 = c["a"]
+        (e2, prims2, k2, P2), B2 = c["b"]
+        if arc is None and len(prim_branches(P1, c["V"])) == 1 and len(prim_branches(P2, c["V"])) == 1:
+            self.set_status("Raza 0: coltul este deja ascutit")
+            return
+        groups = {}
+        for e, prims in ((e1, prims1), (e2, prims2)):
+            groups.setdefault(id(e), [e, list(prims)])
+        groups[id(e1)][1][k1] = n1
+        groups[id(e2)][1][k2] = n2
+        if arc is not None and e1 is e2:                 # arcul intra in aceeasi polilinie
+            lst = groups[id(e1)][1]
+            pos = None
+            try:                                         # varful j al poliliniei = inceputul segmentului j
+                lw = e1.dxftype() == "LWPOLYLINE"
+                verts = [(p[0], p[1]) for p in (e1.get_points("xy") if lw else e1.points())]
+                closed = e1.closed if lw else e1.is_closed
+                if len(prims1) == (len(verts) if closed else len(verts) - 1):
+                    for j, p in enumerate(verts):
+                        if math.dist(p, c["V"]) < 1e-6:
+                            pos = j
+            except Exception:
+                pos = None
+            if pos is None:
+                pos = max(k1, k2) if abs(k1 - k2) == 1 else len(lst)
+            lst.insert(pos if pos > 0 else len(lst), arc)
+        removed, added = [], []
+        for e, lst in groups.values():
+            removed.append(e)
+            at = ent_attribs(e)
+            if e.dxftype() in ("LWPOLYLINE", "POLYLINE"):
+                added += chain_items(prims_to_chains(lst), e.dxftype(), at)
+            else:
+                added += [(P, at) for P in lst if P is not None]
+        if arc is not None and e1 is not e2:
+            added.append((arc, ent_attribs(e1)))
+        msg = f"Racordare R{r:g} facuta" if r > 0 else "Colt ascutit (R0) facut"
+        self.replace_entities(removed, added, msg + ". Ctrl+Z = anuleaza.  Click pe urmatorul colt.")
+        self._cp_cache = None
+
+    def _fillet_live(self, *a):
+        if self.mode.get() == "fillet" and getattr(self, "fcorner", None) and self.doc is not None:
+            self.set_status(self.status.cget("text").split("   |")[0])
+            self.update_preview()
+
+    def corner_click(self, m, x, y):
+        if m == "fillet" and self.fillet_r is None:
+            self.set_status("Fillet: tastati intai raza (ex. 5) si apasati Enter")
+            self.cmd_entry.focus_set()
+            return
+        if m == "chamfer" and self.chamfer_d is None:
+            self.set_status("Chamfer: tastati intai distanta (ex. 5 sau 5;3) si apasati Enter")
+            self.cmd_entry.focus_set()
+            return
+        r = self._seg_pick(x, y)
+        if r is None or r == "arc":
+            self.set_status("Click pe o linie (sau pe un segment drept al unei polilinii)")
+            return
+        self.picks.append(r)
+        if len(self.picks) < 2:
+            self.set_status(f"{'Fillet' if m == 'fillet' else 'Chamfer'}: click pe a doua linie")
+            return
+        (e1, k1, c1), (e2, k2, c2) = self.picks
+        self.picks = []
+        if e1 is e2 and k1 == k2:
+            self.set_status("Ati ales aceeasi linie de doua ori")
+            return
+        groups = {}
+        for e in (e1, e2):
+            groups.setdefault(id(e), (e, list(ent_prims(e))))
+        L1, L2 = groups[id(e1)][1][k1], groups[id(e2)][1][k2]
+        if m == "fillet":
+            res = corner_geom(L1, L2, c1, c2, "fillet", self.fillet_r)
+        else:
+            res = corner_geom(L1, L2, c1, c2, "chamfer", *self.chamfer_d)
+        if isinstance(res, str):
+            self.set_status(f"{m.capitalize()} imposibil: {res}")
+            return
+        n1, n2, extra = res
+        groups[id(e1)][1][k1] = n1
+        groups[id(e2)][1][k2] = n2
+        removed = [g[0] for g in groups.values()]
+        added = [(P, ent_attribs(g[0])) for g in groups.values() for P in g[1] if P is not None]
+        if extra:
+            added.append((extra, ent_attribs(e1)))
+        if m == "fillet":
+            msg = f"Fillet R{self.fillet_r:g} facut" if self.fillet_r > 0 else "Colt inchis (R0)"
+        else:
+            msg = f"Chamfer {self.chamfer_d[0]:g} × {self.chamfer_d[1]:g} facut"
+        if any(g[0].dxftype() != "LINE" for g in groups.values()):
+            msg += " (polilinia a fost descompusa in linii/arce)"
+        self.replace_entities(removed, added, msg + ". Ctrl+Z = anuleaza. " + MODE_HINT[m])
+
+    # ------------------------------------------------------------ editare
+    def pick_entity(self, x, y, types=None, px=10, filt=None):
+        """Obiectul cel mai apropiat de (x, y) in modelspace."""
+        best, bd = None, self.px_tol(px)
+        for e in self.doc.modelspace():
+            t = e.dxftype()
+            if types and t not in types:
+                continue
+            if filt and not filt(e):
+                continue
+            try:
+                prims = ent_prims(e)
+                if prims:
+                    d = min(prim_dist(P, (x, y)) for P in prims)
+                else:
+                    bb = bbox.extents([e])
+                    if not bb.has_data:
+                        continue
+                    d = math.hypot(max(bb.extmin.x - x, 0, x - bb.extmax.x),
+                                   max(bb.extmin.y - y, 0, y - bb.extmax.y))
+            except Exception:
+                continue
+            if d <= bd:
+                best, bd = e, d
+        return best
+
+    def _create_item(self, P, a):
+        """Primitiva ('L'/'A') sau ('POLY', tip, puncte xyb, inchis) -> entitate noua in modelspace."""
+        msp = self.doc.modelspace()
+        if P[0] == "POLY":
+            _, typ, pts, closed = P
+            if typ == "LWPOLYLINE" and self.doc.dxfversion > "AC1009":
+                return msp.add_lwpolyline(pts, format="xyb", close=closed, dxfattribs=a)
+            return msp.add_polyline2d(pts, format="xyb", close=closed, dxfattribs=a)
+        return add_prim(msp, P, a)
+
+    def _rebuild(self, e, prims):
+        """Entitati noi pentru e cu primitivele modificate (poliliniile raman polilinii)."""
+        at = ent_attribs(e)
+        if e.dxftype() in ("LWPOLYLINE", "POLYLINE"):
+            items = chain_items(prims_to_chains(prims), e.dxftype(), at)
+        else:
+            items = [(P, at) for P in prims if P is not None]
+        return [self._create_item(P, a) for P, a in items]
+
+    def _profile_items(self, skip=()):
+        skip = {id(e) for e in skip}
+        out = []
+        for e in self.doc.modelspace():
+            if id(e) in skip or e.dxftype() not in ("LINE", "ARC", "CIRCLE", "LWPOLYLINE", "POLYLINE") \
+                    or not is_profile_entity(e):
+                continue
+            try:
+                out.append((e, list(ent_prims(e))))
+            except Exception:
+                pass
+        return out
+
+    def _enforce_tangents(self, links, pred, predc, newr, removed, added):
+        """Constrangeri de tangenta: dupa o editare, fiecare linie care era tangenta la un cerc/arc
+        se recalculeaza tangenta (aceeasi parte), arcele isi muta capetele in noile puncte de tangenta,
+        iar cotele legate de punctele de tangenta le urmeaza. Returneaza numarul de tangente refacute."""
+        if not links:
+            return 0
+        msp = self.doc.modelspace()
+        items = self._profile_items(skip=removed)
+        lists = {id(e): [e, p] for e, p in items}
+        near = lambda p, q: math.dist(p, q) < 1e-6
+        R = lambda p: (round(p[0], 10) + 0.0, round(p[1], 10) + 0.0)
+        moved, changed, n = {}, set(), 0
+        for A, B, ta, tb in links:
+            pa, pb = pred(A), pred(B)
+            found = None
+            for ie, (e, lst) in lists.items():
+                for k, P in enumerate(lst):
+                    if P is not None and P[0] == "L" and ((near(P[1], pa) and near(P[2], pb)) or
+                                                          (near(P[1], pb) and near(P[2], pa))):
+                        found = (ie, k, P)
+                        break
+                if found:
+                    break
+            if not found:
+                continue
+            circ = lambda t: (predc(t[0]), newr(t[0]), t[1])
+            if ta and tb:
+                (c1, r1, s1), (c2, r2, s2) = circ(ta), circ(tb)
+                res = tangent_cc(c1, r1, s1, c2, r2, s2, pa, pb)
+            elif ta:
+                c1, r1, s1 = circ(ta)
+                T = tangent_pc(pb, c1, r1, s1, True, pa)
+                res = (T, pb) if T else None
+            else:
+                c2, r2, s2 = circ(tb)
+                T = tangent_pc(pa, c2, r2, s2, False, pb)
+                res = (pa, T) if T else None
+            if not res:
+                cs = [f"R{newr(t[0]):g} in X={predc(t[0])[0]:.3f} Y={predc(t[0])[1]:.3f}".replace(".", ",")
+                      for t in (ta, tb) if t]
+                raise ValueError("tangenta nu mai poate fi pastrata (" + " si ".join(cs) + "): cercurile s-ar "
+                                 "suprapune sau punctul ar ajunge in cerc. Alegeti o valoare mai mica / alta "
+                                 "parte, sau la 'Raza noua' optiunea racordare.")
+            if near(res[0], pa) and near(res[1], pb):
+                continue
+            T1, T2 = R(res[0]), R(res[1])
+            ie, k, P = found
+            lists[ie][1][k] = ("L", T1, T2) if near(P[1], pa) else ("L", T2, T1)
+            changed.add(ie)
+            n += 1
+            for old, new, tt in ((pa, T1, ta), (pb, T2, tb)):
+                if near(old, new):
+                    continue
+                moved[_nkey(old)] = new
+                if tt is None:
+                    continue
+                cq, rq = predc(tt[0]), newr(tt[0])
+                for je, (e2, lst) in lists.items():
+                    for j, Q in enumerate(lst):
+                        if Q is None or Q[0] != "A" or Q[5] or not near(Q[1], cq) or abs(Q[2] - rq) > 1e-6:
+                            continue
+                        aN = _RN(_ang(Q[1], new))
+                        if near(_pt_at(Q, Q[3]), old):
+                            lst[j] = ("A", Q[1], Q[2], aN, Q[4], False)
+                            changed.add(je)
+                        elif near(_pt_at(Q, Q[4]), old):
+                            lst[j] = ("A", Q[1], Q[2], Q[3], aN, False)
+                            changed.add(je)
+        added_ids = {id(x) for x in added}
+        for ie in changed:
+            e, lst = lists[ie]
+            new_ents = self._rebuild(e, lst)
+            if id(e) in added_ids:
+                added.remove(e)
+                msp.delete_entity(e)
+            else:
+                removed.append(e)
+            added.extend(new_ents)
+        rem = {id(x) for x in removed}
+        added_ids = {id(x) for x in added}
+        for d in list(msp):                              # cotele legate de punctele de tangenta
+            if d.dxftype() != "DIMENSION" or id(d) in rem:
+                continue
+            hits = [a for a in DIM_PTS if d.dxf.hasattr(a) and _nkey(d.dxf.get(a)) in moved]
+            if not hits:
+                continue
+            tgt = d
+            if id(d) not in added_ids:
+                tgt = d.copy()
+                msp.add_entity(tgt)
+                removed.append(d)
+                added.append(tgt)
+            for a in hits:
+                q = moved[_nkey(d.dxf.get(a))]
+                tgt.dxf.set(a, (q[0], q[1], 0.0))
+        return n
+
+    def _tangents_or_rollback(self, links, pred, predc, newr, removed, added):
+        """Ca _enforce_tangents; daca o tangenta nu se poate pastra, editarea se anuleaza complet."""
+        try:
+            return self._enforce_tangents(links, pred, predc, newr, removed, added)
+        except ValueError:
+            msp = self.doc.modelspace()
+            for e in added:                      # entitatile noi dispar; cele vechi nu au fost inca scoase
+                try:
+                    msp.delete_entity(e)
+                except Exception:
+                    pass
+            removed.clear()
+            added.clear()
+            raise
+
+    def center_anchored(self, c, r0, tol):
+        """Centrul unui arc e 'fix' daca are un cerc/arc concentric sau o cota legata de el."""
+        for e in self.doc.modelspace():
+            t = e.dxftype()
+            try:
+                if t in ("CIRCLE", "ARC", "LWPOLYLINE", "POLYLINE"):
+                    if any(P[0] == "A" and math.dist(P[1], c) <= tol and abs(P[2] - r0) > tol for P in ent_prims(e)):
+                        return True
+                elif t == "DIMENSION":
+                    g = dim_geom(e)
+                    if g["linear"] and (math.dist(g["p1"], c) <= tol or math.dist(g["p2"], c) <= tol):
+                        return True
+                    if g.get("angular") and g["vertex"] and math.dist(g["vertex"], c) <= tol:
+                        return True
+                elif t == "POINT" and math.dist((e.dxf.location.x, e.dxf.location.y), c) <= tol:
+                    return True
+            except Exception:
+                pass
+        return False
+
+    def replace_entities(self, removed, added_prims_with_attr, msg=""):
+        """Operatie anulabila: scoate `removed`, adauga primitive noi."""
+        msp = self.doc.modelspace()
+        added = [self._create_item(P, a) for P, a in added_prims_with_attr]
+        for e in removed:
+            msp.unlink_entity(e)
+        self.added_dims.append(("replace", removed, added))
+        self.modified = True
+        self.collect_geometry()
+        self.render(keep_view=True)
+        self.update_info()
+        if msg:
+            self.set_status(msg)
+        return added
+
+    def _cutters(self, exclude):
+        cut = []
+        for e in disassemble.recursive_decompose(self.doc.modelspace()):
+            if e is exclude:
+                continue
+            try:
+                cut += ent_prims(e)
+            except Exception:
+                pass
+        return cut
+
+    def trim_at(self, x, y):
+        e = self.pick_entity(x, y, types=("LINE", "CIRCLE", "ARC", "LWPOLYLINE", "POLYLINE"))
+        if e is None:
+            self.set_status("Trim: niciun obiect aici – click pe portiunea de taiat")
+            return
+        attr = ent_attribs(e)
+        prims = ent_prims(e)
+        cutters = self._cutters(e)
+        # obiectul ales (pentru polilinii: segmentul ales); celelalte segmente sunt si ele taietoare
+        k = min(range(len(prims)), key=lambda i: prim_dist(prims[i], (x, y)))
+        others = prims[:k] + prims[k + 1:]
+        res = trim_prim(prims[k], cutters + others, (x, y))
+        if res is None:
+            self.set_status("Trim: obiectul nu e intersectat de nimic in zona aleasa")
+            return
+        new = [(P, attr) for P in others + res]
+        extra = " (polilinia a fost descompusa in linii/arce)" if len(prims) > 1 else ""
+        self.replace_entities([e], new, f"Trim facut{extra}. Ctrl+Z = anuleaza")
+
+    def offset_plan(self, x, y):
+        """Offset pentru conturul de sub (x, y): (entitati_sursa, primitive_noi_cu_atribute, segmente) sau text."""
+        e = self.pick_entity(x, y, types=("LINE", "CIRCLE", "ARC", "LWPOLYLINE", "POLYLINE"),
+                             filt=is_profile_entity)
+        if e is None:
+            return None
+        d = self.offset_dist
+        at = ent_attribs(e)
+        if e.dxftype() == "CIRCLE":
+            R = e.dxf.radius + d
+            if R <= 1e-9:
+                return f"distanta prea mare: cercul R{e.dxf.radius:.6g} ar disparea"
+            c = (e.dxf.center.x, e.dxf.center.y)
+            g = {"k": "A", "s": (c[0] + R, c[1]), "e": (c[0] + R, c[1]), "c": c, "R": R, "ccw": True}
+            return [e], [(("A", c, R, 0.0, 360.0, True), at)], [g]
+        ents = chain_of(e, [o for o in self.doc.modelspace()
+                            if is_profile_entity(o) and o.dxftype() in ("LINE", "ARC", "LWPOLYLINE", "POLYLINE")])
+        prims = [P for o in ents for P in ent_prims(o)]
+        res = order_segments(prims)
+        if res is None:
+            ents, prims = [e], ent_prims(e)            # contur ramificat: doar elementul atins
+            res = order_segments(prims)
+            if res is None:
+                return "conturul are ramificatii – offsetul se face pe un contur simplu"
+        segs, closed = res
+        new = offset_chain(segs, closed, d)
+        if isinstance(new, str):
+            return new
+        chain = segs_to_chain(new)
+        if len(ents) == 1 and ents[0].dxftype() in ("LWPOLYLINE", "POLYLINE"):
+            items = chain_items([chain], ents[0].dxftype(), at)
+        else:
+            items = chain_items([[q] for q in chain], "LWPOLYLINE", at)
+        return ents, items, new
+
+    def offset_click(self, x, y):
+        if not getattr(self, "offset_dist", None):
+            self.set_status("Offset: tastati intai distanta (+ = spre exterior, - = spre interior) si Enter")
+            self.cmd_entry.focus_set()
+            return
+        res = self.offset_plan(x, y)
+        if res is None:
+            self.set_status("Offset: click pe o linie, cerc, arc sau polilinie (se ia tot conturul legat)")
+            return
+        if isinstance(res, str):
+            self.set_status("Offset: " + res)
+            return
+        ents, items, new = res
+        d = self.offset_dist
+        self.replace_entities([], items, f"Offset {d:+g} ({'spre exterior' if d > 0 else 'spre interior'}) "
+                                         f"pe un contur cu {len(ents)} elemente. Click pe alt contur sau "
+                                         "alta distanta + Enter. Ctrl+Z = anuleaza")
+
+    # ---- centre temporare: atingerea unui cerc / arc afiseaza centrul timp de TC_LIFE secunde
+    TC_LIFE = 15.0
+
+    def _touch_circle(self, x, y):
+        circ = self.nearest_circle(x, y, px=8)
+        if not circ:
+            return
+        k = (round(circ[0], 6), round(circ[1], 6))
+        new = k not in self._tc
+        self._tc[k] = (circ[0], circ[1], time.time() + self.TC_LIFE)
+        if new:
+            self._draw_tc()
+            if self._tc_job is None:
+                self._tc_job = self.after(500, self._tc_tick)
+
+    def _tc_tick(self):
+        self._tc_job = None
+        now = time.time()
+        gone = [k for k, v in self._tc.items() if v[2] <= now]
+        for k in gone:
+            del self._tc[k]
+        if gone:
+            self._draw_tc(draw=True)
+        if self._tc:
+            self._tc_job = self.after(500, self._tc_tick)
+
+    def _consume_tc(self, x, y):
+        """Centrul temporar folosit la un click dispare (si-a facut treaba)."""
+        tol = self.px_tol(2)
+        k = [k for k, v in self._tc.items() if math.hypot(v[0] - x, v[1] - y) <= tol]
+        for kk in k:
+            del self._tc[kk]
+        if k:
+            self._draw_tc(draw=True)
+
+    def _draw_tc(self, draw=False):
+        self._ensure_overlay()
+        v = list(self._tc.values())
+        self._tc_art.set_data([q[0] for q in v], [q[1] for q in v])
+        if draw:
+            self.canvas.draw_idle()
+
+    def nearest_circle(self, x, y, px=15):
+        if not self.circles:
+            return None
+        c = np.array(self.circles)
+        err = np.abs(np.hypot(c[:, 0] - x, c[:, 1] - y) - c[:, 2])
+        i = int(np.argmin(err))
+        return self.circles[i] if err[i] <= self.px_tol(px) else None
+
+    # ---- pocket
+    def pocket_click(self, x, y):
+        if getattr(self, "pocket_dialog", None):
+            self.pocket_dialog.lift()
+            return
+        try:
+            import shapely  # noqa: F401
+        except ImportError:
+            messagebox.showerror("Pocket", "Lipseste biblioteca 'shapely' (pip install shapely).")
+            return
+        e = self.pick_entity(x, y, types=("LINE", "ARC", "CIRCLE", "LWPOLYLINE", "POLYLINE"),
+                             filt=lambda o: is_profile_entity(o) and o.dxf.get("layer", "") != POCKET_LAYER)
+        if e is None:
+            self.set_status("Pocket: click pe conturul inchis de golit")
+            return
+        ents = [o for o in self.doc.modelspace() if is_profile_entity(o) and o.dxf.get("layer", "") != POCKET_LAYER
+                and o.dxftype() in ("LINE", "ARC", "CIRCLE", "LWPOLYLINE", "POLYLINE")]
+        conts = closed_contours(ents)
+        mine = [c for c in conts if any(o is e for o in c[0])]
+        if not mine:
+            self.set_status("Pocket: conturul atins nu este inchis (sau are ramificatii) – inchideti-l intai")
+            return
+        from shapely.geometry import Polygon
+        from shapely.validation import make_valid
+        polys = [make_valid(Polygon(c[1])) for c in conts]
+        # daca elementul atins face parte din mai multe contururi (ex. polilinie cu arce), alegem cel mai mare
+        oi = max((conts.index(c) for c in mine), key=lambda i: polys[i].area)
+        outer, P0 = conts[oi], polys[oi]
+        isl = []
+        for i, (c, P) in enumerate(zip(conts, polys)):
+            if i == oi or P.area >= P0.area or not P0.contains(P.representative_point()):
+                continue
+            if not P0.buffer(1e-6).contains(P):
+                continue
+            isl.append((i, P))
+        # doar primul nivel: o insula aflata in alta insula este in material plin (se ignora)
+        top = [(i, P) for i, P in isl if not any(j != i and Q.area > P.area and Q.contains(P.representative_point())
+                                                 for j, Q in isl)]
+        islands = [conts[i] for i, _ in top]
+        self.set_status(f"Pocket: contur exterior ales, {len(islands)} insule. Completati fereastra.")
+        self.pocket_dialog = PocketDialog(self, outer, islands)
+
+    def add_pocket(self, res, D, st, sk):
+        if POCKET_LAYER not in self.doc.layers:
+            self.doc.layers.add(POCKET_LAYER, color=3)
+        at = {"layer": POCKET_LAYER}
+        typ = "LWPOLYLINE" if self.doc.dxfversion > "AC1009" else "POLYLINE"
+        items = []
+        for pth in res["paths"]:
+            if len(pth) == 1:
+                pth = [pth[0], pth[0]]
+            items.append((("POLY", typ, [(x, y, 0.0) for x, y in pth], False), at))
+        self.replace_entities([], items,
+                              f"Pocket Ø{D:g}, pas {st:g}, adaos {sk:g}: {len(items)} polilinii deschise pe stratul "
+                              f"{POCKET_LAYER}, {res['length']:.1f} mm"
+                              + (", material curatat total" if res["cleared"] else
+                                 f", RAMAN {res['residual_area']:.2f} mm² necuratati") + ".  Ctrl+Z = anuleaza")
+
+    # ---- prelungire
+    def _ext_pick(self, x, y):
+        """Element atins -> (entitate, index primitiva, capat 's'/'e', primitiva) sau mesaj / None."""
+        e = self.pick_entity(x, y, types=("LINE", "ARC", "LWPOLYLINE", "POLYLINE"), filt=is_profile_entity)
+        if e is None:
+            return None
+        prims = ent_prims(e)
+        if not prims:
+            return None
+        k = min(range(len(prims)), key=lambda i: prim_dist(prims[i], (x, y)))
+        P = prims[k]
+        if P[0] == "A" and P[5]:
+            return "un cerc intreg nu are capete de prelungit"
+        if e.dxftype() in ("LWPOLYLINE", "POLYLINE"):
+            closed = e.closed if e.dxftype() == "LWPOLYLINE" else e.is_closed
+            if closed:
+                return "polilinia e inchisa – nu are capete de prelungit"
+            if len(prims) > 1 and k not in (0, len(prims) - 1):
+                return "la o polilinie se prelungesc doar primul si ultimul segment (click langa capatul ei)"
+            if len(prims) == 1:
+                end = "s" if math.dist(_end_pt(P, "s"), (x, y)) <= math.dist(_end_pt(P, "e"), (x, y)) else "e"
+            else:
+                # capatul liber al segmentului de la margine (orientarea primitivei poate fi oricare)
+                nb = prims[1] if k == 0 else prims[-2]
+                ends_nb = [_end_pt(nb, "s"), _end_pt(nb, "e")]
+                end = "e" if any(math.dist(_end_pt(P, "s"), q) < 1e-6 for q in ends_nb) else "s"
+        else:
+            end = "s" if math.dist(_end_pt(P, "s"), (x, y)) <= math.dist(_end_pt(P, "e"), (x, y)) else "e"
+        return e, k, end, P
+
+    def _ext_plan(self, second_xy):
+        """Rezultatul operatiei cu prima alegere din self.picks si al doilea click / cursor."""
+        m = self.mode.get()
+        e1, k1, end1, P1 = self.picks[0][:4]
+        if m == "extend":
+            b = self.pick_entity(*second_xy, types=GEOM_TYPES, filt=is_profile_entity)
+            if b is None or b is e1:
+                return None
+            try:
+                bprims = ent_prims(b)
+            except Exception:
+                return None
+            res = extend_to(P1, end1, bprims)
+            if isinstance(res, str):
+                return res
+            return [(e1, k1, res[0])], res[1]
+        r2 = self._ext_pick(*second_xy)
+        if r2 is None or isinstance(r2, str):
+            return r2
+        e2, k2, end2, P2 = r2
+        if e2 is e1 and k2 == k1:
+            return None
+        res = extend_pair(P1, self.picks[0][4], P2, second_xy)
+        if isinstance(res, str):
+            return res
+        return [(e1, k1, res[0]), (e2, k2, res[1])], res[2]
+
+    def extend_click(self, x, y):
+        m = self.mode.get()
+        if not self.picks:
+            r = self._ext_pick(x, y)
+            if r is None:
+                self.set_status("Prelungire: click pe o linie, un arc sau capatul unei polilinii deschise")
+                return
+            if isinstance(r, str):
+                self.set_status("Prelungire: " + r)
+                return
+            self.picks = [r + ((x, y),)]
+            self.set_status("Prelungire: element ales (portocaliu). Click pe elementul limita"
+                            if m == "extend" else
+                            "Prelungire la intersectie: click pe al doilea element, langa capatul de prelungit")
+            self.update_preview()
+            return
+        plan = self._ext_plan((x, y))
+        if plan is None:
+            self.set_status("Click pe " + ("elementul limita" if m == "extend" else "al doilea element"))
+            return
+        if isinstance(plan, str):
+            self.set_status("Prelungire: " + plan)
+            return
+        changes, X = plan
+        self.picks = []
+        by_ent = {}
+        for e, k, P in changes:
+            by_ent.setdefault(id(e), (e, {}))[1][k] = P
+        removed, items = [], []
+        for e, ks in by_ent.values():
+            prims = ent_prims(e)
+            for k, P in ks.items():
+                prims[k] = P
+            removed.append(e)
+            items += chain_items(prims_to_chains(prims), e.dxftype(), ent_attribs(e))
+        self.replace_entities(removed, items,
+                              f"Prelungit pana in X={X[0]:.6f} Y={X[1]:.6f}.  Ctrl+Z = anuleaza.  "
+                              + MODE_HINT[m])
+
+    # ---- cercuri tangente la linii
+    def circle_menu(self, w):
+        mnu = tk.Menu(self, tearoff=0)
+        for lbl, m, txt in CIRCLE_KINDS:
+            mnu.add_command(label=txt, command=lambda lbl=lbl, m=m: self.set_circle_kind(m, lbl))
+        mnu.tk_popup(w.winfo_rootx(), w.winfo_rooty() + w.winfo_height())
+
+    def set_circle_kind(self, m, lbl=None):
+        lbl = lbl or next(l for l, k, _ in CIRCLE_KINDS if k == m)
+        self.circ_btn.configure(text=lbl, value=m)
+        self.mode.set(m)
+        self.on_mode()
+
+    def pick_line_prim(self, x, y, px=12):
+        """Segmentul de dreapta (din LINE / polilinie) cel mai apropiat de click -> (A, B) sau None."""
+        best, bd = None, self.px_tol(px)
+        for e in self.doc.modelspace():
+            if e.dxftype() not in ("LINE", "LWPOLYLINE", "POLYLINE"):
+                continue
+            try:
+                prims = ent_prims(e)
+            except Exception:
+                continue
+            for P in prims:
+                if P[0] == "L":
+                    d = prim_dist(P, (x, y))
+                    if d <= bd:
+                        best, bd = (tuple(P[1][:2]), tuple(P[2][:2])), d
+        return best
+
+    def tcircle_click(self, x, y):
+        m = self.mode.get()
+        if getattr(self, "tc_dialog", None):
+            return
+        L = self.pick_line_prim(x, y)
+        if L is None:
+            self.set_status("Click pe o linie (sau pe o latura dreapta a unei polilinii)")
+            return
+        if any(abs(math.dist(L[0], q[0][0]) + math.dist(L[1], q[0][1])) < 1e-9 for q in self.picks):
+            self.set_status("Linia e deja aleasa – click pe alta linie")
+            return
+        self.picks.append((L, (x, y)))
+        need = 2 if m == "circ2t" else 3
+        if len(self.picks) < need:
+            self.set_status(f"{'Cerc tangent la 2 linii' if need == 2 else 'Cerc tangent la 3 linii'}: "
+                            f"linia {len(self.picks)} aleasa; click pe linia {len(self.picks) + 1} "
+                            "(langa locul tangentei)")
+            self.update_preview()
+            return
+        Ls, ks = [q[0] for q in self.picks], [q[1] for q in self.picks]
+        self.picks = []
+        self._preview.set_data([], [])
+        if m == "circ2t":
+            self.tc_dialog = TanCircleDialog(self, Ls[0], Ls[1], ks[0], ks[1])
+            return
+        res = circle_3lines(*Ls, *ks)
+        if isinstance(res, str):
+            self.set_status("Cerc tangent la 3 linii: " + res)
+            return
+        c, r, tps = res
+        self.add_entity(self.doc.modelspace().add_circle(c, r))
+        self.set_status(f"Cerc tangent la 3 linii: centru ({c[0]:.6f}; {c[1]:.6f}), R = {r:.6f}, "
+                        f"Ø = {2 * r:.6f}.  " + MODE_HINT["circ3t"])
+
+    def tangent_item(self, x, y):
+        """Cerc atins (centru, raza, punct click) sau punct liber (cu agatare)."""
+        circ = self.nearest_circle(x, y)
+        if circ:
+            return (circ[0], circ[1]), circ[2], (x, y)
+        sx, sy, _ = self.snap_point(x, y)
+        return (sx, sy), 0.0, (sx, sy)
+
+    def tangent_click(self, x, y):
+        item = self.tangent_item(x, y)
+        if not self.picks and item[1] == 0:
+            self.set_status("Tangenta: click pe conturul unui cerc/arc (sau pe un punct, daca al doilea e cerc)")
+        self.picks.append(item)
+        if len(self.picks) < 2:
+            side = "cerc" if item[1] > 0 else "punct"
+            self.set_status(f"Tangenta: primul {side} ales. Mergeti pe al doilea cerc – tangenta se vede "
+                            "in timp real; click pe partea dorita")
+            return
+        (c1, r1, k1), (c2, r2, k2) = self.picks
+        self.picks = []
+        if r1 == 0 and r2 == 0:
+            self.set_status("Tangenta: cel putin unul trebuie sa fie cerc/arc")
+            return
+        res = choose_tangent(c1, r1, k1, c2, r2, k2)
+        if not res:
+            self.set_status("Tangenta imposibila (punctul e in interiorul cercului / cercuri concentrice)")
+            return
+        t1, t2 = res
+        self.add_entity(self.doc.modelspace().add_line(t1, t2))
+        self.set_status(f"Tangenta: ({t1[0]:.6f}; {t1[1]:.6f}) → ({t2[0]:.6f}; {t2[1]:.6f}),  "
+                        f"L = {math.dist(t1, t2):.6f}")
+
+    def cursor_point(self, m, x, y):
+        """Punctul efectiv: agatare pe puncte, apoi orto (daca nu s-a agatat)."""
+        if m in DRAW_MODES or len(self.picks) < 2:
+            x, y, snapped = self.snap_point(x, y)
+        else:
+            snapped = False
+        if snapped is not True and m in DRAW_MODES and m not in PICK_TOOLS and self.ortho.get() and self.picks:
+            lx, ly = self.picks[-1]
+            if abs(x - lx) >= abs(y - ly):
+                y = ly
+            else:
+                x = lx
+        return x, y, snapped
+
+    def add_point(self, m, x, y):
+        """Un punct dat (click sau tastat) pentru instrumentul curent."""
+        if m in DIM_LINEAR:
+            self.picks.append((x, y))
+            if len(self.picks) == 1:
+                self.set_status(MODE_HINT[m].replace("primul punct", "al doilea punct"))
+            elif len(self.picks) == 2:
+                self.set_status("Click pentru pozitia liniei de cota (Esc = renunta)")
+            else:
+                self.create_linear(m, *self.picks)
+                self.picks = []
+                self.set_status(MODE_HINT[m])
+            return
+        if m in SEL_TOOLS:
+            self.xform_point(x, y)
+            return
+        if m not in DRAW_MODES or m in PICK_TOOLS:
+            return
+        msp = self.doc.modelspace()
+        if m == "point":
+            if self.doc.header.get("$PDMODE", 0) in (0, 1):
+                self.doc.header["$PDMODE"] = 34          # cerc cu cruce – vizibil
+                self.doc.header["$PDSIZE"] = 2.0
+            self.add_entity(msp.add_point((x, y)))
+            self.set_status(f"Punct ({x:.6f}; {y:.6f}) adaugat. " + MODE_HINT["point"])
+            return
+        self.picks.append((x, y))
+        p = self.picks
+        try:
+            if m == "line" and len(p) == 2:
+                if math.dist(p[0], p[1]) > 1e-12:
+                    self.add_entity(msp.add_line(p[0], p[1]))
+                    self.set_status(f"Linie ({p[0][0]:.6f}; {p[0][1]:.6f}) → ({p[1][0]:.6f}; {p[1][1]:.6f}), "
+                                    f"L = {math.dist(p[0], p[1]):.6f}")
+                self.picks = []
+                self.update_preview()
+                return
+            elif m == "rect" and len(p) == 2:
+                (x1, y1), (x2, y2) = p
+                if abs(x2 - x1) > 1e-12 and abs(y2 - y1) > 1e-12:
+                    self.add_entity(msp.add_lwpolyline([(x1, y1), (x2, y1), (x2, y2), (x1, y2)], close=True))
+                self.picks = []
+            elif m == "circle" and len(p) == 2:
+                r = math.dist(p[0], p[1])
+                if r > 1e-12:
+                    self.add_entity(msp.add_circle(p[0], r))
+                self.picks = []
+            elif m == "arc3" and len(p) == 3:
+                arc = arc_3p(*p)
+                if arc:
+                    c, r, a1, a2 = arc
+                    self.add_entity(msp.add_arc(c, r, a1, a2))
+                else:
+                    self.set_status("Punctele sunt coliniare – arc anulat")
+                self.picks = []
+        except Exception as ex:
+            messagebox.showerror("Eroare desenare", str(ex))
+            self.picks = []
+        n = len(self.picks)
+        self.set_status(NEXT_HINT.get((m, min(n, 2) if m == "arc3" else min(n, 1)), MODE_HINT[m]))
+        self.update_preview()
+
+    def finish_pline(self, close=False):
+        p = self.picks
+        if len(p) >= 2:
+            self.add_entity(self.doc.modelspace().add_lwpolyline(p, close=close and len(p) >= 3))
+        self.picks = []
+        self.set_status(MODE_HINT["pline"])
+        self.update_preview()
+
+    def add_entity(self, e):
+        self.added_dims.append(e)
+        self.modified = True
+        self.collect_geometry()
+        self.render(keep_view=True)
+        self.update_info()
+
+    def erase_at(self, x, y):
+        """Sterge obiectul cel mai apropiat de click (se poate anula)."""
+        best = self.pick_entity(x, y)
+        if best is None:
+            self.set_status("Niciun obiect aici – click mai aproape de linie")
+            return
+        self.replace_entities([best], [], f"Sters: {best.dxftype()}  (Ctrl+Z = anuleaza)")
+
+    def on_input(self):
+        """Coordonate tastate: x;y  @dx;dy  @L<unghi  L<unghi  numar  d+diametru  C"""
+        s = self.cmd.get().strip().replace(" ", "")
+        self.cmd.set("")
+        m = self.mode.get()
+        if self.doc is None:
+            return
+        if m not in DRAW_MODES and m not in DIM_LINEAR:
+            self.set_status("Alegeti intai un instrument de desenare sau de cotare")
+            return
+        if s == "":
+            if m == "fillet" and self.fcorner and self.fillet_r is not None:
+                self.apply_fillet(self.fillet_r)
+            elif m == "pline":
+                self.finish_pline()
+            elif m in SEL_TOOLS and self.xphase == "select":
+                self.finish_selection()
+            return
+        if s.upper() in ("C", "I"):
+            if m == "pline":
+                self.finish_pline(close=True)
+            return
+        if m in SEL_TOOLS and self.xphase == "select":
+            if s.upper() == "T":
+                self.select_all_entities()
+                self.finish_selection()
+            else:
+                self.set_status("Selectie: click pe obiecte, T = toate, Enter = gata")
+            return
+        if m in ("fillet", "chamfer") or (m == "rotcopy" and self.xphase == "angle"):
+            try:
+                vals = [calc(p) for p in s.split(";") if p.strip()]
+                if not vals:
+                    raise ValueError("valoare lipsa")
+            except ValueError as ex:
+                self.set_status(f"Valoare invalida „{s}”: {ex}")
+                return
+            if m == "fillet":
+                if vals[0] < 0:
+                    self.set_status("Raza trebuie ≥ 0")
+                    return
+                self.fillet_r, self.picks = vals[0], []
+                if self.fcorner:
+                    self.apply_fillet(vals[0])
+                else:
+                    self.set_status(f"Racordare R{vals[0]:g}: click pe coltul de rotunjit")
+            elif m == "chamfer":
+                d1 = vals[0]
+                d2 = vals[1] if len(vals) > 1 else d1
+                if d1 < 0 or d2 < 0:
+                    self.set_status("Distantele trebuie ≥ 0")
+                    return
+                self.chamfer_d, self.picks = (d1, d2), []
+                self.set_status(f"Chamfer {d1:g} × {d2:g}: click pe prima linie (distanta {d1:g}), "
+                                f"apoi pe a doua ({d2:g})")
+            else:
+                ang = vals[0]
+                cnt = int(round(vals[1])) if len(vals) > 1 else 1
+                if cnt < 0 or cnt > 1000:
+                    self.set_status("Numar de copii intre 0 si 1000")
+                    return
+                self.do_rotcopy(ang, cnt)
+            return
+        if m == "offset":
+            try:
+                v = calc(s)
+                if abs(v) < 1e-12:
+                    raise ValueError
+            except ValueError:
+                self.set_status(f"Offset: distanta invalida „{s}” (ex. 5 = spre exterior, -5 = spre interior)")
+                return
+            self.offset_dist, self.offset_sel = v, None
+            self.set_status(f"Offset {v:+g} ({'spre exterior' if v > 0 else 'spre interior'}): click pe "
+                            "conturul de copiat (se vede in timp real)")
+            return
+        if m in PICK_TOOLS and not (m in SEL_TOOLS and self.xphase in ("p1", "p2", "center")):
+            self.set_status("Acest instrument lucreaza prin click pe obiecte")
+            return
+        try:
+            last = self.picks[-1] if self.picks else (0.0, 0.0)
+            rel = s.startswith("@")
+            body = s[1:] if rel else s
+            diam = body[:1].lower() == "d" and m == "circle"
+            if diam:
+                body = body[1:]
+            num = calc          # permite si calcule: @100-2*7,5;0
+            expect_number = m == "circle" and len(self.picks) == 1
+            if "<" in body:
+                L, a = body.split("<")
+                bx, by = last if rel else (0.0, 0.0)
+                pt = polar(bx, by, num(L), num(a))
+            elif not expect_number and (";" in body or "," in body):
+                # „x;y” (virgula poate fi zecimala) sau „x,y” (zecimale cu punct)
+                parts = body.split(";") if ";" in body else body.split(",")
+                if len(parts) != 2:
+                    raise ValueError("format X;Y")
+                pt = (num(parts[0]), num(parts[1]))
+                if rel:
+                    pt = (last[0] + pt[0], last[1] + pt[1])
+            else:
+                v = num(body)
+                if m == "circle" and len(self.picks) == 1:
+                    r = v / 2 if diam else v
+                    pt = (last[0] + r, last[1])
+                elif self.picks and m in ("line", "pline"):
+                    cx, cy = self._cursor
+                    dx, dy = cx - last[0], cy - last[1]
+                    if self.ortho.get():
+                        dx, dy = (dx, 0) if abs(dx) >= abs(dy) else (0, dy)
+                    L = math.hypot(dx, dy)
+                    if L < 1e-12:
+                        dx, dy, L = 1.0, 0.0, 1.0
+                    pt = (last[0] + v * dx / L, last[1] + v * dy / L)
+                else:
+                    raise ValueError("numar singur – dati coordonate X;Y")
+        except Exception as ex:
+            self.set_status(f"Intrare invalida „{s}”: {ex}")
+            return
+        self.add_point(m, *pt)
+
+    def on_release(self, ev):
+        self._pan = None
+
+    def on_motion(self, ev):
+        if self._pan and ev.x is not None:
+            x0, y0, xl, yl = self._pan
+            bb = self.ax.get_window_extent()
+            dx = (ev.x - x0) * (xl[1] - xl[0]) / bb.width
+            dy = (ev.y - y0) * (yl[1] - yl[0]) / bb.height
+            self.ax.set_xlim(xl[0] - dx, xl[1] - dx)
+            self.ax.set_ylim(yl[0] - dy, yl[1] - dy)
+            self.canvas.draw_idle()
+            return
+        if ev.inaxes != self.ax or ev.xdata is None or self.doc is None:
+            return
+        if self.snap.get():
+            self._touch_circle(ev.xdata, ev.ydata)
+        m = self.mode.get()
+        if not m:
+            self.set_status(f"X = {ev.xdata:.6f}   Y = {ev.ydata:.6f}")
+            return
+        if m in ("diam", "rad", "angle", "erase", "trim", "offset", "fillet", "chamfer", "circ2t", "circ3t",
+                 "extend", "extend2", "pocket") or \
+                (m in SEL_TOOLS and self.xphase in ("select", "angle")):
+            x, y, snapped = ev.xdata, ev.ydata, False
+        elif m in SEL_TOOLS:
+            x, y, snapped = self.snap_point(ev.xdata, ev.ydata)
+        else:
+            x, y, snapped = self.cursor_point(m, ev.xdata, ev.ydata)
+        self._cursor = (x, y)
+        self._raw_cursor = (ev.xdata, ev.ydata)
+        kind = getattr(self, "_snap_kind", None) if snapped is True else None
+        tag = (f"  [{kind} = {SNAP_NAME.get(kind, kind)}]" if kind else
+               "  [nod grila]" if snapped == "grid" else "  [agatat]" if snapped else "")
+        self.set_status(f"{self.status.cget('text').split('   |')[0]}   |  X = {x:.6f}  Y = {y:.6f}" + tag)
+        self._ensure_overlay()
+        self._marker.set_data([x] if snapped else [], [y] if snapped else [])
+        self._marker.set_marker(SNAP_MARK.get(kind, "s") if kind else "s")
+        self._snap_lbl.set_visible(bool(snapped))
+        if snapped:
+            self._snap_lbl.xy = (x, y)
+            self._snap_lbl.set_text(kind if kind else "Grila")
+        self.update_preview(draw=False)
+        self.canvas.draw_idle()
+
+    def _ensure_overlay(self):
+        if self._marker is None:
+            (self._marker,) = self.ax.plot([], [], "s", ms=9, mfc="none", mec="#00a000", mew=1.5, zorder=1e6)
+            (self._tc_art,) = self.ax.plot([], [], "+", ms=14, mew=1.6, color="#ff7f00", zorder=1e6 + 1)
+            self._snap_lbl = self.ax.annotate("", (0, 0), xytext=(9, 9), textcoords="offset points",
+                                              fontsize=9, fontweight="bold", color="#006400", zorder=1e6 + 3,
+                                              bbox=dict(boxstyle="round,pad=0.15", fc="#f4fff0", ec="#00a000",
+                                                        lw=0.8), visible=False)
+            (self._preview,) = self.ax.plot([], [], "--", color="#0070ff", lw=1, zorder=1e6)
+
+    def update_preview(self, draw=True):
+        """Forma provizorie (linie elastica) pentru instrumentul curent."""
+        self._ensure_overlay()
+        m = self.mode.get()
+        x, y = self._cursor
+        xs, ys, info = [], [], ""
+        dec = int(self.decimals.get())
+        if self.picks and m in DIM_LINEAR:
+            xs, ys, val = self.preview_shape(m, x, y)
+            info = f"cota = {val:.{dec}f}"
+        elif m == "mirror" and self.xphase == "p2" and self.picks:
+            (ax0, ay0) = self.picks[0]
+            dx, dy = x - ax0, y - ay0
+            xs, ys = [ax0 - dx * 3, ax0 + dx * 4], [ay0 - dy * 3, ay0 + dy * 4]   # axa, prelungita
+            info = f"unghi axa = {math.degrees(math.atan2(dy, dx)):.4f}°"
+        elif m == "angle" and len(self.picks) == 2:
+            res = angle_rays(self.picks[0][0], self.picks[1][0], (x, y))
+            if res:
+                V, p1, p2, ang = res
+                R = max(math.dist(V, (x, y)), 1e-9)
+                a1 = math.degrees(math.atan2(p1[1] - V[1], p1[0] - V[0]))
+                t = np.radians(np.linspace(a1, a1 + ang, 90))
+                xs, ys = [p1[0], V[0], p2[0]] + list(V[0] + R * np.cos(t)), \
+                         [p1[1], V[1], p2[1]] + list(V[1] + R * np.sin(t))
+                xs.insert(3, np.nan); ys.insert(3, np.nan)
+                info = f"unghi = {ang:.4f}°"
+        elif m == "fillet":
+            rx, ry = getattr(self, "_raw_cursor", (x, y))
+            c = self.fcorner or self.find_corner(rx, ry, cached=True)
+            if c:
+                self._marker.set_data([c["V"][0]], [c["V"][1]])
+                self._marker.set_marker("s")
+                self._snap_lbl.set_visible(False)
+                r = self.fillet_r
+                if self.fcorner:
+                    try:
+                        r = calc(self.cmd.get().split(";")[0])
+                    except ValueError:
+                        pass
+                if r is not None and r > 0:
+                    res = self.fillet_result(c, r)
+                    if isinstance(res, str):
+                        info = res
+                    else:
+                        xs, ys = prim_xy(res[2])
+                        info = f"R = {r:g}"
+            else:
+                self._marker.set_data([], [])
+        elif m == "offset" and getattr(self, "offset_dist", None):
+            rx, ry = getattr(self, "_raw_cursor", (x, y))
+            res = self.offset_plan(rx, ry)
+            if isinstance(res, str):
+                info = res
+            elif res:
+                xs, ys = segs_xy(res[2])
+                info = f"offset {self.offset_dist:+g}"
+        elif m in ("extend", "extend2") and self.picks:
+            rx, ry = getattr(self, "_raw_cursor", (x, y))
+            P1 = self.picks[0][3]
+            xs, ys = prim_xy(P1)
+            xs, ys = list(xs) + [np.nan], list(ys) + [np.nan]
+            plan = self._ext_plan((rx, ry))
+            if isinstance(plan, str):
+                info = plan
+            elif plan:
+                for _, _, P in plan[0]:
+                    u, v = prim_xy(P)
+                    xs += list(u) + [np.nan]
+                    ys += list(v) + [np.nan]
+                info = f"pana in X={plan[1][0]:.4f} Y={plan[1][1]:.4f}"
+        elif m in ("circ2t", "circ3t"):
+            segs = [q[0] for q in self.picks]
+            hov = self.pick_line_prim(x, y)
+            if hov:
+                segs.append(hov)
+            for A, B in segs:
+                xs += [A[0], B[0], np.nan]
+                ys += [A[1], B[1], np.nan]
+            if self.picks:
+                info = f"{len(self.picks)} linii alese"
+        elif m == "chamfer" or m in SEL_TOOLS:
+            pass
+        elif self.picks and m == "tangent":
+            c1, r1, k1 = self.picks[0]
+            rx, ry = getattr(self, "_raw_cursor", (x, y))
+            c2, r2, k2 = self.tangent_item(rx, ry)
+            res = choose_tangent(c1, r1, k1, c2, r2, k2) if (r1 > 0 or r2 > 0) else None
+            if res:
+                (ax0, ay0), (ax1, ay1) = res
+                xs, ys = [ax0, ax1], [ay0, ay1]
+                info = f"tangenta L = {math.dist(*res):.{dec}f}" + ("  (cerc)" if r2 > 0 else "")
+            else:
+                xs, ys = [k1[0], x], [k1[1], y]
+        elif self.picks and m in DRAW_MODES:
+            p = self.picks
+            lx, ly = p[-1]
+            if m in ("line", "pline"):
+                xs, ys = [q[0] for q in p] + [x], [q[1] for q in p] + [y]
+                info = f"L = {math.hypot(x - lx, y - ly):.{dec}f}  ∠ = {math.degrees(math.atan2(y - ly, x - lx)):.4f}°"
+            elif m == "rect":
+                xs, ys = [lx, x, x, lx, lx], [ly, ly, y, y, ly]
+                info = f"{abs(x - lx):.{dec}f} × {abs(y - ly):.{dec}f}"
+            elif m == "circle":
+                r = math.hypot(x - lx, y - ly)
+                t = np.linspace(0, 2 * np.pi, 120)
+                xs, ys = list(lx + r * np.cos(t)), list(ly + r * np.sin(t))
+                info = f"R = {r:.{dec}f}   Ø = {2 * r:.{dec}f}"
+            elif m == "arc3":
+                arc = arc_3p(*p, (x, y)) if len(p) == 2 else None
+                if arc:
+                    (cx, cy), r, a1, a2 = arc
+                    a2 = a2 if a2 > a1 else a2 + 360
+                    t = np.radians(np.linspace(a1, a2, 120))
+                    xs, ys = list(cx + r * np.cos(t)), list(cy + r * np.sin(t))
+                    info = f"R = {r:.{dec}f}"
+                else:
+                    xs, ys = [q[0] for q in p] + [x], [q[1] for q in p] + [y]
+        self._preview.set_data(xs, ys)
+        if info:
+            self.set_status(f"{self.status.cget('text')}   |  {info}")
+        if draw:
+            self.canvas.draw_idle()
+
+    def preview_shape(self, m, x, y):
+        """Forma provizorie a cotei care urmareste mouse-ul."""
+        if len(self.picks) == 1:
+            (x1, y1), = self.picks
+            if m == "horiz":
+                return [x1, x], [y1, y], abs(x - x1)
+            if m == "vert":
+                return [x1, x], [y1, y], abs(y - y1)
+            return [x1, x], [y1, y], math.hypot(x - x1, y - y1)
+        (x1, y1), (x2, y2) = self.picks[:2]
+        if m == "horiz":
+            pts, val = [(x1, y1), (x1, y), (x2, y), (x2, y2)], abs(x2 - x1)
+        elif m == "vert":
+            pts, val = [(x1, y1), (x, y1), (x, y2), (x2, y2)], abs(y2 - y1)
+        else:
+            dx, dy = x2 - x1, y2 - y1
+            L = math.hypot(dx, dy) or 1.0
+            nx, ny = -dy / L, dx / L
+            d = (x - x1) * nx + (y - y1) * ny
+            pts, val = [(x1, y1), (x1 + nx * d, y1 + ny * d), (x2 + nx * d, y2 + ny * d), (x2, y2)], L
+        return [p[0] for p in pts], [p[1] for p in pts], val
+
+    def on_mode(self):
+        if getattr(self, "tc_dialog", None):
+            self.tc_dialog.close()
+        if getattr(self, "pocket_dialog", None):
+            self.pocket_dialog.close()
+        self.picks = []
+        self.fcorner = None
+        self.offset_sel = None
+        self.xphase, self.xcenter = "select", None
+        if self.sel:
+            self.clear_selection()
+        m = self.mode.get()
+        if m and self.toolbar.mode:
+            # dezactiveaza pan/zoom din bara matplotlib
+            if self.toolbar.mode.name == "PAN":
+                self.toolbar.pan()
+            elif self.toolbar.mode.name == "ZOOM":
+                self.toolbar.zoom()
+        self.set_status(MODE_HINT.get(m, "") if m else
+                        "Selectare: click pe contur = tot conturul legat;  Ctrl+click = un obiect;  "
+                        "Esc = deselecteaza;  apoi 'Export profil DXF'.")
+        if self._preview is not None:
+            self._preview.set_data([], [])
+            self.canvas.draw_idle()
+
+    def cancel_pick(self):
+        if getattr(self, "tc_dialog", None):
+            self.tc_dialog.close()
+        self.picks = []
+        self.fcorner = None
+        self.offset_sel = None
+        self.xphase, self.xcenter = "select", None
+        if self.sel:
+            self.clear_selection()
+        if self._preview is not None:
+            self._preview.set_data([], [])
+            self.canvas.draw_idle()
+        self.set_status(MODE_HINT.get(self.mode.get(), ""))
+
+    # ------------------------------------------------------------ cote
+    def _cancel_fmt(self):
+        """Renunta la o actualizare de cote programata (se schimba desenul)."""
+        if getattr(self, "_tc", None):
+            self._tc.clear()
+        if getattr(self, "_fmt_job", None):
+            try:
+                self.after_cancel(self._fmt_job)
+            except Exception:
+                pass
+            self._fmt_job = None
+
+    def _quiet_txt_h(self, v):
+        """Seteaza inaltimea textului fara sa modifice cotele existente (desen nou / desen deschis)."""
+        self._fmt_quiet = True
+        try:
+            self.txt_h.set(v)
+        finally:
+            self._fmt_quiet = False
+
+    def _schedule_dim_format(self):
+        if getattr(self, "_fmt_quiet", False):
+            return
+        """Zecimalele / bifa 'Fara zerouri finale' s-au schimbat: actualizeaza cotele (cu mica intarziere,
+        ca sa nu se refaca la fiecare tasta / pas al spinbox-ului)."""
+        if self._fmt_job:
+            self.after_cancel(self._fmt_job)
+        self._fmt_job = self.after(350, self.apply_dim_format)
+
+    def apply_dim_format(self):
+        """Aplica zecimalele si suprimarea zerourilor finale la TOATE cotele din desen (Ctrl+Z = anuleaza)."""
+        self._fmt_job = None
+        try:
+            dec = int(self.decimals.get())
+        except (ValueError, tk.TclError):
+            return
+        if not 0 <= dec <= 8:
+            return
+        sz = bool(self.strip_zeros.get())
+        try:
+            h = float(str(self.txt_h.get()).replace(",", "."))
+        except ValueError:
+            return
+        if not 0.05 <= h <= 1000:
+            return
+        want = {"dimdec": dec, "dimzin": 8 if sz else 0, "dimadec": min(dec, 4), "dimazin": 2 if sz else 0,
+                "dimtxt": h, "dimasz": h, "dimexe": h * 0.5, "dimexo": h * 0.5, "dimgap": h * 0.25}
+        msp = self.doc.modelspace()
+        removed, added = [], []
+        for d in list(msp.query("DIMENSION")):
+            ov = d.override()
+            if all(ov.get(k, None) is not None and abs(ov.get(k) - v) < 1e-9 for k, v in want.items()) \
+                    and (not ov.get("dimtol", 0)
+                                                                       or ov.get("dimtdec", dec) == dec):
+                continue
+            try:
+                n = d.copy()
+                msp.add_entity(n)
+                o2 = n.override()
+                for k, v in want.items():
+                    o2[k] = v
+                if o2.get("dimtol", 0):
+                    o2["dimtdec"] = dec
+                    o2["dimtzin"] = 8 if sz else 0
+                o2.commit()
+                o2.render()
+            except Exception:
+                try:
+                    msp.delete_entity(n)
+                except Exception:
+                    pass
+                continue
+            removed.append(d)
+            added.append(n)
+        if not added:
+            return
+        for e in removed:
+            msp.unlink_entity(e)
+        self.added_dims.append(("replace", removed, added))
+        self.modified = True
+        self.collect_geometry()
+        self.render(keep_view=True)
+        self.update_info()
+        self.set_status(f"{len(added)} cote actualizate: text {h:g} mm, {dec} zecimale"
+                        + (", fara zerouri finale" if sz else "") + ".  Ctrl+Z = anuleaza")
+
+    def dim_override(self):
+        try:
+            h = float(self.txt_h.get().replace(",", "."))
+        except ValueError:
+            h = 3.5
+        return dim_override(h, int(self.decimals.get()), self.strip_zeros.get())
+
+    def _finish_dim(self, ov):
+        ov.render()
+        self.added_dims.append(ov.dimension)
+        self.modified = True
+        self.render(keep_view=True)
+        self.update_info()
+
+    def create_linear(self, m, p1, p2, p3):
+        if math.dist(p1, p2) < 1e-9:
+            self.set_status("Punctele coincid – cota anulata")
+            return
+        msp = self.doc.modelspace()
+        attr = {"layer": "COTE"}
+        try:
+            if m == "aligned":
+                dx, dy = p2[0] - p1[0], p2[1] - p1[1]
+                L = math.hypot(dx, dy)
+                dist = (dx * (p3[1] - p1[1]) - dy * (p3[0] - p1[0])) / L
+                ov = msp.add_aligned_dim(p1=p1, p2=p2, distance=dist, dimstyle="EZDXF",
+                                         override=self.dim_override(), dxfattribs=attr)
+            else:
+                ang = 0 if m == "horiz" else 90
+                ov = msp.add_linear_dim(base=p3, p1=p1, p2=p2, angle=ang, dimstyle="EZDXF",
+                                        override=self.dim_override(), dxfattribs=attr)
+            self._finish_dim(ov)
+        except Exception as ex:
+            messagebox.showerror("Eroare cota", str(ex))
+
+    def angle_click(self, x, y):
+        """Cota unghiulara: linia 1, linia 2, apoi pozitia arcului cotei."""
+        if len(self.picks) < 2:
+            r = self._seg_pick(x, y)
+            if r is None or r == "arc":
+                self.set_status("Cota unghiulara: click pe o LINIE (sau latura dreapta a unei polilinii)")
+                return
+            e, k, _ = r
+            P = ent_prims(e)[k]
+            if self.picks and line_x(self.picks[0][0], P) is None:
+                self.set_status("Liniile sunt paralele – nu au unghi. Alegeti alta a doua linie")
+                return
+            self.picks.append((P, (x, y)))
+            self.set_status("Cota unghiulara: click pe a doua linie" if len(self.picks) == 1 else
+                            "Cota unghiulara: click unde sa fie arcul cotei (alege si unghiul masurat)")
+            return
+        P1, P2 = self.picks[0][0], self.picks[1][0]
+        self.picks = []
+        if self._preview is not None:
+            self._preview.set_data([], [])
+        self.create_angular(P1, P2, (x, y))
+
+    def create_angular(self, P1, P2, loc):
+        res = angle_rays(P1, P2, loc)
+        if res is None:
+            self.set_status("Liniile sunt paralele – cota anulata")
+            return
+        V, p1, p2, ang = res
+        if math.dist(V, loc) < 1e-9:
+            self.set_status("Click prea aproape de varf – alegeti o pozitie mai departe")
+            return
+        try:
+            ov = self.doc.modelspace().add_angular_dim_3p(
+                base=loc, center=V, p1=p1, p2=p2, dimstyle="EZDXF", override=self.dim_override(),
+                dxfattribs={"layer": "COTE"})
+            self._finish_dim(ov)
+            self.set_status(f"Cota unghiulara {ang:.4f}° adaugata.  " + MODE_HINT["angle"])
+        except Exception as ex:
+            messagebox.showerror("Eroare cota", str(ex))
+
+    def pick_circle(self, x, y, m):
+        if not self.circles:
+            self.set_status("Nu exista cercuri/arce in desen")
+            return
+        c = np.array(self.circles)
+        d = np.hypot(c[:, 0] - x, c[:, 1] - y)
+        err = np.abs(d - c[:, 2])
+        i = int(np.argmin(err))
+        if err[i] > self.px_tol(15):
+            inside = np.where(d < c[:, 2])[0]
+            if not len(inside):
+                self.set_status("Click mai aproape de conturul unui cerc/arc")
+                return
+            i = int(inside[np.argmin(c[inside, 2])])
+        cx, cy, r = self.circles[i]
+        ang = math.degrees(math.atan2(y - cy, x - cx)) if (x, y) != (cx, cy) else 45
+        msp = self.doc.modelspace()
+        try:
+            if m == "diam":
+                ov = msp.add_diameter_dim(center=(cx, cy), radius=r, angle=ang, dimstyle="EZDXF",
+                                          override=self.dim_override(), dxfattribs={"layer": "COTE"})
+            else:
+                ov = msp.add_radius_dim(center=(cx, cy), radius=r, angle=ang, dimstyle="EZDXF",
+                                        override=self.dim_override(), dxfattribs={"layer": "COTE"})
+            self._finish_dim(ov)
+        except Exception as ex:
+            messagebox.showerror("Eroare cota", str(ex))
+
+    def undo_dim(self):
+        if not self.added_dims:
+            self.set_status("Nu sunt cote de anulat (doar cele adaugate in sesiunea curenta)")
+            return
+        item = self.added_dims.pop()
+        if isinstance(item, tuple) and item[0] == "erased":
+            self.doc.modelspace().add_entity(item[1])       # readuce obiectul sters
+        elif isinstance(item, tuple) and item[0] == "replace":
+            msp = self.doc.modelspace()
+            for e in item[2]:
+                try:
+                    msp.delete_entity(e)
+                except Exception:
+                    pass
+            for e in item[1]:
+                msp.add_entity(e)
+        else:
+            for dim in (item if isinstance(item, list) else [item]):
+                try:
+                    self.doc.modelspace().delete_entity(dim)
+                except Exception:
+                    pass
+        self.collect_geometry()
+        self.modified = True
+        self.render(keep_view=True)
+        self.update_info()
+
+    # ------------------------------------------------------------ selectie contur + export masina
+    def select_click(self, x, y, single=False):
+        e = self.pick_entity(x, y, types=GEOM_TYPES, filt=is_profile_entity)
+        if e is None:
+            if self.sel and not single:
+                self.clear_selection()
+            self.set_status("Selectare: click pe contur = tot conturul legat;  Ctrl+click = un obiect;  "
+                            "Esc = deselecteaza.  Dublu-click pe cota = editare.")
+            return
+        if single:
+            if e in self.sel:
+                self.sel.remove(e)
+            else:
+                self.sel.append(e)
+        else:
+            chain = chain_of(e, [o for o in self.doc.modelspace() if is_profile_entity(o)])
+            ids = {id(o) for o in self.sel}
+            if all(id(o) in ids for o in chain):          # click pe un contur deja selectat -> il scoate
+                self.sel = [o for o in self.sel if id(o) not in {id(c) for c in chain}]
+            else:
+                self.sel += [o for o in chain if id(o) not in ids]
+        self.draw_selection()
+        prims = profile_prims([o for o in self.sel if is_profile_entity(o)])
+        op = open_ends(prims)
+        self.set_status(f"Selectate: {len(self.sel)} obiecte  –  contur "
+                        + ("INCHIS" if not op else f"DESCHIS ({len(op)} capete libere)")
+                        + ".  Export profil DXF salveaza selectia.")
+
+    def export_profile(self):
+        if self.doc is None:
+            messagebox.showinfo("Export profil", "Deschideti sau desenati intai un profil.")
+            return
+        ents = [e for e in self.sel if e.is_alive and is_profile_entity(e)]
+        source = "selectia"
+        if self.sel and not ents:
+            messagebox.showinfo("Export profil", "Selectia nu contine geometrie de profil (doar cote, axe, "
+                                                 "texte sau tabele). Selectati conturul sau apasati Esc pentru "
+                                                 "a exporta tot desenul.")
+            return
+        if not ents:
+            ents = [e for e in self.doc.modelspace() if is_profile_entity(e)]
+            source = "tot desenul (fara cote, texte, axe, tabele)"
+        if not ents:
+            messagebox.showinfo("Export profil", "Nu exista geometrie de exportat.")
+            return
+        ExportProfileDialog(self, ents, source)
+
+    # ------------------------------------------------------------ editare cote (parametric)
+    def open_dim_editor(self, dim):
+        if getattr(self, "dim_dialog", None) is not None and self.dim_dialog.winfo_exists():
+            self.dim_dialog.close()
+        self.dim_dialog = DimEditDialog(self, dim)
+
+    def _angular_edit(self, dim, g, new_value, side, removed, added, mapping):
+        """Unghi nou: latura aleasa se roteste in jurul varfului; elementul legat la capatul ei
+        (o linie) isi pastreaza directia si se lungeste/scurteaza, deci conturul ramane inchis."""
+        if g["vertex"] is None:
+            raise ValueError("cota unghiulara venita din alt program: se pot modifica doar textul si formatul")
+        if not 0 < new_value < 180:
+            raise ValueError("unghiul trebuie sa fie intre 0° si 180°")
+        msp = self.doc.modelspace()
+        V, p1, p2 = g["vertex"], g["p1"], g["p2"]
+        delta = new_value - g["value"]
+        arms = {"2": [(p2, delta)], "1": [(p1, -delta)], "sym": [(p2, delta / 2), (p1, -delta / 2)]}[
+            side if side in ("1", "2", "sym") else "2"]
+        items = []
+        for e in msp:
+            if e.dxftype() in ("LINE", "ARC", "LWPOLYLINE", "POLYLINE") and is_profile_entity(e):
+                try:
+                    items.append((e, ent_prims(e)))
+                except Exception:
+                    pass
+        lists = {id(e): [e, list(p)] for e, p in items}
+        ends = {}
+        for e, prims in items:
+            for k, P in enumerate(prims):
+                for q in _prim_ends(P):
+                    ends.setdefault(_nkey(q), []).append((id(e), k))
+        near = lambda a, b: math.dist(a, b) < 1e-6
+        moved, newpts, changed = {}, {}, set()
+        for pa, dang in arms:
+            a = math.radians(dang)
+            ca, sa = math.cos(a), math.sin(a)
+            rot = lambda p: (V[0] + (p[0] - V[0]) * ca - (p[1] - V[1]) * sa, V[1] + (p[0] - V[0]) * sa + (p[1] - V[1]) * ca)
+            arm = None
+            for e, prims in items:
+                for k, P in enumerate(prims):
+                    if P[0] != "L" or prim_dist(P, pa) > 1e-6:
+                        continue
+                    dx, dy = P[2][0] - P[1][0], P[2][1] - P[1][1]
+                    if abs(dx * (V[1] - P[1][1]) - dy * (V[0] - P[1][0])) <= 1e-6 * math.hypot(dx, dy):
+                        arm = (id(e), k, P)                   # linia de pe raza cotei (trece prin varf)
+            if arm is None:
+                raise ValueError("latura cotei nu mai este o linie a desenului")
+            ie, k, P = arm
+            Nn, F = (P[1], P[2]) if math.dist(P[1], V) <= math.dist(P[2], V) else (P[2], P[1])
+            others_N = [x for x in ends.get(_nkey(Nn), []) if x != (ie, k)]
+            if not near(Nn, V) and others_N:
+                raise ValueError("la varful unghiului este o racordare sau alt element – "
+                                 "faceti intai coltul ascutit (racordare R0), apoi modificati unghiul")
+            Fn = rot(F)
+            others_F = [x for x in ends.get(_nkey(F), []) if x != (ie, k)]
+            if len(others_F) > 1:
+                raise ValueError("la capatul laturii se intalnesc mai multe elemente – nu se poate roti automat")
+            if others_F:
+                jc, kc = others_F[0]
+                L3 = lists[jc][1][kc]
+                if L3[0] != "L":
+                    raise ValueError("capatul laturii este legat de un arc (racordare) – faceti intai coltul "
+                                     "ascutit (R0) sau modificati unghiul din cealalta latura")
+                G = L3[2] if near(L3[1], F) else L3[1]
+                X = line_x(("L", V, Fn), L3)
+                if X is None or (X[0] - V[0]) * (Fn[0] - V[0]) + (X[1] - V[1]) * (Fn[1] - V[1]) <= 0:
+                    raise ValueError("latura rotita nu mai intalneste elementul urmator")
+                if (G[0] - F[0]) * (G[0] - X[0]) + (G[1] - F[1]) * (G[1] - X[1]) <= 1e-9 or math.dist(G, X) < 1e-6:
+                    raise ValueError("unghiul cerut ar intoarce latura urmatoare peste ea – valoare prea mare")
+                Fn = (round(X[0], 10) + 0.0, round(X[1], 10) + 0.0)
+                lists[jc][1][kc] = ("L", Fn, G)
+                changed.add(jc)
+            Nnew = Nn if near(Nn, V) else rot(Nn)
+            lists[ie][1][k] = ("L", (round(Nnew[0], 10) + 0.0, round(Nnew[1], 10) + 0.0), Fn)
+            changed.add(ie)
+            moved[_nkey(F)] = Fn
+            if not near(Nn, V):
+                moved[_nkey(Nn)] = Nnew
+            newpts[pa] = Fn if near(pa, F) else rot(pa)
+        # cotele impuse legate de punctele mutate
+        for d in msp:
+            if d.dxftype() == "DIMENSION" and d is not dim and is_locked(d):
+                if any(d.dxf.hasattr(a) and _nkey(d.dxf.get(a)) in moved for a in ("defpoint2", "defpoint3", "defpoint4")):
+                    gg = dim_geom(d)
+                    raise ValueError(f"cota impusa {gg['kind']} {gg['value']:.6g} e legata de latura rotita "
+                                     "si s-ar modifica. Debifati 'Cota impusa' la ea sau rotiti cealalta latura.")
+        for i in changed:
+            e, prims = lists[i]
+            removed.append(e)
+            added.extend(self._rebuild(e, prims))
+            mapping[id(e)] = None
+        for d in list(msp):                                  # alte cote legate de punctele mutate
+            if d.dxftype() != "DIMENSION" or d is dim:
+                continue
+            hits = [a for a in DIM_PTS if d.dxf.hasattr(a) and _nkey(d.dxf.get(a)) in moved]
+            if hits:
+                n = d.copy()
+                msp.add_entity(n)
+                for a_ in hits:
+                    q = moved[_nkey(d.dxf.get(a_))]
+                    n.dxf.set(a_, (q[0], q[1], 0.0))
+                removed.append(d)
+                added.append(n)
+                mapping[id(d)] = n
+        nd = dim.copy()
+        msp.add_entity(nd)
+        nd.dxf.defpoint2 = (*newpts.get(p1, p1), 0.0)
+        nd.dxf.defpoint3 = (*newpts.get(p2, p2), 0.0)
+        loc = nd.dxf.defpoint
+        half = math.radians(sum(dg for _, dg in arms) / 2)
+        lx, ly = loc.x - V[0], loc.y - V[1]
+        nd.dxf.defpoint = (V[0] + lx * math.cos(half) - ly * math.sin(half),
+                           V[1] + lx * math.sin(half) + ly * math.cos(half), 0.0)
+        removed.append(dim)
+        added.append(nd)
+        mapping[id(dim)] = nd
+        which = {"2": "latura 2", "1": "latura 1", "sym": "ambele laturi"}[side if side in ("1", "2", "sym") else "2"]
+        return f"unghi {g['value']:.6g}° → {new_value:.6g}° ({which} rotita in jurul varfului)"
+
+    def edit_dimension(self, dim, new_value=None, side="2", fmt=None, move_to=None, rmode="auto"):
+        """Modifica o cota. Daca new_value e dat, desenul se recalculeaza:
+        cote liniare -> intindere (stretch) a tot ce e dincolo de capatul mobil;
+        cote Ø/R -> cercul/arcul/gaura cotata isi schimba raza.
+        Returneaza cota noua (copie) sau ridica ValueError."""
+        msp = self.doc.modelspace()
+        g = dim_geom(dim)
+        removed, added, mapping = [], [], {}
+        msg = ""
+        if new_value is not None and abs(new_value - g["value"]) > 1e-12:
+            if new_value <= 0:
+                raise ValueError("valoarea trebuie > 0")
+            if g.get("angular"):
+                msg = self._angular_edit(dim, g, new_value, side, removed, added, mapping)
+            elif g["linear"]:
+                u = g["u"]
+                ext = bbox.extents(msp)
+                tol = 1e-7 * max(1.0, ext.size.x if ext.has_data else 1.0, ext.size.y if ext.has_data else 1.0)
+                delta = new_value - g["value"]
+                p1, p2 = g["p1"], g["p2"]
+                dot = lambda a, b: a[0] * b[0] + a[1] * b[1]
+                sub = lambda a, b: (a[0] - b[0], a[1] - b[1])
+
+                def outward(pm, pf):
+                    s = 1.0 if dot(sub(pm, pf), u) >= 0 else -1.0
+                    return (u[0] * s, u[1] * s)
+                # ---- rezolvare cu cote impuse: se cauta linia (liniile) de intindere care lasa
+                # neschimbate toate cotele impuse; preferinta = capatul ales, cat mai aproape de el
+                tlinks = tangent_links(self._profile_items())     # tangentele de pastrat
+                prep = stretch_prep(msp)
+                pts_, arcs_, lines_ = prep
+                lockd = [(d, dim_geom(d)) for d in msp
+                         if d.dxftype() == "DIMENSION" and d is not dim and is_locked(d)]
+                lockd = [(d, gg) for d, gg in lockd if gg["linear"] or (gg.get("angular") and gg["vertex"])]
+
+                def rsh(mv, p):
+                    sx = sy = 0.0
+                    for pm, uo, d in mv:
+                        if dot(sub(p, pm), uo) >= -tol:
+                            sx, sy = sx + uo[0] * d, sy + uo[1] * d
+                    return sx, sy
+
+                def pred(gg, svf):
+                    if gg.get("angular"):
+                        mv_ = lambda p: (p[0] + svf(p)[0], p[1] + svf(p)[1])
+                        return ang_value(mv_(gg["vertex"]), mv_(gg["p1"]), mv_(gg["p2"]))
+                    a, b = gg["p1"], gg["p2"]
+                    sa, sb = svf(a), svf(b)
+                    a2, b2 = (a[0] + sa[0], a[1] + sa[1]), (b[0] + sb[0], b[1] + sb[1])
+                    if gg["kind"] == "aliniata":
+                        return math.dist(a2, b2)
+                    return abs(dot(sub(b2, a2), gg["u"]))
+
+                def evaluate(mv):
+                    nd, ash = stretch_plan(msp, mv, tol, prep)
+                    svf = lambda p: nd.get(_nkey(p)) or rsh(mv, p)
+                    bad = [d for d, gg in lockd if abs(pred(gg, svf) - gg["value"]) > 1e-6]
+                    ok = abs(pred(g, svf) - new_value) <= 1e-6 and not bad
+                    if ok:                                     # liniile nu au voie sa se intoarca / anuleze
+                        for P in lines_:
+                            a, b = P[1], P[2]
+                            sa, sb = svf(a), svf(b)
+                            a2, b2 = (a[0] + sa[0], a[1] + sa[1]), (b[0] + sb[0], b[1] + sb[1])
+                            if math.dist(a2, b2) < 1e-6 or any(
+                                    dot(sub(b, a), uo) * dot(sub(b2, a2), uo) < -1e-12 for _, uo, _ in mv):
+                                ok = False
+                                break
+                    return ok, bad, (nd, ash)
+
+                def cut_list(pm, pf):
+                    uo = outward(pm, pf)
+                    tm, tf = dot(pm, uo), dot(pf, uo)
+                    ts = {tm}
+                    for p in list(pts_.values()) + [P[1] for P, _ in arcs_]:
+                        t = dot(p, uo)
+                        if tf + tol < t < tm - tol:
+                            ts.add(t)
+                    return [((pm[0] - uo[0] * (tm - t), pm[1] - uo[1] * (tm - t)), uo) for t in sorted(ts, reverse=True)]
+
+                c2, c1 = cut_list(p2, p1), cut_list(p1, p2)
+                single2 = [("2", [(pm, uo, delta)]) for pm, uo in c2]
+                single1 = [("1", [(pm, uo, delta)]) for pm, uo in c1]
+                pairs = sorted(((i + j, i, j) for i in range(min(len(c2), 40)) for j in range(min(len(c1), 40))))
+                symm = [("sym", [(c2[i][0], c2[i][1], delta / 2), (c1[j][0], c1[j][1], delta / 2)])
+                        for _, i, j in pairs]
+                order = {"2": single2 + single1 + symm, "1": single1 + single2 + symm,
+                         "sym": symm + single2 + single1}[side if side in ("1", "2", "sym") else "2"]
+                chosen, fails = None, []
+                for k_, (sd, mv) in enumerate(order[:2000]):
+                    ok, bad, plan_ = evaluate(mv)
+                    if ok:
+                        chosen = (k_, sd, mv, plan_)
+                        break
+                    if bad:
+                        fails.append({id(d) for d in bad})
+                if chosen is None:
+                    if fails:
+                        common = set.intersection(*fails) or set.union(*fails)
+                        names = [f"{gg['kind']} {gg['value']:.6g}".replace(".", ",") for d, gg in lockd if id(d) in common]
+                        raise ValueError("nu exista solutie care sa respecte cotele impuse: " + "; ".join(names)
+                                         + ". Debifati 'Cota impusa' la una dintre ele sau alegeti alta cota.")
+                    raise ValueError("nu exista o intindere valida (profilul s-ar intoarce peste el)")
+                k_, sd, moves, (node, arc_sh) = chosen
+                cut_info = ""
+                if lockd:
+                    cut_info = f"; {len(lockd)} cote impuse respectate"
+                    pmv = moves[0][0]
+                    if sd != side or (sd != "sym" and math.dist(pmv, p2 if sd == "2" else p1) > tol):
+                        cut_info += (f", intindere la X={pmv[0]:.4f} Y={pmv[1]:.4f}"
+                                     + (" (capatul " + {"1": "1", "2": "2", "sym": "simetric"}[sd] + ")"))
+                K = _nkey
+                nz = lambda v: abs(v[0]) > 1e-15 or abs(v[1]) > 1e-15
+
+                def rshift(p):
+                    sx = sy = 0.0
+                    for pm, uo, d in moves:
+                        if dot(sub(p, pm), uo) >= -tol:
+                            sx, sy = sx + uo[0] * d, sy + uo[1] * d
+                    return sx, sy
+
+                def sv(p):
+                    return node.get(K(p)) or rshift(p)
+
+                def shift(p):
+                    s = sv(p)
+                    return round(p[0] + s[0], 10) + 0.0, round(p[1] + s[1], 10) + 0.0
+
+                for e in list(msp):
+                    t = e.dxftype()
+                    if t in ("ARC", "CIRCLE"):
+                        s = arc_sh.get(_akey(ent_prims(e)[0]))
+                        if not s:
+                            continue
+                        fn = lambda p, s=s: (round(p[0] + s[0], 10) + 0.0, round(p[1] + s[1], 10) + 0.0)
+                    elif t == "DIMENSION" and (e.dimtype & 7) in (3, 4):
+                        gg = dim_geom(e)               # cota Ø/R urmeaza cercul/arcul ei
+                        s = sv(gg["center"])
+                        if not nz(s):
+                            continue
+                        fn = lambda p, s=s: (round(p[0] + s[0], 10) + 0.0, round(p[1] + s[1], 10) + 0.0)
+                    else:
+                        if not any(nz(sv((q[0], q[1]))) for q in ent_points(e)):
+                            continue
+                        fn = shift
+                    n = e.copy()
+                    msp.add_entity(n)
+                    map_entity(n, fn)
+                    removed.append(e)
+                    added.append(n)
+                    mapping[id(e)] = n
+                nobj = len(added)
+
+                def predc(P):
+                    s = arc_sh.get(_akey(P)) or rshift(P[1])
+                    return (round(P[1][0] + s[0], 10) + 0.0, round(P[1][1] + s[1], 10) + 0.0)
+                nt = self._tangents_or_rollback(tlinks, shift, predc, lambda P: P[2], removed, added)
+                msg = (f"desen intins cu {delta:+.7g} mm ({nobj} obiecte modificate, arcele mutate intregi{cut_info}"
+                       + (f"; {nt} tangente refacute" if nt else "") + ")")
+                nd_ = mapping.get(id(dim))
+                if nd_ is not None and abs(dim_geom(nd_)["value"] - new_value) > 1e-6:
+                    msg += (f" – ATENTIE: cota a iesit {dim_geom(nd_)['value']:.7g}, deoarece un arc legat de "
+                            "ambele capete s-a mutat; folositi cealalta parte sau simetric")
+            elif g.get("center") is not None:
+                c, r0 = g["center"], g["r"]
+                r1 = new_value / 2 if g["kind"] == "diametru" else new_value
+                k = r1 / r0
+                tol = 1e-6 * max(1.0, r0)
+                same = lambda cc, rr: math.dist(cc, c) <= tol and abs(rr - r0) <= tol
+                sc = lambda p: (round(c[0] + (p[0] - c[0]) * k, 10) + 0.0, round(c[1] + (p[1] - c[1]) * k, 10) + 0.0)
+                tlinks = tangent_links(self._profile_items())     # tangentele de pastrat
+                items = []
+                for e in msp:
+                    if e.dxftype() in ("LINE", "ARC", "LWPOLYLINE", "POLYLINE"):
+                        try:
+                            items.append((e, ent_prims(e)))
+                        except Exception:
+                            pass
+                # mod: "cerc" = centrul ramane fix, tangentele urmeaza; "racordare" = arcul se reface intre laturi
+                rm = rmode
+                plan = None
+                if rm not in ("cerc", "racordare"):
+                    if g["kind"] == "diametru" or self.center_anchored(c, r0, tol):
+                        rm = "cerc"
+                    else:
+                        # racordare de colt = arc sub 180° intre doua laturi; capetele de parghie (arc >= 180°,
+                        # infasurat de tangente) si cercurile raman "cerc cu centru fix"
+                        spans = [_span(P) for _, ps in items for P in ps if P[0] == "A" and same(P[1], P[2])]
+                        corner = bool(spans) and all(s < 180 + 1e-4 for s in spans)   # 180° = capat de canal
+                        plan = refillet_plan(items, c, r0, r1, tol) if corner else ({}, [])
+                        rm = "racordare" if corner and (isinstance(plan, str) or plan[1]) else "cerc"
+                        if rm == "cerc":
+                            plan = None
+                if rm == "racordare":
+                    plan = plan or refillet_plan(items, c, r0, r1, tol)
+                    if isinstance(plan, str):
+                        raise ValueError(plan)
+                    lists, moved_arcs = plan
+                else:
+                    lists, moved_arcs = {}, []
+                    radial = lambda p: sc(p) if abs(math.dist(p, c) - r0) <= tol else p
+                    for e, prims in self._profile_items():
+                        new, ch = [], False
+                        for P in prims:
+                            if P[0] == "A" and same(P[1], P[2]):
+                                new.append(("A", P[1], r1, P[3], P[4], P[5]))
+                                ch = True
+                            elif P[0] == "L":
+                                a2, b2 = radial(P[1]), radial(P[2])
+                                ch = ch or a2 != P[1] or b2 != P[2]
+                                new.append(("L", a2, b2))
+                            else:
+                                new.append(P)
+                        if ch:
+                            lists[id(e)] = [e, new]
+                for P_old, _ in moved_arcs:                    # cotele impuse legate de capetele racordarii
+                    ends_old = _prim_ends(P_old)
+                    for d in msp:
+                        if d.dxftype() == "DIMENSION" and d is not dim and is_locked(d):
+                            gg = dim_geom(d)
+                            if gg["linear"] and any(math.dist(q, x) < 1e-6 for q in (gg["p1"], gg["p2"])
+                                                    for x in ends_old):
+                                raise ValueError(f"cota impusa {gg['kind']} {gg['value']:.6g} e legata de capatul "
+                                                 "racordarii si s-ar modifica. Debifati 'Cota impusa' la ea.")
+                for e, prims in lists.values():
+                    removed.append(e)
+                    added += self._rebuild(e, prims)
+                    mapping[id(e)] = None
+                new_ids = {id(n) for n in added}
+                for e in list(msp):
+                    t = e.dxftype()
+                    hit = False
+                    if id(e) in mapping or id(e) in new_ids:
+                        continue
+                    if t == "DIMENSION" and (e.dimtype & 7) in (3, 4) and moved_arcs:
+                        gg = dim_geom(e)
+                        if same(gg["center"], gg["r"]):
+                            A = moved_arcs[0][1]                       # cota urmeaza racordarea noua
+                            nc, a, b = A[1], e.dxf.defpoint, e.dxf.defpoint4
+                            ref = (a.x, a.y) if (e.dimtype & 7) == 4 else gg["center"]
+                            dx, dy = b.x - ref[0], b.y - ref[1]
+                            L = math.hypot(dx, dy) or 1.0
+                            ux, uy = dx / L, dy / L
+                            n = e.copy()
+                            msp.add_entity(n)
+                            if (e.dimtype & 7) == 4:
+                                n.dxf.defpoint = (nc[0], nc[1], 0.0)
+                            else:
+                                n.dxf.defpoint = (nc[0] - ux * r1, nc[1] - uy * r1, 0.0)
+                            n.dxf.defpoint4 = (nc[0] + ux * r1, nc[1] + uy * r1, 0.0)
+                            removed.append(e)
+                            added.append(n)
+                            mapping[id(e)] = n
+                            continue
+                    if t in ("CIRCLE", "ARC"):
+                        hit = same((e.dxf.center.x, e.dxf.center.y), e.dxf.radius)
+                    elif t in ("LWPOLYLINE", "POLYLINE"):
+                        prims = ent_prims(e)
+                        hit = bool(prims) and all(P[0] == "A" and same(P[1], P[2]) for P in prims)
+                    elif t == "DIMENSION" and (e.dimtype & 7) in (3, 4):
+                        gg = dim_geom(e)
+                        hit = same(gg["center"], gg["r"])
+                    if not hit:
+                        continue
+                    n = e.copy()
+                    msp.add_entity(n)
+                    if t in ("CIRCLE", "ARC"):
+                        n.dxf.radius = r1
+                    elif t == "DIMENSION":
+                        for a in ("defpoint", "defpoint4"):
+                            n.dxf.set(a, (*sc(n.dxf.get(a)), 0.0))
+                    else:
+                        map_entity(n, sc)
+                    removed.append(e)
+                    added.append(n)
+                    mapping[id(e)] = n
+                nobj = len(added)
+                nt = 0
+                if rm == "cerc":
+                    nt = self._tangents_or_rollback(tlinks, radial, lambda P: P[1],
+                                                    lambda P: r1 if same(P[1], P[2]) else P[2], removed, added)
+                msg = f"raza {r0:.7g} → {r1:.7g} ({nobj} obiecte modificate"
+                msg += (", racordare refacuta tangent)" if moved_arcs else
+                        f", centrul fix{f', {nt} tangente refacute' if nt else ''})")
+            else:
+                raise ValueError("tip de cota nesuportat pentru recalculare")
+        newdim = mapping.get(id(dim))
+        if newdim is None:
+            newdim = dim.copy()
+            msp.add_entity(newdim)
+            removed.append(dim)
+            added.append(newdim)
+        if move_to is not None:
+            newdim.dxf.defpoint = (move_to[0], move_to[1], 0.0)
+        for n in added:
+            if n.dxftype() == "DIMENSION":
+                ov = n.override()
+                if n is newdim and fmt:
+                    for k_, v_ in fmt.get("vars", {}).items():
+                        ov[k_] = v_
+                    tol_ = fmt.get("tol")
+                    if tol_:
+                        ov.set_tolerance(tol_[0], tol_[1], hfactor=0.7, dec=fmt["vars"].get("dimdec"))
+                    else:
+                        ov["dimtol"], ov["dimlim"] = 0, 0
+                    n.dxf.text = fmt.get("text", "")
+                    ov.commit()
+                ov.render()
+        for e in removed:
+            msp.unlink_entity(e)
+        self.added_dims.append(("replace", removed, added))
+        self.modified = True
+        self.collect_geometry()
+        self.render(keep_view=True)
+        self.update_info()
+        self.set_status("Cota modificata" + (f": {msg}" if msg else "") + ".  Ctrl+Z = anuleaza")
+        return newdim
+
+    def open_gear(self):
+        if getattr(self, "gear_dialog", None) is not None and self.gear_dialog.winfo_exists():
+            self.gear_dialog.lift()
+            return
+        self.gear_dialog = GearDialog(self)
+
+    def open_coords(self):
+        if self.doc is None:
+            self.new_drawing()
+            if self.doc is None:
+                return
+        if getattr(self, "coord_dialog", None) is not None and self.coord_dialog.winfo_exists():
+            self.coord_dialog.lift()
+            return
+        self.coord_dialog = CoordDialog(self)
+
+    def open_holes(self):
+        if self.doc is None:
+            messagebox.showinfo("Tabel gauri", "Deschideti intai un desen.")
+            return
+        if self.hole_dialog is not None:
+            self.hole_dialog.refresh()
+            self.hole_dialog.lift()
+            return
+        self.hole_dialog = HoleDialog(self)
+
+    # ------------------------------------------------------------ export
+    def _load_rec_doc(self, rec):
+        if rec["id"] == self.current_id and self.doc is not None:
+            return self.doc        # include cotele inca nesalvate
+        return read_dxf(os.path.join(STORE, rec["fisier"]))
+
+    def _export_sheets(self, recs, folder, fmt, bw):
+        files, errors = [], []
+        for k, rec in enumerate(recs, 1):
+            self.set_status(f"Export {k}/{len(recs)}: {rec['cod']}")
+            self.update_idletasks()
+            try:
+                doc = self._load_rec_doc(rec)
+                p = os.path.join(folder, f"{safe_name(rec['cod'])}_{safe_name(rec['denumire'])[:40]}.pdf")
+                sheet_to_pdf(doc, rec, p, fmt, bw)
+                files.append(p)
+            except Exception as ex:
+                errors.append(f"{rec['cod']}: {ex}")
+        return files, errors
+
+    def export_pdf(self):
+        recs = self.target_records()
+        if not recs:
+            messagebox.showinfo("Export PDF", "Nu exista desene in lista.")
+            return
+        opt = ExportDialog(self, len(recs)).result
+        if not opt:
+            return
+        folder = os.path.join(OUT, f"Desene_{datetime.datetime.now():%Y%m%d_%H%M%S}")
+        os.makedirs(folder, exist_ok=True)
+        self.config(cursor="watch")
+        try:
+            files, errors = self._export_sheets(recs, folder, opt["fmt"], opt["bw"])
+            if opt["merge"] and len(files) > 1:
+                merge_pdfs(files, os.path.join(folder, "_Toate_desenele.pdf"))
+        finally:
+            self.config(cursor="")
+        msg = f"{len(files)} PDF-uri create in:\n{folder}"
+        if errors:
+            msg += "\n\nErori:\n" + "\n".join(errors)
+        self.set_status(f"Export terminat: {folder}")
+        messagebox.showinfo("Export PDF", msg)
+        open_path(folder)
+
+    def make_order(self):
+        recs = self.target_records()
+        if not recs:
+            messagebox.showinfo("Nota de comanda", "Nu exista desene in lista.")
+            return
+        res = OrderDialog(self, self.db, recs).result
+        if not res:
+            return
+        info, items = res["info"], res["items"]
+        nr = info["numar"]
+        folder = os.path.join(OUT, f"Comanda_{safe_name(nr)}_{datetime.date.today():%Y%m%d}")
+        os.makedirs(folder, exist_ok=True)
+        self.config(cursor="watch")
+        try:
+            files, errors = [], []
+            if res["attach"]:
+                files, errors = self._export_sheets(recs, folder, res["fmt"], res["bw"])
+                info["anexe"] = f"{len(files)} desen(e) – " + ", ".join(i["cod"] for i in items)
+            nota = os.path.join(folder, f"Nota_comanda_{safe_name(nr)}.pdf")
+            order_pdf(nota, info, items)
+            final = nota
+            if files:
+                final = os.path.join(folder, f"Comanda_{safe_name(nr)}_completa.pdf")
+                merge_pdfs([nota] + files, final)
+        except Exception as ex:
+            messagebox.showerror("Eroare", f"Nu am putut genera nota de comanda:\n{ex}")
+            return
+        finally:
+            self.config(cursor="")
+        # memoreaza setarile si numarul urmator
+        self.db.set_setting("beneficiar", info["beneficiar"])
+        self.db.set_setting("ultim_furnizor", info["furnizor"])
+        self.db.set_setting("intocmit", info["intocmit"])
+        if nr.isdigit():
+            self.db.set_setting("nr_comanda_urmator", int(nr) + 1)
+        self.db.add_order(nr, info["data"], info["furnizor"], info["termen"],
+                          "; ".join(f"{i['cod']} x {i['cantitate']} {i['um']}" for i in items), final)
+        msg = f"Nota de comanda creata:\n{final}"
+        if errors:
+            msg += "\n\nErori la desene:\n" + "\n".join(errors)
+        self.set_status(f"Nota de comanda nr. {nr} creata")
+        messagebox.showinfo("Nota de comanda", msg)
+        open_path(final)
+
+    def on_close(self):
+        if self.confirm_discard():
+            self.destroy()
+
+    def destroy(self):
+        if getattr(self, "_tc_job", None):
+            try:
+                self.after_cancel(self._tc_job)
+            except Exception:
+                pass
+            self._tc_job = None
+        if getattr(self, "_fmt_job", None):
+            try:
+                self.after_cancel(self._fmt_job)
+            except Exception:
+                pass
+            self._fmt_job = None
+        super().destroy()
+
+
+if __name__ == "__main__":
+    App().mainloop()
