@@ -22,9 +22,11 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "3.1"
+VERSIUNE = "3.2"
 DATA = "29.11.2026"
 ISTORIC = [
+    ("3.2", "29.11.2026", "Buton Uneste: liniile / arcele / poliliniile legate cap la cap devin o singura polilinie "
+                          "(toleranta pentru capete apropiate, T = tot desenul). Exemplul 2h."),
     ("3.1", "29.11.2026", "Offset simetric: s5 (sau ±5, +-5) face cate o copie de fiecare parte a conturului."),
     ("3.0", "29.11.2026", "Buton Tutoriale (F1): pasii pentru fiecare instrument, cu demonstratie automata pe un "
                           "desen nou si Incearca singur."),
@@ -435,6 +437,11 @@ def continut():
                       "contur: se ia tot conturul legat (linii, arce, polilinii), iar copia se vede in timp real "
                       "inainte de click. Colturile raman ascutite, arcele isi schimba raza, tangentele raman "
                       "tangente. Cerc: raza + distanta."],
+           ["Uneste", "click pe un element: toate liniile, arcele si poliliniile legate cap la cap de el devin o "
+                      "singura polilinie (inchisa daca conturul se inchide). Conturul se vede inainte de click. "
+                      "Capetele trebuie sa fie la cel mult 0,01 mm; pentru desene importate tastati alta "
+                      "toleranta (ex. 0,1 + Enter) - golurile mai mici se inchid. T + Enter = uneste tot desenul. "
+                      "Un contur ramificat (3 elemente intr-un punct) nu se uneste: faceti intai Trim."],
            ["Racordare", "click pe COLTUL de rotunjit (patratul verde arata coltul si arcul punctat), tastati raza "
                          "+ Enter. Merge linie-linie, linie-arc, arc-arc, in polilinii (raman intregi) si la doua "
                          "linii in cruce (click in coltul care ramane). Enter gol = aceeasi raza. R0 = colt ascutit."],
@@ -678,6 +685,12 @@ def continut():
            f"{K('Coordonate...')} → tabul Canal pe cerc: Xc {K('60')}, Yc {K('0')}, raza axei {K('50')}, "
            f"unghiuri {K('225')} si {K('315')}, latimea {K('10')}, Deseneaza."])
     IMG_("ex2f_canale.png", 8, "Exemplul 2f - canal drept, canal pe cerc si canalul din fereastra Coordonate.")
+    H2("Exemplul 2h - Unirea segmentelor")
+    STEPS([f"{K('Linie')}: patru linii separate 0;0-80;0, 80;0-80;50, 80;50-0;50 si 0;50-0;0; plus o linie "
+           "120;0-160;0 si o linie 160,05;0-160;40 (capat departat cu 0,05 mm).",
+           f"{K('Uneste')}: click pe latura de jos a dreptunghiului. Cele 4 linii devin o polilinie inchisa.",
+           "Click pe linia 120;0-160;0: mesajul spune ca nu se leaga nimic (golul 0,05 &gt; 0,01).",
+           f"Tastati {K('0,1')} + Enter si click din nou: cele doua linii devin o polilinie, golul se inchide."])
     H2("Exemplul 2g - Oglindire fata de o linie si translatie")
     STEPS([f"{K('Canal')}: {K('10;10')}, {K('@30&lt;0')}, latimea {K('10')}. {K('Linie')}: {K('60;-10')} "
            f"{K('60;60')} (axa).",

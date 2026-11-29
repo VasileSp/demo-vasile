@@ -1864,6 +1864,73 @@ def chain_of(start, candidates, nd=4):
     return list(seen.values())
 
 
+def join_group(start, candidates, tol):
+    """Entitatile legate cap la cap de `start`, cu capetele la cel mult `tol` unul de altul."""
+    ends = [(e, ent_ends(e)) for e in candidates]
+    seen, stack = {id(start): start}, [start]
+    while stack:
+        e = stack.pop()
+        for p in ent_ends(e):
+            for o, op in ends:
+                if id(o) not in seen and any(math.dist(p, q) <= tol for q in op):
+                    seen[id(o)] = o
+                    stack.append(o)
+    return list(seen.values())
+
+
+def join_chain(prims, tol):
+    """Primitive (L / A) -> un singur lant orientat [(s, e, bulge)], inchis? sau mesaj.
+    Golurile de cel mult `tol` intre capete se inchid (capatul urmator se muta in capatul anterior)."""
+    segs = []
+    for P in prims:
+        if P[0] == "A" and P[5]:
+            return "cercurile intregi nu se pot uni cu alte elemente"
+        s, e, b = _seg_ends(P)
+        if math.dist(s, e) > 1e-12 or abs(b) > 1e-12:
+            segs.append((tuple(s[:2]), tuple(e[:2]), b))
+    if len(segs) < 2:
+        return "nu e nimic de unit (un singur element)"
+    pts = [p for g in segs for p in g[:2]]
+    for p in pts:                                  # ramificatie: 3 sau mai multe capete in acelasi loc
+        if sum(1 for q in pts if math.dist(p, q) <= tol) > 2:
+            return f"conturul se ramifica in ({p[0]:.4f}; {p[1]:.4f}) - uniti ramurile separat (Trim intai)"
+
+    def partners(p, used):
+        return [(math.dist(p, q), i, k) for i, g in enumerate(segs) if i not in used
+                for k, q in ((0, g[0]), (1, g[1])) if math.dist(p, q) <= tol]
+    # start: un segment cu un capat liber (lant deschis) sau primul (lant inchis)
+    start, flip = 0, False
+    for i, g in enumerate(segs):
+        if not partners(g[0], {i}):
+            start, flip = i, False
+            break
+        if not partners(g[1], {i}):
+            start, flip = i, True
+            break
+    s, e, b = segs[start]
+    chain = [(e, s, -b) if flip else (s, e, b)]
+    used = {start}
+    gaps = 0.0
+    while len(used) < len(segs):
+        cur = chain[-1][1]
+        cand = partners(cur, used)
+        if not cand:
+            return "elementele nu formeaza un singur lant"
+        d, i, k = min(cand)
+        s, e, b = segs[i]
+        if k == 1:
+            s, e, b = e, s, -b
+        gaps = max(gaps, d)
+        chain.append((cur, e, b))                  # golul se inchide in capatul anterior
+        used.add(i)
+    d = math.dist(chain[-1][1], chain[0][0])
+    closed = d <= tol
+    if closed:
+        gaps = max(gaps, d)
+        chain[-1] = (chain[-1][0], chain[0][0], chain[-1][2])
+    return chain, closed, gaps
+
+
 def profile_prims(ents, tol=0.001):
     """Primitive de masina (L/A/cerc). SPLINE/ELLIPSE -> linii cu abatere <= tol."""
     from ezdxf import path as ezpath
@@ -4980,6 +5047,9 @@ HELP = {
               "s5 (sau ±5, +-5) = simetric: o copie de fiecare parte, la 5 mm.\n"
               "Click pe contur (linie, arc, cerc, polilinie) - se ia tot conturul legat.\n"
               "Contur deschis: exteriorul formei inchise imaginar intre capete; linie dreapta: + = sus / dreapta.",
+    "join": "Uneste segmentele unui obiect\nClick pe un element: toate liniile / arcele / poliliniile legate cap la cap\n"
+            "devin o singura polilinie (inchisa daca se inchide). Toleranta capetelor: tastati ex. 0,1 + Enter\n"
+            "(implicit 0,01 mm; golurile mai mici se inchid). T + Enter = uneste tot desenul.",
     "fillet": "Racordare (fillet)\nClick pe coltul de rotunjit, tastati raza + Enter.\n"
               "Merge intre linii si arce (linie-linie, linie-arc, arc-arc), si in polilinii.\n"
               "La doua linii care se intersecteaza: click in coltul care ramane.\n"
@@ -5033,6 +5103,7 @@ MODE_HINT = {
     "extend2": "Prelungire la intersectie: click pe primul element, langa capatul de prelungit",
     "offset": "Offset: tastati distanta + Enter (5 = spre exterior, -5 = spre interior, s5 = simetric), "
               "apoi click pe contur",
+    "join": "Uneste: click pe un element al conturului (toleranta: numar + Enter; T = tot desenul)",
     "fillet": "Racordare: click pe coltul de rotunjit (patratul verde arata coltul), apoi raza + Enter",
     "chamfer": "Chamfer: tastati distanta (ex. 5 sau 5;3) + Enter, apoi click pe cele 2 linii",
     "mirror": "Oglindire: click pe obiecte (T = toate), apoi Enter / click dreapta",
@@ -5110,12 +5181,12 @@ DRAW_ROW = [("Punct", "point"), ("Linie", "line"), ("Polilinie", "pline"), ("Dre
             ("Cerc", "circle"), ("Arc 3p", "arc3"), ("Tangenta", "tangent"),
             ("Canal alungit", "slot"), ("Canal pe cerc", "slotarc")]
 EDIT_ROW = [("Trim", "trim"), ("Prelungire", "extend"), ("Prelungire la intersectie", "extend2"),
-            ("Offset", "offset"), ("Fillet (racordare)", "fillet"),
+            ("Offset", "offset"), ("Uneste", "join"), ("Fillet (racordare)", "fillet"),
             ("Chamfer (tesire)", "chamfer"), ("Oglindire", "mirror"),
             ("Rotire", "rotate"), ("Rotire-copiere", "rotcopy"), ("Translatie", "move"), ("Sterge", "erase")]
 DRAW_TOOLS = DRAW_ROW + EDIT_ROW
 PICK_TOOLS = ("erase", "trim", "offset", "tangent", "fillet", "chamfer", "mirror", "rotate", "rotcopy", "move",
-              "circ2t", "circ3t", "extend", "extend2", "pocket", "troc")
+              "circ2t", "circ3t", "extend", "extend2", "pocket", "troc", "join")
 CIRCLE_KINDS = [("◯ Cerc", "circle", "Centru + raza / diametru"),
                 ("◯ Cerc 2T+R", "circ2t", "Tangent la 2 linii + raza"),
                 ("◯ Cerc 3T", "circ3t", "Tangent la 3 linii")]
@@ -5262,6 +5333,15 @@ TUTORIALS = [
       ("Simetric: tastati s3 + Enter si click pe conturul exterior (cel de la +5): apar doua copii, la 3 mm "
        "de o parte si de alta.", [("typ", "s3"), ("click", 40, -5)])],
      "Copia se vede in timp real inainte de click. s3 se poate scrie si ±3 sau +-3."),
+    ("Modificare", "Uneste segmentele", (-20, 100, -20, 70), [("tool", "join")],
+     "Transforma liniile si arcele legate cap la cap intr-o singura polilinie (necesar la Offset, Pocket, "
+     "Export pe un contur desenat din bucati).",
+     [("Patru linii separate care formeaza un dreptunghi: 0;0-80;0, 80;0-80;50, 80;50-0;50, 0;50-0;0.",
+       [("tool", "line"), ("typ", "0;0"), ("typ", "80;0"), ("typ", "80;0"), ("typ", "80;50"),
+        ("typ", "80;50"), ("typ", "0;50"), ("typ", "0;50"), ("typ", "0;0")]),
+      ("Alegeti Uneste si treceti cu mouse-ul peste contur: se vede ce se va uni.", [("tool", "join")]),
+      ("Click pe o latura: cele 4 linii devin o polilinie inchisa.", [("click", 40, 0)])],
+     "Capete departate putin (desene importate): tastati toleranta, ex. 0,1 + Enter. T + Enter = tot desenul."),
     ("Modificare", "Racordare", (-20, 100, -20, 70), [("tool", "fillet")],
      "Rotunjeste un colt cu raza data.",
      [("Dreptunghi 0;0  @80;50.", _RECT),
@@ -5678,7 +5758,7 @@ class App(tk.Tk):
         r2b.pack(side="top", fill="x")
         g = group(r2b, "Modificare")
         for lbl, m in (("✂ Trim", "trim"), ("⟼ Prelungire", "extend"), ("⟼⟻ La intersectie", "extend2"),
-                       ("⇉ Offset", "offset"), ("◜ Racordare", "fillet"),
+                       ("⇉ Offset", "offset"), ("⛓ Uneste", "join"), ("◜ Racordare", "fillet"),
                        ("◸ Tesire", "chamfer"), ("⇋ Oglindire", "mirror"), ("↻ Rotire", "rotate"),
                        ("⟳ Rotire-copiere", "rotcopy"), ("✥ Translatie", "move"), ("🗑 Sterge", "erase")):
             tool(g, lbl, m)
@@ -6346,6 +6426,9 @@ class App(tk.Tk):
         if m == "offset":
             self.offset_click(ev.xdata, ev.ydata)
             return
+        if m == "join":
+            self.join_click(ev.xdata, ev.ydata)
+            return
         if m == "tangent":
             self.tangent_click(ev.xdata, ev.ydata)
             return
@@ -7012,6 +7095,65 @@ class App(tk.Tk):
         self.replace_entities([e], new, (f"Trim: {what}" if whole else "Trim facut")
                               + ". Ctrl+Z = anuleaza")
 
+    # ---- uneste segmentele unui obiect intr-o singura polilinie
+    JOIN_TYPES = ("LINE", "ARC", "LWPOLYLINE", "POLYLINE")
+
+    def _join_plan(self, e, cands):
+        """(entitati, items, inchis, gol_max) pentru lantul lui e sau mesaj."""
+        tol = getattr(self, "join_tol", 0.01)
+        ents = join_group(e, cands, tol)
+        if len(ents) < 2:
+            if not ent_ends(e):
+                return "conturul este deja unit (polilinie inchisa / cerc)"
+            return "niciun alt element nu se leaga de capetele lui (marire toleranta: tastati ex. 0,1 + Enter)"
+        prims = [P for o in ents for P in ent_prims(o)]
+        res = join_chain(prims, tol)
+        if isinstance(res, str):
+            return res
+        chain, closed, gaps = res
+        return ents, chain_items([chain], "LWPOLYLINE", ent_attribs(e)), closed, gaps
+
+    def join_click(self, x, y):
+        e = self.pick_entity(x, y, types=self.JOIN_TYPES, filt=is_profile_entity)
+        if e is None:
+            self.set_status("Uneste: click pe o linie, arc sau polilinie a conturului")
+            return
+        cands = [o for o in self.doc.modelspace() if is_profile_entity(o) and o.dxftype() in self.JOIN_TYPES]
+        res = self._join_plan(e, cands)
+        if isinstance(res, str):
+            self.set_status("Uneste: " + res)
+            return
+        ents, items, closed, gaps = res
+        self.replace_entities(ents, items, f"Unite {len(ents)} elemente intr-o polilinie "
+                              + ("INCHISA" if closed else "deschisa")
+                              + (f" (gol maxim inchis: {gaps:.4f} mm)" if gaps > 1e-6 else "")
+                              + ".  Ctrl+Z = anuleaza.  " + MODE_HINT["join"])
+
+    def join_all(self):
+        """Uneste toate lanturile din desen (fiecare intr-o polilinie)."""
+        cands = [o for o in self.doc.modelspace() if is_profile_entity(o) and o.dxftype() in self.JOIN_TYPES]
+        done, removed, items, skipped = set(), [], [], 0
+        for e in cands:
+            if id(e) in done or not ent_ends(e):
+                continue
+            free = [o for o in cands if id(o) not in done]
+            res = self._join_plan(e, free)
+            if isinstance(res, str):                # ramificatie / izolat: tot grupul ramane neatins
+                grp = join_group(e, free, getattr(self, "join_tol", 0.01))
+                skipped += len(grp)
+                done.update(id(o) for o in grp)
+                continue
+            ents, its, _c, _g = res
+            done.update(id(o) for o in ents)
+            removed += ents
+            items += its
+        if not items:
+            self.set_status("Uneste tot: nu s-a gasit nimic de unit" + (f" ({skipped} ramificatii / izolate)" if skipped else ""))
+            return
+        self.replace_entities(removed, items, f"Uneste tot: {len(removed)} elemente -> {len(items)} polilinii"
+                              + (f"; {skipped} elemente sarite (ramificatii sau izolate)" if skipped else "")
+                              + ".  Ctrl+Z = anuleaza")
+
     def offset_txt(self):
         d = self.offset_dist
         if getattr(self, "offset_sym", False):
@@ -7644,6 +7786,21 @@ class App(tk.Tk):
                     return
                 self.do_rotcopy(ang, cnt)
             return
+        if m == "join":
+            if s.upper() == "T":
+                self.join_all()
+                return
+            try:
+                v = calc(s)
+                if v < 0 or v > 10:
+                    raise ValueError
+            except ValueError:
+                self.set_status(f"Uneste: toleranta invalida „{s}” (intre 0 si 10 mm; T = uneste tot desenul)")
+                return
+            self.join_tol = max(v, 1e-6)
+            self.set_status(f"Uneste: capetele aflate la cel mult {v:g} mm se unesc. Click pe un element "
+                            "(sau T + Enter = tot desenul)")
+            return
         if m == "offset":
             # simetric (ambele parti): s5, S5, ±5 sau +-5
             sym = False
@@ -7753,7 +7910,7 @@ class App(tk.Tk):
             self.set_status(f"X = {ev.xdata:.6f}   Y = {ev.ydata:.6f}")
             return
         if m in ("diam", "rad", "angle", "erase", "trim", "offset", "fillet", "chamfer", "circ2t", "circ3t",
-                 "extend", "extend2", "pocket", "troc") or \
+                 "extend", "extend2", "pocket", "troc", "join") or \
                 (m in SEL_TOOLS and self.xphase in ("select", "angle")):
             x, y, snapped = ev.xdata, ev.ydata, False
         elif m in SEL_TOOLS:
@@ -7842,6 +7999,21 @@ class App(tk.Tk):
                         info = f"R = {r:g}"
             else:
                 self._marker.set_data([], [])
+        elif m == "join":
+            rx, ry = getattr(self, "_raw_cursor", (x, y))
+            e = self.pick_entity(rx, ry, types=self.JOIN_TYPES, filt=is_profile_entity)
+            if e is not None:
+                cands = [o for o in self.doc.modelspace() if is_profile_entity(o) and o.dxftype() in self.JOIN_TYPES]
+                res = self._join_plan(e, cands)
+                if isinstance(res, str):
+                    info = res
+                else:
+                    for o in res[0]:
+                        for P in ent_prims(o):
+                            u, v = prim_xy(P)
+                            xs += list(u) + [np.nan]
+                            ys += list(v) + [np.nan]
+                    info = f"{len(res[0])} elemente -> o polilinie {'inchisa' if res[2] else 'deschisa'}"
         elif m == "offset" and getattr(self, "offset_dist", None):
             rx, ry = getattr(self, "_raw_cursor", (x, y))
             res = self.offset_plans(rx, ry)

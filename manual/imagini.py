@@ -419,6 +419,25 @@ def main():
     a.grid_on.set(True); a.update_grid(); D.tool("")
     doc_png(a.doc, os.path.join(IMG, "ex2f_canale.png"), width_in=4.6, limits=(-12, 150, -62, 50))
 
+    # ---------------- Exemplul 2h: uneste segmentele
+    D.new(); D.view(-20, 180, -30, 80)
+    a.grid_on.set(False); a.update_grid()
+    for p1_, p2_ in (("0;0", "80;0"), ("80;0", "80;50"), ("80;50", "0;50"), ("0;50", "0;0"),
+                     ("120;0", "160;0"), ("160,05;0", "160;40")):
+        D.tool("line"); D.typ(p1_); D.typ(p2_); D.typ("")
+    D.tool("join"); D.click(40, 0)
+    pl_ = D.ents("LWPOLYLINE")
+    check("Ex2h: 4 linii -> o polilinie inchisa", len(pl_) == 1 and pl_[0].closed and len(pl_[0]) == 4
+          and len(D.ents("LINE")) == 2)
+    D.click(140, 0)
+    check("Ex2h: gol 0,05 > toleranta 0,01 -> nu se unesc", "niciun alt element" in a.status.cget("text"))
+    D.typ("0,1"); D.click(140, 0)
+    pl_ = D.ents("LWPOLYLINE")
+    check("Ex2h: toleranta 0,1 -> polilinie deschisa cu golul inchis",
+          len(pl_) == 2 and not D.ents("LINE") and "0.0500" in a.status.cget("text"))
+    a.join_tol = 0.01
+    a.grid_on.set(True); a.update_grid(); D.tool("")
+
     # ---------------- Exemplul 2g: oglindire fata de o linie (un click) si translatie
     D.new(); D.view(-30, 170, -40, 110)
     a.grid_on.set(False); a.update_grid()
