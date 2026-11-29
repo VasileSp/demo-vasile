@@ -792,6 +792,30 @@ def main():
           all(abs(d_.override().get("dimtxt", 0) - 5) < 1e-9 for d_ in D.dims()))
     a.decimals.set(7); a.strip_zeros.set(False); a.txt_h.set("3.5"); a.apply_dim_format(); a.modified = False
 
+    # ---------------- Tutoriale (F1): fiecare demonstratie trebuie sa produca desenul
+    a.modified = False
+    a.open_tutorials(); td = a.tut_dialog
+    _ask = M.messagebox.askyesno
+    M.messagebox.askyesno = lambda *a_, **k_: True
+    bad_ = []
+    for i_, t_ in enumerate(M.TUTORIALS):
+        td.tree.selection_set(f"t{i_}"); a.update()
+        a.modified = False
+        td.demo(wait=0); a.update()
+        n_ = len(list(a.doc.modelspace()))
+        if getattr(a, "coord_dialog", None) is not None and a.coord_dialog.winfo_exists():
+            a.coord_dialog.destroy(); n_ = max(n_, 1)
+        if n_ == 0:
+            bad_.append(t_[1])
+    M.messagebox.askyesno = _ask
+    check(f"Tutoriale: {len(M.TUTORIALS) - len(bad_)}/{len(M.TUTORIALS)} demonstratii deseneaza"
+          + (f" (fara rezultat: {', '.join(bad_)})" if bad_ else ""), not bad_)
+    i5 = [t_[1] for t_ in M.TUTORIALS].index("Cerc tangent la 2 linii + raza")
+    td.tree.selection_set(f"t{i5}"); a.update(); td.show(i5, 3)
+    td.geometry("900x540+40+60"); a.update()
+    D.grab(td, os.path.join(IMG, "tutoriale.png"))
+    td.close(); a.modified = False
+
     # ---------------- fereastra Coordonate
     D.new()
     a.open_coords(); cd = a.coord_dialog

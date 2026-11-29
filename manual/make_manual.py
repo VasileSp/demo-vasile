@@ -22,9 +22,11 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "2.9"
+VERSIUNE = "3.0"
 DATA = "29.11.2026"
 ISTORIC = [
+    ("3.0", "29.11.2026", "Buton Tutoriale (F1): pasii pentru fiecare instrument, cu demonstratie automata pe un "
+                          "desen nou si Incearca singur."),
     ("2.9", "29.11.2026", "Oglindire: click pe o linie = axa de simetrie (fara al doilea punct). Buton nou "
                           "Translatie: mutare sau copii multiple cu dX, dY (sau din 2 puncte). Exemplul 2g."),
     ("2.8", "29.11.2026", "Canal alungit drept si pe cerc (bara Desenare si fereastra Coordonate). Grupurile si "
@@ -228,7 +230,8 @@ def continut():
                                 "dreapta desenul, jos bara de stare.")
     TABLE([["Zona", "Rol"],
            ["Bara de sus - randul 1", "Fisier (deschide, desen nou, salvare, adaugare in baza), Vizualizare, "
-                                      "Masina (export profil, Pocket, Trocoidal), Macro (coordonate, roata dintata)."],
+                                      "Masina (export profil, Pocket, Trocoidal), Macro (coordonate, roata dintata), "
+                                      "Ajutor (Tutoriale, F1)."],
            ["Randul 2", "Desenare (inclusiv cercuri si canale alungite) si Cotare (inclusiv editarea cotelor si "
                         "tabelul de gauri)."],
            ["Randul 3", "Modificare (trim, prelungire, offset, racordare, tesire, oglindire, rotire, stergere)."],
@@ -247,6 +250,21 @@ def continut():
       "cadrane negre, cruce si sagetile axelor X si Y. Simbolul are aceeasi marime la orice zoom si nu "
       "intra in DXF sau in PDF.")
     IMG_("origine.png", 4.5, "Simbolul originii (punct zero piesa).")
+    H2("Tutoriale (F1)")
+    P(f"Butonul {K('Tutoriale (F1)')} din grupul Ajutor (sau tasta F1) deschide o fereastra cu mici tutoriale "
+      "pentru fiecare instrument: desenare (punct, linie, polilinie, dreptunghi, cercuri, arc, tangenta, canale, "
+      "fereastra Coordonate), modificare (trim, prelungire, offset, racordare, tesire, oglindire, rotire-copiere, "
+      "translatie), cotare si masina (pocket, trocoidal). In stanga alegeti subiectul; in dreapta apar pasii si "
+      "un sfat.")
+    TABLE([["Buton", "Ce face"],
+           ["Demonstratie pe desen nou", "deschide un desen gol si executa pasii pe rand: pasul curent e "
+                                         "evidentiat cu galben, click-urile sunt marcate cu un cerc rosu pe desen. "
+                                         "Viteza: lenta / normala / rapida. Daca desenul curent are modificari, "
+                                         "programul intreaba intai daca le salveaza."],
+           ["Opreste", "opreste demonstratia in pasul curent."],
+           ["Incearca singur", "porneste instrumentul respectiv, ca sa repetati pasii cu mana dumneavoastra."]],
+          [4.6, 11.8])
+    IMG_("tutoriale.png", 13, "Fereastra Tutoriale in timpul unei demonstratii (pasul 4 este cel curent).")
 
     # ---------------- 2 baza
     H1("Baza de desene")

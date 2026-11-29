@@ -4942,6 +4942,8 @@ HELP = {
               "verticala), cerc, arc, dreptunghi. Campurile accepta calcule (ex. 100-2*7,5).",
     "gear": "Roata dintata (macro)\nGenereaza profilul evolventic centrat in origine, cu alezaj si pana "
             "optional si tabel cu datele rotii.",
+    "tutorials": "Tutoriale (F1)\nPasii pentru fiecare instrument de desenare, modificare, cotare si masina,\n"
+                 "cu demonstratie automata pe un desen nou si butonul Incearca singur.",
     "point": "Punct\nClick sau coordonate X;Y + Enter.",
     "line": "Linie intre 2 puncte\nClick pe 2 puncte sau tastati: X;Y   @dx;dy (relativ)   @L<unghi   "
             "sau doar lungimea (pe directia mouse-ului).",
@@ -5137,6 +5139,390 @@ NEXT_HINT = {
 }
 
 
+# ------------------------------------------------------------ TUTORIALE (butonul Tutoriale / F1)
+# Fiecare tutorial: categorie, titlu, vedere (x0, x1, y0, y1), incearca (actiuni), introducere, pasi, sfat.
+# Pas = (text, [actiuni]); actiuni: ("tool", m) ("typ", s) ("click", x, y) ("sel",) = Enter dupa selectie
+# ("kind", "circle"/"slot", m) ("set", dialog, cheie, valoare) ("apply", dialog) ("coords",)
+_TRI = [("tool", "pline"), ("typ", "0;0"), ("typ", "100;0"), ("typ", "0;70"), ("typ", "C")]
+_RECT = [("tool", "rect"), ("typ", "0;0"), ("typ", "@80;50")]
+TUTORIALS = [
+    ("Desenare", "Punct", (-20, 100, -20, 60), [("tool", "point")],
+     "Un punct marcat (cerc cu cruce). Util ca reper, centru de gaura sau punct de agatare.",
+     [("Alegeti Punct din grupul Desenare.", [("tool", "point")]),
+      ("Tastati coordonatele 20;10 in linia de comanda si apasati Enter.", [("typ", "20;10")]),
+      ("Sau dati click direct pe desen (agatarea si grila ajuta la pozitionare).", [("click", 60, 30)])],
+     "Coordonatele pot fi si calcule: 100/3;2*7,5."),
+    ("Desenare", "Linie", (-20, 120, -20, 80), [("tool", "line")],
+     "Linie intre doua puncte. Punctele se dau cu click sau tastate.",
+     [("Alegeti Linie.", [("tool", "line")]),
+      ("Primul punct: tastati 0;0 + Enter.", [("typ", "0;0")]),
+      ("Al doilea punct relativ: @60;0 + Enter (60 mm pe X fata de punctul anterior). Linia e gata.",
+       [("typ", "@60;0")]),
+      ("Linie noua din 60;0 ...", [("typ", "60;0")]),
+      ("... cu lungime si unghi: @40<90 = 40 mm la 90 grade (in sus).", [("typ", "@40<90")]),
+      ("Inca una oblica: 0;0 apoi @50<30.", [("typ", "0;0"), ("typ", "@50<30")])],
+     "Dupa primul punct puteti tasta doar lungimea: linia merge pe directia mouse-ului. Orto (F8) = doar "
+     "orizontal / vertical."),
+    ("Desenare", "Polilinie", (-20, 110, -20, 70), [("tool", "pline")],
+     "Contur din mai multe segmente legate. C inchide conturul, Enter gol / click dreapta il termina deschis.",
+     [("Alegeti Polilinie.", [("tool", "pline")]),
+      ("Puncte: 0;0, apoi 80;0.", [("typ", "0;0"), ("typ", "80;0")]),
+      ("Relativ: @0;40, apoi @-80;0.", [("typ", "@0;40"), ("typ", "@-80;0")]),
+      ("Tastati C + Enter: conturul se inchide.", [("typ", "C")])],
+     "Polilinia inchisa se poate folosi direct la Offset, Pocket, Trocoidal sau Export profil."),
+    ("Desenare", "Dreptunghi", (-20, 120, -20, 70), [("tool", "rect")],
+     "Dreptunghi dat prin doua colturi opuse; rezulta o polilinie inchisa.",
+     [("Alegeti Dreptunghi.", [("tool", "rect")]),
+      ("Primul colt: 0;0.", [("typ", "0;0")]),
+      ("Coltul opus relativ: @100;50 (latime 100, inaltime 50).", [("typ", "@100;50")])],
+     "Pentru colturi rotunjite folositi apoi Racordare pe fiecare colt."),
+    ("Desenare", "Cerc", (-20, 160, -20, 70), [("kind", "circle", "circle")],
+     "Cerc dat prin centru si raza sau diametru.",
+     [("Alegeti Cerc.", [("kind", "circle", "circle")]),
+      ("Centrul: 40;25.", [("typ", "40;25")]),
+      ("Raza: tastati 20 + Enter.", [("typ", "20")]),
+      ("Alt cerc: centrul 110;25, diametrul d30 (litera d in fata = diametru).", [("typ", "110;25"), ("typ", "d30")])],
+     "Raza se poate da si cu un click pe circumferinta; valoarea se vede in bara de stare."),
+    ("Desenare", "Cerc tangent la 2 linii + raza", (-20, 120, -20, 80), [("kind", "circle", "circ2t")],
+     "Cerc de raza data care atinge doua linii (racordare libera, fara sa taie liniile).",
+     [("Desenam un triunghi: polilinie 0;0  100;0  0;70  C.", _TRI),
+      ("Sageata ▾ de langa Cerc → Tangent la 2 linii + raza.", [("kind", "circle", "circ2t")]),
+      ("Click pe latura de jos, langa coltul din stanga.", [("click", 20, 0)]),
+      ("Click pe latura din stanga, langa acelasi colt.", [("click", 0, 15)]),
+      ("In fereastra tastati raza 10 + Enter: cercul are centrul in 10;10.",
+       [("set", "tc_dialog", None, "10"), ("apply", "tc_dialog")])],
+     "Pozitia cercului se alege dupa locul click-urilor: dati click langa punctele de tangenta dorite."),
+    ("Desenare", "Cerc tangent la 3 linii", (-20, 120, -20, 80), [("kind", "circle", "circ3t")],
+     "Cerc care atinge trei linii (de ex. cercul inscris intr-un triunghi). Raza se calculeaza singura.",
+     [("Triunghiul: polilinie 0;0  100;0  0;70  C.", _TRI),
+      ("Sageata ▾ de langa Cerc → Tangent la 3 linii.", [("kind", "circle", "circ3t")]),
+      ("Click pe cele trei laturi, la mijlocul lor.", [("click", 50, 0), ("click", 0, 35), ("click", 50, 35)])],
+     "Click-urile langa prelungirile laturilor dau cercurile exinscrise."),
+    ("Desenare", "Arc prin 3 puncte", (-20, 120, -20, 70), [("tool", "arc3")],
+     "Arc dat de punctul de start, un punct oarecare de pe arc si punctul final.",
+     [("Alegeti Arc 3p.", [("tool", "arc3")]),
+      ("Start: 0;0.", [("typ", "0;0")]),
+      ("Un punct de pe arc: 50;25.", [("typ", "50;25")]),
+      ("Punctul final: 100;0.", [("typ", "100;0")])],
+     "Arcul trece exact prin cele trei puncte; raza se vede in timp real."),
+    ("Desenare", "Tangenta la doua cercuri", (-40, 130, -50, 50), [("tool", "tangent")],
+     "Linie tangenta la doua cercuri (sau la un cerc dintr-un punct).",
+     [("Doua cercuri: 0;0 cu raza 20 si 100;0 cu raza 12.",
+       [("tool", "circle"), ("typ", "0;0"), ("typ", "20"), ("typ", "100;0"), ("typ", "12")]),
+      ("Alegeti Tangenta.", [("tool", "tangent")]),
+      ("Click pe primul cerc sus, apoi pe al doilea tot sus: tangenta exterioara de sus.",
+       [("click", 0, 20), ("click", 100, 12)]),
+      ("La fel jos: tangenta exterioara de jos.", [("click", 0, -20), ("click", 100, -12)])],
+     "Parti opuse (sus pe primul, jos pe al doilea) = tangenta interioara (in cruce)."),
+    ("Desenare", "Canal alungit drept", (-20, 90, -30, 40), [("kind", "slot", "slot")],
+     "Canal cu capete semicirculare (gaura alungita), dat prin centrele capetelor si latime.",
+     [("Alegeti Canal (sageata ▾ → Canal alungit drept).", [("kind", "slot", "slot")]),
+      ("Centrul primului capat: 0;0.", [("typ", "0;0")]),
+      ("Centrul celui de-al doilea: @60<0 (60 mm spre dreapta).", [("typ", "@60<0")]),
+      ("Latimea: 12 + Enter.", [("typ", "12")])],
+     "Latimea se poate da si cu un click pe marginea dorita a canalului."),
+    ("Desenare", "Canal pe cerc", (-70, 70, -20, 70), [("kind", "slot", "slotarc")],
+     "Canal curbat, a carui axa este un arc de cerc.",
+     [("Sageata ▾ de langa Canal → Canal alungit pe cerc.", [("kind", "slot", "slotarc")]),
+      ("Centrul cercului axei: 0;0.", [("typ", "0;0")]),
+      ("Inceputul axei: @50<30 (raza 50, unghiul 30 grade).", [("typ", "@50<30")]),
+      ("Sfarsitul axei: <150 (unghiul absolut 150 grade, sens trigonometric).", [("typ", "<150")]),
+      ("Latimea: 10 + Enter.", [("typ", "10")])],
+     "In loc de <150 puteti tasta 120 = cate grade parcurge canalul de la inceput."),
+    ("Desenare", "Fereastra Coordonate", (-20, 120, -20, 70), [("coords",)],
+     "Desenare doar din valori: punct, linie, cerc, arc, dreptunghi, canale. In campuri merg calcule.",
+     [("Butonul Coordonate... din grupul Macro deschide fereastra.", [("coords",)]),
+      ("Alegeti tabul (ex. Cerc), completati campurile si apasati Deseneaza.", [])],
+     "Util cand aveti toate cotele din desenul de executie."),
+    ("Modificare", "Trim (taiere)", (-20, 120, -40, 40), [("tool", "trim")],
+     "Sterge portiunea unui element pana la cele mai apropiate intersectii.",
+     [("Doua linii in cruce: 0;0 - 100;0 si 50;-30 - 50;30.",
+       [("tool", "line"), ("typ", "0;0"), ("typ", "100;0"), ("typ", "50;-30"), ("typ", "50;30")]),
+      ("Alegeti Trim.", [("tool", "trim")]),
+      ("Click pe portiunea de eliminat: partea dreapta a liniei orizontale.", [("click", 80, 0)]),
+      ("Click pe partea de sus a liniei verticale.", [("click", 50, 20)])],
+     "Un element netaiat de nimic se sterge intreg."),
+    ("Modificare", "Prelungire", (-20, 120, -30, 50), [("tool", "extend")],
+     "Lungeste un element pana la alt element (limita).",
+     [("Linie 0;0 - 50;0 si limita verticala 100;-20 - 100;40.",
+       [("tool", "line"), ("typ", "0;0"), ("typ", "50;0"), ("typ", "100;-20"), ("typ", "100;40")]),
+      ("Alegeti Prelungire.", [("tool", "extend")]),
+      ("Click pe linia de prelungit, langa capatul care creste.", [("click", 45, 0)]),
+      ("Click pe limita: linia ajunge la 100;0.", [("click", 100, 30)])],
+     "La intersectie: click pe doua elemente - amandoua se prelungesc pana la coltul lor."),
+    ("Modificare", "Offset (copie paralela)", (-20, 100, -20, 70), [("tool", "offset")],
+     "Copie paralela a unui contur: + = spre exterior, - = spre interior.",
+     [("Dreptunghi 0;0  @80;50.", _RECT),
+      ("Alegeti Offset si tastati 5 + Enter.", [("tool", "offset"), ("typ", "5")]),
+      ("Click pe contur: copia exterioara la 5 mm.", [("click", 40, 0)]),
+      ("Tastati -5 + Enter si click din nou pe dreptunghiul initial: copia interioara.",
+       [("typ", "-5"), ("click", 40, 0)])],
+     "Copia se vede in timp real inainte de click."),
+    ("Modificare", "Racordare", (-20, 100, -20, 70), [("tool", "fillet")],
+     "Rotunjeste un colt cu raza data.",
+     [("Dreptunghi 0;0  @80;50.", _RECT),
+      ("Alegeti Racordare si dati click in coltul din dreapta-sus.", [("tool", "fillet"), ("click", 79.5, 49.5)]),
+      ("Tastati raza 10 + Enter.", [("typ", "10")]),
+      ("Click in coltul din stanga-jos si raza 5.", [("click", 0.5, 0.5), ("typ", "5")])],
+     "Enter gol = aceeasi raza ca data trecuta; R0 = colt ascutit."),
+    ("Modificare", "Tesire", (-20, 100, -20, 70), [("tool", "chamfer")],
+     "Teseste un colt cu una sau doua distante.",
+     [("Dreptunghi 0;0  @80;50.", _RECT),
+      ("Alegeti Tesire si tastati 8 + Enter.", [("tool", "chamfer"), ("typ", "8")]),
+      ("Click pe latura de jos langa coltul din dreapta, apoi pe latura din dreapta.",
+       [("click", 70, 0), ("click", 80, 10)])],
+     "Doua distante diferite: 8;4."),
+    ("Modificare", "Oglindire", (-10, 110, -20, 60), [("tool", "mirror")],
+     "Copie (sau mutare) in oglinda fata de o axa.",
+     [("Un cerc 20;20 R8 si o linie verticala 50;-10 - 50;50 (axa).",
+       [("tool", "circle"), ("typ", "20;20"), ("typ", "8"),
+        ("tool", "line"), ("typ", "50;-10"), ("typ", "50;50")]),
+      ("Alegeti Oglindire, click pe cerc, apoi Enter (sau click dreapta).",
+       [("tool", "mirror"), ("click", 20, 28), ("sel",)]),
+      ("Click pe linia verticala: ea este axa. Raspundeti Da = pastrez originalul.", [("click", 50, 32)])],
+     "Pentru o axa oarecare dati click pe un punct (capat, intersectie) si apoi pe al doilea."),
+    ("Modificare", "Rotire-copiere", (-60, 60, -50, 50), [("tool", "rotcopy")],
+     "Copii rotite in jurul unui centru (gauri pe cerc etc.).",
+     [("Un cerc 40;0 R6.", [("tool", "circle"), ("typ", "40;0"), ("typ", "6")]),
+      ("Alegeti Rotire-copiere, click pe cerc, Enter.", [("tool", "rotcopy"), ("click", 40, 6), ("sel",)]),
+      ("In fereastra: centrul 0;0, unghiul 60, 5 repetari, apoi Aplica.",
+       [("set", "rot_dialog", "cx", "0"), ("set", "rot_dialog", "cy", "0"), ("set", "rot_dialog", "ang", "60"),
+        ("set", "rot_dialog", "n", "5"), ("set", "rot_dialog", "skip", ""), ("apply", "rot_dialog")])],
+     "In tabel puteti scoate pozitii (click pe rand) - ex. gauri lipsa."),
+    ("Modificare", "Translatie", (-20, 100, -20, 80), [("tool", "move")],
+     "Mutare sau copii multiple la o deplasare dX, dY.",
+     [("Un canal: 0;0, @40<0, latime 10.", [("kind", "slot", "slot"), ("typ", "0;0"), ("typ", "@40<0"),
+                                            ("typ", "10")]),
+      ("Alegeti Translatie, click pe canal, Enter.", [("tool", "move"), ("click", 20, 5), ("sel",)]),
+      ("In fereastra: dX 0, dY 20, 3 copii, apoi Aplica.",
+       [("set", "trans_dialog", "dx", "0"), ("set", "trans_dialog", "dy", "20"), ("set", "trans_dialog", "n", "3"),
+        ("apply", "trans_dialog")])],
+     "0 copii = obiectele se muta. Butonul Din 2 puncte ia deplasarea de pe desen."),
+    ("Cotare", "Cote orizontale si verticale", (-30, 130, -40, 70), [("tool", "horiz")],
+     "Cota intre doua puncte; al treilea click da pozitia liniei de cota.",
+     [("Dreptunghi 0;0  @100;50.", [("tool", "rect"), ("typ", "0;0"), ("typ", "@100;50")]),
+      ("Cota orizontala: punctele 0;0 si 100;0, pozitia 50;-15.",
+       [("tool", "horiz"), ("typ", "0;0"), ("typ", "100;0"), ("typ", "50;-15")]),
+      ("Cota verticala: 100;0 si 100;50, pozitia 115;25.",
+       [("tool", "vert"), ("typ", "100;0"), ("typ", "100;50"), ("typ", "115;25")])],
+     "Dublu click pe o cota = o editati, iar desenul se recalculeaza."),
+    ("Cotare", "Diametru si raza", (-20, 120, -20, 70), [("tool", "diam")],
+     "Cota de diametru / raza cu un singur click pe cerc sau arc.",
+     [("Doua cercuri: 30;25 R15 si 90;25 R10.",
+       [("tool", "circle"), ("typ", "30;25"), ("typ", "15"), ("typ", "90;25"), ("typ", "10")]),
+      ("Diametru: click pe primul cerc (locul click-ului da directia cotei).",
+       [("tool", "diam"), ("click", 30 + 15 * 0.7071, 25 + 15 * 0.7071)]),
+      ("Raza: click pe al doilea cerc.", [("tool", "rad"), ("click", 100, 25)])],
+     ""),
+    ("Masina", "Pocket (golire)", (-20, 120, -20, 80), [("tool", "pocket")],
+     "Traseu de golire pentru un contur inchis, ocolind insulele.",
+     [("Dreptunghi 0;0 @100;60 si o insula: cerc 50;30 R10.",
+       [("tool", "rect"), ("typ", "0;0"), ("typ", "@100;60"), ("tool", "circle"), ("typ", "50;30"), ("typ", "10")]),
+      ("Alegeti Pocket si dati click pe dreptunghi.", [("tool", "pocket"), ("click", 50, 0)]),
+      ("Scula 10, pas 5, apoi Aplica: traseul apare pe stratul POCKET.",
+       [("set", "pocket_dialog", "D", "10"), ("set", "pocket_dialog", "step", "5"), ("apply", "pocket_dialog")])],
+     "Intrarea e marcata cu cerc verde, iesirea cu patrat rosu."),
+    ("Masina", "Frezare trocoidala", (-30, 110, -30, 80), [("tool", "troc")],
+     "Bucle trocoidale de-a lungul unui profil.",
+     [("Dreptunghi 0;0  @80;50.", _RECT),
+      ("Alegeti Trocoidal si dati click pe profil.", [("tool", "troc"), ("click", 40, 0)]),
+      ("Scula 10, latime canal 16, avans 1,5, apoi Aplica.",
+       [("set", "troc_dialog", "D", "10"), ("set", "troc_dialog", "W", "16"), ("set", "troc_dialog", "pitch", "1.5"),
+        ("apply", "troc_dialog")])],
+     "Pozitia (exterior / interior / stanga / dreapta / centrat) se alege in fereastra."),
+]
+
+
+class TutorialDialog(tk.Toplevel):
+    """Tutoriale scurte: pasii pentru fiecare instrument si demonstratia lor pe un desen nou."""
+    SPEEDS = {"lenta": 2200, "normala": 1300, "rapida": 600}
+
+    def __init__(self, app):
+        super().__init__(app)
+        self.app = app
+        self.title("Tutoriale - cum se deseneaza")
+        self.transient(app)
+        self.geometry("900x540")
+        self.minsize(760, 420)
+        self._job, self._mark, self.cur = None, None, 0
+        pw = ttk.PanedWindow(self, orient="horizontal")
+        pw.pack(fill="both", expand=True, padx=6, pady=6)
+        left = ttk.Frame(pw)
+        self.tree = ttk.Treeview(left, show="tree", selectmode="browse")
+        self.tree.column("#0", width=230)
+        self.tree.pack(fill="both", expand=True)
+        cats = {}
+        for i, t in enumerate(TUTORIALS):
+            if t[0] not in cats:
+                cats[t[0]] = self.tree.insert("", "end", text=t[0], open=True)
+            self.tree.insert(cats[t[0]], "end", iid=f"t{i}", text=t[1])
+        self.tree.bind("<<TreeviewSelect>>", lambda e: self.show_sel())
+        pw.add(left, weight=0)
+        right = ttk.Frame(pw)
+        self.txt = tk.Text(right, wrap="word", font=("Segoe UI", 10), padx=12, pady=10, relief="flat",
+                           background="#fbfcfe", cursor="arrow")
+        sb = ttk.Scrollbar(right, orient="vertical", command=self.txt.yview)
+        self.txt.configure(yscrollcommand=sb.set)
+        self.txt.pack(side="left", fill="both", expand=True)
+        sb.pack(side="left", fill="y")
+        self.txt.tag_configure("h", font=("Segoe UI", 14, "bold"), foreground="#1f4e79", spacing3=6)
+        self.txt.tag_configure("p", spacing3=8)
+        self.txt.tag_configure("sh", font=("Segoe UI", 10, "bold"), spacing1=4, spacing3=4)
+        self.txt.tag_configure("step", lmargin1=8, lmargin2=30, spacing3=5)
+        self.txt.tag_configure("now", background="#ffe9a8")
+        self.txt.tag_configure("done", foreground="#2a7a2a")
+        self.txt.tag_configure("tip", foreground="#555", font=("Segoe UI", 10, "italic"), spacing1=8)
+        pw.add(right, weight=1)
+        bf = ttk.Frame(self, padding=(6, 0, 6, 6))
+        bf.pack(fill="x")
+        self.b_demo = ttk.Button(bf, text="▶ Demonstratie pe desen nou", command=self.demo)
+        self.b_demo.pack(side="left")
+        self.b_stop = ttk.Button(bf, text="■ Opreste", command=self.stop, state="disabled")
+        self.b_stop.pack(side="left", padx=4)
+        ttk.Label(bf, text="Viteza:").pack(side="left", padx=(10, 2))
+        self.speed = tk.StringVar(value="normala")
+        ttk.Combobox(bf, textvariable=self.speed, values=list(self.SPEEDS), width=8, state="readonly").pack(side="left")
+        ttk.Button(bf, text="Inchide", command=self.close).pack(side="right")
+        ttk.Button(bf, text="✋ Incearca singur", command=self.try_it).pack(side="right", padx=4)
+        self.protocol("WM_DELETE_WINDOW", self.close)
+        self.bind("<Escape>", lambda e: self.close())
+        self.tree.selection_set("t0")
+        self.show(0)
+
+    # ---------------------------------------------------------------
+    def show_sel(self):
+        s = self.tree.selection()
+        if s and s[0].startswith("t"):
+            self.stop()
+            self.show(int(s[0][1:]))
+
+    def show(self, i, step=-1):
+        self.cur = i
+        cat, title, _v, _t, intro, steps, tip = TUTORIALS[i]
+        t = self.txt
+        t.configure(state="normal")
+        t.delete("1.0", "end")
+        t.insert("end", title + "\n", "h")
+        t.insert("end", intro + "\n", "p")
+        t.insert("end", "Pasi:\n", "sh")
+        for k, (s, _a) in enumerate(steps):
+            tags = ("step", "now") if k == step else ("step", "done") if k < step else ("step",)
+            t.insert("end", f"{k + 1}.  {s}\n", tags)
+        if tip:
+            t.insert("end", "Sfat: " + tip + "\n", "tip")
+        t.insert("end", "\nApasati Demonstratie pentru a vedea pasii executati pe un desen nou, sau Incearca singur "
+                        "pentru a porni instrumentul.", "tip")
+        t.configure(state="disabled")
+
+    # ---------------------------------------------------------------
+    def _do(self, act):
+        a = self.app
+        k = act[0]
+        if k == "tool":
+            a.mode.set(act[1])
+            a.on_mode()
+        elif k == "kind":
+            (a.set_circle_kind if act[1] == "circle" else a.set_slot_kind)(act[2])
+        elif k == "typ":
+            a.cmd.set(act[1])
+            a.on_input()
+        elif k == "click":
+            from matplotlib.backend_bases import MouseEvent
+            px, py = a.ax.transData.transform((act[1], act[2]))
+            for ev in ("motion_notify_event", "button_press_event", "button_release_event"):
+                a.canvas.callbacks.process(ev, MouseEvent(ev, a.canvas, px, py, button=1))
+            self._show_click(act[1], act[2])
+        elif k == "sel":
+            a.finish_selection()
+        elif k == "coords":
+            a.open_coords()
+        elif k in ("set", "apply"):
+            d = getattr(a, act[1], None)
+            if d is None or not d.winfo_exists():
+                return
+            if k == "apply":
+                d.apply()
+            elif act[2] is None:
+                d.v.set(act[3])
+            else:
+                d.v[act[2]].set(act[3])
+
+    def _show_click(self, x, y):
+        a = self.app
+        self._clear_mark()
+        (self._mark,) = a.ax.plot([x], [y], "o", ms=16, mfc="none", mec="#e00000", mew=2.2, zorder=2e6)
+        a.canvas.draw_idle()
+
+    def _clear_mark(self):
+        if self._mark is not None:
+            try:
+                self._mark.remove()
+            except Exception:
+                pass
+            self._mark = None
+
+    def demo(self, wait=None):
+        """Desen nou + pasii tutorialului executati pe rand (wait = ms intre pasi)."""
+        self.stop()
+        a = self.app
+        if not a.confirm_discard():
+            return
+        a.modified = False
+        a.new_drawing()
+        if a.doc is None:
+            return
+        x0, x1, y0, y1 = TUTORIALS[self.cur][2]
+        a.ax.set_xlim(x0, x1)
+        a.ax.set_ylim(y0, y1)
+        a.canvas.draw()
+        a.update()
+        self.b_stop.configure(state="normal")
+        self._wait = self.SPEEDS.get(self.speed.get(), 1300) if wait is None else wait
+        self._run(0)
+
+    def _run(self, k):
+        self._job = None
+        steps = TUTORIALS[self.cur][5]
+        if k >= len(steps):
+            self.show(self.cur, len(steps))
+            self.b_stop.configure(state="disabled")
+            self.app.set_status("Demonstratie terminata. Ctrl+Z anuleaza pasii; Incearca singur = porniti instrumentul.")
+            return
+        self.show(self.cur, k)
+        try:
+            for act in steps[k][1]:
+                self._do(act)
+                self.app.update()
+        except Exception as ex:
+            self.app.set_status(f"Demonstratie oprita: {ex}")
+            self.stop()
+            return
+        self.lift()
+        if self._wait <= 0:
+            self._run(k + 1)
+        else:
+            self._job = self.after(self._wait, lambda: self._run(k + 1))
+
+    def stop(self):
+        if self._job:
+            self.after_cancel(self._job)
+            self._job = None
+        self._clear_mark()
+        self.b_stop.configure(state="disabled")
+
+    def try_it(self):
+        self.stop()
+        for act in TUTORIALS[self.cur][3]:
+            self._do(act)
+        self.app.lift()
+        self.app.cmd_entry.focus_set()
+
+    def close(self):
+        self.stop()
+        self.app.canvas.draw_idle()
+        self.destroy()
+
+
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
@@ -5254,6 +5640,8 @@ class App(tk.Tk):
         g = group(r1, "Macro")
         action(g, "⌨ Coordonate…", self.open_coords, "coords")
         action(g, "⚙ Roata dintata…", self.open_gear, "gear")
+        g = group(r1, "Ajutor")
+        action(g, "❓ Tutoriale (F1)", self.open_tutorials, "tutorials", bold=True)
 
         hline()
         r2 = tk.Frame(bar, background="#eef1f5", padx=6, pady=2)
@@ -5341,6 +5729,7 @@ class App(tk.Tk):
         self.strip_zeros.trace_add("write", lambda *a: self._schedule_dim_format())
         self._fmt_quiet = False
         self.txt_h.trace_add("write", lambda *a: self._schedule_dim_format())
+        self.bind("<F1>", lambda e: self.open_tutorials())
         self.bind("<F8>", lambda e: self.ortho.set(not self.ortho.get()))
         self.bind("<F3>", lambda e: self.snap.set(not self.snap.get()))
         self.bind("<F7>", lambda e: (self.grid_on.set(not self.grid_on.get()), self.update_grid()))
@@ -8306,6 +8695,12 @@ class App(tk.Tk):
             self.coord_dialog.lift()
             return
         self.coord_dialog = CoordDialog(self)
+
+    def open_tutorials(self):
+        if getattr(self, "tut_dialog", None) is not None and self.tut_dialog.winfo_exists():
+            self.tut_dialog.lift()
+            return
+        self.tut_dialog = TutorialDialog(self)
 
     def open_holes(self):
         if self.doc is None:
