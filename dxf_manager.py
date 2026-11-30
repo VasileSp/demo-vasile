@@ -2672,6 +2672,201 @@ def thread_for_hole(dia):
     return min(THREAD_COARSE, key=lambda t: abs(thread_data(*t)["drill"] - dia))
 
 
+# ======================================================================= elemente de constructie + profil
+CONS_LAYER = "CONSTRUCTIE"
+
+
+def ensure_cons_layer(doc):
+    if CONS_LAYER not in doc.layers:
+        lt = "CENTER" if "CENTER" in doc.linetypes else "CONTINUOUS"
+        doc.layers.add(CONS_LAYER, color=8, linetype=lt)
+
+
+def is_cons_entity(e):
+    """Element de constructie: linie infinita (XLINE) sau geometrie pe stratul CONSTRUCTIE."""
+    t = e.dxftype()
+    return t == "XLINE" or (t in ("LINE", "ARC", "CIRCLE", "LWPOLYLINE", "POLYLINE")
+                            and e.dxf.get("layer", "0").upper() == CONS_LAYER)
+
+
+def xline_pd(e):
+    p, d = e.dxf.start, e.dxf.unit_vector
+    L = math.hypot(d.x, d.y) or 1.0
+    return (p.x, p.y), (d.x / L, d.y / L)
+
+
+def xline_dist(e, q):
+    (px, py), (dx, dy) = xline_pd(e)
+    return abs((q[0] - px) * dy - (q[1] - py) * dx)
+
+
+def clip_xline(p, d, box):
+    """Linia infinita prin p cu directia d, taiata la dreptunghiul box (x0, y0, x1, y1) -> ("L", a, b) sau None."""
+    x0, y0, x1, y1 = box
+    t0, t1 = -1e300, 1e300
+    for pc, dc, lo, hi in ((p[0], d[0], x0, x1), (p[1], d[1], y0, y1)):
+        if abs(dc) < 1e-15:
+            if not lo <= pc <= hi:
+                return None
+            continue
+        a, b = (lo - pc) / dc, (hi - pc) / dc
+        t0, t1 = max(t0, min(a, b)), min(t1, max(a, b))
+    if t1 - t0 < 1e-9:
+        return None
+    return ("L", (p[0] + d[0] * t0, p[1] + d[1] * t0), (p[0] + d[0] * t1, p[1] + d[1] * t1))
+
+
+def cons_box(doc, extra=()):
+    """Dreptunghi mare in jurul desenului (pentru liniile infinite)."""
+    ext = bbox.extents([e for e in doc.modelspace() if e.dxftype() != "XLINE"])
+    xs = [p[0] for p in extra]
+    ys = [p[1] for p in extra]
+    for e in doc.modelspace():
+        if e.dxftype() == "XLINE":
+            p = e.dxf.start
+            xs.append(p.x)
+            ys.append(p.y)
+    if ext.has_data:
+        xs += [ext.extmin.x, ext.extmax.x]
+        ys += [ext.extmin.y, ext.extmax.y]
+    if not xs:
+        xs, ys = [0.0], [0.0]
+    cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+    s = max(max(xs) - min(xs), max(ys) - min(ys), 10.0) * 10 + 1000.0
+    return cx - s, cy - s, cx + s, cy + s
+
+
+def cons_prims(doc, box):
+    """Primitivele elementelor de constructie (liniile infinite taiate la box)."""
+    out = []
+    for e in doc.modelspace():
+        if not is_cons_entity(e):
+            continue
+        try:
+            if e.dxftype() == "XLINE":
+                P = clip_xline(*xline_pd(e), box)
+                if P:
+                    out.append(P)
+            else:
+                out += ent_prims(e)
+        except Exception:
+            continue
+    return out
+
+
+def split_prims(prims, tol=1e-9):
+    """Fiecare primitiva taiata in punctele de intersectie cu celelalte -> muchii (L / A)."""
+    pts = [[] for _ in prims]
+    for i in range(len(prims)):
+        for j in range(i + 1, len(prims)):
+            try:
+                X = inter_prims(prims[i], prims[j])
+            except Exception:
+                X = []
+            for q in X:
+                pts[i].append(q)
+                pts[j].append(q)
+    edges = []
+    for P, X in zip(prims, pts):
+        if P[0] == "L":
+            a, b = P[1], P[2]
+            L2 = (b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2
+            if L2 < tol:
+                continue
+            ts = sorted({0.0, 1.0} | {round(((q[0] - a[0]) * (b[0] - a[0]) + (q[1] - a[1]) * (b[1] - a[1])) / L2, 12)
+                                      for q in X})
+            ts = [t for t in ts if -1e-12 <= t <= 1 + 1e-12]
+            for t0, t1 in zip(ts, ts[1:]):
+                if (t1 - t0) * math.sqrt(L2) > 1e-7:
+                    edges.append(("L", (a[0] + (b[0] - a[0]) * t0, a[1] + (b[1] - a[1]) * t0),
+                                  (a[0] + (b[0] - a[0]) * t1, a[1] + (b[1] - a[1]) * t1)))
+        else:
+            c, r = P[1], P[2]
+            angs = sorted({round(math.degrees(math.atan2(q[1] - c[1], q[0] - c[0])) % 360, 10) for q in X})
+            if P[5]:
+                if not angs:
+                    edges.append(P)
+                    continue
+                if len(angs) == 1:
+                    edges.append(("A", c, r, angs[0], angs[0] + 360.0, False))
+                    continue
+                for a1, a2 in zip(angs, angs[1:] + [angs[0] + 360.0]):
+                    edges.append(("A", c, r, a1 % 360, a2 % 360 if a2 % 360 != a1 % 360 else a2, False))
+            else:
+                a1, sp = P[3] % 360, _span(P)
+                rel = sorted({0.0, sp} | {(a - a1) % 360 for a in angs if 1e-9 < (a - a1) % 360 < sp - 1e-9})
+                for u0, u1 in zip(rel, rel[1:]):
+                    if (u1 - u0) > 1e-7:
+                        edges.append(("A", c, r, (a1 + u0) % 360, (a1 + u1) % 360, False))
+    return edges
+
+
+def _prim_mid(P):
+    if P[0] == "L":
+        return (P[1][0] + P[2][0]) / 2, (P[1][1] + P[2][1]) / 2
+    return _pt_at(P, P[3] + _span(P) / 2)
+
+
+def region_profile(doc, pt):
+    """Zona inchisa de elementele de constructie in care se afla pt -> lista de inele, fiecare inel =
+    ("CIRCLE", c, r) sau ("POLY", [(x, y, bulge), ...]). Primul inel este conturul exterior.
+    Ridica ValueError cu explicatia daca punctul nu e intr-o zona inchisa."""
+    from shapely.geometry import LineString, Point
+    from shapely.ops import unary_union, polygonize
+    box = cons_box(doc, [pt])
+    prims = cons_prims(doc, box)
+    if not prims:
+        raise ValueError("nu exista elemente de constructie (butonul Constructie)")
+    edges = split_prims(prims)
+    canon = {}                                           # capete identice pentru muchiile care se intalnesc
+
+    def cp(q):
+        k = (round(q[0], 6), round(q[1], 6))
+        return canon.setdefault(k, (float(q[0]), float(q[1])))
+    lines = []
+    for E in edges:
+        if E[0] == "L":
+            lines.append(LineString([cp(E[1]), cp(E[2])]))
+        else:
+            n = max(9, int(_span(E) / 2)) | 1                 # numar impar: mijlocul arcului e varf
+            xs, ys = prim_xy(E, n)
+            pts = list(zip(xs, ys))
+            full = E[5] or abs(_span(E) - 360) < 1e-9
+            pts[0] = cp(_pt_at(E, E[3]))
+            pts[-1] = pts[0] if full else cp(_pt_at(E, E[3] + _span(E)))
+            lines.append(LineString(pts))
+    faces = [f for f in polygonize(unary_union(lines)) if f.area > 1e-12]
+    P = Point(pt)
+    cand = [f for f in faces if f.contains(P)]
+    if not cand:
+        raise ValueError("punctul nu este intr-o zona inchisa de elementele de constructie")
+    face = min(cand, key=lambda f: f.area)
+    fb = face.bounds
+    if fb[0] <= box[0] + 1e-6 or fb[1] <= box[1] + 1e-6 or fb[2] >= box[2] - 1e-6 or fb[3] >= box[3] - 1e-6:
+        raise ValueError("zona nu este inchisa (se intinde pana la liniile infinite fara capat)")
+    diag = math.hypot(fb[2] - fb[0], fb[3] - fb[1])
+    tol = 1e-7 * max(1.0, diag)
+    rings = [face.exterior] + list(face.interiors)
+    per = [[] for _ in rings]
+    for E in edges:
+        m = Point(_prim_mid(E))
+        d = [rg.distance(m) for rg in rings]
+        k = min(range(len(rings)), key=lambda i: d[i])
+        if d[k] <= tol:
+            per[k].append(E)
+    out = []
+    for es in per:
+        if len(es) == 1 and es[0][0] == "A" and (es[0][5] or abs(_span(es[0]) - 360) < 1e-6):
+            out.append(("CIRCLE", es[0][1], es[0][2]))
+            continue
+        res = order_segments([E if E[0] == "L" else ("A", E[1], E[2], E[3] % 360, E[4] % 360, False) for E in es])
+        if not res or not res[1]:
+            raise ValueError("conturul zonei nu se poate inchide (elemente suprapuse sau tangente)")
+        segs, _ = res
+        out.append(("POLY", [(round(g["s"][0], 10) + 0.0, round(g["s"][1], 10) + 0.0, _seg_bulge(g)) for g in segs]))
+    return out
+
+
 def regular_polygon(n, dia, inner=False, cx=0.0, cy=0.0, rot=0.0):
     """Varfurile poligonului regulat cu n laturi. dia = diametrul cercului exterior (varfurile pe cerc) sau,
     cu inner=True, al cercului interior (laturile tangente la cerc). rot = 0 -> latura de jos orizontala."""
@@ -6684,6 +6879,12 @@ HELP = {
             "optional si tabel cu datele rotii.",
     "polygon": "Poligon regulat (macro)\nPoligon cu n laturi pe cercul exterior (varfurile pe cerc) sau pe cercul "
                "interior (laturile tangente).\nSelectati intai un cerc: diametrul si centrul se iau de la el.",
+    "cons": "Constructie\nSelectati elemente (Ctrl+click = unul, click = tot conturul), apoi Constructie: devin "
+            "elemente de constructie (strat CONSTRUCTIE, gri, linie-punct): liniile devin infinite, arcele cercuri "
+            "intregi (se poate opri din ▾). Selectie numai cu elemente de constructie = inapoi in contur.\n"
+            "Elementele de constructie nu intra in profil, in export si in tabelul gaurilor.",
+    "consprof": "Profil\nClick intr-o zona inchisa de elementele de constructie: se creeaza conturul ei (polilinie "
+                "inchisa cu linii si arce, pe stratul 0), cu insulele din interior. Click in alta zona = alt profil.",
     "thread": "Filet (gaura filetata)\nSelectati gaurile (Selectare, Ctrl+click), apoi Filet: cercul devine "
               "gaura de burghiu, plus 3/4 cerc subtire la diametrul nominal (ISO 6410) si nota M10.\n"
               "Filetul se propune dupa diametrul gaurii. Fereastra are si baza de filete M (pas gros si fin).",
@@ -6787,6 +6988,7 @@ MODES = [("Fara", None), ("Aliniata", "aligned"), ("Orizontala", "horiz"),
          ("Verticala", "vert"), ("Diametru Ø", "diam"), ("Raza R", "rad")]
 MODE_HINT = {
     "aligned": "Cota aliniata: primul punct (sau click pe o latura dreapta = lungimea ei)",
+    "consprof": "Profil: click intr-o zona inchisa de elementele de constructie = conturul ei (Esc = gata)",
     "horiz": "Cota orizontala: primul punct",
     "vert": "Cota verticala: primul punct",
     "diam": "Cota diametru: click pe cerc / arc (unghiul da pozitia textului)",
@@ -6887,7 +7089,7 @@ EDIT_ROW = [("Trim", "trim"), ("Prelungire", "extend"), ("Prelungire la intersec
             ("Chamfer (tesire)", "chamfer"), ("Oglindire", "mirror"),
             ("Rotire", "rotate"), ("Rotire-copiere", "rotcopy"), ("Translatie", "move"), ("Coincidenta", "coinc"), ("Sterge", "erase")]
 DRAW_TOOLS = DRAW_ROW + EDIT_ROW
-PICK_TOOLS = ("erase", "trim", "offset", "tangent", "fillet", "chamfer", "mirror", "rotate", "rotcopy", "move",
+PICK_TOOLS = ("consprof", "erase", "trim", "offset", "tangent", "fillet", "chamfer", "mirror", "rotate", "rotcopy", "move",
               "circ2t", "circ3t", "extend", "extend2", "pocket", "troc", "join", "bisect", "coinc")
 CIRCLE_KINDS = [("◯ Cerc", "circle", "Centru + raza / diametru"),
                 ("◯ Cerc 2T+R", "circ2t", "Tangent la 2 linii + raza"),
@@ -7146,6 +7348,19 @@ TUTORIALS = [
        [("tool", "diam"), ("click", 30 + 15 * 0.7071, 25 + 15 * 0.7071)]),
       ("Raza: click pe al doilea cerc.", [("tool", "rad"), ("click", 100, 25)])],
      ""),
+    ("Desenare", "Constructie si Profil", (-20, 120, -20, 80), [],
+     "Elementele de constructie (linii infinite, cercuri) ajuta la desen; Profil face conturul unei zone inchise "
+     "de ele, din intersectiile lor.",
+     [("Un dreptunghi 100 x 60 si un cerc R15 in mijloc.",
+       [("tool", "rect"), ("typ", "0;0"), ("typ", "@100;60"), ("tool", "circle"), ("typ", "50;30"), ("typ", "15")]),
+      ("Selectare: click pe dreptunghi, apoi Constructie (randul 4): laturile devin linii infinite.",
+       [("tool", ""), ("click", 0, 30), ("call", "cons_toggle")]),
+      ("Ctrl+click pe cerc si Constructie: si cercul devine element de constructie.",
+       [("click", 65, 30, "control"), ("call", "cons_toggle")]),
+      ("Profil + click intre dreptunghi si cerc: placa cu gaura (polilinie + cerc, stratul 0).",
+       [("tool", "consprof"), ("click", 10, 50)])],
+     "Elementele de constructie nu intra in Export profil, in tabelul gaurilor si in profil. Liniile infinite au "
+     "agatare pe intersectii. Constructie pe o selectie de elemente de constructie = le face din nou contur."),
     ("Tehnologie", "Gaura filetata (Filet)", (-15, 115, -15, 75), [],
      "Transforma gaurile selectate in gauri filetate: cercul burghiului + 3/4 cerc subtire la diametrul nominal.",
      [("Placa 100 x 60 cu doua gauri Ø8,5 (burghiul pentru M10).",
@@ -7600,9 +7815,9 @@ class App(tk.Tk):
         hline()
         r3 = tk.Frame(bar, background="#eef1f5", padx=8, pady=4)
         r3.pack(side="top", fill="x")
-        tk.Label(r3, text="Comanda / coordonate:", font=("Segoe UI", 10, "bold"),
+        tk.Label(r3, text="Comanda:", font=("Segoe UI", 10, "bold"),
                  background="#eef1f5").pack(side="left")
-        self.cmd_entry = tk.Entry(r3, textvariable=self.cmd, width=30, font=("Consolas", 12),
+        self.cmd_entry = tk.Entry(r3, textvariable=self.cmd, width=26, font=("Consolas", 12),
                                   relief="solid", bd=1)
         self.cmd_entry.pack(side="left", padx=6, ipady=2)
         self._tips.append(Tooltip(self.cmd_entry, HELP["cmd"]))
@@ -7636,6 +7851,20 @@ class App(tk.Tk):
                            font=self.tool_font, background="#eef1f5", activebackground="#eef1f5")
         c.pack(side="left", padx=(2, 2))
         self._tips.append(Tooltip(c, HELP["dimshow"]))
+        ttk.Separator(r3, orient="vertical").pack(side="left", fill="y", padx=8)
+        self.cons_inf = tk.BooleanVar(value=True)
+        b = ttk.Button(r3, text="┄ Constructie", command=self.cons_toggle, style="Tool.TButton", cursor="hand2",
+                       takefocus=False)
+        b.pack(side="left", padx=(0, 0))
+        self._tips.append(Tooltip(b, HELP["cons"]))
+        mb = ttk.Button(r3, text="▾", width=2, style="Tool.TButton", cursor="hand2", takefocus=False)
+        mb.pack(side="left", padx=(0, 2))
+        mb.configure(command=lambda w=mb: self.cons_menu(w))
+        self._tips.append(Tooltip(mb, "Optiuni: linii infinite; selecteaza / sterge toate elementele de constructie"))
+        b = ttk.Radiobutton(r3, text="⬠ Profil", value="consprof", variable=self.mode, command=self.on_mode,
+                            style="Tool.TRadiobutton", cursor="hand2", takefocus=False)
+        b.pack(side="left", padx=2)
+        self._tips.append(Tooltip(b, HELP["consprof"]))
         ttk.Separator(r3, orient="vertical").pack(side="left", fill="y", padx=10)
         tk.Label(r3, text="Text cote:", font=self.tool_font, background="#eef1f5").pack(side="left")
         cb = ttk.Combobox(r3, textvariable=self.txt_h, values=[f"{h:g}" for h in TEXT_HEIGHTS], width=5)
@@ -8039,6 +8268,17 @@ class App(tk.Tk):
                     pass
         except Exception:
             pass
+        try:
+            xls = [e for e in self.doc.modelspace() if e.dxftype() == "XLINE"]
+            if xls:
+                box_ = cons_box(self.doc)
+                xp = [P for P in (clip_xline(*xline_pd(e), box_) for e in xls) if P]
+                for i_, P in enumerate(xp):
+                    for Q in xp[i_ + 1:] + prims[:3000]:
+                        for q in inter_prims(P, Q):
+                            extra.append((q[0], q[1], "Int"))
+        except Exception:
+            pass
         typed = typed_snap_points(prims, extra)
         self.snap_kinds = [t for _, _, t in typed]
         self.snap_pts = np.array([(x_, y_) for x_, y_, _ in typed], dtype=float) if typed else np.zeros((0, 2))
@@ -8342,6 +8582,9 @@ class App(tk.Tk):
         if m == "bisect":
             self.bisect_click(ev.xdata, ev.ydata)
             return
+        if m == "consprof":
+            self.consprof_click(ev.xdata, ev.ydata)
+            return
         if m == "coinc":
             self.coinc_click(ev.xdata, ev.ydata)
             return
@@ -8429,9 +8672,13 @@ class App(tk.Tk):
             except Exception:
                 pass
         self._sel_art = []
+        xl_, yl_ = self.ax.get_xlim(), self.ax.get_ylim()
         for e in self.sel:
             try:
                 prims = ent_prims(e)
+                if e.dxftype() == "XLINE":
+                    P_ = clip_xline(*xline_pd(e), (xl_[0], yl_[0], xl_[1], yl_[1]))
+                    prims = [P_] if P_ else []
                 if prims:
                     for P in prims:
                         xs, ys = prim_xy(P)
@@ -8794,7 +9041,9 @@ class App(tk.Tk):
                 continue
             try:
                 prims = ent_prims(e)
-                if prims:
+                if t == "XLINE":
+                    d = xline_dist(e, (x, y))
+                elif prims:
                     d = min(prim_dist(P, (x, y)) for P in prims)
                 else:
                     bb = bbox.extents([e])
@@ -10789,6 +11038,18 @@ class App(tk.Tk):
     # ------------------------------------------------------------ selectie contur + export masina
     def select_click(self, x, y, single=False):
         e = self.pick_entity(x, y, types=GEOM_TYPES, filt=is_profile_entity)
+        if e is None:                                   # element de constructie: se alege cate unul
+            c_ = self.pick_entity(x, y, types=GEOM_TYPES + ("XLINE",), filt=is_cons_entity)
+            if c_ is not None:
+                if c_ in self.sel:
+                    self.sel.remove(c_)
+                else:
+                    self.sel.append(c_)
+                self.draw_selection()
+                nc_ = sum(1 for o in self.sel if is_cons_entity(o))
+                self.set_status(f"Selectate: {len(self.sel)} obiecte ({nc_} de constructie). Constructie = "
+                                "inapoi in contur; Profil + click intr-o zona = conturul ei.")
+                return
         if e is None:
             if self.sel and not single:
                 self.clear_selection()
@@ -11451,6 +11712,149 @@ class App(tk.Tk):
         self.update_info()
         self.set_status("Cota modificata" + (f": {msg}" if msg else "") + ".  Ctrl+Z = anuleaza")
         return newdim
+
+    # ------------------------------------------------------------ elemente de constructie + profil
+    def cons_menu(self, w):
+        mnu = tk.Menu(self, tearoff=0)
+        mnu.add_checkbutton(label="Linii infinite si arce -> cercuri intregi", variable=self.cons_inf,
+                            onvalue=True, offvalue=False)
+        mnu.add_separator()
+        mnu.add_command(label="Selecteaza toate elementele de constructie", command=self.cons_select_all)
+        mnu.add_command(label="Sterge toate elementele de constructie", command=self.cons_delete_all)
+        mnu.tk_popup(w.winfo_rootx(), w.winfo_rooty() + w.winfo_height())
+
+    def cons_select_all(self):
+        if self.doc is None:
+            return
+        self.sel = [e for e in self.doc.modelspace() if is_cons_entity(e)]
+        self.draw_selection()
+        self.set_status(f"{len(self.sel)} elemente de constructie selectate. Constructie = le face din nou contur "
+                        "(liniile infinite raman de constructie).")
+
+    def cons_delete_all(self):
+        if self.doc is None:
+            return
+        old = [e for e in self.doc.modelspace() if is_cons_entity(e)]
+        if not old:
+            self.set_status("Nu exista elemente de constructie in desen.")
+            return
+        self.replace_entities(old, [], f"{len(old)} elemente de constructie sterse.  Ctrl+Z = anuleaza")
+        self.sel = []
+        self.draw_selection()
+
+    def cons_toggle(self):
+        """Selectia: contur -> elemente de constructie (strat CONSTRUCTIE; optional linii infinite si cercuri
+        intregi); daca selectia are numai elemente de constructie: inapoi in contur (strat 0)."""
+        if self.doc is None:
+            return
+        sel = [e for e in self.sel if e.is_alive]
+        if not sel:
+            self.set_status("Constructie: selectati intai elementele (Selectare: click = tot conturul, Ctrl+click = "
+                            "un element), apoi apasati Constructie.")
+            return
+        msp = self.doc.modelspace()
+        ensure_cons_layer(self.doc)
+        conv = [e for e in sel if not is_cons_entity(e) and e.dxftype() in ("LINE", "ARC", "CIRCLE", "LWPOLYLINE",
+                                                                             "POLYLINE")]
+        removed, added, skipped = [], [], 0
+        at = {"layer": CONS_LAYER}
+        if conv:
+            inf = self.cons_inf.get()
+            keys = set()
+            for o in msp:                                   # ce exista deja (fara dubluri)
+                try:
+                    if o.dxftype() == "XLINE":
+                        (px, py), (dx, dy) = xline_pd(o)
+                        if dx < -1e-12 or (abs(dx) <= 1e-12 and dy < 0):
+                            dx, dy = -dx, -dy
+                        keys.add(("X", round(dx, 7), round(dy, 7), round(px * dy - py * dx, 6)))
+                    elif o.dxftype() == "CIRCLE" and is_cons_entity(o):
+                        keys.add(("C", round(o.dxf.center.x, 6), round(o.dxf.center.y, 6), round(o.dxf.radius, 6)))
+                except Exception:
+                    pass
+            for e in conv:
+                if inf:
+                    try:
+                        prims = ent_prims(e)
+                    except Exception:
+                        continue
+                    for P in prims:
+                        if P[0] == "L":
+                            dx, dy = P[2][0] - P[1][0], P[2][1] - P[1][1]
+                            L = math.hypot(dx, dy)
+                            if L < 1e-12:
+                                continue
+                            dx, dy = dx / L, dy / L
+                            if dx < -1e-12 or (abs(dx) <= 1e-12 and dy < 0):
+                                dx, dy = -dx, -dy
+                            k = ("X", round(dx, 7), round(dy, 7), round(P[1][0] * dy - P[1][1] * dx, 6))
+                            if k not in keys:
+                                keys.add(k)
+                                added.append(msp.add_xline((P[1][0], P[1][1]), (dx, dy), dxfattribs=at))
+                        else:
+                            k = ("C", round(P[1][0], 6), round(P[1][1], 6), round(P[2], 6))
+                            if k not in keys:
+                                keys.add(k)
+                                added.append(msp.add_circle(P[1], P[2], dxfattribs=at))
+                else:
+                    n = e.copy()
+                    msp.add_entity(n)
+                    n.dxf.layer = CONS_LAYER
+                    added.append(n)
+                removed.append(e)
+            msg = (f"{len(removed)} elemente transformate in {len(added)} elemente de constructie"
+                   + (" (linii infinite, cercuri intregi)" if inf else "")
+                   + ". Profil + click intr-o zona inchisa = profilul ei.  Ctrl+Z = anuleaza")
+        else:
+            for e in sel:
+                if not is_cons_entity(e):
+                    continue
+                if e.dxftype() == "XLINE":
+                    skipped += 1
+                    continue
+                n = e.copy()
+                msp.add_entity(n)
+                n.dxf.layer = "0"
+                removed.append(e)
+                added.append(n)
+            msg = (f"{len(removed)} elemente de constructie facute din nou contur"
+                   + (f"; {skipped} linii infinite raman de constructie (nu au capete)" if skipped else "")
+                   + ".  Ctrl+Z = anuleaza")
+        for e in removed:
+            msp.unlink_entity(e)
+        if removed or added:
+            self.added_dims.append(("replace", removed, added))
+            self.modified = True
+        self.sel = []
+        self.draw_selection(draw=False)
+        self.collect_geometry()
+        self.render(keep_view=True)
+        self.update_info()
+        self.set_status(msg)
+
+    def consprof_click(self, x, y):
+        """Profil: click intr-o zona inchisa de elementele de constructie -> contur (strat 0)."""
+        try:
+            rings = region_profile(self.doc, (x, y))
+        except ValueError as ex:
+            self.set_status(f"Profil: {ex}")
+            return
+        msp = self.doc.modelspace()
+        ents = []
+        for r in rings:
+            if r[0] == "CIRCLE":
+                ents.append(msp.add_circle(r[1], r[2]))
+            else:
+                ents.append(msp.add_lwpolyline(r[1], format="xyb", close=True))
+        self.added_dims.append(ents)
+        self.modified = True
+        self.collect_geometry()
+        self.render(keep_view=True)
+        self.update_info()
+        nseg = sum(len(r[1]) for r in rings if r[0] == "POLY")
+        self.set_status(f"Profil generat: contur inchis cu {nseg} segmente" +
+                        (f" + {len(rings) - 1} contur(uri) interior(oare)" if len(rings) > 1 else "")
+                        + ". Click in alta zona = alt profil; Esc = gata.  Ctrl+Z = anuleaza")
 
     def open_thread(self):
         if getattr(self, "thread_dialog", None) is not None and self.thread_dialog.winfo_exists():

@@ -841,6 +841,31 @@ def main():
           M.iso_fit("H7", 25) == (0.021, 0.0) and M.iso_fit("g6", 25) == (-0.007, -0.02)
           and M.iso_fit("P7", 25) == (-0.014, -0.035) and M.iso_fit("h9", 80) == (0.0, -0.074))
 
+    # ---------------- Constructie + Profil (Exercitiul 20 + imagine)
+    D.new(); D.view(-20, 140, -20, 100)
+    D.tool("rect"); D.typ("0;0"); D.typ("@120;80"); D.tool("circle"); D.typ("60;40"); D.typ("20")
+    D.tool(""); D.click(0, 40); a.cons_toggle()
+    a.sel = [e_ for e_ in D.ents("CIRCLE")]; a.cons_toggle()
+    D.tool("consprof"); D.click(10, 70)
+    pp_ = [e_ for e_ in D.ents("LWPOLYLINE") if e_.dxf.layer == "0"]
+    cc_ = [e_ for e_ in D.ents("CIRCLE") if e_.dxf.layer == "0"]
+    ar_ = 0.0
+    if pp_ and cc_:
+        xy_ = [(p_[0], p_[1]) for p_ in pp_[0].get_points()]
+        ar_ = abs(sum(xy_[i_][0] * xy_[i_ - 1][1] - xy_[i_ - 1][0] * xy_[i_][1] for i_ in range(len(xy_)))) / 2 \
+            - math.pi * cc_[0].dxf.radius ** 2
+    check(f"Ex20: Profil din constructie: placa {len(pp_)} polilinie + gaura R{cc_[0].dxf.radius if cc_ else 0:g}, "
+          f"aria {ar_:.3f}", len(pp_) == 1 and len(cc_) == 1 and abs(ar_ - 8343.363) < 1e-3
+          and not any(M.is_profile_entity(e_) for e_ in a.doc.modelspace() if M.is_cons_entity(e_)))
+    a.undo_dim()
+    msp_ = a.doc.modelspace()
+    msp_.add_xline((0, 0), (120 / math.hypot(120, 80), 80 / math.hypot(120, 80)), dxfattribs={"layer": "CONSTRUCTIE"})
+    a.collect_geometry(); a.render(keep_view=True)
+    D.click(60, 70); D.click(100, 20)
+    nz_ = len([e_ for e_ in D.ents("LWPOLYLINE") if e_.dxf.layer == "0"])
+    check(f"Profil pe doua zone taiate de diagonala: {nz_} profiluri", nz_ == 2)
+    doc_png(a.doc, os.path.join(IMG, "constructie.png"), width_in=4.2, limits=(-20, 140, -20, 100))
+
     # ---------------- Tolerante: baza + copia la media tolerantelor (Exercitiul 19)
     a.open_tolerances(); tl_ = a.tol_dialog
     tl_.geometry("+20+40"); a.update()

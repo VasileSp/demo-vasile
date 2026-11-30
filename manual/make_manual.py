@@ -22,9 +22,14 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.5"
+VERSIUNE = "4.6"
 DATA = "30.11.2026"
 ISTORIC = [
+    ("4.6", "30.11.2026", "Elemente de constructie: butonul Constructie (randul 4) transforma selectia in elemente de "
+                          "constructie (linii infinite, cercuri intregi, strat CONSTRUCTIE) si inapoi; butonul Profil: "
+                          "click intr-o zona inchisa de ele = conturul zonei din intersectii (cu insule). Agatare pe "
+                          "intersectiile liniilor infinite. Elementele de constructie nu se exporta. Eticheta "
+                          "Comanda (randul 4) mai scurta."),
     ("4.5", "30.11.2026", "Tabel gauri: butoanele Regenereaza tabelul (dupa gauri noi / sterse / mutate: tabelul si "
                           "numerele se refac cu aceleasi setari si in acelasi loc) si Sterge tabelul; a doua "
                           "apasare pe Numeroteaza + tabel intreaba daca inlocuieste tabelul existent. Originea "
@@ -281,7 +286,7 @@ def continut():
            ["Randul 3", "Modificare (trim, prelungire, offset, uneste, racordare, tesire, oglindire, rotire, "
                         "translatie, stergere), Tehnologie (Filet, Tolerante) si Ajutor (Tutoriale, Manual)."],
            ["Randul 4", "Linia de comanda (coordonate, valori), Orto, Agatare, Grila si pasul ei, casetele Axe "
-                        "si Cote, inaltimea textului cotelor, zecimale."],
+                        "si Cote, Constructie si Profil, inaltimea textului cotelor, zecimale."],
            ["Stanga", "Cautarea in baza, lista desenelor, butoanele Export PDF si Nota de comanda."],
            ["Dreapta", "Desenul. Originea 0,0 este marcata cu simbolul de punct zero de la masinile unelte "
                        "(cerc cu doua cadrane negre) si sagetile axelor X si Y (doar pe ecran)."],
@@ -650,6 +655,24 @@ def continut():
     (150, 170, 40, 22, 13.0, 9.4), (170, 200, 45, 25, 15.0, 10.4), (200, 230, 50, 28, 17.0, 11.4),
     (230, 260, 56, 32, 20.0, 12.4), (260, 290, 63, 32, 20.0, 12.4), (290, 330, 70, 36, 22.0, 14.4),
     (330, 380, 80, 40, 25.0, 15.4), (380, 440, 90, 45, 28.0, 17.4), (440, 500, 100, 50, 31.0, 19.5)]  # DIN 6885-1, la fel ca in program
+
+    H1("Elemente de constructie si Profil")
+    P("Elementele de constructie sunt linii ajutatoare: linii infinite si cercuri pe stratul CONSTRUCTIE (gri, "
+      "linie-punct). Pe ele se deseneaza (agatarea prinde intersectiile lor), iar butonul Profil face din ele "
+      "conturul piesei, din intersectiile lor.")
+    STEPS([f"Selectati elementele (modul Selectare: click = tot conturul, Ctrl+click = un element) si apasati "
+           f"{K('Constructie')} (randul 4). Liniile devin <b>infinite</b>, arcele devin cercuri intregi. Din sageata "
+           f"{K('▾')} se poate opri prelungirea (elementele raman cum sunt, doar trec pe stratul CONSTRUCTIE).",
+           f"{K('Profil')} + click intr-o zona inchisa de elementele de constructie: se creeaza conturul zonei "
+           "(polilinie inchisa cu linii si arce, pe stratul 0), cu insulele din interior (de ex. o gaura). Click in "
+           "alta zona = inca un profil; Esc = gata. Ctrl+Z anuleaza.",
+           f"Selectie numai cu elemente de constructie + {K('Constructie')} = le face din nou contur (liniile "
+           "infinite nu au capete, deci raman de constructie).",
+           f"Sageata {K('▾')}: Selecteaza toate / Sterge toate elementele de constructie."])
+    BOX("Elementele de constructie, cotele si tabelele NU intra in Export profil: se exporta numai profilul "
+        "selectat (sau, fara selectie, tot profilul desenului). Nici tabelul gaurilor nu le ia in seama.", "info")
+    IMG_("constructie.png", 9, "Dreptunghi si cerc facute elemente de constructie, o linie infinita pe diagonala si "
+                               "doua profiluri generate cu Profil.")
 
     H1("Tolerante ISO 286 / ISO 2768 si media tolerantelor")
     P(f"{K('Tolerante ▾')} (grupul Tehnologie, randul 3) deschide baza de tolerante; sageata din buton are si "
@@ -1032,6 +1055,8 @@ def continut():
          "(mijlocie) trebuie in piesa care se prinde cu acesti suruburi?"),
         ("Exercitiul 19 - Media tolerantelor", "Placa 0;0 @80;40 cu o gaura Ø20 in 40;20. Puneti pe cota Ø20 "
          "toleranta H7 si pe cota 80 toleranta h9. Faceti copia la media tolerantelor si cititi cotele."),
+        ("Exercitiul 20 - Profil din constructie", "Desenati un dreptunghi 0;0 @120;80 si un cerc R20 in 60;40. "
+         "Faceti-le elemente de constructie. Cu Profil faceti placa cu gaura. Cat este aria placii?"),
         ("Exercitiul 16 - Alezaj + pana", "Desenati o placa 0;0 @150;100 cu un cerc Ø55 in 75;50. Selectati cercul "
          "si transformati-l cu Alezaj+pana in alezaj cu canal spre dreapta (0°). Cititi din tabel ce pana se "
          "foloseste si ce cote de executie rezulta."),
@@ -1068,6 +1093,7 @@ def continut():
            ["18", "Ø6,8 = burghiul pentru M8 (pas 1,25): se propune M8. Gaura de trecere mijlocie ISO 273: Ø9."],
            ["19", "Ø20 H7 = +0,021 / 0 → media Ø20,0105 (±0,0105); 80 h9 = 0 / -0,074 → media 79,963 (±0,037). "
                   "Gaura ramane in centrul ei, latura din dreapta a placii ajunge la X = 79,963."],
+           ["20", "Placa 120 x 80 = 9600 mm²; gaura R20 = π·20² = 1256,637 mm²; aria placii = 8343,363 mm²."],
            ["16", "Ø55 este in intervalul 50...58: pana 16 x 10, t1 = 6, t2 = 4,3. Cote: b = 16, "
                   "d + t2 = 59,3; fundul canalului in X = 75 + 27,5 + 4,3 = 106,8."],
            ["14", "Raza exterioara 50 + 5 = R55, raza interioara 50 - 5 = R45; lungimea axei = 50 · π / 2 = "
