@@ -881,6 +881,26 @@ def main():
           err_ is None and nx_ == [0, 67, 82, 195]
           and sorted(round(d_.get_measurement(), 6) for d_ in D.dims()) == [15, 113, 195])
 
+    # ---------------- crestatura pe disc: cota unghiulara -> rotire in jurul centrului discului
+    D.new(); D.view(-80, 80, -70, 70)
+    y0_ = math.sqrt(50 ** 2 - 5 ** 2)
+    sa_, sb_ = math.degrees(math.atan2(y0_, -5)), math.degrees(math.atan2(y0_, 5)) + 360
+    a.doc.modelspace().add_lwpolyline([(-5, y0_, math.tan(math.radians(sb_ - sa_) / 4)), (5, y0_, 0), (5, 42, 0),
+                                       (-5, 42, 0)], format="xyb", close=True)
+    a.doc.modelspace().add_line((-70, 0), (70, 0))
+    a.collect_geometry()
+    a.create_angular(("L", (-70, 0), (70, 0)), ("L", (5, 42), (5, y0_)), (25, 20))
+    an_d = [d_ for d_ in D.dims() if (d_.dimtype & 7) == 5][0]
+    a.edit_dimension(an_d, new_value=60, side="2")
+    pts_ = [tuple(p_) for p_ in D.ents("LWPOLYLINE")[0].get_points("xyb")]
+    ln_ = [(pts_[i_][:2], pts_[(i_ + 1) % len(pts_)][:2]) for i_ in range(len(pts_)) if abs(pts_[i_][2]) < 1e-12]
+    bt_ = [L_ for L_ in ln_ if abs(math.dist(*L_) - 10) < 1e-6]
+    db_ = abs(bt_[0][0][0] * bt_[0][1][1] - bt_[0][0][1] * bt_[0][1][0]) / 10 if bt_ else 0
+    check(f"Crestatura pe disc: unghi {M.dim_geom([d_ for d_ in D.dims() if (d_.dimtype & 7) == 5][0])['value']:.6f}, "
+          f"latimea {math.dist(*bt_[0]) if bt_ else 0:.6f}, fundul la {db_:.6f} de centru",
+          bt_ and abs(math.dist(*bt_[0]) - 10) < 1e-6 and abs(db_ - 42) < 1e-6
+          and abs(M.dim_geom([d_ for d_ in D.dims() if (d_.dimtype & 7) == 5][0])["value"] - 60) < 1e-6)
+
     # ---------------- proprietatile profilului (click dreapta)
     D.new(); D.view(-20, 120, -20, 80)
     D.tool("rect"); D.typ("0;0"); D.typ("@100;60"); D.tool("circle"); D.typ("30;30"); D.typ("d20")

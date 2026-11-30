@@ -22,9 +22,12 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.10"
+VERSIUNE = "4.11"
 DATA = "30.11.2026"
 ISTORIC = [
+    ("4.11", "01.12.2026", "Cota unghiulara pe o crestatura de pe un disc: la unghi nou crestatura se roteste in "
+                           "jurul centrului discului, cu latimea si adancimea neschimbate; arcele discului de langa "
+                           "ea se lungesc / scurteaza, cotele crestaturii se rotesc cu ea."),
     ("4.10", "01.12.2026", "Cota spre o crestatura / un umar din marginea piesei: cand intinderea simpla ar strica "
                            "o cota impusa (de ex. latimea piesei), se muta doar FASIA cu crestatura (doua taieturi), "
                            "marginile raman pe loc; dintre solutiile posibile se alege cea care schimba cele mai "
@@ -614,6 +617,10 @@ def continut():
            "la laturi (acestea se lungesc sau se scurteaza, centrul arcului se muta).",
            "<b>Cota R pe capatul unui canal</b> (semicerc intre doua linii paralele): se schimba latimea canalului.",
            "<b>Cota Ø pe o gaura</b>: gaura isi schimba diametrul, centrul ramane.",
+           "<b>Cota unghiulara pe o crestatura de pe un disc</b> (latura crestaturii fata de o dreapta de "
+           "referinta): crestatura se roteste in jurul CENTRULUI DISCULUI cu diferenta de unghi; latimea si "
+           "adancimea ei raman exacte, arcele discului din stanga si din dreapta ei se lungesc / scurteaza, cotele "
+           "crestaturii (latime, adancime) se rotesc odata cu ea.",
            "<b>Cota unghiulara</b>: latura aleasa se roteste in jurul varfului; linia urmatoare isi pastreaza "
            "directia si doar se lungeste/scurteaza."], bullet=True)
     H2("Cote impuse (constranse)")

@@ -11465,6 +11465,177 @@ class App(tk.Tk):
         which = {"2": "latura 2", "1": "latura 1", "sym": "ambele laturi"}[side if side in ("1", "2", "sym") else "2"]
         return f"unghi {g['value']:.6g}° → {new_value:.6g}° ({which} rotita in jurul varfului)"
 
+    @staticmethod
+    def _notch_feature(items, arm):
+        """Crestatura pe un disc: pornind de la latura arm=(ie, k), elementele legate de ea pana la arcele
+        discului (arcele cu raza cea mai mare si acelasi centru). -> (centru, {(ie, k)} crestatura,
+        [(ie, k, capat 3/4)] arcele discului atinse) sau None."""
+        K = lambda q: _key(q, 6)
+        flat = {(ie, k): P for ie, (e, prims) in enumerate(items) for k, P in enumerate(prims)}
+        ends = {}
+        for idx, P in flat.items():
+            if P[0] == "A" and P[5]:
+                continue
+            for q in _prim_ends(P):
+                ends.setdefault(K(q), []).append(idx)
+        comp, stack = {arm}, [arm]                         # contururile legate de latura
+        while stack:
+            i = stack.pop()
+            P = flat[i]
+            for q in ([] if (P[0] == "A" and P[5]) else _prim_ends(P)):
+                for j in ends.get(K(q), []):
+                    if j not in comp:
+                        comp.add(j)
+                        stack.append(j)
+        arcs = [flat[i] for i in comp if flat[i][0] == "A"]
+        if not arcs:
+            return None
+        R = max(a[2] for a in arcs)
+        C = next(a[1] for a in arcs if abs(a[2] - R) < 1e-9)
+        rim = {i for i in comp if flat[i][0] == "A" and abs(flat[i][2] - R) < 1e-6 and math.dist(flat[i][1], C) < 1e-6}
+        feat, stack, contacts = {arm}, [arm], []
+        while stack:
+            i = stack.pop()
+            for q in _prim_ends(flat[i]):
+                for j in ends.get(K(q), []):
+                    if j in rim:
+                        A = flat[j]
+                        end = 3 if math.dist(_pt_at(A, A[3]), q) < 1e-6 else 4
+                        if (j, end) not in [(c[0], c[1]) for c in contacts]:
+                            contacts.append((j, end))
+                    elif j not in feat:
+                        feat.add(j)
+                        stack.append(j)
+        if len(contacts) != 2 or len(feat) > 40:
+            return None
+        return tuple(C), feat, contacts
+
+    def _disc_notch_edit(self, dim, g, new_value, side, removed, added, mapping):
+        """Cota unghiulara a unei crestaturi de pe un disc: crestatura se roteste in jurul centrului discului
+        (latimea si adancimea raman), arcele discului de langa ea se lungesc / scurteaza. -> mesaj sau None."""
+        from ezdxf.math import Matrix44
+        if g.get("vertex") is None or (dim.dimtype & 7) != 5:
+            return None
+        msp = self.doc.modelspace()
+        V, p1, p2 = g["vertex"], g["p1"], g["p2"]
+        items = self._profile_items()
+        K = lambda q: _key(q, 6)
+        order = ([side] if side in ("1", "2") else []) + [x for x in ("2", "1") if x != side]
+        for arm_side in order:
+            pa, pfix = (p2, p1) if arm_side == "2" else (p1, p2)
+            arm = None
+            for ie, (e, prims) in enumerate(items):
+                for k, P in enumerate(prims):
+                    if P[0] == "L" and prim_dist(P, pa) <= 1e-6:
+                        dx, dy = P[2][0] - P[1][0], P[2][1] - P[1][1]
+                        if abs(dx * (V[1] - P[1][1]) - dy * (V[0] - P[1][0])) <= 1e-6 * math.hypot(dx, dy):
+                            arm = (ie, k)
+            if arm is None:
+                continue
+            res = self._notch_feature(items, arm)
+            if not res:
+                continue
+            C, feat, contacts = res
+            for th in (new_value - g["value"], g["value"] - new_value):
+                c_, s_ = math.cos(math.radians(th)), math.sin(math.radians(th))
+                rotp = lambda p, c_=c_, s_=s_: (round(C[0] + (p[0] - C[0]) * c_ - (p[1] - C[1]) * s_, 10) + 0.0,
+                                               round(C[1] + (p[0] - C[0]) * s_ + (p[1] - C[1]) * c_, 10) + 0.0)
+                Vr, par = rotp(V), rotp(pa)
+                Vn = line_x(("L", V, pfix), ("L", Vr, par))
+                if Vn is None:
+                    continue
+                val = ang_value(Vn, pfix, par) if arm_side == "2" else ang_value(Vn, par, pfix)
+                if abs(val - new_value) > 1e-6:
+                    continue
+                newp = {}
+                moved = {}
+                for i in feat:
+                    P = items[i[0]][1][i[1]]
+                    if P[0] == "L":
+                        newp[i] = ("L", rotp(P[1]), rotp(P[2]))
+                    else:
+                        newp[i] = ("A", rotp(P[1]), P[2], (P[3] + th) % 360, (P[4] + th) % 360, P[5])
+                        moved[K(P[1])] = rotp(P[1])
+                    for q in _prim_ends(P):
+                        moved[K(q)] = rotp(q)
+                bad = False
+                spans = {}
+                for j, end in contacts:
+                    A = newp.get(j, items[j[0]][1][j[1]])
+                    sp = spans.get(j, _span(items[j[0]][1][j[1]]))
+                    if end == 3:
+                        A = ("A", A[1], A[2], (A[3] + th) % 360, A[4], A[5])
+                        sp -= th
+                    else:
+                        A = ("A", A[1], A[2], A[3], (A[4] + th) % 360, A[5])
+                        sp += th
+                    spans[j] = sp
+                    newp[j] = A
+                if any(not 1e-6 < sp < 360 - 1e-6 for sp in spans.values()):
+                    continue                                  # crestatura ar trece peste alt element
+                for d in msp:                                 # cotele impuse nu au voie sa se schimbe
+                    if d.dxftype() != "DIMENSION" or d is dim or not is_locked(d):
+                        continue
+                    mp = dim_meas_points(d) or []
+                    hit = [K(q) in moved for q in mp]
+                    if any(hit) and not all(hit):
+                        bad = True
+                        break
+                if bad:
+                    raise ValueError("o cota impusa leaga crestatura de restul piesei si s-ar modifica. Debifati "
+                                     "'Cota impusa' la ea.")
+                # aplicare
+                by_e = {}
+                for (ie, k), P in newp.items():
+                    by_e.setdefault(ie, {})[k] = P
+                for ie, ch in by_e.items():
+                    e, prims = items[ie]
+                    removed.append(e)
+                    added.extend(self._rebuild(e, [ch.get(k, P) for k, P in enumerate(prims)]))
+                    mapping[id(e)] = None
+                mtx = Matrix44.chain(Matrix44.translate(-C[0], -C[1], 0), Matrix44.z_rotate(math.radians(th)),
+                                     Matrix44.translate(C[0], C[1], 0))
+                for d in list(msp):
+                    if d.dxftype() != "DIMENSION" or d is dim:
+                        continue
+                    mp = dim_meas_points(d) or []
+                    gg = dim_geom(d)
+                    hit = [K(q) in moved for q in mp]
+                    whole = (mp and all(hit)) or ((d.dimtype & 7) in (3, 4) and gg.get("center") is not None
+                                                  and K(gg["center"]) in moved)
+                    if not whole and not any(hit):
+                        continue
+                    n = d.copy()
+                    msp.add_entity(n)
+                    if whole:
+                        n.transform(mtx)                      # cota crestaturii se roteste cu ea
+                    else:
+                        for a_ in DIM_PTS:
+                            if n.dxf.hasattr(a_) and K(n.dxf.get(a_)) in moved:
+                                q = moved[K(n.dxf.get(a_))]
+                                n.dxf.set(a_, (q[0], q[1], 0.0))
+                    removed.append(d)
+                    added.append(n)
+                    mapping[id(d)] = n
+                nd = dim.copy()
+                msp.add_entity(nd)
+                nd.dxf.defpoint4 = (Vn[0], Vn[1], 0.0)
+                if arm_side == "2":
+                    nd.dxf.defpoint3 = (par[0], par[1], 0.0)
+                else:
+                    nd.dxf.defpoint2 = (par[0], par[1], 0.0)
+                loc = nd.dxf.defpoint
+                h_ = math.radians(th / 2)
+                lx, ly = loc.x - V[0], loc.y - V[1]
+                nd.dxf.defpoint = (Vn[0] + lx * math.cos(h_) - ly * math.sin(h_),
+                                   Vn[1] + lx * math.sin(h_) + ly * math.cos(h_), 0.0)
+                removed.append(dim)
+                added.append(nd)
+                mapping[id(dim)] = nd
+                return (f"unghi {g['value']:.6g}° → {new_value:.6g}°: crestatura rotita cu {th:+.6g}° in jurul "
+                        f"centrului discului ({C[0]:.4f}; {C[1]:.4f}), latimea si adancimea raman")
+        return None
+
     def _inner_group(self, pm, pf):
         """Conturul INTERIOR (buzunar, gaura, insula - inchis si aflat in alt contur) pe care sta punctul pm
         (pe margine sau in centrul unui cerc), daca pf e in afara lui -> (zona, elementele din el) sau None."""
@@ -11753,7 +11924,8 @@ class App(tk.Tk):
             if g["linear"] and side in ("1", "2"):          # cota spre un buzunar / gaura: il mutam intreg
                 rig_ = self._rigid_dim(dim, g, new_value, [side], removed, added, mapping)
             if g.get("angular"):
-                msg = self._angular_edit(dim, g, new_value, side, removed, added, mapping)
+                msg = (self._disc_notch_edit(dim, g, new_value, side, removed, added, mapping)
+                       or self._angular_edit(dim, g, new_value, side, removed, added, mapping))
             elif rig_:
                 msg = rig_
             elif g["linear"]:
