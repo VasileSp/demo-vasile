@@ -695,6 +695,26 @@ def main():
     check("Exercitiu roata m2.5 z24: d=60, da=65, df=53.75", abs(d["d"] - 60) < 1e-9 and abs(d["da"] - 65) < 1e-9
           and abs(d["df"] - 53.75) < 1e-9)
 
+    # ---------------- cota liniara: doar piesa ei se intinde
+    D.new(); D.view(-100, 120, -30, 80)
+    a.open_polygon(); pd_ = a.poly_dialog
+    pd_.v["n"].set("6"); pd_.v["dia"].set("40"); pd_.v["cx"].set("-60"); pd_.v["cy"].set("30"); pd_.generate()
+    pd_.destroy()
+    D.tool("rect"); D.typ("0;0"); D.typ("@100;60"); D.tool("horiz"); D.typ("0;0"); D.typ("100;0"); D.typ("50;-15")
+    a.edit_dimension(D.dims()[0], new_value=60, side="1")
+    hx_ = sorted(round(p_[0], 6) for p_ in [e_ for e_ in D.ents("LWPOLYLINE") if len(e_) == 6][0].get_points())
+    px_ = sorted(round(p_[0], 6) for p_ in [e_ for e_ in D.ents("LWPOLYLINE") if len(e_) == 4][0].get_points())
+    check(f"Cota liniara 100 -> 60 (capatul 1): placa X {px_[0]:g}...{px_[-1]:g}, hexagonul separat ramane "
+          f"X {hx_[0]:g}...{hx_[-1]:g}", px_[0] == 40 and px_[-1] == 100 and hx_[0] == -80 and hx_[-1] == -40)
+
+    # Coincidenta pe o placa cu colturi racordate: gaurile vin cu ea
+    a.load_file(ex1_path); a.update()
+    pl_ = D.ents("LWPOLYLINE")[0]
+    piece_ = a.coinc_piece(pl_)[0]
+    check(f"Coincidenta: placa cu racordari R10 + {sum(1 for e_ in piece_ if e_.dxftype() == 'CIRCLE')} gauri = o piesa",
+          sum(1 for e_ in piece_ if e_.dxftype() == "CIRCLE") == 5)
+    a.modified = False
+
     # ---------------- Poligon regulat
     D.new(); D.view(-60, 120, -75, 60)
     a.grid_on.set(False); a.update_grid()

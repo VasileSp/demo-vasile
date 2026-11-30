@@ -8404,7 +8404,8 @@ class App(tk.Tk):
         grp = [e] if e.dxftype() == "CIRCLE" else \
             join_group(e, [o for o in geo if o.dxftype() != "CIRCLE"], 0.01)
         G = unary_union([g for g in (shape(o) for o in grp) if g is not None])
-        tol = 1e-4
+        b_ = G.bounds                       # arcele sunt aproximate diferit in contur si aici: toleranta relativa
+        tol = 1e-4 + 2e-3 * math.hypot(b_[2] - b_[0], b_[3] - b_[1])
         best = None
         for _, ring in closed_contours(geo):
             try:
@@ -10134,6 +10135,29 @@ class App(tk.Tk):
         which = {"2": "latura 2", "1": "latura 1", "sym": "ambele laturi"}[side if side in ("1", "2", "sym") else "2"]
         return f"unghi {g['value']:.6g}° → {new_value:.6g}° ({which} rotita in jurul varfului)"
 
+    def _dim_scope(self, g):
+        """id-urile elementelor pieselor pe care sta cota liniara g (capete pe contur sau centre de cerc / arc),
+        ca intinderea sa nu modifice alte piese din desen. None = nu s-a gasit nimic (tot desenul, ca inainte)."""
+        msp = self.doc.modelspace()
+        geo = [o for o in msp if is_profile_entity(o) and o.dxftype() in self.CO_GEO
+               and o.dxf.get("layer", "") not in (POCKET_LAYER, "TROCOIDAL")
+               and o.dxf.get("layer", "0").upper() != AXES_LAYER]
+        scope = set()
+        for p in (g["p1"], g["p2"]):
+            for o in geo:
+                if id(o) in scope:
+                    continue
+                try:
+                    prims = ent_prims(o)
+                except Exception:
+                    continue
+                if any(prim_dist(P, p) < 1e-6 or (P[0] == "A" and math.dist(P[1], p) < 1e-6) for P in prims):
+                    try:
+                        scope |= {id(x) for x in self.coinc_piece(o)[0]}
+                    except Exception:
+                        scope.add(id(o))
+        return scope or None
+
     def _key_group(self, uid):
         """Conturul si cotele alezajului uid; None daca conturul lipseste sau nu mai are forma de alezaj."""
         msp = self.doc.modelspace()
@@ -10242,10 +10266,15 @@ class App(tk.Tk):
                 # ---- rezolvare cu cote impuse: se cauta linia (liniile) de intindere care lasa
                 # neschimbate toate cotele impuse; preferinta = capatul ales, cat mai aproape de el
                 tlinks = tangent_links(self._profile_items())     # tangentele de pastrat
-                prep = stretch_prep(msp)
+                scope = self._dim_scope(g)                        # doar piesele pe care sta cota
+                prep = stretch_prep(msp if scope is None else [e for e in msp if id(e) in scope])
                 pts_, arcs_, lines_ = prep
                 lockd = [(d, dim_geom(d)) for d in msp
                          if d.dxftype() == "DIMENSION" and d is not dim and is_locked(d)]
+                if scope is not None:                             # cotele impuse ale altor piese nu conteaza
+                    keys_ = set(pts_) | {_nkey(P[1]) for P, _ in arcs_}      # capete + centre de cerc / arc
+                    lockd = [(d, gg) for d, gg in lockd
+                             if any(_nkey(q) in keys_ for q in (dim_meas_points(d) or []))]
                 lockd = [(d, gg) for d, gg in lockd if gg["linear"] or (gg.get("angular") and gg["vertex"])]
 
                 def rsh(mv, p):
@@ -10342,6 +10371,8 @@ class App(tk.Tk):
 
                 for e in list(msp):
                     t = e.dxftype()
+                    if scope is not None and t != "DIMENSION" and id(e) not in scope:
+                        continue                       # alta piesa: nu se atinge
                     if t in ("ARC", "CIRCLE"):
                         s = arc_sh.get(_akey(ent_prims(e)[0]))
                         if not s:
@@ -10349,10 +10380,23 @@ class App(tk.Tk):
                         fn = lambda p, s=s: (round(p[0] + s[0], 10) + 0.0, round(p[1] + s[1], 10) + 0.0)
                     elif t == "DIMENSION" and (e.dimtype & 7) in (3, 4):
                         gg = dim_geom(e)               # cota Ø/R urmeaza cercul/arcul ei
-                        s = sv(gg["center"])
+                        s = sv(gg["center"]) if scope is None else node.get(K(gg["center"]), (0.0, 0.0))
                         if not nz(s):
                             continue
                         fn = lambda p, s=s: (round(p[0] + s[0], 10) + 0.0, round(p[1] + s[1], 10) + 0.0)
+                    elif t == "DIMENSION" and scope is not None:
+                        mk = {K(q) for q in (dim_meas_points(e) or [])}
+                        if not any(nz(node.get(k, (0.0, 0.0))) for k in mk):
+                            continue                   # cota altei piese / nemiscata
+                        def fn(p, mk=mk):              # punctele masurate: dupa nodul lor; pozitia: ca zona
+                            k = K(p)
+                            if k in node:
+                                s_ = node[k]
+                            elif k in mk:
+                                s_ = (0.0, 0.0)
+                            else:
+                                s_ = rshift(p)
+                            return round(p[0] + s_[0], 10) + 0.0, round(p[1] + s_[1], 10) + 0.0
                     else:
                         if not any(nz(sv((q[0], q[1]))) for q in ent_points(e)):
                             continue

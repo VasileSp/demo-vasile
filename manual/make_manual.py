@@ -22,9 +22,12 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.0"
+VERSIUNE = "4.1"
 DATA = "30.11.2026"
 ISTORIC = [
+    ("4.1", "30.11.2026", "Corectura: modificarea unei cote liniare intinde doar piesa (piesele) pe care e asezata "
+                          "cota; celelalte piese din desen si cotele lor nu se mai misca. Coincidenta: la piesele cu "
+                          "colturi racordate gaurile se muta si ele (inainte puteau ramane pe loc)."),
     ("4.0", "30.11.2026", "Macro Poligon regulat (butonul Poligon, grupul Desenare): n laturi pe cercul exterior "
                           "(varfurile pe cerc) sau pe cercul interior (laturile tangente), centru, rotire; afiseaza "
                           "latura, razele, aria si cota intre fete. Exercitiul 17."),
@@ -550,7 +553,8 @@ def continut():
            ["Zecimale, Inaltime text", "Formatul cotei."],
            ["Muta linia de cota", "Click pe desen pentru noua pozitie."]], [4, 12.4])
     story.append(Paragraph(B("Cum se recalculeaza desenul:"), ParagraphStyle("pk", parent=S["p"], keepWithNext=1)))
-    STEPS(["<b>Cota liniara</b>: tot ce e dincolo de capatul care se muta se deplaseaza. Liniile se lungesc sau "
+    STEPS(["<b>Cota liniara</b>: in piesa (piesele) pe care e asezata cota, tot ce e dincolo de capatul care se "
+           "muta se deplaseaza; celelalte piese din desen nu se ating. Liniile se lungesc sau "
            "se scurteaza; <b>arcele se muta intregi</b>, deci racordarile si tangentele raman, conturul ramane inchis.",
            "<b>Cota Ø / R pe un cerc sau pe capatul unei parghii</b>: centrul ramane fix, raza se schimba, iar "
            "<b>liniile tangente la el raman tangente</b> (vezi 6.4).",
