@@ -706,6 +706,22 @@ def main():
     px_ = sorted(round(p_[0], 6) for p_ in [e_ for e_ in D.ents("LWPOLYLINE") if len(e_) == 4][0].get_points())
     check(f"Cota liniara 100 -> 60 (capatul 1): placa X {px_[0]:g}...{px_[-1]:g}, hexagonul separat ramane "
           f"X {hx_[0]:g}...{hx_[-1]:g}", px_[0] == 40 and px_[-1] == 100 and hx_[0] == -80 and hx_[-1] == -40)
+    # cu un chenar in jurul tuturor pieselor: tot doar placa se intinde
+    D.new(); D.view(-100, 160, -60, 110)
+    D.tool("rect"); D.typ("0;0"); D.typ("@100;60"); D.tool("rect"); D.typ("-60;10"); D.typ("@40;40")
+    D.tool("rect"); D.typ("-90;-50"); D.typ("@240;150")
+    D.tool("horiz"); D.typ("0;0"); D.typ("100;0"); D.typ("50;-15")
+    a.edit_dimension(D.dims()[0], new_value=60, side="sym")
+    xs_ = sorted({round(p_[0], 6) for e_ in D.ents("LWPOLYLINE") for p_ in e_.get_points()})
+    check(f"Cota 100 -> 60 simetric cu chenar in jur: X {xs_}", xs_ == [-90, -60, -20, 20, 80, 150])
+
+    # cota aliniata cu click pe latura (fara capete)
+    D.new(); D.view(-20, 120, -20, 90)
+    D.tool("line"); D.typ("0;0"); D.typ("80;60")
+    D.tool("aligned"); D.click(40, 30); D.click(30, 50)
+    dl_ = D.dims()
+    check(f"Cota aliniata cu click pe latura oblica: {dl_[-1].get_measurement() if dl_ else None:g}",
+          len(dl_) == 1 and abs(dl_[0].get_measurement() - 100) < 1e-9)
 
     # Coincidenta pe o placa cu colturi racordate: gaurile vin cu ea
     a.load_file(ex1_path); a.update()

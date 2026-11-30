@@ -22,9 +22,13 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.1"
+VERSIUNE = "4.2"
 DATA = "30.11.2026"
 ISTORIC = [
+    ("4.2", "30.11.2026", "Cota liniara / aliniata: click pe o latura dreapta (nu pe un capat) ia automat "
+                          "capetele ei, ramane doar pozitia liniei de cota. Corectura: la modificarea unei cote se "
+                          "intinde doar conturul pe care sta cota (cu gaurile lui), chiar daca un chenar sau alt "
+                          "contur mare cuprinde toate piesele sau piesele se ating."),
     ("4.1", "30.11.2026", "Corectura: modificarea unei cote liniare intinde doar piesa (piesele) pe care e asezata "
                           "cota; celelalte piese din desen si cotele lor nu se mai misca. Coincidenta: la piesele cu "
                           "colturi racordate gaurile se muta si ele (inainte puteau ramane pe loc)."),
@@ -519,6 +523,8 @@ def continut():
     TABLE([["Cota", "Pasi"],
            ["Orizontala / Verticala", "primul punct, al doilea punct, pozitia liniei de cota. Folositi agatarea."],
            ["Aliniata", "la fel; masoara distanta reala (oblica)."],
+           ["Click pe latura", "la toate trei: click pe o latura dreapta (nu pe un capat sau intersectie) = "
+                               "capetele ei se iau automat; urmeaza doar click-ul pentru pozitia liniei de cota."],
            ["Diametru / Raza", "click pe conturul cercului/arcului; locul click-ului da directia cotei."],
            ["Unghiulara", "click pe prima linie, pe a doua, apoi unde sa fie arcul cotei. Locul ultimului click "
                           "alege unghiul (interior, exterior)."]], [4, 12.4])

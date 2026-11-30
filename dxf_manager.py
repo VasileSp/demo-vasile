@@ -5904,10 +5904,14 @@ HELP = {
                       "Fara cote, texte, axe, tabele sau blocuri. DXF R12 implicit - acceptat de orice masina "
                       "(electroeroziune, laser, CNC). Verifica si daca conturul e inchis.",
     "horiz": "Cota orizontala\n1) primul punct  2) al doilea punct  3) pozitia liniei de cota.\n"
-             "Masoara doar distanta pe X. Punctele se pot da si tastat (X;Y).",
-    "vert": "Cota verticala\n1) primul punct  2) al doilea punct  3) pozitia liniei de cota.\nMasoara doar distanta pe Y.",
+             "Masoara doar distanta pe X. Punctele se pot da si tastat (X;Y).\n"
+             "Click pe o latura dreapta = capetele ei, direct.",
+    "vert": "Cota verticala\n1) primul punct  2) al doilea punct  3) pozitia liniei de cota.\nMasoara doar distanta pe Y.\n"
+            "Click pe o latura dreapta = capetele ei, direct.",
     "aligned": "Cota aliniata\nMasoara distanta reala (oblica) dintre doua puncte.\n"
-               "1) primul punct  2) al doilea punct  3) pozitia liniei de cota.",
+               "1) primul punct  2) al doilea punct  3) pozitia liniei de cota.\n"
+               "Click pe o latura dreapta (nu pe un capat) = lungimea ei: capetele se iau automat, "
+               "ramane doar pozitia liniei de cota.",
     "diam": "Cota de diametru\nClick pe conturul unui cerc/arc; locul click-ului da directia textului.",
     "rad": "Cota de raza\nClick pe conturul unui cerc/arc.",
     "angle": "Cota unghiulara\n1) click pe prima linie  2) click pe a doua linie  3) click unde sa fie arcul cotei.\n"
@@ -6023,7 +6027,7 @@ HELP = {
 MODES = [("Fara", None), ("Aliniata", "aligned"), ("Orizontala", "horiz"),
          ("Verticala", "vert"), ("Diametru Ø", "diam"), ("Raza R", "rad")]
 MODE_HINT = {
-    "aligned": "Cota aliniata: primul punct",
+    "aligned": "Cota aliniata: primul punct (sau click pe o latura dreapta = lungimea ei)",
     "horiz": "Cota orizontala: primul punct",
     "vert": "Cota verticala: primul punct",
     "diam": "Cota diametru: click pe cerc / arc (unghiul da pozitia textului)",
@@ -7580,8 +7584,30 @@ class App(tk.Tk):
                     x, y = (x, ly) if abs(x - lx) >= abs(y - ly) else (lx, y)
                 self.xform_point(x, y)
             return
-        x, y = self.cursor_point(m, ev.xdata, ev.ydata)[:2]
+        x, y, snapped = self.cursor_point(m, ev.xdata, ev.ydata)
+        if m in DIM_LINEAR and not self.picks and (snapped is not True or getattr(self, "_snap_kind", None) == "Mid") \
+                and self.dim_on_segment(ev.xdata, ev.ydata):
+            return
         self.add_point(m, x, y)
+
+    def dim_on_segment(self, x, y):
+        """Cota liniara cu click pe o latura dreapta (nu pe un punct): capetele laturii se iau automat,
+        ramane doar click-ul pentru pozitia liniei de cota."""
+        try:
+            r = self._seg_pick(x, y)
+        except Exception:
+            return False
+        if not isinstance(r, tuple):
+            return False
+        e, k, _ = r
+        P = ent_prims(e)[k]
+        a, b = (P[1][0], P[1][1]), (P[2][0], P[2][1])
+        if math.dist(a, b) < 1e-9:
+            return False
+        self.picks = [a, b]
+        self.set_status(f"Latura {math.dist(a, b):.6g} aleasa (capetele ei). "
+                        "Click pentru pozitia liniei de cota (Esc = renunta)")
+        return True
 
     # ------------------------------------------------------------ selectie
     def toggle_select(self, x, y):
@@ -9108,7 +9134,7 @@ class App(tk.Tk):
         if m in DIM_LINEAR:
             self.picks.append((x, y))
             if len(self.picks) == 1:
-                self.set_status(MODE_HINT[m].replace("primul punct", "al doilea punct"))
+                self.set_status(MODE_HINT[m].split(" (sau")[0].replace("primul punct", "al doilea punct"))
             elif len(self.picks) == 2:
                 self.set_status("Click pentru pozitia liniei de cota (Esc = renunta)")
             else:
@@ -10142,20 +10168,69 @@ class App(tk.Tk):
         geo = [o for o in msp if is_profile_entity(o) and o.dxftype() in self.CO_GEO
                and o.dxf.get("layer", "") not in (POCKET_LAYER, "TROCOIDAL")
                and o.dxf.get("layer", "0").upper() != AXES_LAYER]
-        scope = set()
-        for p in (g["p1"], g["p2"]):
+        from shapely.geometry import Polygon, Point, LineString
+        from shapely.ops import unary_union
+        from shapely.validation import make_valid
+        conts = []                                  # contururile inchise: (id-urile lor, poligon)
+        for ents, ring in closed_contours(geo):
+            try:
+                P_ = make_valid(Polygon(ring))
+            except Exception:
+                continue
+            if P_.area > 1e-9:
+                conts.append(({id(o) for o in ents}, P_))
+        p1, p2 = g["p1"], g["p2"]
+        regions, loose = [], set()
+        for p in (p1, p2):
             for o in geo:
-                if id(o) in scope:
-                    continue
                 try:
                     prims = ent_prims(o)
                 except Exception:
                     continue
-                if any(prim_dist(P, p) < 1e-6 or (P[0] == "A" and math.dist(P[1], p) < 1e-6) for P in prims):
-                    try:
-                        scope |= {id(x) for x in self.coinc_piece(o)[0]}
-                    except Exception:
-                        scope.add(id(o))
+                if not any(prim_dist(P, p) < 1e-5 or (P[0] == "A" and math.dist(P[1], p) < 1e-5) for P in prims):
+                    continue
+                # conturul pe care sta capatul cotei (NU un contur mai mare din jur, ex. un chenar)
+                own = [P_ for ids, P_ in conts if id(o) in ids]
+                if own:
+                    regions.append(max(own, key=lambda q: q.area))
+                else:                               # profil deschis: elementele legate de el
+                    loose |= {id(x) for x in join_group(o, [x for x in geo if x.dxftype() != "CIRCLE"], 0.01)}
+        if not regions and not loose:
+            return None
+
+        def tol_(R):
+            b_ = R.bounds
+            return 1e-4 + 2e-3 * math.hypot(b_[2] - b_[0], b_[3] - b_[1])
+        both = [R for R in regions if all(R.buffer(tol_(R)).contains(Point(p)) for p in (p1, p2))]
+        if both:                                    # un contur contine ambele capete: doar piesa lui
+            use, loose = [max(both, key=lambda q: q.area)], set()
+        else:
+            use = regions
+        zones = [R.buffer(tol_(R)) for R in use]
+        scope = set(loose)
+        for o in msp:
+            if o.dxftype() == "DIMENSION" or o.dxf.get("layer", "0").upper() == AXES_LAYER or id(o) in scope:
+                continue
+            parts = []
+            try:
+                for P in ent_prims(o):
+                    u, v = prim_xy(P, 48)
+                    pts = list(zip(u, v))
+                    parts.append(LineString(pts) if len(pts) > 1 else Point(pts[0]))
+            except Exception:
+                parts = []
+            if not parts:
+                try:
+                    bb = bbox.extents([o])
+                    if bb.has_data:
+                        parts = [Point(bb.extmin.x, bb.extmin.y), Point(bb.extmax.x, bb.extmax.y)]
+                except Exception:
+                    pass
+            if not parts:
+                continue
+            sh = unary_union(parts)
+            if any(z.contains(sh) for z in zones):
+                scope.add(id(o))
         return scope or None
 
     def _key_group(self, uid):
