@@ -790,6 +790,17 @@ def main():
           and sorted(round(2 * e_.dxf.radius, 6) for e_ in arcs_) == [6, 10, 10]
           and not any(M.is_profile_entity(e_) for e_ in arcs_))
     doc_png(a.doc, os.path.join(IMG, "filet.png"), width_in=3.6)
+    # tabelul gaurilor cu coloana Filet (o gaura simpla in plus)
+    D.tool("circle"); D.typ("80;10"); D.typ("d10")
+    a.open_holes(); hl_ = a.hole_dialog
+    fl_ = sorted(str(hl_.tree.item(i_)["values"][4]) for i_ in hl_.tree.get_children())
+    hl_.insert_in_drawing()
+    tt_ = [e_.dxf.text for e_ in a.doc.modelspace() if e_.dxftype() == "TEXT" and e_.dxf.layer == "TABEL_GAURI"]
+    check(f"Tabel gauri cu filet: coloana Filet {fl_}, cap de tabel Nr./X/Y/Ø burghiu/Filet",
+          fl_ == ["", "M10", "M10", "M6"] and all(t_ in tt_ for t_ in ("Nr.", "X", "Y", "%%c burghiu", "Filet"))
+          and sorted(t_ for t_ in tt_ if t_.startswith("M")) == ["M10", "M10", "M6"])
+    hl_.close()
+    doc_png(a.doc, os.path.join(IMG, "tabel_filet.png"), width_in=6.4)
     check(f"ISO 286: Ø25 H7 {M.iso_fit('H7', 25)}, g6 {M.iso_fit('g6', 25)}, P7 {M.iso_fit('P7', 25)}, "
           f"80 h9 {M.iso_fit('h9', 80)}",
           M.iso_fit("H7", 25) == (0.021, 0.0) and M.iso_fit("g6", 25) == (-0.007, -0.02)

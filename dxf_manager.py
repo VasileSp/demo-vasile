@@ -2625,6 +2625,43 @@ def thread_parse(t):
     return d, P
 
 
+THREAD_APPID = "DXFMGR_FILET"
+
+
+def hole_threads(doc):
+    """{(x, y) rotunjit la 4 zecimale: "M10"} pentru gaurile filetate: cercul marcat de butonul Filet sau,
+    la desenele vechi / din alte programe, arcul de pe stratul FILET concentric cu o gaura."""
+    msp = doc.modelspace()
+    out, circles, arcs = {}, [], []
+    for e in msp:
+        t = e.dxftype()
+        try:
+            if t == "CIRCLE":
+                c = e.dxf.center
+                k = (round(c.x, 4), round(c.y, 4))
+                circles.append((k, 2 * e.dxf.radius))
+                if e.has_xdata(THREAD_APPID):
+                    v = [x.value for x in e.get_xdata(THREAD_APPID)]
+                    if v and v[0]:
+                        out[k] = v[0]
+            elif t == "ARC" and e.dxf.get("layer", "").upper() == THREAD_LAYER:
+                c = e.dxf.center
+                arcs.append(((round(c.x, 4), round(c.y, 4)), 2 * e.dxf.radius))
+        except Exception:
+            continue
+    for k, D in arcs:
+        if k in out:
+            continue
+        holes_ = [dh for kk, dh in circles if kk == k and dh < D]
+        cands = [(d, P) for d, P in THREAD_COARSE + THREAD_FINE if abs(d - D) < 0.05]
+        if not holes_ or not cands:
+            continue
+        dh = max(holes_)
+        best = min(cands, key=lambda t_: min(abs(thread_data(*t_)["drill"] - dh), abs(thread_data(*t_)["D1"] - dh)))
+        out[k] = thread_name(*best)
+    return out
+
+
 def thread_for_hole(dia):
     """Filetul (pas gros) potrivit pentru o gaura de diametrul dia: diametrul nominal egal, altfel burghiul cel
     mai apropiat."""
@@ -3071,7 +3108,7 @@ class HoleDialog(tk.Toplevel):
         self.app = app
         self.title("Tabel gauri")
         self.transient(app)
-        self.geometry("560x600")
+        self.geometry("620x600")
         self.picked = None
         frm = ttk.Frame(self, padding=8)
         frm.pack(fill="both", expand=True)
@@ -3098,7 +3135,7 @@ class HoleDialog(tk.Toplevel):
 
         tf = ttk.Frame(frm)
         tf.pack(fill="both", expand=True)
-        cols = (("nr", "Nr.", 50), ("x", "X", 140), ("y", "Y", 140), ("d", "Ø", 120))
+        cols = (("nr", "Nr.", 46), ("x", "X", 124), ("y", "Y", 124), ("d", "Ø burghiu", 100), ("f", "Filet", 80))
         self.tree = ttk.Treeview(tf, columns=[c[0] for c in cols], show="headings")
         for c, t, w in cols:
             self.tree.heading(c, text=t)
@@ -3164,15 +3201,19 @@ class HoleDialog(tk.Toplevel):
         else:
             holes.sort(key=lambda h: (-round(h[1], 2), h[0]))
         self.rows = [(i, x, y, d, x - ox, y - oy) for i, (x, y, d) in enumerate(holes, 1)]
+        thr = hole_threads(self.app.doc)                # gaura nefiletata = rubrica Filet goala
+        self.thr = {i: thr.get((round(x, 4), round(y, 4)), "") for i, x, y, *_ in self.rows}
         dec = int(self.dec.get())
         self.tree.delete(*self.tree.get_children())
         for i, x, y, d, X, Y in self.rows:
-            self.tree.insert("", "end", iid=str(i), values=(i, fmt_num(X, dec), fmt_num(Y, dec), fmt_num(d, dec)))
+            self.tree.insert("", "end", iid=str(i), values=(i, fmt_num(X, dec), fmt_num(Y, dec), fmt_num(d, dec),
+                                                            self.thr.get(i, "")))
         cnt = {}
         for *_, d, _X, _Y in self.rows:
             k = fmt_num(d, dec)
             cnt[k] = cnt.get(k, 0) + 1
-        self.summary.configure(text=f"{len(self.rows)} gauri.  " +
+        nth = sum(1 for v in self.thr.values() if v)
+        self.summary.configure(text=f"{len(self.rows)} gauri" + (f" ({nth} filetate)" if nth else "") + ".  " +
                                ",  ".join(f"Ø{k} × {v}" for k, v in sorted(cnt.items(), key=lambda kv: -float(kv[0].replace(',', '.'))))
                                + f"\nOrigine: {self.origin_text()}")
 
@@ -3240,7 +3281,7 @@ class HoleDialog(tk.Toplevel):
         txt("X0,Y0", ox + h * 0.4, oy - h * 0.4, TA.TOP_LEFT, h * 0.7)
         # tabel in dreapta piesei
         n_before = len(ents)
-        cw = [5 * h, (6 + dec) * h, (6 + dec) * h, (4 + dec) * h]
+        cw = [5 * h, (6 + dec) * h, (6 + dec) * h, max(9, 4 + dec) * h, 8 * h]
         rh = 2 * h
         x0 = ext.extmax.x + 8 * h
         ytop = ext.extmax.y
@@ -3257,13 +3298,15 @@ class HoleDialog(tk.Toplevel):
             xc += w
             line((xc, ytop - rh), (xc, ybot))
         txt("TABEL GAURI", x0 + W / 2, ytop - rh / 2, TA.MIDDLE_CENTER)
-        xs = [x0 + sum(cw[:j]) + cw[j] / 2 for j in range(4)]
-        for j, s in enumerate(("Nr.", "X", "Y", "%%c")):     # %%c = Ø in DXF
+        xs = [x0 + sum(cw[:j]) + cw[j] / 2 for j in range(len(cw))]
+        for j, s in enumerate(("Nr.", "X", "Y", "%%c burghiu", "Filet")):     # %%c = Ø in DXF
             txt(s, xs[j], ytop - 1.5 * rh, TA.MIDDLE_CENTER)
         for k, (i, _x, _y, d, X, Y) in enumerate(self.rows):
             y = ytop - (k + 2.5) * rh
-            for j, s in enumerate((str(i), fmt_num(X, dec), fmt_num(Y, dec), fmt_num(d, dec))):
-                txt(s, xs[j], y, TA.MIDDLE_CENTER, h * 0.9)
+            for j, s in enumerate((str(i), fmt_num(X, dec), fmt_num(Y, dec), fmt_num(d, dec),
+                                   self.thr.get(i, ""))):
+                if s:
+                    txt(s, xs[j], y, TA.MIDDLE_CENTER, h * 0.9)
         tag_table(doc, ents[n_before:])
         app.added_dims.append(ents)          # se poate anula cu „Anuleaza cota”
         app.modified = True
@@ -3893,12 +3936,16 @@ class ThreadDialog(tk.Toplevel):
                     if o.dxftype() == "ARC" and o.dxf.get("layer", "") == THREAD_LAYER \
                             and math.dist((o.dxf.center.x, o.dxf.center.y), ctr) < 1e-6:
                         removed.append(o)
-            added.append(msp.add_circle(ctr, rh, dxfattribs=attrs))
+            hc = msp.add_circle(ctr, rh, dxfattribs=attrs)
+            if THREAD_APPID not in doc.appids:
+                doc.appids.new(THREAD_APPID)
+            hc.set_xdata(THREAD_APPID, [(1000, t["name"])])
+            added.append(hc)
             added.append(msp.add_arc(ctr, t["d"] / 2, 90, 0, dxfattribs={"layer": THREAD_LAYER}))
             if self.note.get():
                 k = t["d"] / 2 * 0.75
                 added.append(msp.add_text(t["name"], height=h, dxfattribs={
-                    "layer": "COTE", "insert": (ctr[0] + k + h * 0.3, ctr[1] + k + h * 0.3)}))
+                    "layer": "COTE", "insert": (ctr[0] + k + h * 0.3, ctr[1] - k - h * 1.3)}))
         for e in removed:
             msp.unlink_entity(e)
         app.added_dims.append(("replace", removed, added))

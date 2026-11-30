@@ -22,9 +22,12 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.3"
+VERSIUNE = "4.4"
 DATA = "30.11.2026"
 ISTORIC = [
+    ("4.4", "30.11.2026", "Tabelul gaurilor din desen are coloanele Nr., X, Y, Ø burghiu si Filet (rubrica Filet "
+                          "ramane goala la gaurile nefiletate); coloana Filet si in fereastra Tabel gauri. Nota M10 "
+                          "a gaurii filetate se scrie in dreapta-jos, ca sa nu se suprapuna cu numarul gaurii."),
     ("4.3", "30.11.2026", "Grupul Tehnologie (randul 3): Filet - baza de filete metrice ISO (pas gros si fin: d2, d3, "
                           "D1, burghiu, gauri de trecere) si transformarea gaurilor selectate in gauri filetate "
                           "(ISO 6410); Tolerante - baza ISO 286 (H7, g6, ajustaje) si ISO 2768, toleranta ISO pe cote "
@@ -602,6 +605,12 @@ def continut():
     # ---------------- 7 gauri
     H1("Tabelul gaurilor si Excel pentru CNC")
     P(f"{K('Tabel gauri')} (grupul Macro, randul 1) gaseste toate gaurile rotunde (cercuri si polilinii-cerc) cu centrul si diametrul.")
+    P("Tabelul pus in desen are coloanele Nr., X, Y, Ø burghiu si Filet. Ø burghiu este diametrul cercului gaurii "
+      f"(la o gaura filetata facuta cu {K('Filet')} este chiar burghiul pentru filet, de ex. 8,5 la M10). "
+      "Coloana Filet arata filetul (M10, M12x1,5) numai la gaurile filetate; la gaurile simple ramane goala. "
+      "Filetul se recunoaste dupa butonul Filet sau, la desenele mai vechi, dupa arcul 3/4 de pe stratul FILET "
+      "din jurul gaurii.")
+    IMG_("tabel_filet.png", 15, "Placa cu doua gauri M10, o gaura M12 si o gaura simpla Ø10: tabelul din desen.")
     IMG_("tabel_gauri.png", 9, "Tabelul gaurilor pentru placa din exemplul 1.")
     STEPS(["Alegeti originea coordonatelor: originea desenului, un colt al piesei sau un punct ales pe desen.",
            "Alegeti 6 sau 3 zecimale; optional grupati dupa diametru.",
