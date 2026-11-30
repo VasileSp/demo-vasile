@@ -22,9 +22,12 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.11"
+VERSIUNE = "4.12"
 DATA = "30.11.2026"
 ISTORIC = [
+    ("4.12", "01.12.2026", "Corectura: cotele liniare / aliniate cu textul intors (scris cu susul in jos, de ex. "
+                           "dupa rotire sau oglindire, sau desenate de la dreapta la stanga) se intorc singure ca sa "
+                           "se poata citi; valoarea si cota impusa raman."),
     ("4.11", "01.12.2026", "Cota unghiulara pe o crestatura de pe un disc: la unghi nou crestatura se roteste in "
                            "jurul centrului discului, cu latimea si adancimea neschimbate; arcele discului de langa "
                            "ea se lungesc / scurteaza, cotele crestaturii se rotesc cu ea."),
@@ -566,6 +569,8 @@ def continut():
            ["Diametru / Raza", "click pe conturul cercului/arcului; locul click-ului da directia cotei."],
            ["Unghiulara", "click pe prima linie, pe a doua, apoi unde sa fie arcul cotei. Locul ultimului click "
                           "alege unghiul (interior, exterior)."]], [4, 12.4])
+    BOX("Textul cotelor se scrie mereu ca sa se poata citi (de jos sau din dreapta): o cota intoarsa de o rotire "
+        "sau oglindire se indreapta singura, fara sa i se schimbe valoarea.", "info")
     BOX("Cotati capetele laturilor drepte (punctele de tangenta ale racordarilor), nu mijlocul laturilor: "
         "liniile ajutatoare nu se suprapun peste contur, iar recalcularea pastreaza racordarile.", "tip")
     H2("Axe si cote fata de axe; ascunderea cotelor")

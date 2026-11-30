@@ -901,6 +901,18 @@ def main():
           bt_ and abs(math.dist(*bt_[0]) - 10) < 1e-6 and abs(db_ - 42) < 1e-6
           and abs(M.dim_geom([d_ for d_ in D.dims() if (d_.dimtype & 7) == 5][0])["value"] - 60) < 1e-6)
 
+    # ---------------- textul cotelor intoarse (unghi 180) se indreapta
+    D.new(); D.view(-20, 120, -40, 60)
+    D.tool("rect"); D.typ("0;0"); D.typ("@100;40")
+    ov_ = a.doc.modelspace().add_linear_dim(base=(50, 50), p1=(100, 40), p2=(0, 40), angle=180, dimstyle="EZDXF",
+                                            override=a.dim_override(), dxfattribs={"layer": "COTE"})
+    ov_.render()
+    a.render(keep_view=True)
+    mt_ = [x_ for x_ in a.doc.blocks.get(ov_.dimension.dxf.geometry) if x_.dxftype() == "MTEXT"][0]
+    check(f"Cota cu linia la 180°: text rotit {mt_.dxf.get('rotation', 0.0) or 0.0:g}°, valoare "
+          f"{ov_.dimension.get_measurement():g}", abs(mt_.dxf.get("rotation", 0.0) or 0.0) < 1e-9
+          and abs(ov_.dimension.get_measurement() - 100) < 1e-9)
+
     # ---------------- proprietatile profilului (click dreapta)
     D.new(); D.view(-20, 120, -20, 80)
     D.tool("rect"); D.typ("0;0"); D.typ("@100;60"); D.tool("circle"); D.typ("30;30"); D.typ("d20")

@@ -1898,6 +1898,28 @@ def line_align(S, T):
     return th, M, -w * n[0], -w * n[1]
 
 
+def dim_upright(d):
+    """Textul cotei liniare / aliniate sa se poata citi (de jos sau din dreapta): daca linia de cota e intoarsa
+    (unghi intre 90° si 270°, de ex. dupa rotire / oglindire), se intoarce cu 180° - valoarea ramane aceeasi.
+    -> True daca s-a schimbat (cota trebuie redesenata)."""
+    try:
+        t = d.dimtype & 7
+        if t == 0:
+            a = (d.dxf.get("angle", 0.0) or 0.0) % 360
+            if 90 + 1e-9 < a <= 270 + 1e-9:
+                d.dxf.angle = round(a - 180, 10) + 0.0
+                return True
+        elif t == 1:
+            p, q = d.dxf.defpoint2, d.dxf.defpoint3
+            a = math.degrees(math.atan2(q.y - p.y, q.x - p.x)) % 360
+            if 90 + 1e-9 < a <= 270 + 1e-9:
+                d.dxf.defpoint2, d.dxf.defpoint3 = q, p
+                return True
+    except Exception:
+        pass
+    return False
+
+
 def dim_meas_points(d):
     """Punctele masurate ale unei cote (pe geometrie) - pentru a sti daca cota apartine unei piese."""
     t = d.dxf.get("dimtype", 0) & 7
@@ -8430,6 +8452,13 @@ class App(tk.Tk):
                     color="#c00000", fontsize=8, zorder=z + 3)
 
     def render(self, keep_view=True):
+        if self.doc is not None:                         # cote cu textul intors (dupa rotire / oglindire)
+            for d_ in list(self.doc.modelspace().query("DIMENSION")):
+                if dim_upright(d_):
+                    try:
+                        d_.override().render()
+                    except Exception:
+                        pass
         xl, yl = self.ax.get_xlim(), self.ax.get_ylim()
         self.ax.clear()
         self._marker = self._preview = None
