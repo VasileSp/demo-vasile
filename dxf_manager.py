@@ -3777,7 +3777,7 @@ class ThreadDialog(tk.Toplevel):
         ttk.Checkbutton(right, text="Nota cu filetul langa gaura (strat COTE)", variable=self.note).grid(
             row=r, column=0, columnspan=2, sticky="w", pady=(2, 0))
         r += 1
-        self.info = tk.Text(right, width=52, height=15, font=("Consolas", 9), relief="solid", bd=1,
+        self.info = tk.Text(right, width=56, height=21, font=("Consolas", 9), relief="solid", bd=1,
                             wrap="word", padx=8, pady=6, background="#fbfcfe")
         self.info.grid(row=r, column=0, columnspan=2, sticky="nsew", pady=(8, 0))
         self.info.tag_configure("h", font=("Segoe UI", 10, "bold"), foreground="#1f4e79", spacing1=4, spacing3=2)
@@ -3935,7 +3935,7 @@ class ToleranceDialog(tk.Toplevel):
             ttk.Entry(frm, textvariable=var, width=14, font=("Consolas", 11)).grid(row=i, column=1, sticky="w", padx=4)
             var.trace_add("write", lambda *a: self.update_info())
             self.v[key] = var
-        self.info = tk.Text(frm, width=78, height=26, font=("Consolas", 9), relief="solid", bd=1,
+        self.info = tk.Text(frm, width=86, height=40, font=("Consolas", 9), relief="solid", bd=1,
                             wrap="word", padx=8, pady=6, background="#fbfcfe")
         self.info.grid(row=3, column=0, columnspan=2, sticky="nsew", pady=(8, 0))
         self.info.tag_configure("h", font=("Segoe UI", 10, "bold"), foreground="#1f4e79", spacing1=4, spacing3=2)
