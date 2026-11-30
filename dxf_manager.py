@@ -11842,6 +11842,47 @@ class App(tk.Tk):
                         break
                     if bad:
                         fails.append({id(d) for d in bad})
+                if chosen is None:
+                    # FASIE: se muta doar portiunea dintre capatul cotei si o a doua taietura mai departe (ex. o
+                    # crestatura in marginea piesei); marginile raman pe loc, liniile care trec prin taieturi se
+                    # lungesc / scurteaza. Dintre solutiile bune: cea care schimba cele mai putine alte cote.
+                    alld = [(d, dim_geom(d)) for d in msp
+                            if d.dxftype() == "DIMENSION" and d is not dim and not is_locked(d)]
+                    alld = [(d, gg) for d, gg in alld if gg["linear"] or (gg.get("angular") and gg["vertex"])]
+                    if scope is not None:
+                        alld = [(d, gg) for d, gg in alld
+                                if any(_nkey(q) in keys_ for q in (dim_meas_points(d) or []))]
+
+                    def band_list(pm, pf):
+                        uo = outward(pm, pf)
+                        tm = dot(pm, uo)
+                        ts = sorted({round(dot(p, uo), 9) for p in list(pts_.values()) + [P[1] for P, _ in arcs_]
+                                     if dot(p, uo) > tm + tol})
+                        out_, prev = [], tm
+                        for t in ts:
+                            c = (prev + t) / 2
+                            prev = t
+                            out_.append([(pm, uo, delta), ((pm[0] + uo[0] * (c - tm), pm[1] + uo[1] * (c - tm)),
+                                                           uo, -delta)])
+                        return out_
+                    sides_ = [side, {"1": "2", "2": "1"}[side]] if side in ("1", "2") else ["2", "1"]
+                    best = None
+                    for sd in sides_:
+                        pm_, pf_ = (p2, p1) if sd == "2" else (p1, p2)
+                        for i_, mv in enumerate(band_list(pm_, pf_)[:60]):
+                            ok, bad, plan_ = evaluate(mv)
+                            if not ok:
+                                if bad:
+                                    fails.append({id(d) for d in bad})
+                                continue
+                            nd_, _ash = plan_
+                            svf = lambda p, nd_=nd_, mv=mv: nd_.get(_nkey(p)) or rsh(mv, p)
+                            changed = sum(1 for d, gg in alld if abs(pred(gg, svf) - gg["value"]) > 1e-6)
+                            key = (changed, sides_.index(sd), i_)
+                            if best is None or key < best[0]:
+                                best = (key, sd, mv, plan_)
+                    if best:
+                        chosen = (0, best[1], best[2], best[3])
                 if chosen is None:                 # intinderea nu merge: buzunarul de la celalalt capat, intreg
                     other_ = {"1": ["2"], "2": ["1"], "sym": ["2", "1"]}.get(side, ["2", "1"])
                     rig2 = self._rigid_dim(dim, g, new_value, other_, removed, added, mapping)
@@ -11860,6 +11901,10 @@ class App(tk.Tk):
                 else:
                     k_, sd, moves, (node, arc_sh) = chosen
                     cut_info = ""
+                    if len(moves) == 2 and abs(moves[1][2] + moves[0][2]) < 1e-15 and moves[1][2] != 0:
+                        pb_ = moves[1][0]
+                        cut_info += (f"; s-a mutat doar fasia dintre capatul {sd} si X={pb_[0]:.4f} Y={pb_[1]:.4f} "
+                                     "(marginile raman pe loc)")
                     if lockd:
                         cut_info = f"; {len(lockd)} cote impuse respectate"
                         pmv = moves[0][0]

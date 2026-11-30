@@ -860,6 +860,27 @@ def main():
     check(f"Cota 95 -> 88 spre buzunar (latimea 200 impusa): buzunar X {pxs_}, gaura X {cx_}, placa X {bxs_}"
           + (f" EROARE {err_}" if err_ else ""), err_ is None and pxs_ == [88, 128] and cx_ == 108 and bxs_ == [0, 200])
 
+    # ---------------- cota spre o crestatura din margine: se muta doar fasia (195 si 15 impuse)
+    D.new(); D.view(-30, 230, 60, 180)
+    D.tool("pline")
+    for p_ in ("0;100", "60;100", "60;110", "75;110", "75;100", "195;100", "195;145", "0;145"):
+        D.typ(p_)
+    D.typ("C")
+    D.tool("horiz"); D.typ("0;145"); D.typ("195;145"); D.typ("100;160")
+    D.tool("horiz"); D.typ("60;110"); D.typ("75;110"); D.typ("67;120")
+    D.tool("horiz"); D.typ("195;100"); D.typ("75;100"); D.typ("130;80")
+    for v_ in (195, 15):
+        M.set_locked(a.doc, [d_ for d_ in D.dims() if abs(d_.get_measurement() - v_) < 1e-9][0], True)
+    err_ = None
+    try:
+        a.edit_dimension([d_ for d_ in D.dims() if abs(d_.get_measurement() - 120) < 1e-9][0], new_value=113, side="2")
+    except ValueError as ex_:
+        err_ = str(ex_)
+    nx_ = sorted({round(p_[0], 6) for p_ in D.ents("LWPOLYLINE")[0].get_points()})
+    check(f"Cota 120 -> 113 spre crestatura (195 si 15 impuse): X {nx_}" + (f" EROARE {err_}" if err_ else ""),
+          err_ is None and nx_ == [0, 67, 82, 195]
+          and sorted(round(d_.get_measurement(), 6) for d_ in D.dims()) == [15, 113, 195])
+
     # ---------------- proprietatile profilului (click dreapta)
     D.new(); D.view(-20, 120, -20, 80)
     D.tool("rect"); D.typ("0;0"); D.typ("@100;60"); D.tool("circle"); D.typ("30;30"); D.typ("d20")

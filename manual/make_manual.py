@@ -22,9 +22,13 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.9"
+VERSIUNE = "4.10"
 DATA = "30.11.2026"
 ISTORIC = [
+    ("4.10", "01.12.2026", "Cota spre o crestatura / un umar din marginea piesei: cand intinderea simpla ar strica "
+                           "o cota impusa (de ex. latimea piesei), se muta doar FASIA cu crestatura (doua taieturi), "
+                           "marginile raman pe loc; dintre solutiile posibile se alege cea care schimba cele mai "
+                           "putine alte cote."),
     ("4.9", "01.12.2026", "Cota de la piesa la un contur interior (buzunar, gaura, insula): la valoare noua conturul "
                           "interior se muta INTREG (cu ce e in el si cotele lui), daca asa se respecta cotele impuse - "
                           "inainte se intindea si piesa si, cu latimea piesei impusa, modificarea era refuzata."),
@@ -595,6 +599,11 @@ def continut():
     STEPS(["<b>Cota liniara</b>: in piesa (piesele) pe care e asezata cota, tot ce e dincolo de capatul care se "
            "muta se deplaseaza; celelalte piese din desen nu se ating. Liniile se lungesc sau "
            "se scurteaza; <b>arcele se muta intregi</b>, deci racordarile si tangentele raman, conturul ramane inchis.",
+           "<b>Cota spre o crestatura din margine</b> (de ex. latimea piesei e impusa si cota merge de la margine "
+           "la crestatura): daca intinderea simpla ar schimba o cota impusa, programul muta doar FASIA cu "
+           "crestatura - liniile marginii de langa ea se lungesc / scurteaza, marginile piesei raman pe loc. Dintre "
+           "fasiile posibile o alege pe cea care schimba cele mai putine alte cote (deci si latimea crestaturii ramane, "
+           "chiar daca nu e impusa). Bara de stare spune pana unde s-a mutat fasia.",
            "<b>Cota spre un contur interior</b> (de la marginea piesei la un buzunar, o gaura sau o insula - "
            "capatul care se muta e pe conturul interior sau in centrul gaurii): conturul interior se muta INTREG, "
            "cu tot ce e in el si cu cotele lui; piesa nu se intinde. Daca alegeti capatul de pe piesa si intinderea "
