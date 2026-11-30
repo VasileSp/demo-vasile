@@ -841,6 +841,17 @@ def main():
           M.iso_fit("H7", 25) == (0.021, 0.0) and M.iso_fit("g6", 25) == (-0.007, -0.02)
           and M.iso_fit("P7", 25) == (-0.014, -0.035) and M.iso_fit("h9", 80) == (0.0, -0.074))
 
+    # ---------------- proprietatile profilului (click dreapta)
+    D.new(); D.view(-20, 120, -20, 80)
+    D.tool("rect"); D.typ("0;0"); D.typ("@100;60"); D.tool("circle"); D.typ("30;30"); D.typ("d20")
+    D.tool(""); D.click(0, 30); D.click(40, 30, key="control")
+    pl_, pp_ = a.props_lines(a.sel)
+    check(f"Proprietati: perimetru {pp_['perim']:.6f}, arie neta {pp_['area_net']:.6f}, exterior "
+          f"{pp_['area_outer']:.6f}, inchis {pp_['closed']}",
+          f"{pp_['perim']:.6f}" == "382.831853" and f"{pp_['area_net']:.6f}" == "5685.840735"
+          and pp_["area_outer"] == 6000 and pp_["closed"] and pp_["holes"] == 1)
+    a.clear_selection()
+
     # ---------------- Paralel (Exercitiul 21)
     from ezdxf.math import Matrix44 as _M44
     D.new(); D.view(-20, 120, -60, 80)

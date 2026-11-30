@@ -2195,6 +2195,83 @@ def open_ends(prims, nd=4):
     return [k for k, v in cnt.items() if v % 2]
 
 
+def profile_props(ents, nd=4):
+    """Proprietatile profilului format din ents: dict(n, prims, perim, loops=[{closed, length, area, ...}],
+    closed (toate contururile inchise), free (capete libere), area_outer, area_net, holes, bbox)."""
+    from shapely.geometry import Polygon, Point
+    prims = [P for P in profile_prims([e for e in ents if is_profile_entity(e)])]
+    plen = lambda P: math.dist(P[1], P[2]) if P[0] == "L" else P[2] * math.radians(_span(P))
+    out = dict(n=len(ents), prims=len(prims), perim=sum(plen(P) for P in prims), loops=[], free=0)
+    # componente legate (dupa capete)
+    K = lambda q: _key(q, nd)
+    parent = list(range(len(prims)))
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+    first = {}
+    for i, P in enumerate(prims):
+        ends = [P[1], P[2]] if P[0] == "L" else ([] if P[5] else [_pt_at(P, P[3]), _pt_at(P, P[4])])
+        for q in ends:
+            k = K(q)
+            if k in first:
+                parent[find(i)] = find(first[k])
+            else:
+                first[k] = i
+    comps = {}
+    for i in range(len(prims)):
+        comps.setdefault(find(i), []).append(prims[i])
+    for ps in comps.values():
+        L = sum(plen(P) for P in ps)
+        if len(ps) == 1 and ps[0][0] == "A" and ps[0][5]:
+            c, r = ps[0][1], ps[0][2]
+            out["loops"].append(dict(closed=True, length=L, area=math.pi * r * r, ring=circle_ring(c, r), free=0))
+            continue
+        fr = len(open_ends(ps, nd))
+        res = order_segments(ps, nd)
+        if res and res[1]:
+            segs = res[0]
+            ring = []
+            for g in segs:
+                ring += list(zip(*segs_xy([g], 24)))[:-1] if g["k"] == "A" else [g["s"]]
+            out["loops"].append(dict(closed=True, length=L, area=abs(chain_area(segs)), ring=ring, free=0))
+        else:
+            out["loops"].append(dict(closed=False, length=L, area=None, ring=None, free=fr or 0))
+    out["free"] = sum(lp["free"] for lp in out["loops"])
+    out["closed"] = bool(out["loops"]) and all(lp["closed"] for lp in out["loops"])
+    cl = [lp for lp in out["loops"] if lp["closed"]]
+    polys = []
+    for lp in cl:
+        try:
+            polys.append(Polygon(lp["ring"]).buffer(0))
+        except Exception:
+            polys.append(None)
+    net, outer, holes = 0.0, 0.0, 0
+    for i, lp in enumerate(cl):
+        depth = 0
+        if polys[i] is not None:
+            rp = polys[i].representative_point()
+            depth = sum(1 for j, q in enumerate(polys) if j != i and q is not None and cl[j]["area"] > lp["area"]
+                        and q.contains(rp))
+        lp["depth"] = depth
+        if depth % 2:
+            net -= lp["area"]
+            holes += 1
+        else:
+            net += lp["area"]
+            if depth == 0:
+                outer += lp["area"]
+    out.update(area_outer=outer if cl else None, area_net=net if cl else None, holes=holes)
+    try:
+        bb = bbox.extents([e for e in ents if is_profile_entity(e)])
+        out["bbox"] = (bb.size.x, bb.size.y) if bb.has_data else None
+    except Exception:
+        out["bbox"] = None
+    return out
+
+
 def write_machine_dxf(path, ents, version="R12", explode=True):
     """DXF curat: doar geometrie, strat 0, fara cote/texte/blocuri. Returneaza statistici."""
     ver = {"R12": "R12", "R2000": "R2000"}[version]
@@ -8542,6 +8619,19 @@ class App(tk.Tk):
             self.after_idle(lambda: self._consume_tc(cx_, cy_))
         m = self.mode.get()
         if ev.button == 3:
+            if not m and ev.xdata is not None and not self.sel:      # click dreapta pe un contur = il selecteaza
+                if self.pick_entity(ev.xdata, ev.ydata, types=GEOM_TYPES, filt=is_profile_entity) is not None:
+                    self.select_click(ev.xdata, ev.ydata)
+            if not m and self.sel:                                    # meniul cu proprietatile profilului
+                ge = getattr(ev, "guiEvent", None)
+                xr = getattr(ge, "x_root", None) if ge is not None else None
+                if xr is None:
+                    xr = self.canvas.get_tk_widget().winfo_rootx() + ev.x
+                    yr = self.canvas.get_tk_widget().winfo_rooty() + self.canvas.get_tk_widget().winfo_height() - ev.y
+                else:
+                    yr = ge.y_root
+                self.props_menu(xr, yr)
+                return
             if m == "pline":
                 self.finish_pline()
             elif m in SEL_TOOLS and self.xphase == "select":
@@ -11182,6 +11272,60 @@ class App(tk.Tk):
         self.set_status(f"Selectate: {len(self.sel)} obiecte  –  contur "
                         + ("INCHIS" if not op else f"DESCHIS ({len(op)} capete libere)")
                         + ".  Export profil salveaza selectia.")
+
+    # ---- click dreapta pe profilul selectat: proprietati
+    def props_lines(self, ents):
+        p = profile_props(ents)
+        f = lambda v, d=6: f"{v:.{d}f}".replace(".", ",")
+        cl = [lp for lp in p["loops"] if lp["closed"]]
+        op = [lp for lp in p["loops"] if not lp["closed"]]
+        L = [("Profil selectat: " + (f"{len(p['loops'])} contururi" if len(p["loops"]) != 1 else "1 contur")
+              + f", {p['prims']} segmente", None)]
+        if not p["loops"]:
+            return [("Selectia nu are geometrie de profil (doar cote, texte, constructie)", None)], p
+        if p["closed"]:
+            L.append(("Contur: INCHIS" + (f" ({p['holes']} gauri / insule)" if p["holes"] else ""), None))
+        else:
+            L.append((f"Contur: DESCHIS ({p['free']} capete libere)" + (f"; {len(cl)} contururi inchise" if cl else ""),
+                      None))
+        L.append((f"Perimetru: {f(p['perim'])} mm", f(p["perim"])))
+        if p["area_net"] is not None:
+            if p["holes"]:
+                L.append((f"Arie neta (fara gauri): {f(p['area_net'])} mm²", f(p["area_net"])))
+                L.append((f"Arie contur exterior: {f(p['area_outer'])} mm²", f(p["area_outer"])))
+            else:
+                L.append((f"Arie: {f(p['area_net'])} mm²", f(p["area_net"])))
+        elif op:
+            L.append(("Arie: - (conturul nu e inchis)", None))
+        if len(p["loops"]) > 1:
+            for i, lp in enumerate(sorted(p["loops"], key=lambda q: -(q["area"] or 0)), 1):
+                L.append((f"   {i}) " + ("inchis" if lp["closed"] else "deschis") + f", lungime {f(lp['length'], 4)}"
+                          + (f", arie {f(lp['area'], 4)}" if lp["area"] is not None else ""), None))
+        if p["bbox"]:
+            L.append((f"Gabarit: {f(p['bbox'][0], 4)} x {f(p['bbox'][1], 4)} mm", None))
+        return L, p
+
+    def props_menu(self, xr, yr):
+        ents = [e for e in self.sel if e.is_alive]
+        lines, p = self.props_lines(ents)
+        mnu = tk.Menu(self, tearoff=0)
+        mnu.add_command(label=lines[0][0], state="disabled")
+        mnu.add_separator()
+
+        def copy(t):
+            self.clipboard_clear()
+            self.clipboard_append(t)
+            self.set_status(f"Copiat in clipboard: {t}")
+        for txt, val in lines[1:]:
+            if val is not None:
+                mnu.add_command(label=txt + "   (click = copiaza)", command=lambda v=val: copy(v))
+            else:
+                mnu.add_command(label=txt, state="disabled")
+        mnu.add_separator()
+        mnu.add_command(label="Copiaza toate proprietatile", command=lambda: copy("\n".join(t for t, _ in lines)))
+        mnu.add_command(label="Deselecteaza", command=self.clear_selection)
+        self._props_menu = mnu
+        mnu.tk_popup(int(xr), int(yr))
 
     def export_profile(self):
         if self.doc is None:

@@ -22,9 +22,12 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.7"
+VERSIUNE = "4.8"
 DATA = "30.11.2026"
 ISTORIC = [
+    ("4.8", "01.12.2026", "Click dreapta pe profil (modul Selectare): meniul cu proprietatile profilului - contur "
+                          "inchis / deschis (capete libere), perimetru, arie (arie neta fara gauri si aria "
+                          "conturului exterior), fiecare contur, gabarit; click pe o valoare = copiata in clipboard."),
     ("4.7", "01.12.2026", "Buton Paralel (grupul Pozitionare): o latura dreapta a piesei devine paralela cu o dreapta "
                           "aleasa (linie, latura, axa, linie de constructie) - toata piesa se roteste in jurul "
                           "mijlocului laturii. Butonul Roata dintata se numeste acum Roata. Exercitiul 21."),
@@ -788,6 +791,23 @@ def continut():
     IMG_("alezaj_pana.png", 9, "Placa cu cercul Ø40 inlocuit de alezaj cu canal de pana (b = 12, d + t2 = 43,3).")
 
     # ---------------- 9 export masina
+    H1("Proprietatile profilului (click dreapta)")
+    P("In modul Selectare, click dreapta pe un profil (sau pe selectia facuta) deschide un meniu cu proprietatile "
+      "lui. Fara selectie, click dreapta pe un contur il selecteaza intai (tot conturul legat).")
+    TABLE([["Rand", "Ce arata"],
+           ["Contur", "INCHIS sau DESCHIS (cu numarul de capete libere); la contururi inchise si cate gauri / "
+                      "insule sunt in selectie."],
+           ["Perimetru", "lungimea tuturor elementelor selectate (linii + arce), in mm."],
+           ["Arie", "aria conturului inchis, exacta (arcele sunt calculate exact, nu aproximate). Daca selectati si "
+                    "gaurile (Ctrl+click), apar Arie neta (fara gauri) si Arie contur exterior."],
+           ["Contururi", "la mai multe contururi: lungimea si aria fiecaruia."],
+           ["Gabarit", "latimea x inaltimea profilului."]], [3, 13.4])
+    STEPS(["Click pe un rand cu valoare (Perimetru, Arie): valoarea se copiaza in clipboard (de pus in Excel, "
+           "oferta, nota de comanda).",
+           "Copiaza toate proprietatile: tot textul meniului in clipboard. Deselecteaza: ca Esc."], bullet=True)
+    BOX("Exemplu: placa 100 x 60 cu o gaura Ø20 - perimetru 382,831853 mm, arie neta 5685,840735 mm² "
+        "(6000 - π·10²), aria conturului exterior 6000 mm².", "info")
+
     H1("Export profil DXF pentru masina")
     P("Masinile (electroeroziune cu fir, laser, frezare CNC) au nevoie doar de geometrie, fara cote si texte.")
     STEPS([f"Apasati {K('Selectare')} si dati click pe contur: se selecteaza tot conturul legat (portocaliu).",
