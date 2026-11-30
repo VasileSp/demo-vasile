@@ -841,6 +841,25 @@ def main():
           M.iso_fit("H7", 25) == (0.021, 0.0) and M.iso_fit("g6", 25) == (-0.007, -0.02)
           and M.iso_fit("P7", 25) == (-0.014, -0.035) and M.iso_fit("h9", 80) == (0.0, -0.074))
 
+    # ---------------- cota spre un buzunar: buzunarul se muta intreg (latimea placii impusa)
+    D.new(); D.view(-30, 230, -40, 140)
+    D.tool("rect"); D.typ("0;0"); D.typ("@200;100"); D.tool("rect"); D.typ("95;30"); D.typ("@40;40")
+    D.tool("circle"); D.typ("115;50"); D.typ("d8")
+    D.tool("horiz"); D.typ("0;0"); D.typ("200;0"); D.typ("100;-20")
+    D.tool("horiz"); D.typ("0;100"); D.typ("95;70"); D.typ("50;115")
+    M.set_locked(a.doc, [d_ for d_ in D.dims() if abs(d_.get_measurement() - 200) < 1e-9][0], True)
+    err_ = None
+    try:
+        a.edit_dimension([d_ for d_ in D.dims() if abs(d_.get_measurement() - 95) < 1e-9][0], new_value=88, side="2")
+    except ValueError as ex_:
+        err_ = str(ex_)
+    pls_ = sorted(D.ents("LWPOLYLINE"), key=lambda e_: len(e_) and -max(p_[0] for p_ in e_.get_points()))
+    bxs_ = sorted({round(p_[0], 6) for p_ in pls_[0].get_points()})
+    pxs_ = sorted({round(p_[0], 6) for p_ in pls_[1].get_points()})
+    cx_ = round(D.ents("CIRCLE")[0].dxf.center.x, 6)
+    check(f"Cota 95 -> 88 spre buzunar (latimea 200 impusa): buzunar X {pxs_}, gaura X {cx_}, placa X {bxs_}"
+          + (f" EROARE {err_}" if err_ else ""), err_ is None and pxs_ == [88, 128] and cx_ == 108 and bxs_ == [0, 200])
+
     # ---------------- proprietatile profilului (click dreapta)
     D.new(); D.view(-20, 120, -20, 80)
     D.tool("rect"); D.typ("0;0"); D.typ("@100;60"); D.tool("circle"); D.typ("30;30"); D.typ("d20")

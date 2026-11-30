@@ -11465,6 +11465,127 @@ class App(tk.Tk):
         which = {"2": "latura 2", "1": "latura 1", "sym": "ambele laturi"}[side if side in ("1", "2", "sym") else "2"]
         return f"unghi {g['value']:.6g}° → {new_value:.6g}° ({which} rotita in jurul varfului)"
 
+    def _inner_group(self, pm, pf):
+        """Conturul INTERIOR (buzunar, gaura, insula - inchis si aflat in alt contur) pe care sta punctul pm
+        (pe margine sau in centrul unui cerc), daca pf e in afara lui -> (zona, elementele din el) sau None."""
+        from shapely.geometry import Polygon, Point, LineString
+        from shapely.ops import unary_union
+        from shapely.validation import make_valid
+        msp = self.doc.modelspace()
+        geo = [o for o in msp if is_profile_entity(o) and o.dxftype() in self.CO_GEO
+               and o.dxf.get("layer", "") not in (POCKET_LAYER, "TROCOIDAL")
+               and o.dxf.get("layer", "0").upper() != AXES_LAYER]
+        conts = []
+        for ents, ring in closed_contours(geo):
+            try:
+                P_ = make_valid(Polygon(ring))
+            except Exception:
+                continue
+            if P_.area > 1e-9:
+                conts.append((ents, P_))
+        Pm, Pf = Point(pm), Point(pf)
+        cands = []
+        for ents, P_ in conts:
+            b_ = P_.bounds
+            tol = 1e-4 + 2e-3 * math.hypot(b_[2] - b_[0], b_[3] - b_[1])
+            on = P_.boundary.distance(Pm) <= max(1e-6, tol * 0.05)
+            cen = len(ents) == 1 and ents[0].dxftype() == "CIRCLE" and math.dist(
+                (ents[0].dxf.center.x, ents[0].dxf.center.y), pm) < 1e-6
+            if (on or cen) and not P_.buffer(tol).contains(Pf):
+                inside = [Q for _, Q in conts if Q.area > P_.area * (1 + 1e-9) and Q.buffer(tol).contains(P_)]
+                if inside:
+                    cands.append((P_, tol))
+        if not cands:
+            return None
+        C, tol = max(cands, key=lambda c: c[0].area)
+        zone = C.buffer(tol)
+        grp = []
+        for o in msp:
+            if o.dxftype() == "DIMENSION" or o.dxf.get("layer", "0").upper() == AXES_LAYER:
+                continue
+            parts = []
+            try:
+                for P in ent_prims(o):
+                    u, v = prim_xy(P, 48)
+                    pts = list(zip(u, v))
+                    parts.append(LineString(pts) if len(pts) > 1 else Point(pts[0]))
+            except Exception:
+                parts = []
+            if not parts:
+                try:
+                    bb = bbox.extents([o])
+                    if bb.has_data:
+                        parts = [Point(bb.extmin.x, bb.extmin.y), Point(bb.extmax.x, bb.extmax.y)]
+                except Exception:
+                    pass
+            if parts and zone.contains(unary_union(parts)):
+                grp.append(o)
+        return (zone, grp) if grp else None
+
+    def _rigid_dim(self, dim, g, new_value, sides, removed, added, mapping):
+        """Cota de la piesa la un contur interior (buzunar, gaura): conturul se muta INTREG (cu ce e in el si
+        cotele lui), daca asa se respecta toate cotele impuse. -> mesaj sau None (nu se aplica)."""
+        from shapely.geometry import Point
+        msp = self.doc.modelspace()
+        u = g["u"]
+        delta = new_value - g["value"]
+        lockd = [(d, dim_geom(d)) for d in msp
+                 if d.dxftype() == "DIMENSION" and d is not dim and is_locked(d)]
+        lockd = [(d, gg) for d, gg in lockd if gg["linear"] or (gg.get("angular") and gg["vertex"])]
+
+        def pred(gg, svf):
+            mv_ = lambda p: (p[0] + svf(p)[0], p[1] + svf(p)[1])
+            if gg.get("angular"):
+                return ang_value(mv_(gg["vertex"]), mv_(gg["p1"]), mv_(gg["p2"]))
+            a2, b2 = mv_(gg["p1"]), mv_(gg["p2"])
+            if gg["kind"] == "aliniata":
+                return math.dist(a2, b2)
+            return abs((b2[0] - a2[0]) * gg["u"][0] + (b2[1] - a2[1]) * gg["u"][1])
+        for sd in sides:
+            pm, pf = (g["p2"], g["p1"]) if sd == "2" else (g["p1"], g["p2"])
+            res = self._inner_group(pm, pf)
+            if not res:
+                continue
+            zone, grp = res
+            s_ = 1.0 if (pm[0] - pf[0]) * u[0] + (pm[1] - pf[1]) * u[1] >= 0 else -1.0
+            mv = (u[0] * s_ * delta, u[1] * s_ * delta)
+            inz = lambda p, zone=zone: zone.contains(Point(p[0], p[1]))
+            svf = lambda p, inz=inz, mv=mv: mv if inz(p) else (0.0, 0.0)
+            if abs(pred(g, svf) - new_value) > 1e-6:
+                continue
+            if any(abs(pred(gg, svf) - gg["value"]) > 1e-6 for d, gg in lockd):
+                continue
+            shift = lambda p, mv=mv: (round(p[0] + mv[0], 10) + 0.0, round(p[1] + mv[1], 10) + 0.0)
+            ids = {id(o) for o in grp}
+            for e in list(grp):
+                n = e.copy()
+                msp.add_entity(n)
+                map_entity(n, shift)
+                removed.append(e)
+                added.append(n)
+                mapping[id(e)] = n
+            for d in list(msp.query("DIMENSION")):
+                if id(d) in ids:
+                    continue
+                mp = dim_meas_points(d) or []
+                ins = [inz(q) for q in mp]
+                if not any(ins):
+                    continue
+                if (d.dimtype & 7) in (3, 4) or all(ins):
+                    fn = shift                                  # cota buzunarului: se muta cu el
+                else:
+                    keys = {_nkey(q) for q, i_ in zip(mp, ins) if i_}
+                    fn = lambda p, keys=keys, shift=shift: shift(p) if _nkey(p) in keys else (p[0], p[1])
+                n = d.copy()
+                msp.add_entity(n)
+                map_entity(n, fn)
+                removed.append(d)
+                added.append(n)
+                mapping[id(d)] = n
+            return (f"conturul interior s-a mutat intreg cu {delta:+.7g} mm ({len(grp)} elemente, impreuna cu ce e in "
+                    f"el si cotele lui)" + (f"; {len(lockd)} cote impuse respectate" if lockd else ""))
+        return None
+
     def _dim_scope(self, g):
         """id-urile elementelor pieselor pe care sta cota liniara g (capete pe contur sau centre de cerc / arc),
         ca intinderea sa nu modifice alte piese din desen. None = nu s-a gasit nimic (tot desenul, ca inainte)."""
@@ -11628,8 +11749,13 @@ class App(tk.Tk):
         elif new_value is not None and abs(new_value - g["value"]) > 1e-12:
             if new_value <= 0:
                 raise ValueError("valoarea trebuie > 0")
+            rig_ = None
+            if g["linear"] and side in ("1", "2"):          # cota spre un buzunar / gaura: il mutam intreg
+                rig_ = self._rigid_dim(dim, g, new_value, [side], removed, added, mapping)
             if g.get("angular"):
                 msg = self._angular_edit(dim, g, new_value, side, removed, added, mapping)
+            elif rig_:
+                msg = rig_
             elif g["linear"]:
                 u = g["u"]
                 ext = bbox.extents(msp)
@@ -11716,88 +11842,97 @@ class App(tk.Tk):
                         break
                     if bad:
                         fails.append({id(d) for d in bad})
-                if chosen is None:
+                if chosen is None:                 # intinderea nu merge: buzunarul de la celalalt capat, intreg
+                    other_ = {"1": ["2"], "2": ["1"], "sym": ["2", "1"]}.get(side, ["2", "1"])
+                    rig2 = self._rigid_dim(dim, g, new_value, other_, removed, added, mapping)
+                    if rig2:
+                        chosen = "rigid"
+                        msg = rig2
+                if chosen == "rigid":
+                    pass
+                elif chosen is None:
                     if fails:
                         common = set.intersection(*fails) or set.union(*fails)
                         names = [f"{gg['kind']} {gg['value']:.6g}".replace(".", ",") for d, gg in lockd if id(d) in common]
                         raise ValueError("nu exista solutie care sa respecte cotele impuse: " + "; ".join(names)
                                          + ". Debifati 'Cota impusa' la una dintre ele sau alegeti alta cota.")
                     raise ValueError("nu exista o intindere valida (profilul s-ar intoarce peste el)")
-                k_, sd, moves, (node, arc_sh) = chosen
-                cut_info = ""
-                if lockd:
-                    cut_info = f"; {len(lockd)} cote impuse respectate"
-                    pmv = moves[0][0]
-                    if sd != side or (sd != "sym" and math.dist(pmv, p2 if sd == "2" else p1) > tol):
-                        cut_info += (f", intindere la X={pmv[0]:.4f} Y={pmv[1]:.4f}"
-                                     + (" (capatul " + {"1": "1", "2": "2", "sym": "simetric"}[sd] + ")"))
-                K = _nkey
-                nz = lambda v: abs(v[0]) > 1e-15 or abs(v[1]) > 1e-15
+                else:
+                    k_, sd, moves, (node, arc_sh) = chosen
+                    cut_info = ""
+                    if lockd:
+                        cut_info = f"; {len(lockd)} cote impuse respectate"
+                        pmv = moves[0][0]
+                        if sd != side or (sd != "sym" and math.dist(pmv, p2 if sd == "2" else p1) > tol):
+                            cut_info += (f", intindere la X={pmv[0]:.4f} Y={pmv[1]:.4f}"
+                                         + (" (capatul " + {"1": "1", "2": "2", "sym": "simetric"}[sd] + ")"))
+                    K = _nkey
+                    nz = lambda v: abs(v[0]) > 1e-15 or abs(v[1]) > 1e-15
 
-                def rshift(p):
-                    sx = sy = 0.0
-                    for pm, uo, d in moves:
-                        if dot(sub(p, pm), uo) >= -tol:
-                            sx, sy = sx + uo[0] * d, sy + uo[1] * d
-                    return sx, sy
+                    def rshift(p):
+                        sx = sy = 0.0
+                        for pm, uo, d in moves:
+                            if dot(sub(p, pm), uo) >= -tol:
+                                sx, sy = sx + uo[0] * d, sy + uo[1] * d
+                        return sx, sy
 
-                def sv(p):
-                    return node.get(K(p)) or rshift(p)
+                    def sv(p):
+                        return node.get(K(p)) or rshift(p)
 
-                def shift(p):
-                    s = sv(p)
-                    return round(p[0] + s[0], 10) + 0.0, round(p[1] + s[1], 10) + 0.0
+                    def shift(p):
+                        s = sv(p)
+                        return round(p[0] + s[0], 10) + 0.0, round(p[1] + s[1], 10) + 0.0
 
-                for e in list(msp):
-                    t = e.dxftype()
-                    if scope is not None and t != "DIMENSION" and id(e) not in scope:
-                        continue                       # alta piesa: nu se atinge
-                    if t in ("ARC", "CIRCLE"):
-                        s = arc_sh.get(_akey(ent_prims(e)[0]))
-                        if not s:
-                            continue
-                        fn = lambda p, s=s: (round(p[0] + s[0], 10) + 0.0, round(p[1] + s[1], 10) + 0.0)
-                    elif t == "DIMENSION" and (e.dimtype & 7) in (3, 4):
-                        gg = dim_geom(e)               # cota Ø/R urmeaza cercul/arcul ei
-                        s = sv(gg["center"]) if scope is None else node.get(K(gg["center"]), (0.0, 0.0))
-                        if not nz(s):
-                            continue
-                        fn = lambda p, s=s: (round(p[0] + s[0], 10) + 0.0, round(p[1] + s[1], 10) + 0.0)
-                    elif t == "DIMENSION" and scope is not None:
-                        mk = {K(q) for q in (dim_meas_points(e) or [])}
-                        if not any(nz(node.get(k, (0.0, 0.0))) for k in mk):
-                            continue                   # cota altei piese / nemiscata
-                        def fn(p, mk=mk):              # punctele masurate: dupa nodul lor; pozitia: ca zona
-                            k = K(p)
-                            if k in node:
-                                s_ = node[k]
-                            elif k in mk:
-                                s_ = (0.0, 0.0)
-                            else:
-                                s_ = rshift(p)
-                            return round(p[0] + s_[0], 10) + 0.0, round(p[1] + s_[1], 10) + 0.0
-                    else:
-                        if not any(nz(sv((q[0], q[1]))) for q in ent_points(e)):
-                            continue
-                        fn = shift
-                    n = e.copy()
-                    msp.add_entity(n)
-                    map_entity(n, fn)
-                    removed.append(e)
-                    added.append(n)
-                    mapping[id(e)] = n
-                nobj = len(added)
+                    for e in list(msp):
+                        t = e.dxftype()
+                        if scope is not None and t != "DIMENSION" and id(e) not in scope:
+                            continue                       # alta piesa: nu se atinge
+                        if t in ("ARC", "CIRCLE"):
+                            s = arc_sh.get(_akey(ent_prims(e)[0]))
+                            if not s:
+                                continue
+                            fn = lambda p, s=s: (round(p[0] + s[0], 10) + 0.0, round(p[1] + s[1], 10) + 0.0)
+                        elif t == "DIMENSION" and (e.dimtype & 7) in (3, 4):
+                            gg = dim_geom(e)               # cota Ø/R urmeaza cercul/arcul ei
+                            s = sv(gg["center"]) if scope is None else node.get(K(gg["center"]), (0.0, 0.0))
+                            if not nz(s):
+                                continue
+                            fn = lambda p, s=s: (round(p[0] + s[0], 10) + 0.0, round(p[1] + s[1], 10) + 0.0)
+                        elif t == "DIMENSION" and scope is not None:
+                            mk = {K(q) for q in (dim_meas_points(e) or [])}
+                            if not any(nz(node.get(k, (0.0, 0.0))) for k in mk):
+                                continue                   # cota altei piese / nemiscata
+                            def fn(p, mk=mk):              # punctele masurate: dupa nodul lor; pozitia: ca zona
+                                k = K(p)
+                                if k in node:
+                                    s_ = node[k]
+                                elif k in mk:
+                                    s_ = (0.0, 0.0)
+                                else:
+                                    s_ = rshift(p)
+                                return round(p[0] + s_[0], 10) + 0.0, round(p[1] + s_[1], 10) + 0.0
+                        else:
+                            if not any(nz(sv((q[0], q[1]))) for q in ent_points(e)):
+                                continue
+                            fn = shift
+                        n = e.copy()
+                        msp.add_entity(n)
+                        map_entity(n, fn)
+                        removed.append(e)
+                        added.append(n)
+                        mapping[id(e)] = n
+                    nobj = len(added)
 
-                def predc(P):
-                    s = arc_sh.get(_akey(P)) or rshift(P[1])
-                    return (round(P[1][0] + s[0], 10) + 0.0, round(P[1][1] + s[1], 10) + 0.0)
-                nt = self._tangents_or_rollback(tlinks, shift, predc, lambda P: P[2], removed, added)
-                msg = (f"desen intins cu {delta:+.7g} mm ({nobj} obiecte modificate, arcele mutate intregi{cut_info}"
-                       + (f"; {nt} tangente refacute" if nt else "") + ")")
-                nd_ = mapping.get(id(dim))
-                if nd_ is not None and abs(dim_geom(nd_)["value"] - new_value) > 1e-6:
-                    msg += (f" – ATENTIE: cota a iesit {dim_geom(nd_)['value']:.7g}, deoarece un arc legat de "
-                            "ambele capete s-a mutat; folositi cealalta parte sau simetric")
+                    def predc(P):
+                        s = arc_sh.get(_akey(P)) or rshift(P[1])
+                        return (round(P[1][0] + s[0], 10) + 0.0, round(P[1][1] + s[1], 10) + 0.0)
+                    nt = self._tangents_or_rollback(tlinks, shift, predc, lambda P: P[2], removed, added)
+                    msg = (f"desen intins cu {delta:+.7g} mm ({nobj} obiecte modificate, arcele mutate intregi{cut_info}"
+                           + (f"; {nt} tangente refacute" if nt else "") + ")")
+                    nd_ = mapping.get(id(dim))
+                    if nd_ is not None and abs(dim_geom(nd_)["value"] - new_value) > 1e-6:
+                        msg += (f" – ATENTIE: cota a iesit {dim_geom(nd_)['value']:.7g}, deoarece un arc legat de "
+                                "ambele capete s-a mutat; folositi cealalta parte sau simetric")
             elif g.get("center") is not None:
                 c, r0 = g["center"], g["r"]
                 r1 = new_value / 2 if g["kind"] == "diametru" else new_value

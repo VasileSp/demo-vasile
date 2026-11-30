@@ -22,9 +22,12 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.8"
+VERSIUNE = "4.9"
 DATA = "30.11.2026"
 ISTORIC = [
+    ("4.9", "01.12.2026", "Cota de la piesa la un contur interior (buzunar, gaura, insula): la valoare noua conturul "
+                          "interior se muta INTREG (cu ce e in el si cotele lui), daca asa se respecta cotele impuse - "
+                          "inainte se intindea si piesa si, cu latimea piesei impusa, modificarea era refuzata."),
     ("4.8", "01.12.2026", "Click dreapta pe profil (modul Selectare): meniul cu proprietatile profilului - contur "
                           "inchis / deschis (capete libere), perimetru, arie (arie neta fara gauri si aria "
                           "conturului exterior), fiecare contur, gabarit; click pe o valoare = copiata in clipboard."),
@@ -592,6 +595,10 @@ def continut():
     STEPS(["<b>Cota liniara</b>: in piesa (piesele) pe care e asezata cota, tot ce e dincolo de capatul care se "
            "muta se deplaseaza; celelalte piese din desen nu se ating. Liniile se lungesc sau "
            "se scurteaza; <b>arcele se muta intregi</b>, deci racordarile si tangentele raman, conturul ramane inchis.",
+           "<b>Cota spre un contur interior</b> (de la marginea piesei la un buzunar, o gaura sau o insula - "
+           "capatul care se muta e pe conturul interior sau in centrul gaurii): conturul interior se muta INTREG, "
+           "cu tot ce e in el si cu cotele lui; piesa nu se intinde. Daca alegeti capatul de pe piesa si intinderea "
+           "ar strica o cota impusa, se muta tot conturul interior.",
            "<b>Cota Ø / R pe un cerc sau pe capatul unei parghii</b>: centrul ramane fix, raza se schimba, iar "
            "<b>liniile tangente la el raman tangente</b> (vezi 6.4).",
            "<b>Cota R pe o racordare de colt</b> (arc sub 180° intre doua laturi): racordarea se reface tangent "
