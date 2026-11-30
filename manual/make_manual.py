@@ -22,9 +22,12 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "3.4"
+VERSIUNE = "3.5"
 DATA = "29.11.2026"
 ISTORIC = [
+    ("3.5", "30.11.2026", "Caseta Axe (axele X / Y pentru cote, nu intra in profil), caseta Cote (arata / ascunde "
+                          "cotele) si butonul Bisectoare (linia de la jumatatea unghiului; la paralele linia de "
+                          "mijloc). Exemplul 2i. Butonul Tabel gauri s-a mutat in grupul Macro."),
     ("3.4", "29.11.2026", "Uneste refacut: selectie cu fereastra (completa / cu intersectie), click sau T; fereastra "
                           "Uneste elimina segmentele suprapuse si dublurile, inchide golurile pana la toleranta "
                           "aleasa (colturile se refac la intersectia liniilor) si arata rezultatul pe desen."),
@@ -237,13 +240,13 @@ def continut():
                                 "dreapta desenul, jos bara de stare.")
     TABLE([["Zona", "Rol"],
            ["Bara de sus - randul 1", "Fisier (deschide, desen nou, salvare, adaugare in baza), Vizualizare, "
-                                      "Masina (export profil, Pocket, Trocoidal), Macro (coordonate, roata dintata)."],
-           ["Randul 2", "Desenare (inclusiv cercuri si canale alungite) si Cotare (inclusiv editarea cotelor si "
-                        "tabelul de gauri)."],
+                                      "Masina (export profil, Pocket, Trocoidal), Macro (coordonate, roata dintata, tabel gauri)."],
+           ["Randul 2", "Desenare (inclusiv cercuri, bisectoare si canale alungite) si Cotare (inclusiv "
+                        "editarea cotelor)."],
            ["Randul 3", "Modificare (trim, prelungire, offset, uneste, racordare, tesire, oglindire, rotire, "
                         "translatie, stergere) si Ajutor (Tutoriale F1, Manual PDF)."],
-           ["Randul 4", "Linia de comanda (coordonate, valori), Orto, Agatare, Grila si pasul ei, inaltimea "
-                        "textului cotelor, zecimale."],
+           ["Randul 4", "Linia de comanda (coordonate, valori), Orto, Agatare, Grila si pasul ei, casetele Axe "
+                        "si Cote, inaltimea textului cotelor, zecimale."],
            ["Stanga", "Cautarea in baza, lista desenelor, butoanele Export PDF si Nota de comanda."],
            ["Dreapta", "Desenul. Originea 0,0 este marcata cu simbolul de punct zero de la masinile unelte "
                        "(cerc cu doua cadrane negre) si sagetile axelor X si Y (doar pe ecran)."],
@@ -398,6 +401,11 @@ def continut():
            ["Arc 3 puncte", "punctul de start, un punct pe arc, punctul final."],
            ["Tangenta", "click pe primul cerc pe partea dorita, apoi pe al doilea (se vede in timp real). "
                         "Aceeasi parte = tangenta exterioara; parti opuse = interioara. Merge si punct-cerc."],
+           ["Bisectoare", "linia de la jumatatea unghiului dintre doua linii: click pe prima linie si pe a doua, "
+                          "langa laturile unghiului dorit (click dincolo de varf = unghiul suplementar). Apoi "
+                          "lungimea: click (proiectat pe bisectoare), numar + Enter sau Enter gol (cat linia mai "
+                          "scurta). La doua linii paralele se deseneaza direct linia de mijloc, pe portiunea comuna. "
+                          "Merge si cu axele sau laturile poliliniilor."],
            ["Canal drept", "centrul primului capat, centrul celui de-al doilea (click, X;Y, @dx;dy, @L&lt;unghi sau "
                            "doar lungimea pe directia mouse-ului), apoi latimea: numar + Enter sau click pe "
                            "marginea canalului (se vede in timp real). Rezulta o polilinie inchisa (2 linii + 2 "
@@ -489,6 +497,22 @@ def continut():
                           "alege unghiul (interior, exterior)."]], [4, 12.4])
     BOX("Cotati capetele laturilor drepte (punctele de tangenta ale racordarilor), nu mijlocul laturilor: "
         "liniile ajutatoare nu se suprapun peste contur, iar recalcularea pastreaza racordarile.", "tip")
+    H2("Axe si cote fata de axe; ascunderea cotelor")
+    P("In randul 4 al barei sunt doua casete cu bifa:")
+    TABLE([["Caseta", "Efect"],
+           ["Axe", "bifat = se deseneaza axele X si Y prin origine: linii punct-linie gri pe stratul AXE, putin mai "
+                   "lungi decat desenul. Se pot folosi la cote (originea si intersectiile axelor cu conturul sunt "
+                   "puncte de agatare), la oglindire, tangente, bisectoare. NU intra in Export profil DXF, Pocket, "
+                   "Offset, Uneste si nu taie la Trim. Debifat = liniile axelor se sterg; cotele raman. La "
+                   "deschiderea unui desen caseta arata daca el are axe."],
+           ["Cote", "debifat = cotele se ascund pe ecran (raman in desen, in fisierul DXF si in PDF); bifat = se "
+                    "vad din nou. Cand alegeti un instrument de cotare, cotele reapar singure."]], [2.4, 14])
+    STEPS([f"Placa: {K('Dreptunghi')} {K('20;10')} {K('@80;40')} si gaura: {K('Cerc')} {K('60;30')} {K('8')}.",
+           f"Bifati {K('Axe')}.",
+           f"{K('Orizontala')}: punctele {K('0;0')} (originea, intersectia axelor) si {K('60;30')}, pozitia "
+           f"{K('30;-15')}: cota 60 de la axa Y la centrul gaurii. La fel {K('Verticala')}: cota 30 de la axa X.",
+           f"Debifati {K('Cote')}: cotele dispar de pe ecran; bifati din nou: reapar."])
+    IMG_("axe_cote.png", 9, "Axele X / Y si cotele centrului gaurii fata de axe.")
     H2("Editarea cotelor - desenul se recalculeaza")
     P(f"Dublu-click pe o cota (sau {K('Editeaza cota')} + click). In fereastra puteti schimba:")
     IMG_("editare_cota.png", 10, "Fereastra de editare a cotei.")
@@ -536,7 +560,7 @@ def continut():
 
     # ---------------- 7 gauri
     H1("Tabelul gaurilor si Excel pentru CNC")
-    P(f"{K('Tabel gauri')} gaseste toate gaurile rotunde (cercuri si polilinii-cerc) cu centrul si diametrul.")
+    P(f"{K('Tabel gauri')} (grupul Macro, randul 1) gaseste toate gaurile rotunde (cercuri si polilinii-cerc) cu centrul si diametrul.")
     IMG_("tabel_gauri.png", 9, "Tabelul gaurilor pentru placa din exemplul 1.")
     STEPS(["Alegeti originea coordonatelor: originea desenului, un colt al piesei sau un punct ales pe desen.",
            "Alegeti 6 sau 3 zecimale; optional grupati dupa diametru.",
@@ -695,6 +719,15 @@ def continut():
            f"{K('Coordonate...')} → tabul Canal pe cerc: Xc {K('60')}, Yc {K('0')}, raza axei {K('50')}, "
            f"unghiuri {K('225')} si {K('315')}, latimea {K('10')}, Deseneaza."])
     IMG_("ex2f_canale.png", 8, "Exemplul 2f - canal drept, canal pe cerc si canalul din fereastra Coordonate.")
+    H2("Exemplul 2i - Bisectoare")
+    STEPS([f"{K('Linie')}: {K('0;0')} {K('100;0')}, apoi {K('0;0')} {K('@80&lt;60')}.",
+           f"{K('Bisectoare')}: click pe linia orizontala (50;0), apoi pe cea inclinata (20;34,64). Tastati "
+           f"{K('50')} + Enter: bisectoarea merge la 30° pana in 43,301270;25.",
+           f"{K('Linie')}: {K('0;0')} {K('-50;0')}. {K('Bisectoare')}: click pe ea (-15;0) si pe linia de 60°, "
+           "Enter gol: bisectoarea unghiului de 120° iese la 120°.",
+           f"Paralele: {K('Linie')} {K('0;60')} {K('100;60')} si {K('20;80')} {K('120;80')}. {K('Bisectoare')} "
+           "pe amandoua: linia de mijloc la Y = 70, de la X = 20 la X = 100 (portiunea comuna)."])
+    IMG_("ex2i_bisectoare.png", 7, "Exemplul 2i - bisectoarele si linia de mijloc.")
     H2("Exemplul 2h - Unirea segmentelor")
     P("Exemplul imita un desen importat: o latura dublata partial si un colt care nu se inchide.")
     STEPS([f"{K('Linie')}: 0;0-80;0 si inca o data 40;0-80;0 (suprapusa), 80;0-80;50, 80;50-0,3;50 si "

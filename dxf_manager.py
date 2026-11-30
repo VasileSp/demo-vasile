@@ -1824,7 +1824,8 @@ dxf_ro = fara_diacritice
 
 # ---------------------------------------------------- profil pentru masina
 GEOM_TYPES = ("LINE", "ARC", "CIRCLE", "LWPOLYLINE", "POLYLINE", "SPLINE", "ELLIPSE")
-NON_PROFILE_LAYERS = {"COTE", "CONSTRUCTIE", "TABEL", "TABEL_GAURI", "DEFPOINTS"}
+AXES_LAYER = "AXE"                  # axele X / Y (referinta pentru cote; nu intra in profil)
+NON_PROFILE_LAYERS = {"COTE", "CONSTRUCTIE", "TABEL", "TABEL_GAURI", "DEFPOINTS", AXES_LAYER}
 
 
 def is_profile_entity(e):
@@ -1877,6 +1878,46 @@ def join_group(start, candidates, tol):
                     seen[id(o)] = o
                     stack.append(o)
     return list(seen.values())
+
+
+def bisector(L1, c1, L2, c2):
+    """Bisectoarea unghiului dintre segmentele L1, L2 (fiecare (A, B)), in sectorul ales de click-urile c1, c2.
+    -> ("ray", varf, directie unitara, lungime implicita) | ("mid", P, Q) la paralele | mesaj."""
+    (a1, b1), (a2, b2) = L1, L2
+    d1 = (b1[0] - a1[0], b1[1] - a1[1])
+    d2 = (b2[0] - a2[0], b2[1] - a2[1])
+    n1, n2 = math.hypot(*d1), math.hypot(*d2)
+    if n1 < 1e-12 or n2 < 1e-12:
+        return "linie de lungime zero"
+    d1, d2 = (d1[0] / n1, d1[1] / n1), (d2[0] / n2, d2[1] / n2)
+    den = d1[0] * d2[1] - d1[1] * d2[0]
+    if abs(den) < 1e-9:                                   # paralele: linia de mijloc pe portiunea comuna
+        w = (a2[0] - a1[0]) * -d1[1] + (a2[1] - a1[1]) * d1[0]
+        if abs(w) < 1e-9:
+            return "liniile sunt suprapuse (pe aceeasi dreapta)"
+        t = lambda p: (p[0] - a1[0]) * d1[0] + (p[1] - a1[1]) * d1[1]
+        lo = max(min(t(a1), t(b1)), min(t(a2), t(b2)))
+        hi = min(max(t(a1), t(b1)), max(t(a2), t(b2)))
+        if hi - lo < 1e-9:                                # nu se suprapun pe lungime: toata intinderea
+            lo = min(t(a1), t(b1), t(a2), t(b2))
+            hi = max(t(a1), t(b1), t(a2), t(b2))
+        nx, ny = -d1[1] * w / 2, d1[0] * w / 2
+        P = (a1[0] + d1[0] * lo + nx, a1[1] + d1[1] * lo + ny)
+        Q = (a1[0] + d1[0] * hi + nx, a1[1] + d1[1] * hi + ny)
+        return ("mid", P, Q)
+    s = ((a2[0] - a1[0]) * d2[1] - (a2[1] - a1[1]) * d2[0]) / den
+    X = (a1[0] + d1[0] * s, a1[1] + d1[1] * s)
+    u1 = d1 if (c1[0] - X[0]) * d1[0] + (c1[1] - X[1]) * d1[1] >= 0 else (-d1[0], -d1[1])
+    u2 = d2 if (c2[0] - X[0]) * d2[0] + (c2[1] - X[1]) * d2[1] >= 0 else (-d2[0], -d2[1])
+    bx, by = u1[0] + u2[0], u1[1] + u2[1]
+    nb = math.hypot(bx, by)
+    if nb < 1e-12:
+        return "laturile alese sunt in prelungire (unghi de 180 grade)"
+    far = lambda A, B, u: max((p[0] - X[0]) * u[0] + (p[1] - X[1]) * u[1] for p in (A, B))
+    Ldef = min(far(a1, b1, u1), far(a2, b2, u2))
+    if Ldef <= 1e-9:
+        Ldef = max(far(a1, b1, u1), far(a2, b2, u2), 10.0)
+    return ("ray", X, (bx / nb, by / nb), Ldef)
 
 
 def clean_overlaps(prims, tol=0.001):
@@ -5323,6 +5364,14 @@ HELP = {
                  "cu demonstratie automata pe un desen nou si butonul Incearca singur.",
     "manual": "Manual PDF\nDeschide manualul complet al programului (Manual_DXF_Manager.pdf)\n"
               "cu explicatii, exemple, exercitii si valori de control.",
+    "axes": "Axe\nBifat = se deseneaza axele X si Y prin origine (linii punct-linie pe stratul AXE).\n"
+            "Se pot folosi la cote (agatare pe intersectii, ex. originea) si la oglindire / tangente,\n"
+            "dar NU intra in Export profil DXF, Pocket, Offset si nu taie la Trim. Debifat = axele se sterg.",
+    "dimshow": "Cote\nBifat = cotele se vad; debifat = cotele se ascund pe ecran (raman in desen si in PDF).\n"
+               "Cand alegeti un instrument de cotare, cotele reapar automat.",
+    "bisect": "Bisectoare\nClick pe prima linie si pe a doua, langa laturile intre care vreti bisectoarea.\n"
+              "Lungimea: click (proiectat pe bisectoare), numar + Enter sau Enter gol = cat linia mai scurta.\n"
+              "La doua linii paralele se deseneaza direct linia de mijloc dintre ele.",
     "point": "Punct\nClick sau coordonate X;Y + Enter.",
     "line": "Linie intre 2 puncte\nClick pe 2 puncte sau tastati: X;Y   @dx;dy (relativ)   @L<unghi   "
             "sau doar lungimea (pe directia mouse-ului).",
@@ -5429,6 +5478,7 @@ MODE_HINT = {
     "circ3t": "Cerc tangent la 3 linii: click pe prima linie (langa locul tangentei)",
     "arc3": "Arc prin 3 puncte: punctul de start",
     "slot": "Canal alungit drept: centrul primului capat",
+    "bisect": "Bisectoare: click pe prima linie, langa latura unghiului",
     "slotarc": "Canal pe cerc: centrul cercului axei",
     "erase": "Sterge: click pe obiectul de sters",
 }
@@ -5490,7 +5540,7 @@ def bulge_xy(verts, closed=True, n=24):
 
 
 DRAW_ROW = [("Punct", "point"), ("Linie", "line"), ("Polilinie", "pline"), ("Dreptunghi", "rect"),
-            ("Cerc", "circle"), ("Arc 3p", "arc3"), ("Tangenta", "tangent"),
+            ("Cerc", "circle"), ("Arc 3p", "arc3"), ("Tangenta", "tangent"), ("Bisectoare", "bisect"),
             ("Canal alungit", "slot"), ("Canal pe cerc", "slotarc")]
 EDIT_ROW = [("Trim", "trim"), ("Prelungire", "extend"), ("Prelungire la intersectie", "extend2"),
             ("Offset", "offset"), ("Uneste", "join"), ("Fillet (racordare)", "fillet"),
@@ -5498,7 +5548,7 @@ EDIT_ROW = [("Trim", "trim"), ("Prelungire", "extend"), ("Prelungire la intersec
             ("Rotire", "rotate"), ("Rotire-copiere", "rotcopy"), ("Translatie", "move"), ("Sterge", "erase")]
 DRAW_TOOLS = DRAW_ROW + EDIT_ROW
 PICK_TOOLS = ("erase", "trim", "offset", "tangent", "fillet", "chamfer", "mirror", "rotate", "rotcopy", "move",
-              "circ2t", "circ3t", "extend", "extend2", "pocket", "troc", "join")
+              "circ2t", "circ3t", "extend", "extend2", "pocket", "troc", "join", "bisect")
 CIRCLE_KINDS = [("◯ Cerc", "circle", "Centru + raza / diametru"),
                 ("◯ Cerc 2T+R", "circ2t", "Tangent la 2 linii + raza"),
                 ("◯ Cerc 3T", "circ3t", "Tangent la 3 linii")]
@@ -5599,6 +5649,17 @@ TUTORIALS = [
        [("click", 0, 20), ("click", 100, 12)]),
       ("La fel jos: tangenta exterioara de jos.", [("click", 0, -20), ("click", 100, -12)])],
      "Parti opuse (sus pe primul, jos pe al doilea) = tangenta interioara (in cruce)."),
+    ("Desenare", "Bisectoare (linia de la jumatatea unghiului)", (-30, 130, -20, 100), [("tool", "bisect")],
+     "Linie care imparte in doua unghiul dintre doua linii; la linii paralele, linia de mijloc dintre ele.",
+     [("Doua linii din origine: 0;0-100;0 si 0;0 la 60 grade (@80<60).",
+       [("tool", "line"), ("typ", "0;0"), ("typ", "100;0"), ("typ", "0;0"), ("typ", "@80<60")]),
+      ("Alegeti Bisectoare; click pe linia orizontala, apoi pe cea inclinata (langa laturile unghiului).",
+       [("tool", "bisect"), ("click", 50, 0), ("click", 20, 34.64)]),
+      ("Lungimea: tastati 50 + Enter (sau click, sau Enter gol). Bisectoarea iese la 30 grade.", [("typ", "50")]),
+      ("Paralele: linii 0;60-100;60 si 20;80-120;80, apoi Bisectoare pe amandoua: linia de mijloc la y = 70.",
+       [("tool", "line"), ("typ", "0;60"), ("typ", "100;60"), ("typ", "20;80"), ("typ", "120;80"),
+        ("tool", "bisect"), ("click", 50, 60), ("click", 50, 80)])],
+     "Laturile unghiului se aleg dupa locul click-urilor; click dincolo de varf = unghiul suplementar."),
     ("Desenare", "Canal alungit drept", (-20, 90, -30, 40), [("kind", "slot", "slot")],
      "Canal cu capete semicirculare (gaura alungita), dat prin centrele capetelor si latime.",
      [("Alegeti Canal (sageata ▾ → Canal alungit drept).", [("kind", "slot", "slot")]),
@@ -5710,6 +5771,19 @@ TUTORIALS = [
       ("Cota verticala: 100;0 si 100;50, pozitia 115;25.",
        [("tool", "vert"), ("typ", "100;0"), ("typ", "100;50"), ("typ", "115;25")])],
      "Dublu click pe o cota = o editati, iar desenul se recalculeaza."),
+    ("Cotare", "Axe si cote fata de axe", (-30, 120, -30, 70), [("check", "show_axes", True, "toggle_axes")],
+     "Caseta Axe pune axele X si Y prin origine (linii punct-linie, strat AXE). Cotele se pot lega de ele, dar "
+     "axele nu intra in Export profil DXF. Caseta Cote ascunde / arata cotele pe ecran.",
+     [("O placa 20;10 @80;40 cu o gaura: cerc 60;30 R8.",
+       [("tool", "rect"), ("typ", "20;10"), ("typ", "@80;40"), ("tool", "circle"), ("typ", "60;30"), ("typ", "8")]),
+      ("Bifati Axe (in randul de jos, langa Grila): apar axele X si Y.", [("check", "show_axes", True, "toggle_axes")]),
+      ("Cota orizontala de la axa Y la centrul gaurii: punctele 0;0 (originea = intersectia axelor) si 60;30.",
+       [("tool", "horiz"), ("typ", "0;0"), ("typ", "60;30"), ("typ", "30;-15")]),
+      ("Cota verticala de la axa X la centrul gaurii.",
+       [("tool", "vert"), ("typ", "0;0"), ("typ", "60;30"), ("typ", "-15;15")]),
+      ("Debifati Cote: cotele dispar de pe ecran (raman in desen).", [("check", "show_dims", False, "toggle_dims")]),
+      ("Bifati Cote din nou: cotele reapar.", [("check", "show_dims", True, "toggle_dims")])],
+     "Debifati Axe cand nu mai aveti nevoie de ele: liniile axelor se sterg, cotele raman."),
     ("Cotare", "Diametru si raza", (-20, 120, -20, 70), [("tool", "diam")],
      "Cota de diametru / raza cu un singur click pe cerc sau arc.",
      [("Doua cercuri: 30;25 R15 si 90;25 R10.",
@@ -5838,6 +5912,9 @@ class TutorialDialog(tk.Toplevel):
             self._show_click(act[1], act[2])
         elif k == "sel":
             a.finish_selection()
+        elif k == "check":                     # caseta cu bifa: ("check", variabila, valoare, metoda)
+            getattr(a, act[1]).set(act[2])
+            getattr(a, act[3])()
         elif k == "coords":
             a.open_coords()
         elif k in ("set", "apply"):
@@ -5881,6 +5958,8 @@ class TutorialDialog(tk.Toplevel):
         if not a.confirm_discard():
             return
         a.modified = False
+        a.show_axes.set(False)                 # demonstratia porneste de la un desen curat
+        a.show_dims.set(True)
         a.new_drawing()
         if a.doc is None:
             return
@@ -5970,6 +6049,8 @@ class App(tk.Tk):
         self.decimals = tk.IntVar(value=7)
         self.strip_zeros = tk.BooleanVar(value=False)
         self.ortho = tk.BooleanVar(value=False)
+        self.show_axes = tk.BooleanVar(value=False)       # axele X / Y ca linii pe stratul AXE
+        self.show_dims = tk.BooleanVar(value=True)        # cotele vizibile / ascunse (doar pe ecran)
         self.cmd = tk.StringVar()
         self._cursor = (0.0, 0.0)
         self._line_start = None
@@ -5979,6 +6060,7 @@ class App(tk.Tk):
         self.chamfer_d = None
         self.fcorner = None
         self.offset_sel = None
+        self.bis = None                              # bisectoare: (varf, directie, lungime implicita)
 
         self._build_ui()
         self.cmd.trace_add("write", self._fillet_live)
@@ -6053,6 +6135,7 @@ class App(tk.Tk):
         g = group(r1, "Macro")
         action(g, "⌨ Coordonate…", self.open_coords, "coords")
         action(g, "⚙ Roata dintata…", self.open_gear, "gear")
+        action(g, "⊕ Tabel gauri", self.open_holes, "holes")
 
         hline()
         r2 = tk.Frame(bar, background="#eef1f5", padx=6, pady=2)
@@ -6060,7 +6143,7 @@ class App(tk.Tk):
         g = group(r2, "Desenare")
         for lbl, m in (("• Punct", "point"), ("╱ Linie", "line"), ("⌇ Polilinie", "pline"),
                        ("▭ Dreptunghi", "rect"), ("◯ Cerc", "circle"), ("◠ Arc 3p", "arc3"),
-                       ("⟋◯ Tangenta", "tangent"), ("⊂⊃ Canal", "slot")):
+                       ("⟋◯ Tangenta", "tangent"), ("∠ Bisectoare", "bisect"), ("⊂⊃ Canal", "slot")):
             b = tool(g, lbl, m)
             if m in ("circle", "slot"):
                 mb = ttk.Button(g, text="▾", width=2, style="Tool.TButton", cursor="hand2", takefocus=False)
@@ -6078,7 +6161,6 @@ class App(tk.Tk):
                        ("Ø Diametru", "diam"), ("R Raza", "rad"), ("∠ Unghiulara", "angle"),
                        ("✎ Editeaza cota", "dimedit")):
             tool(g, lbl, m)
-        action(g, "⊕ Tabel gauri", self.open_holes, "holes")
 
         hline()
         r2b = tk.Frame(bar, background="#eef1f5", padx=6, pady=2)
@@ -6125,6 +6207,14 @@ class App(tk.Tk):
         self.grid_lbl = tk.Label(r3, text="", font=("Segoe UI", 9), foreground="#557", background="#eef1f5",
                                  width=9, anchor="w")
         self.grid_lbl.pack(side="left")
+        c = tk.Checkbutton(r3, text="Axe", variable=self.show_axes, command=self.toggle_axes,
+                           font=self.tool_font, background="#eef1f5", activebackground="#eef1f5")
+        c.pack(side="left", padx=(6, 2))
+        self._tips.append(Tooltip(c, HELP["axes"]))
+        c = tk.Checkbutton(r3, text="Cote", variable=self.show_dims, command=self.toggle_dims,
+                           font=self.tool_font, background="#eef1f5", activebackground="#eef1f5")
+        c.pack(side="left", padx=(2, 2))
+        self._tips.append(Tooltip(c, HELP["dimshow"]))
         ttk.Separator(r3, orient="vertical").pack(side="left", fill="y", padx=10)
         tk.Label(r3, text="Text cote:", font=self.tool_font, background="#eef1f5").pack(side="left")
         cb = ttk.Combobox(r3, textvariable=self.txt_h, values=[f"{h:g}" for h in TEXT_HEIGHTS], width=5)
@@ -6307,6 +6397,7 @@ class App(tk.Tk):
             self.config(cursor="")
         self.doc_path, self.current_id = path, rid
         self.modified = False
+        self.show_axes.set(bool(self.axes_ents()))
         self.added_dims = []
         self.picks = []
         self.collect_geometry()
@@ -6327,12 +6418,62 @@ class App(tk.Tk):
                 self.update_info()
             self.set_status(f"Salvat: {p}")
 
+    # ---- axele X / Y (strat AXE) si afisarea cotelor
+    def axes_ents(self):
+        return [e for e in self.doc.modelspace()
+                if e.dxftype() == "LINE" and e.dxf.get("layer", "0").upper() == AXES_LAYER]
+
+    def add_axes(self):
+        """Axele X si Y prin origine, putin mai lungi decat desenul (linie punct-linie)."""
+        doc, msp = self.doc, self.doc.modelspace()
+        ext = bbox.extents([e for e in msp if is_profile_entity(e)])
+        if ext.has_data:
+            x0, y0, x1, y1 = min(ext.extmin.x, 0), min(ext.extmin.y, 0), max(ext.extmax.x, 0), max(ext.extmax.y, 0)
+        else:
+            x0, y0, x1, y1 = -40.0, -40.0, 40.0, 40.0
+        m = 0.08 * max(x1 - x0, y1 - y0) + 8
+        x0, y0, x1, y1 = x0 - m, y0 - m, x1 + m, y1 + m
+        lt = "CENTER" if "CENTER" in doc.linetypes else "CONTINUOUS"
+        if AXES_LAYER not in doc.layers:
+            doc.layers.add(AXES_LAYER, color=8, linetype=lt)
+        L = max(x1 - x0, y1 - y0)
+        at = {"layer": AXES_LAYER, "linetype": lt, "ltscale": max(L / 600.0, 0.02)}
+        msp.add_line((x0, 0), (x1, 0), dxfattribs=at)
+        msp.add_line((0, y0), (0, y1), dxfattribs=at)
+
+    def remove_axes(self):
+        msp = self.doc.modelspace()
+        for e in self.axes_ents():
+            msp.delete_entity(e)
+
+    def toggle_axes(self):
+        if self.doc is None:
+            return
+        self.remove_axes()
+        if self.show_axes.get():
+            self.add_axes()
+        self.modified = True
+        self.collect_geometry()
+        self.render(keep_view=True)
+        self.set_status("Axe puse: X si Y prin origine (strat AXE) - se pot folosi la cote, nu intra in profil."
+                        if self.show_axes.get() else "Axe luate din desen.")
+
+    def toggle_dims(self):
+        if self.doc is None:
+            return
+        self.render(keep_view=True)
+        n = sum(1 for e in self.doc.modelspace() if e.dxftype() == "DIMENSION")
+        self.set_status(f"Cote afisate ({n})." if self.show_dims.get() else
+                        f"Cote ascunse pe ecran ({n} raman in desen).")
+
     def new_drawing(self):
         """Desen nou, gol, in mm, cu originea 0,0 pe ecran."""
         if not self.confirm_discard():
             return
         self._cancel_fmt()
         self.doc = new_doc()
+        if self.show_axes.get():
+            self.add_axes()
         self.doc_path, self.current_id, self.modified = None, None, False
         self.added_dims, self.picks = [], []
         self.collect_geometry()
@@ -6541,9 +6682,11 @@ class App(tk.Tk):
             return
         cfg = Configuration(background_policy=BackgroundPolicy.WHITE)
         try:
+            show_d = self.show_dims.get()
             Frontend(RenderContext(self.doc), MatplotlibBackend(self.ax, adjust_figure=False),
                      config=cfg).draw_layout(
-                self.doc.modelspace(), finalize=True)
+                self.doc.modelspace(), finalize=True,
+                filter_func=None if show_d else (lambda e: e.dxftype() != "DIMENSION"))
         except Exception as ex:
             messagebox.showerror("Eroare randare", str(ex))
         self.ax.set_axis_off()
@@ -6553,7 +6696,7 @@ class App(tk.Tk):
         self.draw_origin()
         # cotele impuse – eticheta rosie (doar pe ecran)
         for d in self.doc.modelspace():
-            if d.dxftype() == "DIMENSION" and is_locked(d):
+            if d.dxftype() == "DIMENSION" and is_locked(d) and self.show_dims.get():
                 p = d.dxf.get("text_midpoint") or d.dxf.get("defpoint")
                 if p is not None:
                     self.ax.annotate("IMPUSA", (p[0], p[1]), xytext=(0, 9), textcoords="offset points",
@@ -6764,6 +6907,9 @@ class App(tk.Tk):
             return
         if m in ("circ2t", "circ3t"):
             self.tcircle_click(ev.xdata, ev.ydata)
+            return
+        if m == "bisect":
+            self.bisect_click(ev.xdata, ev.ydata)
             return
         if m in ("extend", "extend2"):
             self.extend_click(ev.xdata, ev.ydata)
@@ -7388,7 +7534,7 @@ class App(tk.Tk):
     def _cutters(self, exclude):
         cut = []
         for e in disassemble.recursive_decompose(self.doc.modelspace()):
-            if e is exclude:
+            if e is exclude or e.dxf.get("layer", "0").upper() == AXES_LAYER:
                 continue
             try:
                 cut += ent_prims(e)
@@ -7424,6 +7570,57 @@ class App(tk.Tk):
                 "elementul nu era taiat de nimic – a fost eliminat intreg")
         self.replace_entities([e], new, (f"Trim: {what}" if whole else "Trim facut")
                               + ". Ctrl+Z = anuleaza")
+
+    # ---- bisectoarea unghiului dintre doua linii
+    def bisect_click(self, x, y):
+        if self.bis:                                   # faza lungimii: click proiectat pe bisectoare
+            X, b, _L = self.bis
+            self.finish_bisect((x - X[0]) * b[0] + (y - X[1]) * b[1])
+            return
+        L = self.pick_line_prim(x, y)
+        if L is None:
+            self.set_status("Bisectoare: click pe o linie (sau latura dreapta a unei polilinii / axa)")
+            return
+        if self.picks and math.dist(L[0], self.picks[0][0][0]) + math.dist(L[1], self.picks[0][0][1]) < 1e-9:
+            self.set_status("Bisectoare: linia e deja aleasa - click pe a doua linie")
+            return
+        self.picks.append((L, (x, y)))
+        if len(self.picks) < 2:
+            self.set_status("Bisectoare: prima linie aleasa; click pe a doua, langa latura dorita a unghiului")
+            self.update_preview()
+            return
+        (L1, c1), (L2, c2) = self.picks
+        self.picks = []
+        res = bisector(L1, c1, L2, c2)
+        if isinstance(res, str):
+            self.set_status("Bisectoare: " + res)
+            self.update_preview()
+            return
+        if res[0] == "mid":
+            _, P, Q = res
+            self.add_entity(self.doc.modelspace().add_line(P, Q))
+            self.set_status(f"Linii paralele: linia de mijloc ({P[0]:.6f}; {P[1]:.6f}) → ({Q[0]:.6f}; {Q[1]:.6f}), "
+                            f"L = {math.dist(P, Q):.6f}.  " + MODE_HINT["bisect"])
+            return
+        _, X, b, Ldef = res
+        self.bis = (X, b, Ldef)
+        ang = math.degrees(math.atan2(b[1], b[0])) % 360
+        self.set_status(f"Bisectoare din ({X[0]:.6f}; {X[1]:.6f}) la {ang:.4f}°: click pentru lungime, numar + Enter "
+                        f"sau Enter gol = {Ldef:.6g}")
+        self.cmd_entry.focus_set()
+        self.update_preview()
+
+    def finish_bisect(self, L):
+        X, b, _ = self.bis
+        if L <= 1e-9:
+            self.set_status("Bisectoare: lungimea trebuie > 0 (click in partea unghiului ales)")
+            return
+        E = (X[0] + b[0] * L, X[1] + b[1] * L)
+        self.bis = None
+        self.add_entity(self.doc.modelspace().add_line(X, E))
+        self.set_status(f"Bisectoare ({X[0]:.6f}; {X[1]:.6f}) → ({E[0]:.6f}; {E[1]:.6f}), L = {L:.6f}, "
+                        f"unghi {math.degrees(math.atan2(b[1], b[0])) % 360:.4f}°.  " + MODE_HINT["bisect"])
+        self.update_preview()
 
     # ---- uneste segmentele: selectie (fereastra / click / T) -> fereastra Uneste
     JOIN_TYPES = ("LINE", "ARC", "LWPOLYLINE", "POLYLINE")
@@ -8059,7 +8256,9 @@ class App(tk.Tk):
             self.set_status("Alegeti intai un instrument de desenare sau de cotare")
             return
         if s == "":
-            if m == "fillet" and self.fcorner and self.fillet_r is not None:
+            if m == "bisect" and self.bis:
+                self.finish_bisect(self.bis[2])
+            elif m == "fillet" and self.fcorner and self.fillet_r is not None:
                 self.apply_fillet(self.fillet_r)
             elif m == "pline":
                 self.finish_pline()
@@ -8110,6 +8309,15 @@ class App(tk.Tk):
                     self.set_status("Numar de copii intre 0 si 1000")
                     return
                 self.do_rotcopy(ang, cnt)
+            return
+        if m == "bisect":
+            if not self.bis:
+                self.set_status("Bisectoare: alegeti intai cele doua linii (click pe ele)")
+                return
+            try:
+                self.finish_bisect(self.bis[2] if s == "" else calc(s))
+            except ValueError:
+                self.set_status(f"Bisectoare: lungime invalida „{s}”")
             return
         if m == "join":
             if s.upper() == "T":
@@ -8242,7 +8450,7 @@ class App(tk.Tk):
             self.set_status(f"X = {ev.xdata:.6f}   Y = {ev.ydata:.6f}")
             return
         if m in ("diam", "rad", "angle", "erase", "trim", "offset", "fillet", "chamfer", "circ2t", "circ3t",
-                 "extend", "extend2", "pocket", "troc", "join") or \
+                 "extend", "extend2", "pocket", "troc", "join", "bisect") or \
                 (m in SEL_TOOLS and self.xphase in ("select", "angle")):
             x, y, snapped = ev.xdata, ev.ydata, False
         elif m in SEL_TOOLS:
@@ -8331,6 +8539,33 @@ class App(tk.Tk):
                         info = f"R = {r:g}"
             else:
                 self._marker.set_data([], [])
+        elif m == "bisect":
+            rx, ry = getattr(self, "_raw_cursor", (x, y))
+            if self.bis:
+                X, b, Ldef = self.bis
+                L = (rx - X[0]) * b[0] + (ry - X[1]) * b[1]
+                L = L if L > 1e-9 else Ldef
+                xs, ys = [X[0], X[0] + b[0] * L], [X[1], X[1] + b[1] * L]
+                info = f"L = {L:.{dec}f}  (Enter gol = {Ldef:.6g})"
+            else:
+                segs = [q[0] for q in self.picks]
+                hov = self.pick_line_prim(rx, ry)
+                if hov:
+                    segs.append(hov)
+                for A, B in segs:
+                    xs += [A[0], B[0], np.nan]
+                    ys += [A[1], B[1], np.nan]
+                if len(self.picks) == 1 and hov:
+                    res = bisector(self.picks[0][0], self.picks[0][1], hov, (rx, ry))
+                    if isinstance(res, tuple) and res[0] == "ray":
+                        X, b, Ldef = res[1:]
+                        xs += [X[0], X[0] + b[0] * Ldef]
+                        ys += [X[1], X[1] + b[1] * Ldef]
+                        info = f"bisectoare la {math.degrees(math.atan2(b[1], b[0])) % 360:.4f}°"
+                    elif isinstance(res, tuple):
+                        xs += [res[1][0], res[2][0]]
+                        ys += [res[1][1], res[2][1]]
+                        info = "linii paralele: linia de mijloc"
         elif m == "join":
             rx, ry = getattr(self, "_raw_cursor", (x, y))
             box = getattr(self, "_jbox", None)
@@ -8489,6 +8724,11 @@ class App(tk.Tk):
         if getattr(self, "join_dialog", None) is not None and self.join_dialog.winfo_exists():
             self.join_dialog.close()
         self._jbox = None
+        self.bis = None
+        if self.mode.get() in ("horiz", "vert", "aligned", "diam", "rad", "angle", "dimedit") \
+                and not self.show_dims.get() and self.doc is not None:
+            self.show_dims.set(True)                  # la cotare cotele trebuie sa se vada
+            self.render(keep_view=True)
         self.picks = []
         self.fcorner = None
         self.offset_sel = None
@@ -8512,6 +8752,7 @@ class App(tk.Tk):
     def cancel_pick(self):
         if getattr(self, "tc_dialog", None):
             self.tc_dialog.close()
+        self.bis = None
         self.picks = []
         self.fcorner = None
         self.offset_sel = None

@@ -460,6 +460,58 @@ def main():
     a.join_tol = 0.01
     a.grid_on.set(True); a.update_grid(); D.tool("")
 
+    # ---------------- Exemplul 2i: bisectoare
+    D.new(); D.view(-60, 130, -20, 100)
+    a.grid_on.set(False); a.update_grid()
+    D.tool("line"); D.typ("0;0"); D.typ("100;0"); D.typ("0;0"); D.typ("@80<60")
+    D.tool("bisect"); D.click(50, 0); D.click(20, 34.64); D.typ("50")
+
+    def last_line():
+        e_ = D.ents("LINE")[-1]
+        return (e_.dxf.start.x, e_.dxf.start.y), (e_.dxf.end.x, e_.dxf.end.y)
+    p_, q_ = last_line()
+    check(f"Ex2i: bisectoare la 30 grade, L 50 -> capat ({q_[0]:.6f}; {q_[1]:.6f})",
+          math.dist(p_, (0, 0)) < 1e-9 and math.dist(q_, (50 * math.cos(math.radians(30)), 25)) < 1e-9)
+    D.tool("line"); D.typ("0;0"); D.typ("-50;0"); D.typ("")
+    D.tool("bisect"); D.click(-15, 0); D.click(20, 34.64); D.typ("")
+    p_, q_ = last_line()
+    check(f"Ex2i: unghiul de 120 grade -> bisectoare la "
+          f"{math.degrees(math.atan2(q_[1] - p_[1], q_[0] - p_[0])):.6f} grade",
+          abs(math.degrees(math.atan2(q_[1] - p_[1], q_[0] - p_[0])) - 120) < 1e-9)
+    D.tool("line"); D.typ("0;60"); D.typ("100;60"); D.typ("20;80"); D.typ("120;80")
+    D.tool("bisect"); D.click(50, 60); D.click(50, 80)
+    p_, q_ = last_line()
+    check(f"Ex2i: paralele -> linia de mijloc ({p_[0]:g};{p_[1]:g}) - ({q_[0]:g};{q_[1]:g})",
+          sorted([round(p_[0], 6), round(q_[0], 6)]) == [20, 100] and abs(p_[1] - 70) < 1e-9 and abs(q_[1] - 70) < 1e-9)
+    D.tool("")
+    doc_png(a.doc, os.path.join(IMG, "ex2i_bisectoare.png"), width_in=3.6, limits=(-55, 125, -8, 85))
+
+    # ---------------- Axe si cote fata de axe; ascunderea cotelor
+    D.new(); D.view(-30, 120, -30, 70)
+    D.tool("rect"); D.typ("20;10"); D.typ("@80;40"); D.tool("circle"); D.typ("60;30"); D.typ("8")
+    a.show_axes.set(True); a.toggle_axes()
+    ax_ = a.axes_ents()
+    check(f"Axe: 2 linii punct-linie pe stratul AXE ({len(ax_)})",
+          len(ax_) == 2 and all(e_.dxf.linetype == "CENTER" for e_ in ax_))
+    D.tool("horiz"); D.typ("0;0"); D.typ("60;30"); D.typ("30;-15")
+    D.tool("vert"); D.typ("0;0"); D.typ("60;30"); D.typ("-15;15")
+    vals_ = [round(d_.get_measurement(), 6) for d_ in D.dims()]
+    check(f"Axe: cotele centrului gaurii fata de axe {vals_}", sorted(vals_) == [30, 60])
+    prof_ = [e_ for e_ in a.doc.modelspace() if M.is_profile_entity(e_)]
+    check(f"Axe: Export profil ia doar placa si gaura ({len(prof_)} elemente, fara axe)",
+          len(prof_) == 2 and all(e_.dxf.layer.upper() != "AXE" for e_ in prof_))
+    D.tool("")
+    doc_png(a.doc, os.path.join(IMG, "axe_cote.png"), width_in=4.2, limits=(-28, 118, -28, 68))
+    n1_ = len(a.ax.get_children())
+    a.show_dims.set(False); a.toggle_dims()
+    n2_ = len(a.ax.get_children())
+    check(f"Cote debifat: cotele dispar de pe ecran ({n1_} -> {n2_} elemente) dar raman in desen ({len(D.dims())})",
+          n2_ < n1_ and len(D.dims()) == 2)
+    a.show_dims.set(True); a.toggle_dims()
+    a.show_axes.set(False); a.toggle_axes()
+    check("Axe debifat: liniile axelor se sterg, cotele raman", not a.axes_ents() and len(D.dims()) == 2)
+    a.grid_on.set(True); a.update_grid()
+
     # ---------------- Exemplul 2g: oglindire fata de o linie (un click) si translatie
     D.new(); D.view(-30, 170, -40, 110)
     a.grid_on.set(False); a.update_grid()
