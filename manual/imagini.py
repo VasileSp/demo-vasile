@@ -716,6 +716,14 @@ def main():
           and md_ == [12, 40, 43.3])
     a.grid_on.set(True); a.update_grid(); D.tool("")
     doc_png(a.doc, os.path.join(IMG, "alezaj_pana.png"), width_in=3.6)
+    kdim_ = lambda r_: [d_ for d_ in D.dims() if (M.key_info(d_) or ("", ""))[1] == r_][0]
+    a.edit_dimension(kdim_("D"), new_value=50)
+    kv_ = {r_: round(kdim_(r_).get_measurement(), 6) for r_ in ("D", "B", "T")}
+    check(f"Alezaj: cota Ø40 -> 50 reface conturul cu pana standard {kv_}", kv_ == {"D": 50, "B": 14, "T": 53.8})
+    a.edit_dimension(kdim_("T"), new_value=55)
+    kv_ = {r_: round(kdim_(r_).get_measurement(), 6) for r_ in ("D", "B", "T")}
+    check(f"Alezaj: cota d + t2 -> 55 muta fundul canalului {kv_}", kv_ == {"D": 50, "B": 14, "T": 55})
+    a.undo_dim(); a.undo_dim()
     # Exercitiul 16
     kd_.kind.set("hub"); kd_.v["d"].set("55"); kd_.v["cx"].set("75"); kd_.v["cy"].set("50"); kd_.v["ang"].set("0")
     a.update()

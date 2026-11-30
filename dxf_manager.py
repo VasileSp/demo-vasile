@@ -2388,6 +2388,55 @@ def key_profile(dia, b, depth, cx=0.0, cy=0.0, ang=90.0):
     return [(cx + x * c - y * s_, cy + x * s_ + y * c, w) for x, y, w in V]
 
 
+KEY_APPID = "DXFMGR_ALEZAJ"
+
+
+def key_tag(doc, e, uid, role, std=None):
+    """Leaga conturul alezajului (role "P") si cotele lui ("D", "B", "T") prin acelasi id."""
+    if KEY_APPID not in doc.appids:
+        doc.appids.new(KEY_APPID)
+    x = [(1000, "ALEZAJ"), (1000, uid), (1000, role)]
+    if std is not None:
+        x.append((1070, 1 if std else 0))
+    e.set_xdata(KEY_APPID, x)
+
+
+def key_info(e):
+    """(uid, rol, std) pentru un element al unui alezaj cu pana, altfel None."""
+    try:
+        if e.has_xdata(KEY_APPID):
+            v = [t.value for t in e.get_xdata(KEY_APPID)]
+            if len(v) >= 3 and v[0] == "ALEZAJ":
+                return v[1], v[2], (bool(v[3]) if len(v) > 3 else False)
+    except Exception:
+        pass
+    return None
+
+
+def key_geom(pl):
+    """Parametrii alezajului citit din conturul lui (merge si dupa mutare / rotire / oglindire):
+    dict(d, b, depth, cx, cy, ang) sau None daca nu mai are forma (4 varfuri, un arc)."""
+    from ezdxf.math import bulge_to_arc
+    try:
+        V = [tuple(p) for p in pl.get_points("xyb")]
+    except Exception:
+        return None
+    if pl.dxftype() != "LWPOLYLINE" or len(V) != 4 or not pl.closed or abs(V[2][2]) < 1e-12 \
+            or any(abs(V[i][2]) > 1e-12 for i in (0, 1, 3)):
+        return None
+    c, _a1, _a2, r = bulge_to_arc(V[2][:2], V[3][:2], V[2][2])
+    M_ = ((V[0][0] + V[1][0]) / 2, (V[0][1] + V[1][1]) / 2)
+    N_ = ((V[2][0] + V[3][0]) / 2, (V[2][1] + V[3][1]) / 2)
+    L = math.hypot(N_[0] - c.x, N_[1] - c.y)
+    if L < 1e-12:
+        return None
+    u = ((N_[0] - c.x) / L, (N_[1] - c.y) / L)
+    depth = (M_[0] - c.x) * u[0] + (M_[1] - c.y) * u[1] - r
+    rd = lambda v: round(float(v), 10) + 0.0
+    return dict(d=rd(2 * r), b=rd(math.dist(V[0][:2], V[1][:2])), depth=rd(depth), cx=rd(c.x), cy=rd(c.y),
+                ang=rd(math.degrees(math.atan2(u[1], u[0]))))
+
+
 def fmt_num(v, dec):
     return f"{v:.{dec}f}".replace(".", ",")
 
@@ -3401,9 +3450,15 @@ class KeyDialog(tk.Toplevel):
         if app.doc is None:
             app.new_drawing()
         msp = app.doc.modelspace()
+        import uuid
+        uid = uuid.uuid4().hex[:12]
         ents = [msp.add_lwpolyline(V, format="xyb", close=True)]
+        key_tag(app.doc, ents[0], uid, "P", self.std.get())
         if self.dims.get():
-            ents += self.add_dims(msp, p)
+            dd = self.add_dims(msp, p)
+            for d_, role in zip(dd, ("B", "T", "D")):
+                key_tag(app.doc, d_, uid, role)
+            ents += dd
         removed = []
         if self.repl.get() and self.circle is not None and self.circle.is_alive:
             removed = [self.circle]
@@ -5486,6 +5541,15 @@ class DimEditDialog(tk.Toplevel):
                                if c else "Acest tip de cota nu se poate recalcula.")
             self.side_fr.grid_remove()
             self.move_btn.state(["disabled"])
+        ki = key_info(dim)
+        if ki and self.app._key_group(ki[0]):
+            self.sub.configure(text={"D": "Cota alezajului cu pana: diametrul nou reface tot conturul (pana standard "
+                                          "DIN 6885-1 daca a fost generata standard).",
+                                     "B": "Cota alezajului cu pana: latimea noua a canalului (simetric fata de axa).",
+                                     "T": "Cota alezajului cu pana: fundul canalului se muta pe axa canalului."}
+                               .get(ki[1], "") + "\nCelelalte cote ale alezajului urmeaza conturul.")
+            self.side_fr.grid_remove()
+            self.rm_fr.grid_remove()
         self.val.set(f"{g['value']:.7f}".rstrip("0").rstrip(".").replace(".", ","))
         self.locked.set(is_locked(dim))
         self.mark()
@@ -9898,6 +9962,82 @@ class App(tk.Tk):
         which = {"2": "latura 2", "1": "latura 1", "sym": "ambele laturi"}[side if side in ("1", "2", "sym") else "2"]
         return f"unghi {g['value']:.6g}° → {new_value:.6g}° ({which} rotita in jurul varfului)"
 
+    def _key_group(self, uid):
+        """Conturul si cotele alezajului uid; None daca conturul lipseste sau nu mai are forma de alezaj."""
+        msp = self.doc.modelspace()
+        grp = [e for e in msp if (key_info(e) or (None,))[0] == uid]
+        pl = [e for e in grp if key_info(e)[1] == "P"]
+        if len(pl) != 1 or key_geom(pl[0]) is None:
+            return None
+        return pl[0], [e for e in grp if e.dxftype() == "DIMENSION"]
+
+    def _key_edit(self, dim, kinf, new_value, removed, added, mapping):
+        """Cota unui alezaj cu pana: Ø, b sau d + t2 (d - t1) -> conturul se reface, cotele lui il urmeaza."""
+        msp = self.doc.modelspace()
+        pl, dims = self._key_group(kinf[0])
+        G = key_geom(pl)
+        std = key_info(pl)[2]
+        role = kinf[1]
+        N = dict(G)
+        if new_value <= 0:
+            raise ValueError("valoarea trebuie > 0")
+        if role == "D":
+            N["d"] = new_value
+            st = key_std(new_value) if std else None
+            if st:
+                N["b"], N["depth"] = st[0], (st[3] if G["depth"] > 0 else -st[2])
+        elif role == "B":
+            N["b"], std = new_value, False
+        elif role == "T":
+            N["depth"], std = new_value - G["d"], False
+            if G["depth"] > 0 and N["depth"] <= 0:
+                raise ValueError(f"d + t2 trebuie sa fie mai mare decat diametrul {G['d']:.6g}")
+            if G["depth"] < 0 and N["depth"] >= 0:
+                raise ValueError(f"d - t1 trebuie sa fie mai mic decat diametrul {G['d']:.6g}")
+        else:
+            raise ValueError("cota necunoscuta a alezajului")
+        V = key_profile(N["d"], N["b"], N["depth"], G["cx"], G["cy"], G["ang"])
+        a = math.radians(G["ang"])
+        u, w = (math.cos(a), math.sin(a)), (-math.sin(a), math.cos(a))
+        c = (G["cx"], G["cy"])
+        loc = lambda p: ((p[0] - c[0]) * u[0] + (p[1] - c[1]) * u[1], (p[0] - c[0]) * w[0] + (p[1] - c[1]) * w[1])
+        glo = lambda s_, t_: (c[0] + u[0] * s_ + w[0] * t_, c[1] + u[1] * s_ + w[1] * t_, 0.0)
+        r0, r1 = G["d"] / 2, N["d"] / 2
+        yt0, yt1, b1 = r0 + G["depth"], r1 + N["depth"], N["b"] / 2
+        np_ = pl.copy()
+        msp.add_entity(np_)
+        np_.set_points(V, format="xyb")
+        key_tag(self.doc, np_, kinf[0], "P", std)
+        removed.append(pl)
+        added.append(np_)
+        mapping[id(pl)] = np_
+        for d in dims:
+            rl = key_info(d)[1]
+            n = d.copy()
+            msp.add_entity(n)
+            if rl == "B":
+                s_, t_ = loc(d.dxf.defpoint)
+                n.dxf.defpoint = glo(s_ - yt0 + yt1, t_)
+                n.dxf.defpoint2 = glo(yt1, -b1)
+                n.dxf.defpoint3 = glo(yt1, b1)
+            elif rl == "T":
+                s_, t_ = loc(d.dxf.defpoint)
+                n.dxf.defpoint = glo(s_, t_ + r0 - r1)
+                n.dxf.defpoint2 = glo(-r1, 0)
+                n.dxf.defpoint3 = glo(yt1, -b1)
+            elif rl == "D":
+                for at in ("defpoint", "defpoint4"):
+                    if d.dxf.hasattr(at):
+                        s_, t_ = loc(d.dxf.get(at))
+                        n.dxf.set(at, glo(s_ * r1 / r0, t_ * r1 / r0))
+            removed.append(d)
+            added.append(n)
+            mapping[id(d)] = n
+        f = lambda v: f"{v:.6g}".replace(".", ",")
+        k = "d + t2" if N["depth"] > 0 else "d - t1"
+        return (f"alezaj Ø{f(N['d'])}, canal b = {f(N['b'])}, {k} = {f(N['d'] + N['depth'])}"
+                + (" (pana standard DIN 6885-1)" if std and role == "D" else ""))
+
     def edit_dimension(self, dim, new_value=None, side="2", fmt=None, move_to=None, rmode="auto"):
         """Modifica o cota. Daca new_value e dat, desenul se recalculeaza:
         cote liniare -> intindere (stretch) a tot ce e dincolo de capatul mobil;
@@ -9907,7 +10047,10 @@ class App(tk.Tk):
         g = dim_geom(dim)
         removed, added, mapping = [], [], {}
         msg = ""
-        if new_value is not None and abs(new_value - g["value"]) > 1e-12:
+        kinf = key_info(dim) if new_value is not None else None
+        if kinf and abs(new_value - g["value"]) > 1e-12 and self._key_group(kinf[0]):
+            msg = self._key_edit(dim, kinf, new_value, removed, added, mapping)
+        elif new_value is not None and abs(new_value - g["value"]) > 1e-12:
             if new_value <= 0:
                 raise ValueError("valoarea trebuie > 0")
             if g.get("angular"):

@@ -22,9 +22,11 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "3.8"
+VERSIUNE = "3.9"
 DATA = "30.11.2026"
 ISTORIC = [
+    ("3.9", "30.11.2026", "Cotele alezajului cu pana sunt modificabile (dublu click): Ø reface tot conturul (cu pana "
+                          "standard), b si d + t2 / d - t1 schimba canalul; celelalte cote urmeaza conturul."),
     ("3.8", "30.11.2026", "Buton Alezaj+pana (grupul Macro): alezaj sau arbore cu canal de pana paralela, "
                           "b / t1 / t2 standard DIN 6885-1, cote automate, poate inlocui un cerc selectat. "
                           "Butoanele barei sunt mai compacte; Export profil DXF se numeste acum Export profil. "
@@ -620,7 +622,11 @@ def continut():
            "Pozitia canalului: unghiul axei canalului (90° = sus, 0° = dreapta, 180° = stanga, 270° = jos).",
            "Butuc: canalul intra in material cu t2 (cota de executie d + t2). Arbore: canalul se taie in arbore "
            "cu t1 (cota de executie d - t1).",
-           "Caseta Cote pune cotele Ø, b si d + t2 (sau d - t1). Ctrl+Z anuleaza tot (si readuce cercul)."])
+           "Caseta Cote pune cotele Ø, b si d + t2 (sau d - t1). Ctrl+Z anuleaza tot (si readuce cercul).",
+           "Cotele raman legate de alezaj: dublu click pe o cota si valoare noua. Ø nou = tot conturul se reface "
+           "(daca alezajul a fost generat standard, pana se alege din nou din tabel: Ø40 → Ø50 da b = 14, "
+           "d + t2 = 53,8); b nou = canalul se lateste simetric; d + t2 (d - t1) nou = fundul canalului se muta. "
+           "Merge si dupa ce piesa a fost mutata sau rotita, si dupa salvare / redeschidere. Ctrl+Z anuleaza."])
     TABLE([["d peste...pana la", "b x h", "t1", "t2", "d peste...pana la", "b x h", "t1", "t2"]] +
           [[f"{a[0]:g}...{a[1]:g}", f"{a[2]:g} x {a[3]:g}", f"{a[4]:g}".replace(".", ","),
             f"{a[5]:g}".replace(".", ","), f"{c[0]:g}...{c[1]:g}", f"{c[2]:g} x {c[3]:g}",
