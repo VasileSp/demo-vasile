@@ -22,9 +22,12 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "3.9"
+VERSIUNE = "4.0"
 DATA = "30.11.2026"
 ISTORIC = [
+    ("4.0", "30.11.2026", "Macro Poligon regulat (butonul Poligon, grupul Desenare): n laturi pe cercul exterior "
+                          "(varfurile pe cerc) sau pe cercul interior (laturile tangente), centru, rotire; afiseaza "
+                          "latura, razele, aria si cota intre fete. Exercitiul 17."),
     ("3.9", "30.11.2026", "Cotele alezajului cu pana sunt modificabile (dublu click): Ø reface tot conturul (cu pana "
                           "standard), b si d + t2 / d - t1 schimba canalul; celelalte cote urmeaza conturul."),
     ("3.8", "30.11.2026", "Buton Alezaj+pana (grupul Macro): alezaj sau arbore cu canal de pana paralela, "
@@ -254,7 +257,7 @@ def continut():
     TABLE([["Zona", "Rol"],
            ["Bara de sus - randul 1", "Fisier (deschide, desen nou, salvare, adaugare in baza), Vizualizare, "
                                       "Masina (export profil, Pocket, Trocoidal), Macro (coordonate, roata dintata, alezaj + pana, tabel gauri), Pozitionare (Coincidenta)."],
-           ["Randul 2", "Desenare (inclusiv cercuri, bisectoare si canale alungite) si Cotare (inclusiv "
+           ["Randul 2", "Desenare (inclusiv cercuri, bisectoare, canale alungite si poligon regulat) si Cotare (inclusiv "
                         "editarea cotelor)."],
            ["Randul 3", "Modificare (trim, prelungire, offset, uneste, racordare, tesire, oglindire, rotire, "
                         "translatie, stergere) si Ajutor (Tutoriale F1, Manual PDF)."],
@@ -610,6 +613,26 @@ def continut():
     (150, 170, 40, 22, 13.0, 9.4), (170, 200, 45, 25, 15.0, 10.4), (200, 230, 50, 28, 17.0, 11.4),
     (230, 260, 56, 32, 20.0, 12.4), (260, 290, 63, 32, 20.0, 12.4), (290, 330, 70, 36, 22.0, 14.4),
     (330, 380, 80, 40, 25.0, 15.4), (380, 440, 90, 45, 28.0, 17.4), (440, 500, 100, 50, 31.0, 19.5)]  # DIN 6885-1, la fel ca in program
+    H1("Macro: poligon regulat")
+    P(f"{K('Poligon')} (randul 2, la capatul grupului Desenare) deseneaza un poligon regulat cu oricate laturi "
+      "(minim 3), ca o polilinie inchisa. Marimea se da prin diametrul unui cerc:")
+    STEPS(["Cerc exterior: varfurile poligonului sunt pe cerc (la n par, diametrul = cota intre colturi).",
+           "Cerc interior: laturile sunt tangente la cerc (la n par, diametrul = cota intre fete, adica "
+           "deschiderea cheii la un hexagon).",
+           "Centru X, Y si Rotire: 0° = latura de jos orizontala; unghiul pozitiv roteste trigonometric. "
+           "Daca selectati un cerc inainte de a deschide fereastra, diametrul si centrul se iau de la el.",
+           "Caseta Deseneaza si cercul pune cercul de referinta pe stratul CONSTRUCTIE.",
+           "In dreapta ferestrei: R, r, latura, perimetrul, aria, unghiul interior, cota intre fete si intre "
+           "colturi. Ctrl+Z anuleaza poligonul."], bullet=True)
+    TABLE([["Marime", "Formula"],
+           ["Raza interioara r", "r = R · cos(180° / n)"],
+           ["Latura a", "a = 2 · R · sin(180° / n)"],
+           ["Aria", "A = n · a · r / 2"],
+           ["Unghiul interior", "180° · (n - 2) / n"]], [5, 11])
+    IMG_("poligon_dialog.png", 15, "Fereastra Poligon regulat: hexagon pe cercul interior Ø50 (cheia 50).")
+    IMG_("poligon.png", 9, "Hexagon pe cercul exterior Ø50, hexagon cu cheia 50 (cu cercul interior) si un triunghi "
+                          "echilateral rotit cu 180°.")
+
     H1("Macro: alezaj + canal de pana")
     P(f"{K('Alezaj+pana')} (grupul Macro, randul 1) deseneaza un alezaj (butuc) sau un arbore cu canal de pana "
       "paralela, ca un singur contur inchis (polilinie cu arc). Latimea canalului b si adancimile t1 (in arbore) "
@@ -908,6 +931,8 @@ def continut():
         ("Exercitiul 15 - Coincidenta", "Desenati o placa 0;0 @60;30 cu o gaura Ø10 in 15;15 si, separat, un cerc "
          "R3 in 100;100. Cu Coincidenta aduceti centrul gaurii in centrul cercului, apoi asezati latura de sus a "
          "placii pe axa X (bifati Axe)."),
+        ("Exercitiul 17 - Poligon regulat", "Desenati un hexagon pentru o cheie de 24 (cerc interior Ø24) in 0;0 si "
+         "un octogon inscris in cercul Ø100 in 150;0. Cititi din fereastra latura si aria fiecaruia."),
         ("Exercitiul 16 - Alezaj + pana", "Desenati o placa 0;0 @150;100 cu un cerc Ø55 in 75;50. Selectati cercul "
          "si transformati-l cu Alezaj+pana in alezaj cu canal spre dreapta (0°). Cititi din tabel ce pana se "
          "foloseste si ce cote de executie rezulta."),
@@ -939,6 +964,8 @@ def continut():
                   "260 + 2·π·8,2 = 311,52 mm -> 208 bucle; distanta minima scula - profil 0,2 mm (+0,003 rezerva)."],
            ["15", "Dupa prima mutare placa este intre X 85...145 si Y 85...115. Dupa a doua: latura de sus pe "
                   "Y = 0, placa intre Y -30 si 0, X neschimbat (85...145); gaura in 100;-15."],
+           ["17", "Hexagon cheia 24: intre colturi 27,712813, latura 13,856406, aria 498,830633. Octogon pe Ø100: "
+                  "latura 38,268343, cheia (intre fete) 92,387953, aria 7071,067812."],
            ["16", "Ø55 este in intervalul 50...58: pana 16 x 10, t1 = 6, t2 = 4,3. Cote: b = 16, "
                   "d + t2 = 59,3; fundul canalului in X = 75 + 27,5 + 4,3 = 106,8."],
            ["14", "Raza exterioara 50 + 5 = R55, raza interioara 50 - 5 = R45; lungimea axei = 50 · π / 2 = "

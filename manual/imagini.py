@@ -695,6 +695,33 @@ def main():
     check("Exercitiu roata m2.5 z24: d=60, da=65, df=53.75", abs(d["d"] - 60) < 1e-9 and abs(d["da"] - 65) < 1e-9
           and abs(d["df"] - 53.75) < 1e-9)
 
+    # ---------------- Poligon regulat
+    D.new(); D.view(-60, 120, -75, 60)
+    a.grid_on.set(False); a.update_grid()
+    a.open_polygon(); pd_ = a.poly_dialog
+    pd_.v["n"].set("6"); pd_.v["dia"].set("50"); pd_.generate()
+    pd_.v["cx"].set("70"); pd_.inner.set(True); pd_.circ.set(True); pd_.update_info()
+    pd_.geometry("+20+40"); a.update()
+    D.grab(pd_, os.path.join(IMG, "poligon_dialog.png"))
+    pd_.generate()
+    pd_.v["n"].set("3"); pd_.v["dia"].set("40"); pd_.v["cx"].set("35"); pd_.v["cy"].set("-45"); pd_.v["rot"].set("180")
+    pd_.inner.set(False); pd_.circ.set(False); pd_.generate()
+    pl_ = D.ents("LWPOLYLINE")
+    h2_ = [p_[:2] for p_ in pl_[1].get_points()]
+    t3_ = [p_[:2] for p_ in pl_[2].get_points()]
+    check(f"Poligon: hexagon cheia {max(p_[1] for p_ in h2_) - min(p_[1] for p_ in h2_):g} in jurul 70;0, "
+          f"triunghi cu varful jos in Y {min(p_[1] for p_ in t3_):g}",
+          [len(e_) for e_ in pl_] == [6, 6, 3] and abs(max(p_[1] for p_ in h2_) - min(p_[1] for p_ in h2_) - 50) < 1e-9
+          and abs(min(p_[1] for p_ in t3_) + 65) < 1e-9)
+    pd_.destroy()
+    a.grid_on.set(True); a.update_grid()
+    doc_png(a.doc, os.path.join(IMG, "poligon.png"), width_in=3.8)
+    h_ = M.polygon_data(6, 24, True); o_ = M.polygon_data(8, 100, False)
+    check(f"Ex17: hexagon cheia 24: colturi {h_['corners']:.6f}, latura {h_['a']:.6f}, aria {h_['A']:.6f}; octogon Ø100: "
+          f"latura {o_['a']:.6f}, cheia {o_['flats']:.6f}, aria {o_['A']:.6f}",
+          f"{h_['corners']:.6f}" == "27.712813" and f"{h_['a']:.6f}" == "13.856406" and f"{h_['A']:.6f}" == "498.830633"
+          and f"{o_['a']:.6f}" == "38.268343" and f"{o_['flats']:.6f}" == "92.387953" and f"{o_['A']:.6f}" == "7071.067812")
+
     # ---------------- Alezaj + canal de pana
     D.new(); D.view(-30, 150, -50, 110)
     a.grid_on.set(False); a.update_grid()

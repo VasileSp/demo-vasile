@@ -2388,6 +2388,30 @@ def key_profile(dia, b, depth, cx=0.0, cy=0.0, ang=90.0):
     return [(cx + x * c - y * s_, cy + x * s_ + y * c, w) for x, y, w in V]
 
 
+def regular_polygon(n, dia, inner=False, cx=0.0, cy=0.0, rot=0.0):
+    """Varfurile poligonului regulat cu n laturi. dia = diametrul cercului exterior (varfurile pe cerc) sau,
+    cu inner=True, al cercului interior (laturile tangente la cerc). rot = 0 -> latura de jos orizontala."""
+    if n < 3 or n != int(n):
+        raise ValueError("numarul de laturi trebuie intreg, minim 3")
+    if dia <= 0:
+        raise ValueError("diametrul trebuie > 0")
+    n = int(n)
+    R = dia / 2 / (math.cos(math.pi / n) if inner else 1.0)
+    a0 = -90.0 - 180.0 / n + rot
+    return [(round(cx + R * math.cos(math.radians(a0 + 360.0 * k / n)), 10) + 0.0,
+             round(cy + R * math.sin(math.radians(a0 + 360.0 * k / n)), 10) + 0.0) for k in range(n)]
+
+
+def polygon_data(n, dia, inner=False):
+    n = int(n)
+    c = math.cos(math.pi / n)
+    R = dia / 2 / (c if inner else 1.0)
+    r = R * c
+    a = 2 * R * math.sin(math.pi / n)
+    return dict(R=R, r=r, a=a, P=n * a, A=n * a * r / 2, ang=180.0 * (n - 2) / n,
+                flats=(2 * r if n % 2 == 0 else R + r), corners=(2 * R if n % 2 == 0 else None))
+
+
 KEY_APPID = "DXFMGR_ALEZAJ"
 
 
@@ -3308,6 +3332,138 @@ class GearDialog(tk.Toplevel):
         app.update_info()
         app.set_status(f"Roata dintata m={p['m']:g} z={p['z']} generata ({len(V)} varfuri)."
                        + (" Atentie: " + "; ".join(warn) if warn else "") + "  Ctrl+Z = anuleaza")
+
+
+class PolygonDialog(tk.Toplevel):
+    """Macro: poligon regulat cu n laturi inscris in cercul exterior sau circumscris cercului interior."""
+    FIELDS = [("Numar de laturi n", "n", "6"), ("Diametrul cercului", "dia", "50"), ("Centru X", "cx", "0"),
+              ("Centru Y", "cy", "0"), ("Rotire [°] (0 = latura de jos orizontala)", "rot", "0")]
+
+    def __init__(self, app):
+        super().__init__(app)
+        self.app = app
+        self.title("Poligon regulat")
+        self.transient(app)
+        self.resizable(False, False)
+        frm = ttk.Frame(self, padding=10)
+        frm.pack(fill="both", expand=True)
+        self.v = {}
+        for i, (lbl, key, val) in enumerate(self.FIELDS):
+            ttk.Label(frm, text=lbl + ":").grid(row=i, column=0, sticky="w", pady=2)
+            var = tk.StringVar(value=val)
+            e = ttk.Entry(frm, textvariable=var, width=14)
+            e.grid(row=i, column=1, padx=4, pady=2)
+            e.bind("<Return>", lambda ev: self.generate())
+            var.trace_add("write", lambda *a: self.update_info())
+            self.v[key] = var
+        n = len(self.FIELDS)
+        self.inner = tk.BooleanVar(value=False)
+        kf = ttk.Frame(frm)
+        kf.grid(row=n, column=0, columnspan=2, sticky="w", pady=(6, 0))
+        ttk.Radiobutton(kf, text="Cerc exterior (varfurile pe cerc)", value=False, variable=self.inner,
+                        command=self.update_info).pack(anchor="w")
+        ttk.Radiobutton(kf, text="Cerc interior (laturile tangente la cerc)", value=True, variable=self.inner,
+                        command=self.update_info).pack(anchor="w")
+        self.circ = tk.BooleanVar(value=False)
+        ttk.Checkbutton(frm, text="Deseneaza si cercul (strat CONSTRUCTIE)", variable=self.circ).grid(
+            row=n + 1, column=0, columnspan=2, sticky="w", pady=(4, 0))
+        circle = next((e for e in app.sel if e.dxftype() == "CIRCLE" and e.is_alive), None)
+        if circle is not None:
+            c = circle.dxf.center
+            self.v["dia"].set(f"{2 * circle.dxf.radius:g}".replace(".", ","))
+            self.v["cx"].set(f"{c.x:g}".replace(".", ","))
+            self.v["cy"].set(f"{c.y:g}".replace(".", ","))
+        self.info = tk.Text(frm, width=56, height=16, font=("Consolas", 9), relief="solid", bd=1,
+                            wrap="word", padx=8, pady=6, background="#fbfcfe")
+        self.info.grid(row=0, column=2, rowspan=n + 2, sticky="nsew", padx=(14, 0))
+        self.info.tag_configure("h", font=("Segoe UI", 10, "bold"), foreground="#1f4e79", spacing1=4, spacing3=2)
+        self.info.tag_configure("v", font=("Consolas", 9, "bold"))
+        self.info.tag_configure("n", foreground="#555")
+        self.info.tag_configure("w", foreground="#b00", font=("Segoe UI", 9, "bold"))
+        b = ttk.Frame(frm)
+        b.grid(row=n + 2, column=0, columnspan=3, sticky="we", pady=(10, 0))
+        ttk.Button(b, text="Genereaza in desen", command=self.generate).pack(side="left")
+        ttk.Button(b, text="Inchide", command=self.destroy).pack(side="right")
+        self.update_info()
+
+    def params(self):
+        p = {}
+        for lbl, key, _ in self.FIELDS:
+            t = self.v[key].get().strip()
+            try:
+                p[key] = calc(t) if t else 0.0
+            except ValueError as ex:
+                raise ValueError(f"„{lbl}”: {ex}")
+        if abs(p["n"] - round(p["n"])) > 1e-9 or p["n"] < 3:
+            raise ValueError("numarul de laturi trebuie intreg, minim 3")
+        if p["n"] > 1000:
+            raise ValueError("maxim 1000 de laturi")
+        p["n"] = int(round(p["n"]))
+        if p["dia"] <= 0:
+            raise ValueError("diametrul trebuie > 0")
+        return p
+
+    def update_info(self):
+        if not hasattr(self, "info"):
+            return
+        T = self.info
+        T.configure(state="normal")
+        T.delete("1.0", "end")
+        put = lambda t, tag=None: T.insert("end", t, tag)
+        f = lambda v: f"{v:.6f}".replace(".", ",")
+        try:
+            p = self.params()
+            d = polygon_data(p["n"], p["dia"], self.inner.get())
+            put(f"POLIGON REGULAT CU {p['n']} LATURI\n", "h")
+            for lbl, v in (("Raza cercului exterior R", d["R"]), ("Raza cercului interior r", d["r"]),
+                           ("Latura a", d["a"]), ("Perimetrul", d["P"]), ("Aria", d["A"]),
+                           ("Unghiul interior [°]", d["ang"]),
+                           ("Intre fete (cheie)" if p["n"] % 2 == 0 else "Varf - latura opusa", d["flats"])):
+                put(f"{lbl:<27}= ", None)
+                put(f"{f(v):>16}\n", "v")
+            if d["corners"]:
+                put(f"{'Intre colturi':<27}= ", None)
+                put(f"{f(d['corners']):>16}\n", "v")
+            put("\nFORMULE\n", "h")
+            put("r = R·cos(180°/n)     a = 2·R·sin(180°/n)\n"
+                "Aria = n·a·r/2        unghi interior = 180°·(n-2)/n\n", "n")
+            put("\nOBSERVATII\n", "h")
+            put("• Cerc exterior: varfurile sunt pe cerc (diametrul = intre colturi la n par).\n"
+                "• Cerc interior: laturile sunt tangente la cerc (diametrul = intre fete / cheia la n par).\n"
+                "• Rotire 0: latura de jos e orizontala. Unghiul pozitiv roteste trigonometric.\n"
+                "• Selectati un cerc inainte de a deschide fereastra: diametrul si centrul se iau de la el.\n", "n")
+        except Exception as ex:
+            put(f"✖ {ex}", "w")
+        T.configure(state="disabled")
+
+    def apply(self):
+        self.generate()
+
+    def generate(self):
+        app = self.app
+        try:
+            p = self.params()
+            V = regular_polygon(p["n"], p["dia"], self.inner.get(), p["cx"], p["cy"], p["rot"])
+        except ValueError as ex:
+            messagebox.showerror("Poligon regulat", str(ex), parent=self)
+            return
+        if app.doc is None:
+            app.new_drawing()
+        doc, msp = app.doc, app.doc.modelspace()
+        ents = [msp.add_lwpolyline(V, close=True)]
+        if self.circ.get():
+            if "CONSTRUCTIE" not in doc.layers:
+                lt = "CENTER" if "CENTER" in doc.linetypes else "CONTINUOUS"
+                doc.layers.add("CONSTRUCTIE", color=8, linetype=lt)
+            ents.append(msp.add_circle((p["cx"], p["cy"]), p["dia"] / 2, dxfattribs={"layer": "CONSTRUCTIE"}))
+        app.added_dims.append(ents)
+        app.modified = True
+        app.collect_geometry()
+        app.render(keep_view=True)
+        app.update_info()
+        d = polygon_data(p["n"], p["dia"], self.inner.get())
+        app.set_status(f"Poligon regulat cu {p['n']} laturi, latura {d['a']:.6g}, R = {d['R']:.6g}, "
+                       f"r = {d['r']:.6g} generat.  Ctrl+Z = anuleaza")
 
 
 class KeyDialog(tk.Toplevel):
@@ -5769,6 +5925,8 @@ HELP = {
               "verticala), cerc, arc, dreptunghi. Campurile accepta calcule (ex. 100-2*7,5).",
     "gear": "Roata dintata (macro)\nGenereaza profilul evolventic centrat in origine, cu alezaj si pana "
             "optional si tabel cu datele rotii.",
+    "polygon": "Poligon regulat (macro)\nPoligon cu n laturi pe cercul exterior (varfurile pe cerc) sau pe cercul "
+               "interior (laturile tangente).\nSelectati intai un cerc: diametrul si centrul se iau de la el.",
     "key": "Alezaj + canal de pana (macro)\nAlezaj (butuc) sau arbore cu canal de pana paralela; b, t1, t2 "
            "standard DIN 6885-1 dupa diametru.\nSelectati intai un cerc: il inlocuieste, cu acelasi centru si diametru.",
     "tutorials": "Tutoriale (F1)\nPasii pentru fiecare instrument de desenare, modificare, cotare si masina,\n"
@@ -6225,6 +6383,19 @@ TUTORIALS = [
        [("tool", "diam"), ("click", 30 + 15 * 0.7071, 25 + 15 * 0.7071)]),
       ("Raza: click pe al doilea cerc.", [("tool", "rad"), ("click", 100, 25)])],
      ""),
+    ("Macro", "Poligon regulat", (-60, 120, -75, 60), [("call", "open_polygon")],
+     "Poligon cu n laturi: varfurile pe un cerc (cerc exterior) sau laturile tangente la un cerc (cerc interior).",
+     [("Butonul Poligon (grupul Desenare): hexagon (n = 6) pe cercul exterior Ø50, centrul 0;0.",
+       [("call", "open_polygon"), ("set", "poly_dialog", "n", "6"), ("set", "poly_dialog", "dia", "50"),
+        ("apply", "poly_dialog")]),
+      ("Acelasi cerc Ø50 ca cerc interior, n = 6, cu cercul desenat: hexagonul cu cheia 50.",
+       [("set", "poly_dialog", "cx", "70"), ("set", "poly_dialog", "inner", True),
+        ("set", "poly_dialog", "circ", True), ("apply", "poly_dialog")]),
+      ("Triunghi echilateral: n = 3, cerc exterior Ø40, centrul 35;-45, rotire 180 (varful in jos).",
+       [("set", "poly_dialog", "n", "3"), ("set", "poly_dialog", "dia", "40"), ("set", "poly_dialog", "cx", "35"),
+        ("set", "poly_dialog", "cy", "-45"), ("set", "poly_dialog", "inner", False),
+        ("set", "poly_dialog", "circ", False), ("set", "poly_dialog", "rot", "180"), ("apply", "poly_dialog")])],
+     "In dreapta ferestrei: latura, razele, aria, unghiul interior si cota intre fete / intre colturi."),
     ("Macro", "Alezaj + canal de pana", (-30, 150, -50, 110), [("call", "open_key")],
      "Alezaj (butuc) sau arbore cu canal de pana paralela. Dimensiunile canalului b, t1, t2 se completeaza "
      "singure dupa diametru (DIN 6885-1); se pot schimba de mana.",
@@ -6610,6 +6781,7 @@ class App(tk.Tk):
                 self.slot_btn = b
                 mb.configure(command=lambda w=mb: self.slot_menu(w))
                 self._tips.append(Tooltip(mb, "Canal alungit: drept sau pe cerc"))
+        action(g, "⬡ Poligon", self.open_polygon, "polygon")
         g = group(r2, "Cotare")
         for lbl, m in (("↔ Orizontala", "horiz"), ("↕ Verticala", "vert"), ("⤢ Aliniata", "aligned"),
                        ("Ø Diametru", "diam"), ("R Raza", "rad"), ("∠ Unghiulara", "angle"),
@@ -10363,6 +10535,11 @@ class App(tk.Tk):
             self.gear_dialog.lift()
             return
         self.gear_dialog = GearDialog(self)
+
+    def open_polygon(self):
+        if getattr(self, "poly_dialog", None) is not None and self.poly_dialog.winfo_exists():
+            self.poly_dialog.destroy()
+        self.poly_dialog = PolygonDialog(self)
 
     def open_key(self):
         if getattr(self, "key_dialog", None) is not None and self.key_dialog.winfo_exists():
