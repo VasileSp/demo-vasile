@@ -841,6 +841,21 @@ def main():
           M.iso_fit("H7", 25) == (0.021, 0.0) and M.iso_fit("g6", 25) == (-0.007, -0.02)
           and M.iso_fit("P7", 25) == (-0.014, -0.035) and M.iso_fit("h9", 80) == (0.0, -0.074))
 
+    # ---------------- Paralel (Exercitiul 21)
+    from ezdxf.math import Matrix44 as _M44
+    D.new(); D.view(-20, 120, -60, 80)
+    D.tool("rect"); D.typ("0;0"); D.typ("@80;40")
+    a.move_entities(D.ents("LWPOLYLINE"), _M44.z_rotate(math.radians(35)), "test")
+    D.tool("line"); D.typ("0;-50"); D.typ("@100<10"); a.cancel_pick()
+    m_ = (40 * math.cos(math.radians(35)), 40 * math.sin(math.radians(35)))
+    D.tool("paral"); a.paral_click(*m_)
+    a.paral_click(50 * math.cos(math.radians(10)), -50 + 50 * math.sin(math.radians(10)))
+    pts_ = [tuple(p_[:2]) for p_ in D.ents("LWPOLYLINE")[0].get_points()]
+    an_ = math.degrees(math.atan2(pts_[1][1] - pts_[0][1], pts_[1][0] - pts_[0][0]))
+    mm_ = ((pts_[0][0] + pts_[1][0]) / 2, (pts_[0][1] + pts_[1][1]) / 2)
+    check(f"Ex21: Paralel: latura de jos la {an_:.6f}°, mijlocul in {mm_[0]:.6f}; {mm_[1]:.6f}",
+          abs(an_ - 10) < 1e-9 and f"{mm_[0]:.6f};{mm_[1]:.6f}" == "32.766082;22.943057")
+
     # ---------------- Constructie + Profil (Exercitiul 20 + imagine)
     D.new(); D.view(-20, 140, -20, 100)
     D.tool("rect"); D.typ("0;0"); D.typ("@120;80"); D.tool("circle"); D.typ("60;40"); D.typ("20")

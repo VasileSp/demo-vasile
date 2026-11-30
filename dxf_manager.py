@@ -6902,6 +6902,11 @@ HELP = {
             "dar NU intra in Export profil DXF, Pocket, Offset si nu taie la Trim. Debifat = axele se sterg.",
     "dimshow": "Cote\nBifat = cotele se vad; debifat = cotele se ascund pe ecran (raman in desen si in PDF).\n"
                "Cand alegeti un instrument de cotare, cotele reapar automat.",
+    "paral": "Paralel (roteste toata piesa)\n"
+             "1) click pe o latura DREAPTA a piesei;\n"
+             "2) click pe dreapta de referinta (linie, latura altei piese, axa, linie de constructie).\n"
+             "Piesa se roteste cu unghiul cel mai mic (cel mult 90°) in jurul mijlocului laturii, pana latura\n"
+             "devine paralela cu dreapta aleasa. Gaurile si cotele piesei se rotesc odata cu ea.",
     "coinc": "Coincidenta (muta toata piesa)\n"
              "1) click pe un PUNCT al profilului (capat, intersectie...), pe o DREAPTA sau pe un ARC / cerc;\n"
              "2) PUNCT: click pe punctul tinta (sau X;Y + Enter) - piesa se muta acolo;\n"
@@ -7021,6 +7026,7 @@ MODE_HINT = {
     "slot": "Canal alungit drept: centrul primului capat",
     "bisect": "Bisectoare: click pe prima linie, langa latura unghiului",
     "coinc": "Coincidenta: click pe un punct, o dreapta sau un arc al piesei de mutat",
+    "paral": "Paralel: click pe latura dreapta a piesei care trebuie sa devina paralela",
     "slotarc": "Canal pe cerc: centrul cercului axei",
     "erase": "Sterge: click pe obiectul de sters",
 }
@@ -7089,7 +7095,7 @@ EDIT_ROW = [("Trim", "trim"), ("Prelungire", "extend"), ("Prelungire la intersec
             ("Chamfer (tesire)", "chamfer"), ("Oglindire", "mirror"),
             ("Rotire", "rotate"), ("Rotire-copiere", "rotcopy"), ("Translatie", "move"), ("Coincidenta", "coinc"), ("Sterge", "erase")]
 DRAW_TOOLS = DRAW_ROW + EDIT_ROW
-PICK_TOOLS = ("consprof", "erase", "trim", "offset", "tangent", "fillet", "chamfer", "mirror", "rotate", "rotcopy", "move",
+PICK_TOOLS = ("consprof", "paral", "erase", "trim", "offset", "tangent", "fillet", "chamfer", "mirror", "rotate", "rotcopy", "move",
               "circ2t", "circ3t", "extend", "extend2", "pocket", "troc", "join", "bisect", "coinc")
 CIRCLE_KINDS = [("◯ Cerc", "circle", "Centru + raza / diametru"),
                 ("◯ Cerc 2T+R", "circ2t", "Tangent la 2 linii + raza"),
@@ -7305,6 +7311,18 @@ TUTORIALS = [
        [("set", "trans_dialog", "dx", "0"), ("set", "trans_dialog", "dy", "20"), ("set", "trans_dialog", "n", "3"),
         ("apply", "trans_dialog")])],
      "0 copii = obiectele se muta. Butonul Din 2 puncte ia deplasarea de pe desen."),
+    ("Modificare", "Paralel (roteste toata piesa)", (-80, 180, -60, 120), [],
+     "O latura dreapta a piesei devine paralela cu o dreapta aleasa: piesa se roteste in jurul mijlocului laturii.",
+     [("O placa 100 x 60 cu o gaura, rotita cu 20°, si o linie orizontala sub ea.",
+       [("tool", "pline"), ("typ", "0,000000;0,000000"), ("typ", "93,969262;34,202014"), ("typ", "73,448053;90,583572"),
+        ("typ", "-20,521209;56,381557"), ("typ", "C"), ("tool", "circle"), ("typ", "8,533248;35,031181"), ("typ", "5"),
+        ("tool", "line"), ("typ", "-60;-25"), ("typ", "160;-25")]),
+      ("Paralel (grupul Pozitionare): click pe latura de jos a placii...",
+       [("tool", "paral"), ("click", 46.98, 17.10)]),
+      ("...apoi pe linia orizontala: placa se roteste inapoi cu -20°, latura de jos e acum orizontala.",
+       [("click", 120, -25)])],
+     "Se poate alege ca referinta si o latura a altei piese, o axa (caseta Axe) sau o linie de constructie. "
+     "Rotirea este cea mai mica posibila (cel mult 90°)."),
     ("Modificare", "Coincidenta (muta toata piesa)", (-40, 290, -70, 140), [("tool", "coinc")],
      "Muta o piesa intreaga (contur + gauri + cote) astfel incat un punct, o dreapta sau centrul unui arc "
      "al ei sa coincida cu un punct / o dreapta / un centru din desen.",
@@ -7762,11 +7780,12 @@ class App(tk.Tk):
         tool(g, "◎ Trocoidal", "troc")
         g = group(r1, "Macro")
         action(g, "⌨ Coordonate", self.open_coords, "coords")
-        action(g, "⚙ Roata dintata", self.open_gear, "gear")
+        action(g, "⚙ Roata", self.open_gear, "gear")
         action(g, "⌀ Alezaj+pana", self.open_key, "key")
         action(g, "⊕ Tabel gauri", self.open_holes, "holes")
         g = group(r1, "Pozitionare")
         tool(g, "⊜ Coincidenta", "coinc")
+        tool(g, "∥ Paralel", "paral")
 
         hline()
         r2 = tk.Frame(bar, background="#eef1f5", padx=6, pady=2)
@@ -8587,6 +8606,9 @@ class App(tk.Tk):
             return
         if m == "coinc":
             self.coinc_click(ev.xdata, ev.ydata)
+            return
+        if m == "paral":
+            self.paral_click(ev.xdata, ev.ydata)
             return
         if m in ("extend", "extend2"):
             self.extend_click(ev.xdata, ev.ydata)
@@ -9582,6 +9604,89 @@ class App(tk.Tk):
         co, self.co = self.co, None
         self.move_entities(co["piece"] + co["dims"], mtx, msg)
         self.set_status(self.status.cget("text") + ".  " + MODE_HINT["coinc"])
+
+    # ---- paralel: roteste toata piesa ca o latura dreapta a ei sa fie paralela cu o dreapta aleasa
+    def _par_ref(self, x, y, excl=()):
+        """Dreapta de referinta (linie, latura de polilinie, axa, linie infinita de constructie) -> (A, B)."""
+        L = self.pick_line_prim(x, y, excl=excl)
+        if L is not None:
+            return L
+        e = self.pick_entity(x, y, types=("XLINE",))
+        if e is not None:
+            (px, py), (dx, dy) = xline_pd(e)
+            return (px, py), (px + dx, py + dy)
+        return None
+
+    @staticmethod
+    def par_angle(S, T):
+        """Rotirea minima (|unghi| <= 90°) care face dreapta S paralela cu T."""
+        (a, b), (c, d) = S, T
+        th = math.degrees(math.atan2(d[1] - c[1], d[0] - c[0]) - math.atan2(b[1] - a[1], b[0] - a[0]))
+        th = (th + 90.0) % 180.0 - 90.0
+        return 0.0 if abs(th) < 1e-10 else th
+
+    def paral_click(self, x, y):
+        from ezdxf.math import Matrix44
+        co = self.co
+        if co is None:
+            el = self._co_element(x, y, points=False)
+            if el is None or el[0] != "line":
+                self.set_status("Paralel: click pe o latura DREAPTA a piesei (linie sau latura de polilinie)")
+                return
+            _, src, e = el
+            try:
+                piece, dims, ids, xy = self.coinc_piece(e)
+            except Exception as ex:
+                self.set_status(f"Paralel: nu am putut determina piesa ({ex})")
+                return
+            self.co = {"kind": "par", "src": src, "piece": piece, "dims": dims, "ids": ids, "xy": xy}
+            self.set_status(f"Paralel: piesa are {len(piece) + len(dims)} elemente. Acum click pe dreapta cu care "
+                            "latura sa devina paralela (linie, latura, axa, linie de constructie).  Esc = renunta")
+            self.update_preview()
+            return
+        T = self._par_ref(x, y, excl=co["ids"])
+        if T is None:
+            self.set_status("Paralel: click pe o dreapta din afara piesei (linie, latura, axa, linie de constructie)")
+            return
+        th = self.par_angle(co["src"], T)
+        a, b = co["src"]
+        M = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+        if th == 0.0:
+            self.co = None
+            self.set_status("Paralel: latura este deja paralela cu dreapta aleasa.  " + MODE_HINT["paral"])
+            return
+        mtx = Matrix44.chain(Matrix44.translate(-M[0], -M[1], 0), Matrix44.z_rotate(math.radians(th)),
+                             Matrix44.translate(M[0], M[1], 0))
+        self.co = None
+        self.move_entities(co["piece"] + co["dims"], mtx,
+                           f"Paralel: piesa rotita cu {th:.6f}° in jurul mijlocului laturii "
+                           f"({M[0]:.6f}; {M[1]:.6f}) - latura e acum paralela cu dreapta aleasa")
+        self.set_status(self.status.cget("text") + ".  " + MODE_HINT["paral"])
+
+    def paral_preview(self, rx, ry):
+        xs, ys, info = [], [], ""
+        co = self.co
+        if co is None:
+            el = self._co_element(rx, ry, points=False)
+            if el and el[0] == "line":
+                (a, b) = el[1]
+                xs, ys = [a[0], b[0]], [a[1], b[1]]
+                info = "latura dreapta - click = o aleg (se roteste toata piesa)"
+            return xs, ys, info
+        (a, b) = co["src"]
+        xs += [a[0], b[0], np.nan]
+        ys += [a[1], b[1], np.nan]
+        T = self._par_ref(rx, ry, excl=co["ids"])
+        if T is None:
+            return xs, ys, "click pe dreapta de referinta (din afara piesei)"
+        th = self.par_angle(co["src"], T)
+        M = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+        c, s_ = math.cos(math.radians(th)), math.sin(math.radians(th))
+        for arr in co["xy"]:
+            u, v = arr[0], arr[1]
+            xs.extend(list(M[0] + (u - M[0]) * c - (v - M[1]) * s_) + [np.nan])
+            ys.extend(list(M[1] + (u - M[0]) * s_ + (v - M[1]) * c) + [np.nan])
+        return xs, ys, f"rotire {th:.4f}°"
 
     def coinc_preview(self, rx, ry):
         """Previzualizare: elementul de sub mouse (faza 1) / piesa in pozitia noua (faza 2)."""
@@ -10617,6 +10722,9 @@ class App(tk.Tk):
         elif m == "coinc":
             rx, ry = getattr(self, "_raw_cursor", (x, y))
             xs, ys, info = self.coinc_preview(rx, ry)
+        elif m == "paral":
+            rx, ry = getattr(self, "_raw_cursor", (x, y))
+            xs, ys, info = self.paral_preview(rx, ry)
         elif m == "join":
             rx, ry = getattr(self, "_raw_cursor", (x, y))
             box = getattr(self, "_jbox", None)

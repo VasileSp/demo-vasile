@@ -22,9 +22,12 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.6"
+VERSIUNE = "4.7"
 DATA = "30.11.2026"
 ISTORIC = [
+    ("4.7", "01.12.2026", "Buton Paralel (grupul Pozitionare): o latura dreapta a piesei devine paralela cu o dreapta "
+                          "aleasa (linie, latura, axa, linie de constructie) - toata piesa se roteste in jurul "
+                          "mijlocului laturii. Butonul Roata dintata se numeste acum Roata. Exercitiul 21."),
     ("4.6", "30.11.2026", "Elemente de constructie: butonul Constructie (randul 4) transforma selectia in elemente de "
                           "constructie (linii infinite, cercuri intregi, strat CONSTRUCTIE) si inapoi; butonul Profil: "
                           "click intr-o zona inchisa de ele = conturul zonei din intersectii (cu insule). Agatare pe "
@@ -280,7 +283,7 @@ def continut():
                                 "dreapta desenul, jos bara de stare.")
     TABLE([["Zona", "Rol"],
            ["Bara de sus - randul 1", "Fisier (deschide, desen nou, salvare, adaugare in baza), Vizualizare, "
-                                      "Masina (export profil, Pocket, Trocoidal), Macro (coordonate, roata dintata, alezaj + pana, tabel gauri), Pozitionare (Coincidenta)."],
+                                      "Masina (export profil, Pocket, Trocoidal), Macro (coordonate, roata dintata, alezaj + pana, tabel gauri), Pozitionare (Coincidenta, Paralel)."],
            ["Randul 2", "Desenare (inclusiv cercuri, bisectoare, canale alungite si poligon regulat) si Cotare (inclusiv "
                         "editarea cotelor)."],
            ["Randul 3", "Modificare (trim, prelungire, offset, uneste, racordare, tesire, oglindire, rotire, "
@@ -512,6 +515,11 @@ def continut():
                           "desen: punctul de baza, apoi destinatia) si numarul de copii. 0 copii = obiectele se "
                           "muta; n copii = n pozitii noi la 1x, 2x ... nx (dX; dY), originalul ramane. "
                           "Copiile se vad punctat inainte de Aplica."],
+           ["Paralel", "(randul 1, grupul Pozitionare) roteste TOATA piesa (conturul ei, gaurile, cotele - ca la "
+                       "Coincidenta): 1) click pe o latura dreapta a piesei; 2) click pe dreapta de referinta (linie, "
+                       "latura altei piese, axa, linie de constructie). Piesa se roteste cu unghiul cel mai mic "
+                       "(cel mult 90°) in jurul mijlocului laturii, pana latura devine paralela cu referinta; nu "
+                       "se muta in alt loc. Esc = renunta, Ctrl+Z = anuleaza."],
            ["Coincidenta", "(randul 1, grupul Pozitionare) muta TOATA piesa: conturul inchis exterior care contine "
                            "elementul atins, plus tot ce e in el (gauri, trasee Pocket, cotele masurate pe piesa). "
                            "1) click pe un punct al piesei (capat, intersectie, centru), pe o dreapta sau pe un arc / "
@@ -640,7 +648,7 @@ def continut():
 
     # ---------------- 8 roata
     H1("Macro: roata dintata")
-    P(f"{K('Roata dintata')} genereaza profilul unei roti cilindrice cu dinti drepti (flanc evolventic real, "
+    P(f"{K('Roata')} genereaza profilul unei roti cilindrice cu dinti drepti (flanc evolventic real, "
       "racordare la picior), cu centrul in origine. Optional: alezaj cu canal de pana, cerc de divizare + axe "
       "(strat CONSTRUCTIE) si tabelul cu datele rotii in dreapta desenului. In dreapta ferestrei apare explicatia "
       "detaliata a tuturor marimilor (diametre, pas, cota peste dinti Wk, numar minim de dinti etc.).")
@@ -965,6 +973,8 @@ def continut():
            "pe linia inclinata: placa se roteste cu 30° si latura ei de jos ajunge pe dreapta liniei (aici pe "
            "prelungirea ei - piesa se muta doar perpendicular, nu de-a lungul liniei)."])
     IMG_("ex2j_coincidenta.png", 8, "Exemplul 2j - placa (cu gaura si cota) asezata pe linia inclinata.")
+    P(f"Daca vreti doar ca latura sa fie paralela cu linia (fara mutare), folositi {K('Paralel')}: click pe latura "
+      "placii, apoi pe linie; placa se roteste pe loc, in jurul mijlocului laturii.")
     BOX("Canalul este o polilinie inchisa obisnuita: se poate cota, racorda, decala (offset), folosi la Pocket "
         "sau la frezarea trocoidala.", "info")
     H2("Exemplul 3 - Parghie: tangente, trim si export pentru masina")
@@ -1057,6 +1067,9 @@ def continut():
          "toleranta H7 si pe cota 80 toleranta h9. Faceti copia la media tolerantelor si cititi cotele."),
         ("Exercitiul 20 - Profil din constructie", "Desenati un dreptunghi 0;0 @120;80 si un cerc R20 in 60;40. "
          "Faceti-le elemente de constructie. Cu Profil faceti placa cu gaura. Cat este aria placii?"),
+        ("Exercitiul 21 - Paralel", "Desenati o placa 0;0 @80;40 si rotiti-o cu 35° in jurul originii. Desenati "
+         "linia 0;-50 @100<10. Cu Paralel faceti latura lunga de jos a placii paralela cu linia. Cu cat s-a rotit "
+         "placa si unde este acum mijlocul laturii?"),
         ("Exercitiul 16 - Alezaj + pana", "Desenati o placa 0;0 @150;100 cu un cerc Ø55 in 75;50. Selectati cercul "
          "si transformati-l cu Alezaj+pana in alezaj cu canal spre dreapta (0°). Cititi din tabel ce pana se "
          "foloseste si ce cote de executie rezulta."),
@@ -1094,6 +1107,8 @@ def continut():
            ["19", "Ø20 H7 = +0,021 / 0 → media Ø20,0105 (±0,0105); 80 h9 = 0 / -0,074 → media 79,963 (±0,037). "
                   "Gaura ramane in centrul ei, latura din dreapta a placii ajunge la X = 79,963."],
            ["20", "Placa 120 x 80 = 9600 mm²; gaura R20 = π·20² = 1256,637 mm²; aria placii = 8343,363 mm²."],
+           ["21", "Rotire -25° (de la 35° la 10°). Mijlocul laturii ramane pe loc: X = 40·cos35° = 32,766082, "
+                  "Y = 40·sin35° = 22,943057; latura de jos are acum unghiul 10°."],
            ["16", "Ø55 este in intervalul 50...58: pana 16 x 10, t1 = 6, t2 = 4,3. Cote: b = 16, "
                   "d + t2 = 59,3; fundul canalului in X = 75 + 27,5 + 4,3 = 106,8."],
            ["14", "Raza exterioara 50 + 5 = R55, raza interioara 50 - 5 = R45; lungimea axei = 50 · π / 2 = "
