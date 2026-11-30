@@ -17,7 +17,9 @@ din depozit nu tin de acest proiect - nu le atinge).
     desenele in ambele sensuri (cu starea in `.sincronizare_stare.json`). La fabrica se lucreaza direct in clona.
 - **Fara diacritice** nicaieri: interfata, mesaje, manual, comentarii noi.
 - **Manualul PDF se actualizeaza la FIECARE schimbare a programului**:
-  - textul in `manual/make_manual.py` (sectiunea potrivita), `VERSIUNE` crescuta, rand nou in `ISTORIC`;
+  - textul in `manual/make_manual.py` (sectiunea potrivita), `VERSIUNE` crescuta, `DATA` la zi, rand nou in `ISTORIC`;
+  - ISTORIC NU mai intra in PDF (cerinta utilizatorului): `make_manual.py` scrie `manual/Istoric_modificari.txt`
+    (si il copiaza pe Desktop; `python make_manual.py --istoric` = doar istoricul, fara ecran);
   - daca s-a schimbat comportamentul: exemplu / verificare in `manual/imagini.py` (conduce programul real,
     verifica numeric si face capturile in `manual/img/`);
   - rulare: `cd manual` apoi `python make_manual.py --imagini` -> toate verificarile trebuie sa fie corecte;
@@ -45,7 +47,7 @@ din depozit nu tin de acest proiect - nu le atinge).
   rezerva 0.003 mm fata de pereti; pocket: minim POCKET_MIN_GAP = 0,1 mm intre portiuni (cerinta).
 
 ## Stare (actualizati la sfarsitul fiecarei sesiuni)
-- v4.12: `dim_upright(d)` (cota liniara cu unghi in (90, 270] -> unghi - 180; aliniata cu p1->p2 spre stanga -> se schimba p1/p2) apelat la inceputul `render()` pentru toate cotele, cele schimbate se redeseneaza (`override().render()`). Cauza: cote cu angle=180 (dupa rotire / oglindire) - ezdxf scrie textul in directia liniei. Manual v4.12 (114/114), PDF NEregenerat.
+- v4.12: `dim_upright(d)` (cota liniara cu unghi in (90, 270] -> unghi - 180; aliniata cu p1->p2 spre stanga -> se schimba p1/p2) apelat la inceputul `render()` pentru toate cotele, cele schimbate se redeseneaza (`override().render()`). Cauza: cote cu angle=180 (dupa rotire / oglindire) - ezdxf scrie textul in directia liniei. Manual v4.12 (114/114) regenerat 01.12.2026, fara istoric (istoricul in `Istoric_modificari.txt`).
 - v4.11: Crestatura pe disc: in `edit_dimension` cota unghiulara (3p) incearca intai `_disc_notch_edit` (bratul = linie prin varf; `_notch_feature(items, arm)` = elementele legate de brat pana la arcele discului (raza maxima, acelasi centru C), exact 2 contacte; rotire cu +/-delta in jurul lui C aleasa ca unghiul nou sa iasa exact; arcele discului isi schimba capatul atins; cotele cu toate punctele pe crestatura se rotesc (`transform`), cota editata primeste varful nou = intersectia), altfel `_angular_edit` ca inainte. Manual v4.11 (113/113), PDF NEregenerat.
 - v4.10: FASIE in `edit_dimension` (dupa candidatii single/symm, inainte de `_rigid_dim` pe celalalt capat): `band_list(pm, pf)` = [(pm, uo, delta), (taietura mai departe, uo, -delta)] la mijlocul dintre noduri; se evalueaza toate si se alege cea care schimba cele mai putine cote neimpuse (`alld`), apoi capatul ales, apoi cea mai apropiata. Mesaj "s-a mutat doar fasia". Manual v4.10 (112/112), PDF NEregenerat.
 - v4.9: Cota liniara spre un contur interior: `_inner_group(pm, pf)` (contur inchis care contine pm pe margine sau ca centru de cerc, aflat in alt contur, pf in afara lui -> zona + elementele din el) si `_rigid_dim` (muta conturul interior intreg cu delta pe u daca respecta cotele impuse; cote: masurate in zona se muta, Ø/R si cele cu toate punctele in zona se muta intregi). In `edit_dimension`: intai `_rigid_dim` pe capatul ales (side 1/2), apoi intinderea; daca intinderea nu gaseste solutie -> `_rigid_dim` pe celalalt capat (`chosen == "rigid"`). Manual v4.9 (111/111), PDF NEregenerat.

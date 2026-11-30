@@ -1,0 +1,197 @@
+DXF Manager - istoricul modificarilor
+======================================
+Versiunea curenta: 4.12 (01.12.2026). Cele mai noi modificari sunt primele.
+
+v4.12  -  01.12.2026
+    Corectura: cotele liniare / aliniate cu textul intors (scris cu susul in jos, de ex. dupa rotire
+    sau oglindire, sau desenate de la dreapta la stanga) se intorc singure ca sa se poata citi;
+    valoarea si cota impusa raman.
+
+v4.11  -  01.12.2026
+    Cota unghiulara pe o crestatura de pe un disc: la unghi nou crestatura se roteste in jurul
+    centrului discului, cu latimea si adancimea neschimbate; arcele discului de langa ea se lungesc
+    / scurteaza, cotele crestaturii se rotesc cu ea.
+
+v4.10  -  01.12.2026
+    Cota spre o crestatura / un umar din marginea piesei: cand intinderea simpla ar strica o cota
+    impusa (de ex. latimea piesei), se muta doar FASIA cu crestatura (doua taieturi), marginile
+    raman pe loc; dintre solutiile posibile se alege cea care schimba cele mai putine alte cote.
+
+v4.9  -  01.12.2026
+    Cota de la piesa la un contur interior (buzunar, gaura, insula): la valoare noua conturul
+    interior se muta INTREG (cu ce e in el si cotele lui), daca asa se respecta cotele impuse -
+    inainte se intindea si piesa si, cu latimea piesei impusa, modificarea era refuzata.
+
+v4.8  -  01.12.2026
+    Click dreapta pe profil (modul Selectare): meniul cu proprietatile profilului - contur inchis /
+    deschis (capete libere), perimetru, arie (arie neta fara gauri si aria conturului exterior),
+    fiecare contur, gabarit; click pe o valoare = copiata in clipboard.
+
+v4.7  -  01.12.2026
+    Buton Paralel (grupul Pozitionare): o latura dreapta a piesei devine paralela cu o dreapta
+    aleasa (linie, latura, axa, linie de constructie) - toata piesa se roteste in jurul mijlocului
+    laturii. Butonul Roata dintata se numeste acum Roata. Exercitiul 21.
+
+v4.6  -  30.11.2026
+    Elemente de constructie: butonul Constructie (randul 4) transforma selectia in elemente de
+    constructie (linii infinite, cercuri intregi, strat CONSTRUCTIE) si inapoi; butonul Profil:
+    click intr-o zona inchisa de ele = conturul zonei din intersectii (cu insule). Agatare pe
+    intersectiile liniilor infinite. Elementele de constructie nu se exporta. Eticheta Comanda
+    (randul 4) mai scurta.
+
+v4.5  -  30.11.2026
+    Tabel gauri: butoanele Regenereaza tabelul (dupa gauri noi / sterse / mutate: tabelul si
+    numerele se refac cu aceleasi setari si in acelasi loc) si Sterge tabelul; a doua apasare pe
+    Numeroteaza + tabel intreaba daca inlocuieste tabelul existent. Originea Colt stanga-jos /
+    stanga-sus se ia numai din piesa (fara tabel, cote, texte).
+
+v4.4  -  30.11.2026
+    Tabelul gaurilor din desen are coloanele Nr., X, Y, Ø burghiu si Filet (rubrica Filet ramane
+    goala la gaurile nefiletate); coloana Filet si in fereastra Tabel gauri. Nota M10 a gaurii
+    filetate se scrie in dreapta-jos, ca sa nu se suprapuna cu numarul gaurii.
+
+v4.3  -  30.11.2026
+    Grupul Tehnologie (randul 3): Filet - baza de filete metrice ISO (pas gros si fin: d2, d3, D1,
+    burghiu, gauri de trecere) si transformarea gaurilor selectate in gauri filetate (ISO 6410);
+    Tolerante - baza ISO 286 (H7, g6, ajustaje) si ISO 2768, toleranta ISO pe cote (se recalculeaza
+    cu valoarea) si Copie a desenului la media tolerantelor (pentru CNC). Butoane: Tutoriale,
+    Manual, Intersectie (etichete mai scurte). Exercitiile 18 si 19.
+
+v4.2  -  30.11.2026
+    Cota liniara / aliniata: click pe o latura dreapta (nu pe un capat) ia automat capetele ei,
+    ramane doar pozitia liniei de cota. Corectura: la modificarea unei cote se intinde doar conturul
+    pe care sta cota (cu gaurile lui), chiar daca un chenar sau alt contur mare cuprinde toate
+    piesele sau piesele se ating.
+
+v4.1  -  30.11.2026
+    Corectura: modificarea unei cote liniare intinde doar piesa (piesele) pe care e asezata cota;
+    celelalte piese din desen si cotele lor nu se mai misca. Coincidenta: la piesele cu colturi
+    racordate gaurile se muta si ele (inainte puteau ramane pe loc).
+
+v4.0  -  30.11.2026
+    Macro Poligon regulat (butonul Poligon, grupul Desenare): n laturi pe cercul exterior (varfurile
+    pe cerc) sau pe cercul interior (laturile tangente), centru, rotire; afiseaza latura, razele,
+    aria si cota intre fete. Exercitiul 17.
+
+v3.9  -  30.11.2026
+    Cotele alezajului cu pana sunt modificabile (dublu click): Ø reface tot conturul (cu pana
+    standard), b si d + t2 / d - t1 schimba canalul; celelalte cote urmeaza conturul.
+
+v3.8  -  30.11.2026
+    Buton Alezaj+pana (grupul Macro): alezaj sau arbore cu canal de pana paralela, b / t1 / t2
+    standard DIN 6885-1, cote automate, poate inlocui un cerc selectat. Butoanele barei sunt mai
+    compacte; Export profil DXF se numeste acum Export profil. Exercitiul 16.
+
+v3.7  -  30.11.2026
+    Tabelul gaurilor (si tabelul rotii dintate) din desen se muta liber cu mouse-ul: in modul
+    Selectare click pe tabel si tragere, sau click + click la destinatie.
+
+v3.6  -  30.11.2026
+    Buton Coincidenta (grupul Pozitionare): muta toata piesa ca un punct al ei sa ajunga in alt
+    punct, o dreapta sa devina coliniara cu alta (cu rotire daca nu sunt paralele) sau centrul unui
+    arc sa ajunga intr-un punct / in centrul altui arc. Axele sunt acum rosii si mult mai lungi.
+    Salveaza ca... e acum in sageata ▾ de langa Salveaza. Exemplul 2j, Exercitiul 15.
+
+v3.5  -  30.11.2026
+    Caseta Axe (axele X / Y pentru cote, nu intra in profil), caseta Cote (arata / ascunde cotele)
+    si butonul Bisectoare (linia de la jumatatea unghiului; la paralele linia de mijloc). Exemplul
+    2i. Butonul Tabel gauri s-a mutat in grupul Macro.
+
+v3.4  -  29.11.2026
+    Uneste refacut: selectie cu fereastra (completa / cu intersectie), click sau T; fereastra Uneste
+    elimina segmentele suprapuse si dublurile, inchide golurile pana la toleranta aleasa (colturile
+    se refac la intersectia liniilor) si arata rezultatul pe desen.
+
+v3.3  -  29.11.2026
+    Buton Manual PDF; grupul Ajutor (Tutoriale, Manual) mutat pe randul 3 al barei.
+
+v3.2  -  29.11.2026
+    Buton Uneste: liniile / arcele / poliliniile legate cap la cap devin o singura polilinie
+    (toleranta pentru capete apropiate, T = tot desenul). Exemplul 2h.
+
+v3.1  -  29.11.2026
+    Offset simetric: s5 (sau ±5, +-5) face cate o copie de fiecare parte a conturului.
+
+v3.0  -  29.11.2026
+    Buton Tutoriale (F1): pasii pentru fiecare instrument, cu demonstratie automata pe un desen nou
+    si Incearca singur.
+
+v2.9  -  29.11.2026
+    Oglindire: click pe o linie = axa de simetrie (fara al doilea punct). Buton nou Translatie:
+    mutare sau copii multiple cu dX, dY (sau din 2 puncte). Exemplul 2g.
+
+v2.8  -  29.11.2026
+    Canal alungit drept si pe cerc (bara Desenare si fereastra Coordonate). Grupurile si randurile
+    barei despartite de linii subtiri albastru inchis. Exemplul 2f, Exercitiul 14.
+
+v2.7  -  29.11.2026
+    Frezare trocoidala pe un profil (buton Trocoidal): canal exterior / interior / stanga / dreapta
+    / centrat, avans pe bucla, adaos. Exercitiul 13.
+
+v2.6  -  29.11.2026
+    Pocket: portiunile traseului nu se apropie sub 0,1 mm (si la strangulari); o singura intrare si
+    o singura iesire, marcate pe desen.
+
+v2.5  -  29.11.2026
+    Trim pe dreptunghi / polilinii: polilinia ramane polilinie; o latura netaiata de nimic se
+    elimina intreaga. Pocket optimizat: cel mai mare pas care curata tot (traseu mai scurt),
+    legaturi sigure si la strangulari.
+
+v2.4  -  29.11.2026
+    Sincronizare intre calculatoare (program si desene) prin GitHub: Sincronizeaza.bat.
+
+v2.3  -  29.11.2026
+    Pocket optimizat: traseul este o singura polilinie deschisa, continua, fara intersectii;
+    curatarea totala micsoreaza pasul uniform.
+
+v2.2  -  29.11.2026
+    Pocket (golire) cu insule: diametru scula, pas, adaos, curatare totala cu pas micsorat local;
+    traseu ca polilinii deschise pe stratul POCKET. Exercitiul 12.
+
+v2.1  -  29.11.2026
+    Originea 0,0 are simbolul de la masinile unelte (punct zero piesa) si sagetile X / Y.
+
+v2.0  -  29.11.2026
+    Butoane noi: Prelungire (pana la un element) si Prelungire la intersectie (doua elemente).
+    Exemplul 2e si exercitiul 11.
+
+v1.9  -  29.11.2026
+    Punctele de agatare au tip afisat langa cursor (End, Mid, Cen, Qua, Int, Tan, Grila). Atingerea
+    unui cerc / arc afiseaza centrul lui timp de 15 secunde.
+
+v1.8  -  29.11.2026
+    Offset nou, pe tot conturul: + = spre exterior, - = spre interior, si la contururi deschise;
+    merge direct pe polilinii; previzualizare. Exemplul 2d si exercitiul 10.
+
+v1.7  -  29.11.2026
+    Si inaltimea textului cotelor se aplica imediat tuturor cotelor din desen.
+
+v1.6  -  29.11.2026
+    Zecimalele si bifa 'Fara zerouri finale' se aplica imediat tuturor cotelor din desen (Ctrl+Z =
+    anuleaza).
+
+v1.5  -  29.11.2026
+    Meniul de cercuri (sageata de langa Cerc): cerc tangent la 2 linii + raza si cerc tangent la 3
+    linii. Exemplul 2c si exercitiul 9.
+
+v1.4  -  29.11.2026
+    Rotire noua (originalul se muta) si fereastra de rotire cu tabel: centrul X;Y, unghiul, numarul
+    de repetari si pozitiile care nu apar. Exemplul 2b.
+
+v1.3  -  28.11.2026
+    Tangentele sunt constrangeri automate: la modificarea diametrelor, razelor sau a distantei
+    dintre centre liniile raman tangente. Optiunea 'Raza noua' (cerc cu centru fix / racordare).
+    Exemplul 3 completat.
+
+v1.2  -  28.11.2026
+    Grila pe spatiul de desen (bifa Grila / F7, pas automat sau fix); nodurile grilei sunt puncte de
+    agatare.
+
+v1.1  -  28.11.2026
+    Butoanele programului au fond bleu deschis si colturi rotunjite; instrumentul activ apare bleu
+    mai inchis. Capturile de ecran au fost refacute.
+
+v1.0  -  28.11.2026
+    Prima editie: baza de desene, PDF, nota de comanda, desenare, modificare, cotare (inclusiv
+    unghiulara), cote parametrice si impuse, tabel gauri + Excel CNC, roata dintata, export profil
+    pentru masina, 5 exemple si 8 exercitii.

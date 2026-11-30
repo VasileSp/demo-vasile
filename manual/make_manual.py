@@ -2,7 +2,8 @@
    python make_manual.py            -> doar PDF (foloseste imaginile existente din img/)
    python make_manual.py --imagini  -> regenereaza intai imaginile si verifica exemplele (imagini.py)
 Rezultat: Manual_DXF_Manager.pdf aici si in folderul programului de pe Desktop.
-La fiecare modificare a programului: actualizati textul de mai jos + VERSIUNE + ISTORIC si rulati din nou."""
+La fiecare modificare a programului: actualizati textul de mai jos + VERSIUNE + ISTORIC si rulati din nou.
+ISTORIC NU intra in PDF: se scrie separat in Istoric_modificari.txt (aici si pe Desktop, langa program)."""
 import os, sys, shutil, subprocess
 
 from reportlab.lib.pagesizes import A4
@@ -23,7 +24,7 @@ OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
 VERSIUNE = "4.12"
-DATA = "30.11.2026"
+DATA = "01.12.2026"
 ISTORIC = [
     ("4.12", "01.12.2026", "Corectura: cotele liniare / aliniate cu textul intors (scris cu susul in jos, de ex. "
                            "dupa rotire sau oglindire, sau desenate de la dreapta la stanga) se intorc singure ca sa "
@@ -291,7 +292,9 @@ def continut():
            ["desene.db", "Baza de date (codurile, denumirile etc.). Nu o stergeti."],
            ["desene\\", "Copiile DXF ale desenelor din baza (numite dupa cod, ex. PL-001.dxf)."],
            ["export\\", "PDF-urile exportate si notele de comanda (cate un subfolder cu data si ora)."],
-           ["Manual_DXF_Manager.pdf", "Acest manual."]], [5, 11.4])
+           ["Manual_DXF_Manager.pdf", "Acest manual."],
+           ["Istoric_modificari.txt", "Istoricul tuturor modificarilor programului: versiunea, data si ce s-a "
+                                      "schimbat (cele mai noi sus)."]], [5, 11.4])
     BOX("Copiati periodic tot folderul DXF_Manager pe un stick sau in alt loc - asa aveti copie a bazei "
         "si a tuturor desenelor.", "tip")
     H2("Fereastra programului")
@@ -1177,8 +1180,6 @@ def continut():
            ["Unghiul nu se poate modifica.", "Coltul este racordat: faceti-l intai ascutit (Racordare R0)."],
            ["Masina nu citeste fisierul.", "Folositi Export profil cu R12."]], [5.2, 11.2])
 
-    H1("Istoricul versiunilor manualului")
-    TABLE([["Versiune", "Data", "Ce s-a schimbat"]] + [list(r) for r in ISTORIC], [2, 2.6, 11.8])
 
 
 # ==================================================================== document
@@ -1209,7 +1210,32 @@ class Doc(BaseDocTemplate):
             self.notify("TOCEntry", (lvl, f.getPlainText(), self.page))
 
 
+LOG_NAME = "Istoric_modificari.txt"
+
+
+def write_log():
+    """Istoricul modificarilor, separat de manual (fisier text, cele mai noi sus)."""
+    import textwrap
+    lines = ["DXF Manager - istoricul modificarilor", "=" * 38,
+             f"Versiunea curenta: {VERSIUNE} ({DATA}). Cele mai noi modificari sunt primele.", ""]
+    for ver, dt, txt in ISTORIC:
+        lines.append(f"v{ver}  -  {dt}")
+        lines += textwrap.wrap(txt, 100, initial_indent="    ", subsequent_indent="    ")
+        lines.append("")
+    path = os.path.join(HERE, LOG_NAME)
+    with open(path, "w", encoding="utf-8", newline="\r\n") as f:
+        f.write("\n".join(lines))
+    print("Istoric:", path)
+    dst = os.path.join(os.path.dirname(DESKTOP_COPY), LOG_NAME)
+    if os.path.isdir(os.path.dirname(dst)):
+        shutil.copy(path, dst)
+        print("Copiat:", dst)
+
+
 def main():
+    write_log()
+    if "--istoric" in sys.argv:
+        return
     if "--imagini" in sys.argv:
         r = subprocess.run([sys.executable, os.path.join(HERE, "imagini.py")])
         if r.returncode:
