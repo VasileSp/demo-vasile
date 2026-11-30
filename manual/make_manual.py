@@ -22,9 +22,14 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "3.5"
-DATA = "29.11.2026"
+VERSIUNE = "3.6"
+DATA = "30.11.2026"
 ISTORIC = [
+    ("3.6", "30.11.2026", "Buton Coincidenta (grupul Pozitionare): muta toata piesa ca un punct al ei sa ajunga in "
+                          "alt punct, o dreapta sa devina coliniara cu alta (cu rotire daca nu sunt paralele) sau "
+                          "centrul unui arc sa ajunga intr-un punct / in centrul altui arc. Axele sunt acum rosii "
+                          "si mult mai lungi. Salveaza ca... e acum in sageata ▾ de langa Salveaza. Exemplul 2j, "
+                          "Exercitiul 15."),
     ("3.5", "30.11.2026", "Caseta Axe (axele X / Y pentru cote, nu intra in profil), caseta Cote (arata / ascunde "
                           "cotele) si butonul Bisectoare (linia de la jumatatea unghiului; la paralele linia de "
                           "mijloc). Exemplul 2i. Butonul Tabel gauri s-a mutat in grupul Macro."),
@@ -240,7 +245,7 @@ def continut():
                                 "dreapta desenul, jos bara de stare.")
     TABLE([["Zona", "Rol"],
            ["Bara de sus - randul 1", "Fisier (deschide, desen nou, salvare, adaugare in baza), Vizualizare, "
-                                      "Masina (export profil, Pocket, Trocoidal), Macro (coordonate, roata dintata, tabel gauri)."],
+                                      "Masina (export profil, Pocket, Trocoidal), Macro (coordonate, roata dintata, tabel gauri), Pozitionare (Coincidenta)."],
            ["Randul 2", "Desenare (inclusiv cercuri, bisectoare si canale alungite) si Cotare (inclusiv "
                         "editarea cotelor)."],
            ["Randul 3", "Modificare (trim, prelungire, offset, uneste, racordare, tesire, oglindire, rotire, "
@@ -299,7 +304,7 @@ def continut():
            ["Deschide desenul", "Dublu-click pe rand sau butonul Deschide."],
            ["Modifica datele (cod, denumire...)", "Selectati randul, Editeaza date."],
            ["Salveaza modificarile din desen", "Butonul Salveaza din bara Fisier (scrie peste copia din baza)."],
-           ["Salveaza desenul in alt loc", "Salveaza ca... (fisier DXF oriunde pe disc)."],
+           ["Salveaza desenul in alt loc", "sageata ▾ de langa Salveaza → Salveaza ca... (fisier DXF oriunde pe disc)."],
            ["Sterge din baza", "Selectati randurile, Sterge (cere confirmare)."],
            ["Selecteaza toate randurile afisate", "Selecteaza tot."]], [6, 10.4])
     H2("Export PDF")
@@ -416,7 +421,7 @@ def continut():
                              "mica decat diametrul axei."]],
           [3.3, 13.1])
     H2("Fereastra Coordonate (Macro)")
-    txt = Paragraph(f"{K('Coordonate...')} deschide o fereastra cu campuri pentru Punct, Linie (libera, "
+    txt = Paragraph(f"{K('Coordonate')} deschide o fereastra cu campuri pentru Punct, Linie (libera, "
                     "orizontala sau verticala), Cerc, Arc, Dreptunghi, Canal drept (centrele capetelor sau "
                     "lungimea si unghiul, latimea) si Canal pe cerc (centru, raza axei, unghiurile de start si de "
                     "final, latimea).<br/><br/>In fiecare camp se pot scrie "
@@ -472,6 +477,14 @@ def continut():
                           "desen: punctul de baza, apoi destinatia) si numarul de copii. 0 copii = obiectele se "
                           "muta; n copii = n pozitii noi la 1x, 2x ... nx (dX; dY), originalul ramane. "
                           "Copiile se vad punctat inainte de Aplica."],
+           ["Coincidenta", "(randul 1, grupul Pozitionare) muta TOATA piesa: conturul inchis exterior care contine "
+                           "elementul atins, plus tot ce e in el (gauri, trasee Pocket, cotele masurate pe piesa). "
+                           "1) click pe un punct al piesei (capat, intersectie, centru), pe o dreapta sau pe un arc / "
+                           "cerc; 2) PUNCT: click pe punctul tinta sau X;Y + Enter (@dX;dY = relativ); DREAPTA: click "
+                           "pe alta dreapta (si pe axe) - piesa se muta perpendicular pana dreptele sunt coliniare; "
+                           "daca nu sunt paralele, piesa se roteste intai cu unghiul cel mai mic, in jurul "
+                           "mijlocului dreptei; ARC: centrul lui ajunge in punctul ales sau in centrul altui arc / "
+                           "cerc atins. Pozitia noua se vede punctat inainte de click. Ctrl+Z anuleaza."],
            ["Rotire", "click pe obiecte (T = toate), Enter; in fereastra: centrul X;Y (sau butonul Centrul pe "
                       "desen), unghiul (+ = sens trigonometric), Aplica. Originalul se muta."],
            ["Rotire-copiere", "la fel, plus numarul de repetari si pozitiile care NU apar (ex. 2, 5-6). "
@@ -500,7 +513,7 @@ def continut():
     H2("Axe si cote fata de axe; ascunderea cotelor")
     P("In randul 4 al barei sunt doua casete cu bifa:")
     TABLE([["Caseta", "Efect"],
-           ["Axe", "bifat = se deseneaza axele X si Y prin origine: linii punct-linie gri pe stratul AXE, putin mai "
+           ["Axe", "bifat = se deseneaza axele X si Y prin origine: linii punct-linie rosii pe stratul AXE, cu mult mai "
                    "lungi decat desenul. Se pot folosi la cote (originea si intersectiile axelor cu conturul sunt "
                    "puncte de agatare), la oglindire, tangente, bisectoare. NU intra in Export profil DXF, Pocket, "
                    "Offset, Uneste si nu taie la Trim. Debifat = liniile axelor se sterg; cotele raman. La "
@@ -571,7 +584,7 @@ def continut():
 
     # ---------------- 8 roata
     H1("Macro: roata dintata")
-    P(f"{K('Roata dintata...')} genereaza profilul unei roti cilindrice cu dinti drepti (flanc evolventic real, "
+    P(f"{K('Roata dintata')} genereaza profilul unei roti cilindrice cu dinti drepti (flanc evolventic real, "
       "racordare la picior), cu centrul in origine. Optional: alezaj cu canal de pana, cerc de divizare + axe "
       "(strat CONSTRUCTIE) si tabelul cu datele rotii in dreapta desenului. In dreapta ferestrei apare explicatia "
       "detaliata a tuturor marimilor (diametre, pas, cota peste dinti Wk, numar minim de dinti etc.).")
@@ -716,7 +729,7 @@ def continut():
            "Rezulta canalul cu conturul -5;-5 ... 55;5 (lungime totala 60).",
            f"Sageata ▾ → Canal alungit pe cerc: centrul {K('100;0')}, inceputul axei {K('@40&lt;30')}, "
            f"sfarsitul {K('&lt;150')}, latimea {K('8')}. Canalul merge de la 30° la 150°, intre razele 36 si 44.",
-           f"{K('Coordonate...')} → tabul Canal pe cerc: Xc {K('60')}, Yc {K('0')}, raza axei {K('50')}, "
+           f"{K('Coordonate')} → tabul Canal pe cerc: Xc {K('60')}, Yc {K('0')}, raza axei {K('50')}, "
            f"unghiuri {K('225')} si {K('315')}, latimea {K('10')}, Deseneaza."])
     IMG_("ex2f_canale.png", 8, "Exemplul 2f - canal drept, canal pe cerc si canalul din fereastra Coordonate.")
     H2("Exemplul 2i - Bisectoare")
@@ -752,6 +765,18 @@ def continut():
            f"copii {K('3')}, Aplica. Rezulta 3 canale noi, la 25, 50 si 75 mm deasupra."])
     IMG_("translatie.png", 6, "Fereastra Translatie; copiile se vad punctat pe desen.")
     IMG_("ex2g_oglindire.png", 6, "Exemplul 2g - rezultat.")
+    H2("Exemplul 2j - Coincidenta (pozitionarea piesei)")
+    STEPS([f"Placa: {K('Dreptunghi')} {K('20;10')} {K('@80;40')}, gaura {K('Cerc')} {K('60;30')} {K('8')}. "
+           f"Piesa fixa: {K('Dreptunghi')} {K('150;0')} {K('@40;30')}; cerc {K('170;80')} {K('5')}. Cotati gaura "
+           f"fata de latura din stanga ({K('Orizontala')} 20;50 → 60;30): cota 40.",
+           f"{K('Coincidenta')}: click pe coltul 20;10, apoi pe coltul 150;30 al piesei fixe. Placa se muta cu "
+           "dX = 130, dY = 20; gaura ajunge in 190;50, cota 40 vine cu ea. Ctrl+Z.",
+           f"{K('Coincidenta')}: click pe gaura (pe cerc, nu in centru), apoi pe cercul R5: centrul gaurii ajunge "
+           "in 170;80, placa intre X 130...210 si Y 60...100.",
+           f"{K('Linie')} {K('0;-40')} {K('@80&lt;30')}. {K('Coincidenta')}: click pe latura de jos a placii, apoi "
+           "pe linia inclinata: placa se roteste cu 30° si latura ei de jos ajunge pe dreapta liniei (aici pe "
+           "prelungirea ei - piesa se muta doar perpendicular, nu de-a lungul liniei)."])
+    IMG_("ex2j_coincidenta.png", 8, "Exemplul 2j - placa (cu gaura si cota) asezata pe linia inclinata.")
     BOX("Canalul este o polilinie inchisa obisnuita: se poate cota, racorda, decala (offset), folosi la Pocket "
         "sau la frezarea trocoidala.", "info")
     H2("Exemplul 3 - Parghie: tangente, trim si export pentru masina")
@@ -832,6 +857,9 @@ def continut():
         ("Exercitiul 14 - Canal pe cerc", "Din fereastra Coordonate desenati un canal pe cerc cu centrul in 60;0, "
          "raza axei 50, de la 225° la 315°, latime 10. Cotati raza exterioara si raza interioara. Control: "
          "razele si lungimea axei."),
+        ("Exercitiul 15 - Coincidenta", "Desenati o placa 0;0 @60;30 cu o gaura Ø10 in 15;15 si, separat, un cerc "
+         "R3 in 100;100. Cu Coincidenta aduceti centrul gaurii in centrul cercului, apoi asezati latura de sus a "
+         "placii pe axa X (bifati Axe)."),
     ]
     for title, text in ex:
         story.append(KeepTogether([Paragraph(title, S["h2"]), Paragraph(text, S["p"])]))
@@ -858,6 +886,8 @@ def continut():
                   "pereti si de cerc si nu se intersecteaza."],
            ["13", "Linia de mijloc a canalului: dreptunghiul deplasat cu 8,2 mm (colturi rotunde R8,2), lungime "
                   "260 + 2·π·8,2 = 311,52 mm -> 208 bucle; distanta minima scula - profil 0,2 mm (+0,003 rezerva)."],
+           ["15", "Dupa prima mutare placa este intre X 85...145 si Y 85...115. Dupa a doua: latura de sus pe "
+                  "Y = 0, placa intre Y -30 si 0, X neschimbat (85...145); gaura in 100;-15."],
            ["14", "Raza exterioara 50 + 5 = R55, raza interioara 50 - 5 = R45; lungimea axei = 50 · π / 2 = "
                   "78,539816 mm (90°); capetele sunt semicercuri R5 cu centrele in 24,644661;-35,355339 si "
                   "95,355339;-35,355339."]],

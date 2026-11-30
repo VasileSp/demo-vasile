@@ -537,6 +537,41 @@ def main():
     a.grid_on.set(True); a.update_grid(); D.tool("")
     doc_png(a.doc, os.path.join(IMG, "ex2g_oglindire.png"), width_in=4, limits=(-5, 130, -15, 105))
 
+    # ---------------- Exemplul 2j: coincidenta
+    D.new(); D.view(-60, 230, -70, 130)
+    a.grid_on.set(False); a.update_grid()
+    D.tool("rect"); D.typ("20;10"); D.typ("@80;40"); D.tool("circle"); D.typ("60;30"); D.typ("8")
+    D.tool("rect"); D.typ("150;0"); D.typ("@40;30"); D.tool("circle"); D.typ("170;80"); D.typ("5")
+    D.tool("horiz"); D.typ("20;50"); D.typ("60;30"); D.typ("40;70")
+
+    def hole_():
+        c_ = [e_ for e_ in D.ents("CIRCLE") if abs(e_.dxf.radius - 8) < 1e-9][0]
+        return (c_.dxf.center.x, c_.dxf.center.y)
+
+    def plate_():
+        return [e_ for e_ in D.ents("LWPOLYLINE") if not any(abs(p_[0] - 150) < 1e-9 and abs(p_[1]) < 1e-9
+                                                             for p_ in e_.get_points())][0]
+    D.tool("coinc"); D.click(20, 10); D.click(150, 30)
+    d_ = D.dims()[0]
+    check(f"Ex2j: punct 20;10 -> 150;30: gaura in {hole_()}, cota {d_.get_measurement():g} mutata "
+          f"(p2 X {d_.dxf.defpoint2.x:g})", math.dist(hole_(), (190, 50)) < 1e-9 and abs(d_.dxf.defpoint2.x - 150) < 1e-9)
+    a.undo_dim()
+    check("Ex2j: Ctrl+Z aduce placa inapoi", math.dist(hole_(), (60, 30)) < 1e-9)
+    D.tool("coinc"); D.click(68, 30); D.click(175, 80)
+    xs_ = sorted(p_[0] for p_ in plate_().get_points())
+    ys_ = sorted(p_[1] for p_ in plate_().get_points())
+    check(f"Ex2j: arc -> centrul cercului R5: gaura in {hole_()}, placa X {xs_[0]:g}...{xs_[-1]:g} "
+          f"Y {ys_[0]:g}...{ys_[-1]:g}", math.dist(hole_(), (170, 80)) < 1e-9 and xs_[0] == 130 and ys_[0] == 60)
+    D.tool("line"); D.typ("0;-40"); D.typ("@80<30"); D.typ("")
+    D.tool("coinc"); D.click(170, 60); D.click(40, -40 + 40 * math.tan(math.radians(30)))
+    L_ = D.ents("LINE")[0]
+    A_, B_ = (L_.dxf.start.x, L_.dxf.start.y), (L_.dxf.end.x, L_.dxf.end.y)
+    n_ = (-(B_[1] - A_[1]) / 80, (B_[0] - A_[0]) / 80)
+    dd_ = sorted(round(abs((p_[0] - A_[0]) * n_[0] + (p_[1] - A_[1]) * n_[1]), 9) for p_ in plate_().get_points())
+    check(f"Ex2j: dreapta neparalela -> rotire 30 grade si coliniare (distante colturi {dd_})", dd_ == [0, 0, 40, 40])
+    a.grid_on.set(True); a.update_grid(); D.tool("")
+    doc_png(a.doc, os.path.join(IMG, "ex2j_coincidenta.png"), width_in=4.2)
+
     # ---------------- Exemplul 3: parghie (tangente + trim) si export profil
     D.new()
     D.view(-40, 130, -60, 60)

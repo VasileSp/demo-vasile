@@ -1825,6 +1825,7 @@ dxf_ro = fara_diacritice
 # ---------------------------------------------------- profil pentru masina
 GEOM_TYPES = ("LINE", "ARC", "CIRCLE", "LWPOLYLINE", "POLYLINE", "SPLINE", "ELLIPSE")
 AXES_LAYER = "AXE"                  # axele X / Y (referinta pentru cote; nu intra in profil)
+AXES_COLOR = 1                      # rosu: axele se vad clar langa contur
 NON_PROFILE_LAYERS = {"COTE", "CONSTRUCTIE", "TABEL", "TABEL_GAURI", "DEFPOINTS", AXES_LAYER}
 
 
@@ -1878,6 +1879,37 @@ def join_group(start, candidates, tol):
                     seen[id(o)] = o
                     stack.append(o)
     return list(seen.values())
+
+
+def line_align(S, T):
+    """Aliniaza dreapta S = (A, B) pe dreapta T: rotire minima (|unghi| <= 90) in jurul mijlocului lui S,
+    apoi translatie perpendiculara pe T. -> (unghi in grade, centrul rotirii, dx, dy)."""
+    (a, b), (c, d) = S, T
+    us = math.atan2(b[1] - a[1], b[0] - a[0])
+    ut = math.atan2(d[1] - c[1], d[0] - c[0])
+    th = math.degrees(ut - us)
+    th = (th + 90.0) % 180.0 - 90.0                       # in [-90, 90)
+    if abs(th) < 1e-10:
+        th = 0.0
+    M = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+    L = math.dist(c, d)
+    n = (-(d[1] - c[1]) / L, (d[0] - c[0]) / L)
+    w = (M[0] - c[0]) * n[0] + (M[1] - c[1]) * n[1]
+    return th, M, -w * n[0], -w * n[1]
+
+
+def dim_meas_points(d):
+    """Punctele masurate ale unei cote (pe geometrie) - pentru a sti daca cota apartine unei piese."""
+    t = d.dxf.get("dimtype", 0) & 7
+    keys = {0: ("defpoint2", "defpoint3"), 1: ("defpoint2", "defpoint3"),
+            2: ("defpoint2", "defpoint3", "defpoint4", "defpoint5"), 3: ("defpoint", "defpoint4"),
+            4: ("defpoint", "defpoint4"), 5: ("defpoint2", "defpoint3", "defpoint4"), 6: ("defpoint2",)}
+    out = []
+    for k in keys.get(t, ()):
+        if d.dxf.hasattr(k):
+            p = d.dxf.get(k)
+            out.append((p[0], p[1]))
+    return out
 
 
 def bisector(L1, c1, L2, c2):
@@ -5327,7 +5359,7 @@ HELP = {
     "open": "Deschide un fisier DXF\nAfiseaza desenul; cotele si modificarile se pot salva apoi in baza.",
     "new": "Desen nou\nFoaie goala, in milimetri, cu originea 0,0 marcata.",
     "save": "Salveaza\nSalveaza modificarile desenului deschis din baza (daca nu e in baza, il adauga).",
-    "saveas": "Salveaza ca…\nSalveaza desenul ca fisier DXF oriunde pe disc.",
+    "saveas": "Salveaza ca… (sageata ▾ de langa Salveaza)\nSalveaza desenul ca fisier DXF oriunde pe disc.",
     "adddb": "Adauga in baza\nPune desenul curent in baza de date (cod, denumire, destinatie, descriere).",
     "fit": "Incadreaza\nArata tot desenul in fereastra (originea 0,0 ramane vizibila).\n"
            "Zoom: rotita mouse-ului. Deplasare: rotita apasata.",
@@ -5369,6 +5401,13 @@ HELP = {
             "dar NU intra in Export profil DXF, Pocket, Offset si nu taie la Trim. Debifat = axele se sterg.",
     "dimshow": "Cote\nBifat = cotele se vad; debifat = cotele se ascund pe ecran (raman in desen si in PDF).\n"
                "Cand alegeti un instrument de cotare, cotele reapar automat.",
+    "coinc": "Coincidenta (muta toata piesa)\n"
+             "1) click pe un PUNCT al profilului (capat, intersectie...), pe o DREAPTA sau pe un ARC / cerc;\n"
+             "2) PUNCT: click pe punctul tinta (sau X;Y + Enter) - piesa se muta acolo;\n"
+             "   DREAPTA: click pe alta dreapta (si axele) - piesa se muta (si se roteste daca nu sunt\n"
+             "   paralele) pana dreptele devin coliniare;\n"
+             "   ARC: centrul lui merge in punctul ales sau in centrul altui arc / cerc (click pe el).\n"
+             "Piesa = conturul inchis exterior care contine elementul + tot ce e in el (gauri, trasee, cote).",
     "bisect": "Bisectoare\nClick pe prima linie si pe a doua, langa laturile intre care vreti bisectoarea.\n"
               "Lungimea: click (proiectat pe bisectoare), numar + Enter sau Enter gol = cat linia mai scurta.\n"
               "La doua linii paralele se deseneaza direct linia de mijloc dintre ele.",
@@ -5479,6 +5518,7 @@ MODE_HINT = {
     "arc3": "Arc prin 3 puncte: punctul de start",
     "slot": "Canal alungit drept: centrul primului capat",
     "bisect": "Bisectoare: click pe prima linie, langa latura unghiului",
+    "coinc": "Coincidenta: click pe un punct, o dreapta sau un arc al piesei de mutat",
     "slotarc": "Canal pe cerc: centrul cercului axei",
     "erase": "Sterge: click pe obiectul de sters",
 }
@@ -5545,10 +5585,10 @@ DRAW_ROW = [("Punct", "point"), ("Linie", "line"), ("Polilinie", "pline"), ("Dre
 EDIT_ROW = [("Trim", "trim"), ("Prelungire", "extend"), ("Prelungire la intersectie", "extend2"),
             ("Offset", "offset"), ("Uneste", "join"), ("Fillet (racordare)", "fillet"),
             ("Chamfer (tesire)", "chamfer"), ("Oglindire", "mirror"),
-            ("Rotire", "rotate"), ("Rotire-copiere", "rotcopy"), ("Translatie", "move"), ("Sterge", "erase")]
+            ("Rotire", "rotate"), ("Rotire-copiere", "rotcopy"), ("Translatie", "move"), ("Coincidenta", "coinc"), ("Sterge", "erase")]
 DRAW_TOOLS = DRAW_ROW + EDIT_ROW
 PICK_TOOLS = ("erase", "trim", "offset", "tangent", "fillet", "chamfer", "mirror", "rotate", "rotcopy", "move",
-              "circ2t", "circ3t", "extend", "extend2", "pocket", "troc", "join", "bisect")
+              "circ2t", "circ3t", "extend", "extend2", "pocket", "troc", "join", "bisect", "coinc")
 CIRCLE_KINDS = [("◯ Cerc", "circle", "Centru + raza / diametru"),
                 ("◯ Cerc 2T+R", "circ2t", "Tangent la 2 linii + raza"),
                 ("◯ Cerc 3T", "circ3t", "Tangent la 3 linii")]
@@ -5763,6 +5803,20 @@ TUTORIALS = [
        [("set", "trans_dialog", "dx", "0"), ("set", "trans_dialog", "dy", "20"), ("set", "trans_dialog", "n", "3"),
         ("apply", "trans_dialog")])],
      "0 copii = obiectele se muta. Butonul Din 2 puncte ia deplasarea de pe desen."),
+    ("Modificare", "Coincidenta (muta toata piesa)", (-40, 290, -70, 140), [("tool", "coinc")],
+     "Muta o piesa intreaga (contur + gauri + cote) astfel incat un punct, o dreapta sau centrul unui arc "
+     "al ei sa coincida cu un punct / o dreapta / un centru din desen.",
+     [("O placa 20;10 @80;40 cu gaura R8 in 60;30, o piesa fixa 150;0 @40;30 si un cerc R5 in 170;80.",
+       [("tool", "rect"), ("typ", "20;10"), ("typ", "@80;40"), ("tool", "circle"), ("typ", "60;30"), ("typ", "8"),
+        ("tool", "rect"), ("typ", "150;0"), ("typ", "@40;30"), ("tool", "circle"), ("typ", "170;80"),
+        ("typ", "5")]),
+      ("PUNCT: Coincidenta, click pe coltul 20;10 al placii, apoi pe coltul 150;30: placa vine cu gaura cu tot.",
+       [("tool", "coinc"), ("click", 20, 10), ("click", 150, 30)]),
+      ("DREAPTA: click pe latura din stanga a placii, apoi pe latura din dreapta a piesei fixe: devin coliniare.",
+       [("click", 150, 55), ("click", 190, 15)]),
+      ("ARC: click pe gaura (pe cerc), apoi pe cercul R5: centrul gaurii ajunge in centrul lui (170;80).",
+       [("click", 238, 50), ("click", 175, 80)])],
+     "Dreptele neparalele: piesa se roteste intai cu unghiul cel mai mic. Ctrl+Z anuleaza o mutare."),
     ("Cotare", "Cote orizontale si verticale", (-30, 130, -40, 70), [("tool", "horiz")],
      "Cota intre doua puncte; al treilea click da pozitia liniei de cota.",
      [("Dreptunghi 0;0  @100;50.", [("tool", "rect"), ("typ", "0;0"), ("typ", "@100;50")]),
@@ -6060,6 +6114,7 @@ class App(tk.Tk):
         self.chamfer_d = None
         self.fcorner = None
         self.offset_sel = None
+        self.co = None                               # coincidenta: piesa aleasa si elementul ei
         self.bis = None                              # bisectoare: (varf, directie, lungime implicita)
 
         self._build_ui()
@@ -6123,7 +6178,10 @@ class App(tk.Tk):
         action(g, "📂 Deschide", self.open_dxf, "open")
         action(g, "🗋 Desen nou", self.new_drawing, "new")
         action(g, "💾 Salveaza", self.save_changes, "save")
-        action(g, "Salveaza ca…", self.save_as, "saveas")
+        mb = ttk.Button(g, text="▾", width=2, style="Tool.TButton", cursor="hand2", takefocus=False)
+        mb.pack(side="left", padx=(0, 2), pady=2)
+        mb.configure(command=lambda w=mb: self.save_menu(w))
+        self._tips.append(Tooltip(mb, HELP["saveas"]))
         action(g, "➕ In baza", self.add_to_db, "adddb")
         g = group(r1, "Vizualizare")
         action(g, "⛶ Incadreaza", self.fit_view, "fit")
@@ -6133,9 +6191,11 @@ class App(tk.Tk):
         tool(g, "▦ Pocket", "pocket")
         tool(g, "◎ Trocoidal", "troc")
         g = group(r1, "Macro")
-        action(g, "⌨ Coordonate…", self.open_coords, "coords")
-        action(g, "⚙ Roata dintata…", self.open_gear, "gear")
+        action(g, "⌨ Coordonate", self.open_coords, "coords")
+        action(g, "⚙ Roata dintata", self.open_gear, "gear")
         action(g, "⊕ Tabel gauri", self.open_holes, "holes")
+        g = group(r1, "Pozitionare")
+        tool(g, "⊜ Coincidenta", "coinc")
 
         hline()
         r2 = tk.Frame(bar, background="#eef1f5", padx=6, pady=2)
@@ -6431,13 +6491,16 @@ class App(tk.Tk):
             x0, y0, x1, y1 = min(ext.extmin.x, 0), min(ext.extmin.y, 0), max(ext.extmax.x, 0), max(ext.extmax.y, 0)
         else:
             x0, y0, x1, y1 = -40.0, -40.0, 40.0, 40.0
-        m = 0.08 * max(x1 - x0, y1 - y0) + 8
+        m = 0.3 * max(x1 - x0, y1 - y0) + 25
         x0, y0, x1, y1 = x0 - m, y0 - m, x1 + m, y1 + m
         lt = "CENTER" if "CENTER" in doc.linetypes else "CONTINUOUS"
         if AXES_LAYER not in doc.layers:
-            doc.layers.add(AXES_LAYER, color=8, linetype=lt)
+            doc.layers.add(AXES_LAYER, color=AXES_COLOR, linetype=lt)
+        else:
+            doc.layers.get(AXES_LAYER).color = AXES_COLOR
         L = max(x1 - x0, y1 - y0)
-        at = {"layer": AXES_LAYER, "linetype": lt, "ltscale": max(L / 600.0, 0.02)}
+        at = {"layer": AXES_LAYER, "linetype": lt, "ltscale": max(L / 350.0, 0.02), "color": AXES_COLOR,
+              "lineweight": 35}
         msp.add_line((x0, 0), (x1, 0), dxfattribs=at)
         msp.add_line((0, y0), (0, y1), dxfattribs=at)
 
@@ -6910,6 +6973,9 @@ class App(tk.Tk):
             return
         if m == "bisect":
             self.bisect_click(ev.xdata, ev.ydata)
+            return
+        if m == "coinc":
+            self.coinc_click(ev.xdata, ev.ydata)
             return
         if m in ("extend", "extend2"):
             self.extend_click(ev.xdata, ev.ydata)
@@ -7622,6 +7688,262 @@ class App(tk.Tk):
                         f"unghi {math.degrees(math.atan2(b[1], b[0])) % 360:.4f}°.  " + MODE_HINT["bisect"])
         self.update_preview()
 
+    # ---- coincidenta: muta toata piesa (punct -> punct, dreapta -> coliniara, arc -> centru)
+    CO_PTS = ("End", "Int", "Nod", "Mid", "Qua", "Cen")
+    CO_GEO = ("LINE", "ARC", "CIRCLE", "LWPOLYLINE", "POLYLINE")
+
+    def _co_filt(self, o, excl=()):
+        return is_profile_entity(o) and id(o) not in excl
+
+    def _co_center_ent(self, P, excl=()):
+        """Arcul / cercul (din desen) cu centrul in P -> (entitate, centru) sau None."""
+        tol = max(self.px_tol(2), 1e-6)
+        for o in self.doc.modelspace():
+            if o.dxftype() not in self.CO_GEO or not self._co_filt(o, excl):
+                continue
+            try:
+                for Q in ent_prims(o):
+                    if Q[0] == "A" and math.dist(Q[1][:2], P) <= tol:
+                        return o, tuple(Q[1][:2])
+            except Exception:
+                continue
+        return None
+
+    def _co_element(self, x, y, excl=(), points=True):
+        """Ce e sub click: ("pt", P, ent) | ("line", (A, B), ent) | ("arc", centru, ent) | None."""
+        if points:
+            sx, sy, sn = self.snap_point(x, y)
+            k = getattr(self, "_snap_kind", None)
+            if sn is True and k in ("End", "Int", "Nod", "Cen"):      # mijlocul / cadranul = dreapta / arcul
+                if k == "Cen":
+                    r = self._co_center_ent((sx, sy), excl)
+                    if r:
+                        return ("arc", r[1], r[0])
+                e = self.pick_entity(sx, sy, types=self.CO_GEO, filt=lambda o: self._co_filt(o, excl), px=14)
+                if e is not None:
+                    return ("pt", (sx, sy), e)
+        e = self.pick_entity(x, y, types=self.CO_GEO, filt=lambda o: self._co_filt(o, excl))
+        if e is None:
+            return None
+        try:
+            P = min(ent_prims(e), key=lambda q: prim_dist(q, (x, y)))
+        except Exception:
+            return None
+        if P[0] == "L":
+            return ("line", (tuple(P[1][:2]), tuple(P[2][:2])), e)
+        return ("arc", tuple(P[1][:2]), e)
+
+    def coinc_piece(self, e):
+        """Piesa careia ii apartine e: cel mai mare contur inchis care o contine + tot ce e in el
+        (gauri, trasee pocket, puncte, cote masurate pe piesa); fara contur inchis: elementele legate de e."""
+        from shapely.geometry import Polygon, LineString, Point
+        from shapely.ops import unary_union
+        from shapely.validation import make_valid
+        msp = self.doc.modelspace()
+        geo = [o for o in msp if is_profile_entity(o) and o.dxftype() in self.CO_GEO
+               and o.dxf.get("layer", "") not in (POCKET_LAYER, "TROCOIDAL")]
+
+        def shape(o):
+            parts = []
+            try:
+                prims = ent_prims(o)
+            except Exception:
+                prims = []
+            for P in prims:
+                u, v = prim_xy(P, 48)
+                pts = list(zip(u, v))
+                parts.append(LineString(pts) if len(pts) > 1 else Point(pts[0]))
+            if not parts:
+                bb = bbox.extents([o])
+                parts = [Point(bb.extmin.x, bb.extmin.y), Point(bb.extmax.x, bb.extmax.y)] if bb.has_data else []
+            return unary_union(parts) if parts else None
+
+        grp = [e] if e.dxftype() == "CIRCLE" else \
+            join_group(e, [o for o in geo if o.dxftype() != "CIRCLE"], 0.01)
+        G = unary_union([g for g in (shape(o) for o in grp) if g is not None])
+        tol = 1e-4
+        best = None
+        for _, ring in closed_contours(geo):
+            try:
+                P = make_valid(Polygon(ring))
+            except Exception:
+                continue
+            if P.area > 1e-9 and P.buffer(tol).contains(G) and (best is None or P.area > best.area):
+                best = P
+        if best is None:
+            piece = list(grp)
+            zone = G.buffer(tol)
+        else:
+            zone = best.buffer(tol)
+            piece = []
+            for o in msp:
+                if o.dxftype() == "DIMENSION" or o.dxf.get("layer", "0").upper() == AXES_LAYER:
+                    continue
+                try:
+                    g = shape(o)
+                except Exception:
+                    g = None
+                if g is not None and zone.contains(g):
+                    piece.append(o)
+            if not any(o is e for o in piece):
+                piece.append(e)
+        ids = {id(o) for o in piece}
+        dims = []
+        for d in msp.query("DIMENSION"):
+            pts = dim_meas_points(d)
+            if pts and all(zone.contains(Point(p)) for p in pts):
+                dims.append(d)
+        xy = []
+        for o in piece:
+            try:
+                for P in ent_prims(o):
+                    u, v = prim_xy(P, 48)
+                    xy.append(np.array([list(u), list(v)], float))
+            except Exception:
+                pass
+        return piece, dims, ids, xy
+
+    def coinc_click(self, x, y):
+        co = self.co
+        if co is None:
+            el = self._co_element(x, y)
+            if el is None:
+                self.set_status("Coincidenta: click pe un punct (capat, intersectie, centru), pe o dreapta "
+                                "sau pe un arc / cerc al piesei")
+                return
+            kind, src, e = el
+            try:
+                piece, dims, ids, xy = self.coinc_piece(e)
+            except Exception as ex:
+                self.set_status(f"Coincidenta: nu am putut determina piesa ({ex})")
+                return
+            self.co = {"kind": kind, "src": src, "piece": piece, "dims": dims, "ids": ids, "xy": xy}
+            n = len(piece) + len(dims)
+            what = "dreapta aleasa" if kind == "line" else                 ("punctul" if kind == "pt" else "centrul arcului") + f" ({src[0]:.6f}; {src[1]:.6f})"
+            nxt = {"pt": "click pe punctul tinta (sau X;Y + Enter)",
+                   "line": "click pe dreapta cu care sa devina coliniara",
+                   "arc": "click pe punctul tinta sau pe alt arc / cerc (centrul lui); X;Y + Enter"}[kind]
+            self.set_status(f"Coincidenta: piesa are {n} elemente, se muta {what}. Acum {nxt}.  Esc = renunta")
+            if kind != "line":
+                self.cmd_entry.focus_set()
+            self.update_preview()
+            return
+        if co["kind"] == "line":
+            L = self.pick_line_prim(x, y, excl=co["ids"])
+            if L is None:
+                self.set_status("Coincidenta: click pe o dreapta din afara piesei (linie, latura, axa)")
+                return
+            self.coinc_line(L)
+            return
+        self.coinc_to_point(self._co_target(x, y))
+
+    def _co_target(self, x, y):
+        """Punctul tinta: punct agatat; la arc si centrul altui arc atins; altfel punctul liber / grila."""
+        co = self.co
+        sx, sy, sn = self.snap_point(x, y)
+        k = getattr(self, "_snap_kind", None) if sn is True else None
+        if k in self.CO_PTS and not (co["kind"] == "arc" and k in ("Qua", "Mid")):
+            return (sx, sy)
+        if co["kind"] == "arc":                   # click pe alt arc / cerc (si pe cadranul lui) = centrul lui
+            el = self._co_element(x, y, excl=co["ids"], points=False)
+            if el and el[0] == "arc":
+                return el[1]
+        return (sx, sy)
+
+    def coinc_to_point(self, T):
+        from ezdxf.math import Matrix44
+        S = self.co["src"]
+        dx, dy = T[0] - S[0], T[1] - S[1]
+        self.coinc_apply(Matrix44.translate(dx, dy, 0),
+                         f"Coincidenta: piesa mutata cu dX = {dx:.6f}, dY = {dy:.6f} "
+                         f"({'punctul' if self.co['kind'] == 'pt' else 'centrul arcului'} este acum in "
+                         f"{T[0]:.6f}; {T[1]:.6f})")
+
+    def coinc_line(self, L):
+        from ezdxf.math import Matrix44
+        th, M, dx, dy = line_align(self.co["src"], L)
+        mtx = Matrix44.chain(Matrix44.translate(-M[0], -M[1], 0), Matrix44.z_rotate(math.radians(th)),
+                             Matrix44.translate(M[0] + dx, M[1] + dy, 0))
+        rot = f"rotita cu {th:.4f}° si " if th else ""
+        self.coinc_apply(mtx, f"Coincidenta: piesa {rot}mutata cu {math.hypot(dx, dy):.6f} perpendicular - "
+                              "dreptele sunt acum coliniare")
+
+    def coinc_apply(self, mtx, msg):
+        co, msp = self.co, self.doc.modelspace()
+        removed = co["piece"] + co["dims"]
+        added, bad = [], 0
+        for e in removed:
+            try:
+                c = e.copy()
+                msp.add_entity(c)
+                c.transform(mtx)
+                if c.dxftype() != "DIMENSION":
+                    clean_entity(c)
+                added.append(c)
+            except Exception:
+                bad += 1
+        for e in removed:
+            msp.unlink_entity(e)
+        self.added_dims.append(("replace", removed, added))
+        self.co = None
+        self.modified = True
+        self.collect_geometry()
+        self.render(keep_view=True)
+        self.update_info()
+        self.set_status(msg + (f" ({bad} elemente nu s-au putut muta)" if bad else "")
+                        + "  (Ctrl+Z = anuleaza).  " + MODE_HINT["coinc"])
+
+    def coinc_preview(self, rx, ry):
+        """Previzualizare: elementul de sub mouse (faza 1) / piesa in pozitia noua (faza 2)."""
+        xs, ys, info = [], [], ""
+        co = self.co
+        if co is None:
+            el = self._co_element(rx, ry)
+            if el:
+                kind, src, e = el
+                if kind == "line":
+                    xs, ys = [src[0][0], src[1][0]], [src[0][1], src[1][1]]
+                else:
+                    try:
+                        for P in ent_prims(e):
+                            u, v = prim_xy(P)
+                            xs += list(u) + [np.nan]
+                            ys += list(v) + [np.nan]
+                    except Exception:
+                        pass
+                    self._marker.set_data([src[0]], [src[1]])
+                info = {"pt": "punct", "line": "dreapta", "arc": "arc / cerc: se muta centrul"}[kind] + \
+                    " - click = alege piesa"
+            return xs, ys, info
+
+        def ghost(f):
+            for a in co["xy"]:
+                u, v = f(a[0], a[1])
+                xs.extend(list(u) + [np.nan])
+                ys.extend(list(v) + [np.nan])
+        if co["kind"] == "line":
+            L = self.pick_line_prim(rx, ry, excl=co["ids"])
+            (a, b) = co["src"]
+            xs += [a[0], b[0], np.nan]
+            ys += [a[1], b[1], np.nan]
+            if L:
+                th, M, dx, dy = line_align(co["src"], L)
+                c, s_ = math.cos(math.radians(th)), math.sin(math.radians(th))
+                ghost(lambda u, v: (M[0] + dx + (u - M[0]) * c - (v - M[1]) * s_,
+                                    M[1] + dy + (u - M[0]) * s_ + (v - M[1]) * c))
+                info = (f"rotire {th:.4f}°, " if th else "") + f"deplasare {math.hypot(dx, dy):.4f}"
+            else:
+                info = "click pe dreapta tinta (din afara piesei)"
+            return xs, ys, info
+        T = self._co_target(rx, ry)
+        S = co["src"]
+        dx, dy = T[0] - S[0], T[1] - S[1]
+        ghost(lambda u, v: (u + dx, v + dy))
+        xs += [S[0], T[0]]
+        ys += [S[1], T[1]]
+        self._marker.set_data([T[0]], [T[1]])
+        return xs, ys, f"dX = {dx:.4f}  dY = {dy:.4f}"
+
     # ---- uneste segmentele: selectie (fereastra / click / T) -> fereastra Uneste
     JOIN_TYPES = ("LINE", "ARC", "LWPOLYLINE", "POLYLINE")
 
@@ -7991,6 +8313,11 @@ class App(tk.Tk):
                               + MODE_HINT[m])
 
     # ---- cercuri tangente la linii
+    def save_menu(self, w):
+        mnu = tk.Menu(self, tearoff=0)
+        mnu.add_command(label="Salveaza ca… (fisier DXF oriunde pe disc)", command=self.save_as)
+        mnu.tk_popup(w.winfo_rootx(), w.winfo_rooty() + w.winfo_height())
+
     def circle_menu(self, w):
         mnu = tk.Menu(self, tearoff=0)
         for lbl, m, txt in CIRCLE_KINDS:
@@ -8053,11 +8380,11 @@ class App(tk.Tk):
         self.update_preview()
         return True
 
-    def pick_line_prim(self, x, y, px=12):
+    def pick_line_prim(self, x, y, px=12, excl=()):
         """Segmentul de dreapta (din LINE / polilinie) cel mai apropiat de click -> (A, B) sau None."""
         best, bd = None, self.px_tol(px)
         for e in self.doc.modelspace():
-            if e.dxftype() not in ("LINE", "LWPOLYLINE", "POLYLINE"):
+            if e.dxftype() not in ("LINE", "LWPOLYLINE", "POLYLINE") or id(e) in excl:
                 continue
             try:
                 prims = ent_prims(e)
@@ -8354,6 +8681,26 @@ class App(tk.Tk):
             self.offset_dist, self.offset_sym, self.offset_sel = v, sym, None
             self.set_status(f"Offset {self.offset_txt()}: click pe conturul de copiat (se vede in timp real)")
             return
+        if m == "coinc":
+            co = self.co
+            if not co or co["kind"] == "line":
+                self.set_status("Coincidenta: " + ("click pe dreapta tinta" if co else
+                                                   "click intai pe un punct, o dreapta sau un arc al piesei"))
+                return
+            try:
+                rel = s.startswith("@")
+                body = s[1:] if rel else s
+                parts = body.split(";") if ";" in body else body.split(",")
+                if len(parts) != 2:
+                    raise ValueError
+                T = (calc(parts[0]), calc(parts[1]))
+                if rel:
+                    T = (co["src"][0] + T[0], co["src"][1] + T[1])
+            except ValueError:
+                self.set_status(f"Coincidenta: punct invalid „{s}” (X;Y sau @dX;dY)")
+                return
+            self.coinc_to_point(T)
+            return
         if m in PICK_TOOLS and not (m in SEL_TOOLS and self.xphase in ("p1", "p2", "center")):
             self.set_status("Acest instrument lucreaza prin click pe obiecte")
             return
@@ -8566,6 +8913,9 @@ class App(tk.Tk):
                         xs += [res[1][0], res[2][0]]
                         ys += [res[1][1], res[2][1]]
                         info = "linii paralele: linia de mijloc"
+        elif m == "coinc":
+            rx, ry = getattr(self, "_raw_cursor", (x, y))
+            xs, ys, info = self.coinc_preview(rx, ry)
         elif m == "join":
             rx, ry = getattr(self, "_raw_cursor", (x, y))
             box = getattr(self, "_jbox", None)
@@ -8725,6 +9075,7 @@ class App(tk.Tk):
             self.join_dialog.close()
         self._jbox = None
         self.bis = None
+        self.co = None
         if self.mode.get() in ("horiz", "vert", "aligned", "diam", "rad", "angle", "dimedit") \
                 and not self.show_dims.get() and self.doc is not None:
             self.show_dims.set(True)                  # la cotare cotele trebuie sa se vada
@@ -8753,6 +9104,7 @@ class App(tk.Tk):
         if getattr(self, "tc_dialog", None):
             self.tc_dialog.close()
         self.bis = None
+        self.co = None
         self.picks = []
         self.fcorner = None
         self.offset_sel = None
