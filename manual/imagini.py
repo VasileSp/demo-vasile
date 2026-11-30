@@ -43,6 +43,9 @@ def setup():
     M.open_path = lambda p: None
 
 
+GRABS = []                                                 # capturile de ferestre facute
+
+
 class Driver:
     def __init__(self):
         self.app = M.App()
@@ -102,6 +105,23 @@ class Driver:
         self.app.modified = False
 
     def grab(self, widget, path, crop=None):
+        # fereastra trebuie sa fie pe ecran (daca programul a fost minimizat / acoperit, o readucem)
+        for _ in range(40):
+            for w_ in (self.app, widget.winfo_toplevel()):
+                try:
+                    if w_.state() in ("iconic", "withdrawn"):
+                        w_.deiconify()
+                    w_.lift()
+                except Exception:
+                    pass
+            try:
+                widget.winfo_toplevel().attributes("-topmost", True)
+            except Exception:
+                pass
+            widget.update()
+            if widget.winfo_ismapped() and widget.winfo_width() > 20 and widget.winfo_height() > 20:
+                break
+            self.app.after(100)
         widget.update()
         self.app.after(250)
         widget.update()
@@ -110,6 +130,7 @@ class Driver:
         if crop:
             w, h = crop
         ImageGrab.grab((x, y, x + w, y + h)).save(path)
+        GRABS.append(path)
 
     def screen_fig(self, path, dpi=110):
         self.app.fig.savefig(path, dpi=dpi)
@@ -1189,6 +1210,10 @@ def main():
 
     a.modified = False
     a.destroy()
+    from PIL import Image as _Img
+    goale_ = [os.path.basename(p_) for p_ in GRABS if min(_Img.open(p_).size) < 20]
+    check(f"Capturi de ferestre: {len(GRABS) - len(goale_)}/{len(GRABS)} bune"
+          + (f" (GOALE: {', '.join(goale_)} - fereastra programului nu era pe ecran)" if goale_ else ""), not goale_)
     bad = [c for c in CHECKS if not c[1]]
     print(f"\nVerificari: {len(CHECKS) - len(bad)}/{len(CHECKS)} corecte")
     return not bad
