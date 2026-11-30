@@ -2345,6 +2345,49 @@ def bore_with_key(dia, b=0.0, t2=0.0):
     return [(b / 2, r + t2, 0.0), (-b / 2, r + t2, 0.0), (-b / 2, y0, bul), (b / 2, y0, 0.0)]
 
 
+# DIN 6885-1 (pene paralele): (d peste, d pana la, b, h, t1 arbore, t2 butuc)
+KEY_STD = [(6, 8, 2, 2, 1.2, 1.0), (8, 10, 3, 3, 1.8, 1.4), (10, 12, 4, 4, 2.5, 1.8), (12, 17, 5, 5, 3.0, 2.3),
+           (17, 22, 6, 6, 3.5, 2.8), (22, 30, 8, 7, 4.0, 3.3), (30, 38, 10, 8, 5.0, 3.3), (38, 44, 12, 8, 5.0, 3.3),
+           (44, 50, 14, 9, 5.5, 3.8), (50, 58, 16, 10, 6.0, 4.3), (58, 65, 18, 11, 7.0, 4.4),
+           (65, 75, 20, 12, 7.5, 4.9), (75, 85, 22, 14, 9.0, 5.4), (85, 95, 25, 14, 9.0, 5.4),
+           (95, 110, 28, 16, 10.0, 6.4), (110, 130, 32, 18, 11.0, 7.4), (130, 150, 36, 20, 12.0, 8.4),
+           (150, 170, 40, 22, 13.0, 9.4), (170, 200, 45, 25, 15.0, 10.4), (200, 230, 50, 28, 17.0, 11.4),
+           (230, 260, 56, 32, 20.0, 12.4), (260, 290, 63, 32, 20.0, 12.4), (290, 330, 70, 36, 22.0, 14.4),
+           (330, 380, 80, 40, 25.0, 15.4), (380, 440, 90, 45, 28.0, 17.4), (440, 500, 100, 50, 31.0, 19.5)]
+
+
+def key_std(d):
+    """Pana paralela DIN 6885-1 pentru diametrul d: (b, h, t1, t2, d_min, d_max) sau None."""
+    for lo, hi, b, h, t1, t2 in KEY_STD:
+        if lo < d <= hi + 1e-9:
+            return b, h, t1, t2, lo, hi
+    return None
+
+
+def key_profile(dia, b, depth, cx=0.0, cy=0.0, ang=90.0):
+    """Contur inchis Ø dia cu canal de pana de latime b, fundul canalului la R + depth de centru
+    (depth > 0 = canal in butuc / alezaj, depth < 0 = canal in arbore), canalul spre unghiul ang [grade].
+    Varfuri (x, y, bulge) pentru LWPOLYLINE."""
+    r = dia / 2
+    if dia <= 0:
+        raise ValueError("diametrul trebuie > 0")
+    if not 0 < b < dia:
+        raise ValueError("latimea canalului b trebuie intre 0 si diametru")
+    y0 = math.sqrt(r * r - (b / 2) ** 2)
+    yt = r + depth
+    if depth < 0 and yt >= y0 - 1e-9:
+        raise ValueError("canalul din arbore e prea putin adanc (nu taie cercul)")
+    if yt <= -r + 1e-9:
+        raise ValueError("canalul din arbore e mai adanc decat diametrul")
+    a_start = math.atan2(y0, -b / 2)
+    a_end = math.atan2(y0, b / 2) + 2 * math.pi
+    bul = math.tan((a_end - a_start) / 4)
+    V = [(b / 2, yt, 0.0), (-b / 2, yt, 0.0), (-b / 2, y0, bul), (b / 2, y0, 0.0)]
+    t = math.radians(ang - 90)
+    c, s_ = math.cos(t), math.sin(t)
+    return [(cx + x * c - y * s_, cy + x * s_ + y * c, w) for x, y, w in V]
+
+
 def fmt_num(v, dec):
     return f"{v:.{dec}f}".replace(".", ",")
 
@@ -3216,6 +3259,196 @@ class GearDialog(tk.Toplevel):
         app.update_info()
         app.set_status(f"Roata dintata m={p['m']:g} z={p['z']} generata ({len(V)} varfuri)."
                        + (" Atentie: " + "; ".join(warn) if warn else "") + "  Ctrl+Z = anuleaza")
+
+
+class KeyDialog(tk.Toplevel):
+    """Macro: alezaj (butuc) sau arbore cu canal de pana paralela, dimensiuni DIN 6885-1."""
+    FIELDS = [("Diametru d [mm]", "d", "40"), ("Centru X", "cx", "0"), ("Centru Y", "cy", "0"),
+              ("Pozitia canalului [°] (90 = sus)", "ang", "90"), ("Latime canal b", "b", ""),
+              ("Adancime in arbore t1", "t1", ""), ("Adancime in butuc t2", "t2", "")]
+
+    def __init__(self, app):
+        super().__init__(app)
+        self.app = app
+        self.title("Alezaj + canal de pana")
+        self.transient(app)
+        self.resizable(False, False)
+        frm = ttk.Frame(self, padding=10)
+        frm.pack(fill="both", expand=True)
+        self.circle = next((e for e in app.sel if e.dxftype() == "CIRCLE" and e.is_alive), None)
+        self.v = {}
+        for i, (lbl, key, val) in enumerate(self.FIELDS):
+            ttk.Label(frm, text=lbl + ":").grid(row=i, column=0, sticky="w", pady=2)
+            var = tk.StringVar(value=val)
+            e = ttk.Entry(frm, textvariable=var, width=14)
+            e.grid(row=i, column=1, padx=4, pady=2)
+            e.bind("<Return>", lambda ev: self.generate())
+            self.v[key] = var
+        n = len(self.FIELDS)
+        self.kind = tk.StringVar(value="hub")
+        kf = ttk.Frame(frm)
+        kf.grid(row=n, column=0, columnspan=2, sticky="w", pady=(6, 0))
+        ttk.Radiobutton(kf, text="Butuc (alezaj, canal t2)", value="hub", variable=self.kind,
+                        command=self.update_info).pack(side="left")
+        ttk.Radiobutton(kf, text="Arbore (canal t1)", value="shaft", variable=self.kind,
+                        command=self.update_info).pack(side="left", padx=(10, 0))
+        self.std = tk.BooleanVar(value=True)
+        ttk.Checkbutton(frm, text="b, t1, t2 standard (DIN 6885-1) dupa diametru", variable=self.std,
+                        command=self.fill_std).grid(row=n + 1, column=0, columnspan=2, sticky="w")
+        self.dims = tk.BooleanVar(value=True)
+        ttk.Checkbutton(frm, text="Cote (Ø, b, d + t2 / d - t1)", variable=self.dims).grid(
+            row=n + 2, column=0, columnspan=2, sticky="w")
+        self.repl = tk.BooleanVar(value=self.circle is not None)
+        cb = ttk.Checkbutton(frm, text="Inlocuieste cercul selectat", variable=self.repl)
+        cb.grid(row=n + 3, column=0, columnspan=2, sticky="w")
+        if self.circle is None:
+            cb.state(["disabled"])
+        else:
+            c = self.circle.dxf.center
+            self.v["d"].set(f"{2 * self.circle.dxf.radius:g}".replace(".", ","))
+            self.v["cx"].set(f"{c.x:g}".replace(".", ","))
+            self.v["cy"].set(f"{c.y:g}".replace(".", ","))
+        self.info = tk.Text(frm, width=64, height=22, font=("Consolas", 9), relief="solid", bd=1,
+                            wrap="word", padx=8, pady=6, background="#fbfcfe")
+        self.info.grid(row=0, column=2, rowspan=n + 4, sticky="nsew", padx=(14, 0))
+        self.info.tag_configure("h", font=("Segoe UI", 10, "bold"), foreground="#1f4e79", spacing1=4, spacing3=2)
+        self.info.tag_configure("v", font=("Consolas", 9, "bold"))
+        self.info.tag_configure("n", foreground="#555")
+        self.info.tag_configure("w", foreground="#b00", font=("Segoe UI", 9, "bold"))
+        b = ttk.Frame(frm)
+        b.grid(row=n + 4, column=0, columnspan=3, sticky="we", pady=(10, 0))
+        ttk.Button(b, text="Genereaza in desen", command=self.generate).pack(side="left")
+        ttk.Button(b, text="Inchide", command=self.destroy).pack(side="right")
+        self.v["d"].trace_add("write", lambda *a: self.fill_std())
+        for k in ("cx", "cy", "ang", "b", "t1", "t2"):
+            self.v[k].trace_add("write", lambda *a: self.update_info())
+        self.fill_std()
+
+    def fill_std(self):
+        if self.std.get():
+            try:
+                st = key_std(calc(self.v["d"].get()))
+            except Exception:
+                st = None
+            if st:
+                for k, val in zip(("b", "t1", "t2"), (st[0], st[2], st[3])):
+                    t = f"{val:g}".replace(".", ",")
+                    if self.v[k].get() != t:
+                        self.v[k].set(t)
+        self.update_info()
+
+    def params(self):
+        p = {}
+        for lbl, key, _ in self.FIELDS:
+            t = self.v[key].get().strip()
+            try:
+                p[key] = calc(t) if t else 0.0
+            except ValueError as ex:
+                raise ValueError(f"„{lbl}”: {ex}")
+        p["depth"] = p["t2"] if self.kind.get() == "hub" else -p["t1"]
+        if (p["t2"] if self.kind.get() == "hub" else p["t1"]) <= 0:
+            raise ValueError("adancimea canalului (t1 / t2) trebuie > 0")
+        return p
+
+    def update_info(self):
+        T = self.info
+        T.configure(state="normal")
+        T.delete("1.0", "end")
+        put = lambda t, tag=None: T.insert("end", t, tag)
+        f = lambda v: f"{v:.3f}".replace(".", ",")
+        try:
+            p = self.params()
+            key_profile(p["d"], p["b"], p["depth"])
+            st = key_std(p["d"])
+            put("PANA PARALELA DIN 6885-1\n", "h")
+            if st:
+                put(f"d peste {st[4]:g} pana la {st[5]:g}: pana b x h = {st[0]:g} x {st[1]:g}, "
+                    f"t1 = {st[2]:g}, t2 = {st[3]:g}\n".replace(".", ","), "v")
+                if abs(p["b"] - st[0]) > 1e-9 or abs(p["t1"] - st[2]) > 1e-9 or abs(p["t2"] - st[3]) > 1e-9:
+                    put("Valorile introduse difera de standard.\n", "w")
+            else:
+                put("Diametrul e in afara tabelului (6...500 mm) - b, t1, t2 se dau manual.\n", "w")
+            put("\nCOTE DE EXECUTIE\n", "h")
+            if self.kind.get() == "hub":
+                put(f"Alezaj Ø{f(p['d'])}  (tolerante uzuale H7)\n", "v")
+                put(f"d + t2 = {f(p['d'] + p['t2'])}   (de la fundul canalului la partea opusa a alezajului)\n", "v")
+                put(f"b = {f(p['b'])}   butuc: JS9 (normal) / P9 (strans)\n", "v")
+            else:
+                put(f"Arbore Ø{f(p['d'])}  (tolerante uzuale k6 / m6)\n", "v")
+                put(f"d - t1 = {f(p['d'] - p['t1'])}   (de la fundul canalului la partea opusa a arborelui)\n", "v")
+                put(f"b = {f(p['b'])}   arbore: N9 (normal) / P9 (strans)\n", "v")
+            put("\nOBSERVATII\n", "h")
+            put("• Selectati un cerc inainte de a deschide fereastra: diametrul si centrul se iau de la el, iar "
+                "cercul se inlocuieste cu alezajul cu canal.\n"
+                "• Pozitia canalului: 90° = sus, 0° = dreapta, 180° = stanga, 270° = jos.\n"
+                "• t1 = adancimea canalului in arbore, t2 = in butuc (masurate de la cerc, pe axa canalului).\n"
+                "• Colturile canalului sunt drepte; racordarea se poate face cu Racordare.\n", "n")
+        except Exception as ex:
+            put(f"✖ {ex}", "w")
+        T.configure(state="disabled")
+
+    def apply(self):
+        self.generate()
+
+    def generate(self):
+        app = self.app
+        try:
+            p = self.params()
+            V = key_profile(p["d"], p["b"], p["depth"], p["cx"], p["cy"], p["ang"])
+        except ValueError as ex:
+            messagebox.showerror("Alezaj + pana", str(ex), parent=self)
+            return
+        if app.doc is None:
+            app.new_drawing()
+        msp = app.doc.modelspace()
+        ents = [msp.add_lwpolyline(V, format="xyb", close=True)]
+        if self.dims.get():
+            ents += self.add_dims(msp, p)
+        removed = []
+        if self.repl.get() and self.circle is not None and self.circle.is_alive:
+            removed = [self.circle]
+            msp.unlink_entity(self.circle)
+            self.circle = None
+            self.repl.set(False)
+        if removed:
+            app.added_dims.append(("replace", removed, ents))
+            app.sel = []
+        else:
+            app.added_dims.append(ents)
+        app.modified = True
+        app.collect_geometry()
+        app.render(keep_view=True)
+        app.update_info()
+        k = f"d + t2 = {p['d'] + p['t2']:g}" if self.kind.get() == "hub" else f"d - t1 = {p['d'] - p['t1']:g}"
+        app.set_status(f"{'Alezaj' if self.kind.get() == 'hub' else 'Arbore'} Ø{p['d']:g} cu canal de pana "
+                       f"b = {p['b']:g}, {k} generat.  Ctrl+Z = anuleaza")
+
+    def add_dims(self, msp, p):
+        app, out = self.app, []
+        a = math.radians(p["ang"])
+        u = (math.cos(a), math.sin(a))                  # spre canal
+        w = (-u[1], u[0])                               # perpendicular (stanga canalului)
+        P = lambda s, t: (p["cx"] + u[0] * s + w[0] * t, p["cy"] + u[1] * s + w[1] * t)
+        r, b2 = p["d"] / 2, p["b"] / 2
+        yt = r + p["depth"]
+        try:
+            h = float(app.txt_h.get().replace(",", "."))
+        except ValueError:
+            h = 3.5
+        at = {"layer": "COTE"}
+        ov = msp.add_linear_dim(base=P(yt + 3 * h, 0), p1=P(yt, -b2), p2=P(yt, b2), angle=p["ang"] - 90,
+                                dimstyle="EZDXF", override=app.dim_override(), dxfattribs=at)
+        ov.render()
+        out.append(ov.dimension)
+        ov = msp.add_linear_dim(base=P(0, -(r + 3 * h)), p1=P(-r, 0), p2=P(yt, -b2), angle=p["ang"],
+                                dimstyle="EZDXF", override=app.dim_override(), dxfattribs=at)
+        ov.render()
+        out.append(ov.dimension)
+        ov = msp.add_diameter_dim(center=(p["cx"], p["cy"]), radius=r, angle=p["ang"] - 135, dimstyle="EZDXF",
+                                  override=app.dim_override(), dxfattribs=at)
+        ov.render()
+        out.append(ov.dimension)
+        return out
 
 
 class CoordDialog(tk.Toplevel):
@@ -5380,9 +5613,9 @@ def install_round_buttons(root):
         st.layout(name, lay(el))
     st.configure("TButton", padding=(8, 2), foreground="#10243a", anchor="center")
     st.map("TButton", foreground=[("disabled", "#9aa5b1")])
-    st.configure("Tool.TButton", padding=(6, 2), font=("Segoe UI", 10), foreground="#10243a")
-    st.configure("ToolBold.TButton", padding=(6, 2), font=("Segoe UI", 10, "bold"), foreground="#1f4e79")
-    st.configure("Tool.TRadiobutton", padding=(6, 2), font=("Segoe UI", 10), foreground="#10243a",
+    st.configure("Tool.TButton", padding=(4, 2), width=0, font=("Segoe UI", 10), foreground="#10243a")
+    st.configure("ToolBold.TButton", padding=(4, 2), width=0, font=("Segoe UI", 10, "bold"), foreground="#1f4e79")
+    st.configure("Tool.TRadiobutton", padding=(4, 2), font=("Segoe UI", 10), foreground="#10243a",
                  anchor="center")
     st.map("Tool.TRadiobutton", foreground=[("selected", "#0b2f57")])
 
@@ -5472,6 +5705,8 @@ HELP = {
               "verticala), cerc, arc, dreptunghi. Campurile accepta calcule (ex. 100-2*7,5).",
     "gear": "Roata dintata (macro)\nGenereaza profilul evolventic centrat in origine, cu alezaj si pana "
             "optional si tabel cu datele rotii.",
+    "key": "Alezaj + canal de pana (macro)\nAlezaj (butuc) sau arbore cu canal de pana paralela; b, t1, t2 "
+           "standard DIN 6885-1 dupa diametru.\nSelectati intai un cerc: il inlocuieste, cu acelasi centru si diametru.",
     "tutorials": "Tutoriale (F1)\nPasii pentru fiecare instrument de desenare, modificare, cotare si masina,\n"
                  "cu demonstratie automata pe un desen nou si butonul Incearca singur.",
     "manual": "Manual PDF\nDeschide manualul complet al programului (Manual_DXF_Manager.pdf)\n"
@@ -5926,6 +6161,17 @@ TUTORIALS = [
        [("tool", "diam"), ("click", 30 + 15 * 0.7071, 25 + 15 * 0.7071)]),
       ("Raza: click pe al doilea cerc.", [("tool", "rad"), ("click", 100, 25)])],
      ""),
+    ("Macro", "Alezaj + canal de pana", (-30, 150, -50, 110), [("call", "open_key")],
+     "Alezaj (butuc) sau arbore cu canal de pana paralela. Dimensiunile canalului b, t1, t2 se completeaza "
+     "singure dupa diametru (DIN 6885-1); se pot schimba de mana.",
+     [("O placa 0;0 @120;80 si un cerc Ø40 (R20) in 60;40.",
+       [("tool", "rect"), ("typ", "0;0"), ("typ", "@120;80"), ("tool", "circle"), ("typ", "60;40"), ("typ", "20")]),
+      ("Selectare: click pe cerc (il selecteaza).", [("tool", ""), ("click", 80, 40)]),
+      ("Butonul Alezaj+pana (grupul Macro): diametrul 40 si centrul 60;40 vin de la cerc; standard: b = 12, "
+       "t2 = 3,3.", [("call", "open_key")]),
+      ("Genereaza in desen: cercul devine alezaj cu canal, cu cotele Ø40, 12 si 43,3.",
+       [("apply", "key_dialog")])],
+     "Pozitia canalului: 90° = sus, 0° = dreapta. Pentru arbore alegeti Arbore (canalul t1 e taiat in arbore)."),
     ("Masina", "Pocket (golire)", (-20, 120, -20, 80), [("tool", "pocket")],
      "Traseu de golire pentru un contur inchis, ocolind insulele.",
      [("Dreptunghi 0;0 @100;60 si o insula: cerc 50;30 R10.",
@@ -6051,6 +6297,8 @@ class TutorialDialog(tk.Toplevel):
             getattr(a, act[3])()
         elif k == "coords":
             a.open_coords()
+        elif k == "call":                      # ("call", metoda App)
+            getattr(a, act[1])()
         elif k in ("set", "apply"):
             d = getattr(a, act[1], None)
             if d is None or not d.winfo_exists():
@@ -6268,12 +6516,13 @@ class App(tk.Tk):
         action(g, "⛶ Incadreaza", self.fit_view, "fit")
         tool(g, "⬚ Selectare", "")
         g = group(r1, "Masina")
-        action(g, "⬇ Export profil DXF", self.export_profile, "export_profile", bold=True)
+        action(g, "⬇ Export profil", self.export_profile, "export_profile", bold=True)
         tool(g, "▦ Pocket", "pocket")
         tool(g, "◎ Trocoidal", "troc")
         g = group(r1, "Macro")
         action(g, "⌨ Coordonate", self.open_coords, "coords")
         action(g, "⚙ Roata dintata", self.open_gear, "gear")
+        action(g, "⌀ Alezaj+pana", self.open_key, "key")
         action(g, "⊕ Tabel gauri", self.open_holes, "holes")
         g = group(r1, "Pozitionare")
         tool(g, "⊜ Coincidenta", "coinc")
@@ -9245,7 +9494,7 @@ class App(tk.Tk):
                 self.toolbar.zoom()
         self.set_status(MODE_HINT.get(m, "") if m else
                         "Selectare: click pe contur = tot conturul legat;  Ctrl+click = un obiect;  "
-                        "Esc = deselecteaza;  apoi 'Export profil DXF'.")
+                        "Esc = deselecteaza;  apoi 'Export profil'.")
         if self._preview is not None:
             self._preview.set_data([], [])
             self.canvas.draw_idle()
@@ -9509,7 +9758,7 @@ class App(tk.Tk):
         op = open_ends(prims)
         self.set_status(f"Selectate: {len(self.sel)} obiecte  –  contur "
                         + ("INCHIS" if not op else f"DESCHIS ({len(op)} capete libere)")
-                        + ".  Export profil DXF salveaza selectia.")
+                        + ".  Export profil salveaza selectia.")
 
     def export_profile(self):
         if self.doc is None:
@@ -9971,6 +10220,11 @@ class App(tk.Tk):
             self.gear_dialog.lift()
             return
         self.gear_dialog = GearDialog(self)
+
+    def open_key(self):
+        if getattr(self, "key_dialog", None) is not None and self.key_dialog.winfo_exists():
+            self.key_dialog.destroy()
+        self.key_dialog = KeyDialog(self)
 
     def open_coords(self):
         if self.doc is None:

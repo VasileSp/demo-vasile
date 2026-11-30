@@ -695,6 +695,36 @@ def main():
     check("Exercitiu roata m2.5 z24: d=60, da=65, df=53.75", abs(d["d"] - 60) < 1e-9 and abs(d["da"] - 65) < 1e-9
           and abs(d["df"] - 53.75) < 1e-9)
 
+    # ---------------- Alezaj + canal de pana
+    D.new(); D.view(-30, 150, -50, 110)
+    a.grid_on.set(False); a.update_grid()
+    D.tool("rect"); D.typ("0;0"); D.typ("@120;80"); D.tool("circle"); D.typ("60;40"); D.typ("20")
+    D.tool(""); D.click(80, 40)
+    a.open_key(); kd_ = a.key_dialog
+    check(f"Alezaj: din cercul selectat d={kd_.v['d'].get()} centru {kd_.v['cx'].get()};{kd_.v['cy'].get()}, "
+          f"standard b={kd_.v['b'].get()} t2={kd_.v['t2'].get()}",
+          kd_.v["d"].get() == "40" and kd_.v["cx"].get() == "60" and kd_.v["b"].get() == "12"
+          and kd_.v["t2"].get() == "3,3" and kd_.repl.get())
+    kd_.geometry("+20+40"); a.update()
+    D.grab(kd_, os.path.join(IMG, "alezaj_dialog.png"))
+    kd_.generate()
+    k_ = [e_ for e_ in D.ents("LWPOLYLINE") if any(v_[4] for v_ in e_.get_points())]
+    md_ = sorted(round(d_.get_measurement(), 6) for d_ in D.dims())
+    check(f"Alezaj: cercul inlocuit ({len(D.ents('CIRCLE'))} cercuri), fundul canalului Y "
+          f"{max(v_[1] for v_ in k_[0].get_points()):g}, cote {md_}",
+          not D.ents("CIRCLE") and len(k_) == 1 and abs(max(v_[1] for v_ in k_[0].get_points()) - 63.3) < 1e-9
+          and md_ == [12, 40, 43.3])
+    a.grid_on.set(True); a.update_grid(); D.tool("")
+    doc_png(a.doc, os.path.join(IMG, "alezaj_pana.png"), width_in=3.6)
+    # Exercitiul 16
+    kd_.kind.set("hub"); kd_.v["d"].set("55"); kd_.v["cx"].set("75"); kd_.v["cy"].set("50"); kd_.v["ang"].set("0")
+    a.update()
+    V_ = M.key_profile(55, M.calc(kd_.v["b"].get()), M.calc(kd_.v["t2"].get()), 75, 50, 0)
+    check(f"Ex16: Ø55 -> b={kd_.v['b'].get()} t1={kd_.v['t1'].get()} t2={kd_.v['t2'].get()}, fundul canalului "
+          f"X={max(v_[0] for v_ in V_):g}", kd_.v["b"].get() == "16" and kd_.v["t2"].get() == "4,3"
+          and abs(max(v_[0] for v_ in V_) - 106.8) < 1e-9)
+    kd_.destroy()
+
     # ================= Grila: nodurile sunt puncte de agatare
     D.new(); D.view(-20, 180, -20, 120)
     a.grid_step_var.set("10"); a.update_grid()

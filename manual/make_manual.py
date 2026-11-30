@@ -22,9 +22,13 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "3.7"
+VERSIUNE = "3.8"
 DATA = "30.11.2026"
 ISTORIC = [
+    ("3.8", "30.11.2026", "Buton Alezaj+pana (grupul Macro): alezaj sau arbore cu canal de pana paralela, "
+                          "b / t1 / t2 standard DIN 6885-1, cote automate, poate inlocui un cerc selectat. "
+                          "Butoanele barei sunt mai compacte; Export profil DXF se numeste acum Export profil. "
+                          "Exercitiul 16."),
     ("3.7", "30.11.2026", "Tabelul gaurilor (si tabelul rotii dintate) din desen se muta liber cu mouse-ul: in "
                           "modul Selectare click pe tabel si tragere, sau click + click la destinatie."),
     ("3.6", "30.11.2026", "Buton Coincidenta (grupul Pozitionare): muta toata piesa ca un punct al ei sa ajunga in "
@@ -247,7 +251,7 @@ def continut():
                                 "dreapta desenul, jos bara de stare.")
     TABLE([["Zona", "Rol"],
            ["Bara de sus - randul 1", "Fisier (deschide, desen nou, salvare, adaugare in baza), Vizualizare, "
-                                      "Masina (export profil, Pocket, Trocoidal), Macro (coordonate, roata dintata, tabel gauri), Pozitionare (Coincidenta)."],
+                                      "Masina (export profil, Pocket, Trocoidal), Macro (coordonate, roata dintata, alezaj + pana, tabel gauri), Pozitionare (Coincidenta)."],
            ["Randul 2", "Desenare (inclusiv cercuri, bisectoare si canale alungite) si Cotare (inclusiv "
                         "editarea cotelor)."],
            ["Randul 3", "Modificare (trim, prelungire, offset, uneste, racordare, tesire, oglindire, rotire, "
@@ -596,12 +600,45 @@ def continut():
     IMG_("roata_dialog.png", 16, "Fereastra macro-ului: parametrii in stanga, explicatiile in dreapta.")
     IMG_("roata.png", 14, "Roata m=2, z=20 generata, cu tabelul de date.")
 
+    KEY_STD_ = [(6, 8, 2, 2, 1.2, 1.0), (8, 10, 3, 3, 1.8, 1.4), (10, 12, 4, 4, 2.5, 1.8), (12, 17, 5, 5, 3.0, 2.3),
+    (17, 22, 6, 6, 3.5, 2.8), (22, 30, 8, 7, 4.0, 3.3), (30, 38, 10, 8, 5.0, 3.3), (38, 44, 12, 8, 5.0, 3.3),
+    (44, 50, 14, 9, 5.5, 3.8), (50, 58, 16, 10, 6.0, 4.3), (58, 65, 18, 11, 7.0, 4.4),
+    (65, 75, 20, 12, 7.5, 4.9), (75, 85, 22, 14, 9.0, 5.4), (85, 95, 25, 14, 9.0, 5.4),
+    (95, 110, 28, 16, 10.0, 6.4), (110, 130, 32, 18, 11.0, 7.4), (130, 150, 36, 20, 12.0, 8.4),
+    (150, 170, 40, 22, 13.0, 9.4), (170, 200, 45, 25, 15.0, 10.4), (200, 230, 50, 28, 17.0, 11.4),
+    (230, 260, 56, 32, 20.0, 12.4), (260, 290, 63, 32, 20.0, 12.4), (290, 330, 70, 36, 22.0, 14.4),
+    (330, 380, 80, 40, 25.0, 15.4), (380, 440, 90, 45, 28.0, 17.4), (440, 500, 100, 50, 31.0, 19.5)]  # DIN 6885-1, la fel ca in program
+    H1("Macro: alezaj + canal de pana")
+    P(f"{K('Alezaj+pana')} (grupul Macro, randul 1) deseneaza un alezaj (butuc) sau un arbore cu canal de pana "
+      "paralela, ca un singur contur inchis (polilinie cu arc). Latimea canalului b si adancimile t1 (in arbore) "
+      "si t2 (in butuc) se completeaza singure dupa diametru, din DIN 6885-1; se pot schimba de mana (debifati "
+      "caseta Standard daca nu vreti sa fie rescrise cand schimbati diametrul).")
+    STEPS(["Cel mai simplu: desenati intai cercul gaurii, selectati-l (modul Selectare, click pe cerc), apoi "
+           f"apasati {K('Alezaj+pana')}. Diametrul si centrul se iau de la cerc, iar caseta "
+           "Inlocuieste cercul selectat e bifata: cercul devine alezajul cu canal.",
+           "Fara cerc selectat: scrieti diametrul si centrul X, Y.",
+           "Pozitia canalului: unghiul axei canalului (90° = sus, 0° = dreapta, 180° = stanga, 270° = jos).",
+           "Butuc: canalul intra in material cu t2 (cota de executie d + t2). Arbore: canalul se taie in arbore "
+           "cu t1 (cota de executie d - t1).",
+           "Caseta Cote pune cotele Ø, b si d + t2 (sau d - t1). Ctrl+Z anuleaza tot (si readuce cercul)."])
+    TABLE([["d peste...pana la", "b x h", "t1", "t2", "d peste...pana la", "b x h", "t1", "t2"]] +
+          [[f"{a[0]:g}...{a[1]:g}", f"{a[2]:g} x {a[3]:g}", f"{a[4]:g}".replace(".", ","),
+            f"{a[5]:g}".replace(".", ","), f"{c[0]:g}...{c[1]:g}", f"{c[2]:g} x {c[3]:g}",
+            f"{c[4]:g}".replace(".", ","), f"{c[5]:g}".replace(".", ",")]
+           for a, c in zip(KEY_STD_[:13], KEY_STD_[13:])],
+          [2.4, 1.8, 1.2, 1.2, 2.4, 1.8, 1.2, 1.2])
+    P("Tolerante uzuale: alezaj H7; latimea canalului b in butuc JS9 (normal) sau P9 (strans), in arbore N9 / P9. "
+      "Colturile canalului raman drepte; daca e nevoie de raze, folositi Racordare.")
+    IMG_("alezaj_dialog.png", 15, "Fereastra Alezaj + canal de pana: datele in stanga, pana standard si "
+                                   "cotele de executie in dreapta.")
+    IMG_("alezaj_pana.png", 9, "Placa cu cercul Ø40 inlocuit de alezaj cu canal de pana (b = 12, d + t2 = 43,3).")
+
     # ---------------- 9 export masina
     H1("Export profil DXF pentru masina")
     P("Masinile (electroeroziune cu fir, laser, frezare CNC) au nevoie doar de geometrie, fara cote si texte.")
     STEPS([f"Apasati {K('Selectare')} si dati click pe contur: se selecteaza tot conturul legat (portocaliu).",
            "Cu Ctrl+click adaugati alte contururi (ex. gaurile sau alezajul).",
-           f"Apasati {K('Export profil DXF')}. Fereastra arata cate linii/arce/cercuri se exporta, gabaritul si "
+           f"Apasati {K('Export profil')}. Fereastra arata cate linii/arce/cercuri se exporta, gabaritul si "
            "daca <b>conturul este inchis</b>.",
            "Alegeti R12 (recomandat, accepta orice masina) si salvati."])
     IMG_("export_profil.png", 8.5, "Fereastra de export (exemplul 3).")
@@ -793,7 +830,7 @@ def continut():
            "pe partea dinspre interior a cercului mic. Raman doua arce si conturul e inchis.",
            f"Cote: {K('Aliniata')} intre centre (100), raze R20 si R12, diametre Ø20 si Ø12.",
            f"{K('Selectare')}: click pe o tangenta (tot conturul), Ctrl+click pe cele doua gauri, "
-           f"{K('Export profil DXF')}, R12, Salveaza. Rezulta 2 linii + 2 arce + 2 cercuri, fara cote.",
+           f"{K('Export profil')}, R12, Salveaza. Rezulta 2 linii + 2 arce + 2 cercuri, fara cote.",
            "Constrangeri de tangenta: dublu-click pe cota 100 dintre centre, Valoare noua 120, Aplica. Apoi "
            "dublu-click pe R20, Valoare noua 25, Aplica. Tangentele raman tangente, conturul ramane inchis, "
            "gaurile raman concentrice."])
@@ -865,6 +902,9 @@ def continut():
         ("Exercitiul 15 - Coincidenta", "Desenati o placa 0;0 @60;30 cu o gaura Ø10 in 15;15 si, separat, un cerc "
          "R3 in 100;100. Cu Coincidenta aduceti centrul gaurii in centrul cercului, apoi asezati latura de sus a "
          "placii pe axa X (bifati Axe)."),
+        ("Exercitiul 16 - Alezaj + pana", "Desenati o placa 0;0 @150;100 cu un cerc Ø55 in 75;50. Selectati cercul "
+         "si transformati-l cu Alezaj+pana in alezaj cu canal spre dreapta (0°). Cititi din tabel ce pana se "
+         "foloseste si ce cote de executie rezulta."),
     ]
     for title, text in ex:
         story.append(KeepTogether([Paragraph(title, S["h2"]), Paragraph(text, S["p"])]))
@@ -893,6 +933,8 @@ def continut():
                   "260 + 2·π·8,2 = 311,52 mm -> 208 bucle; distanta minima scula - profil 0,2 mm (+0,003 rezerva)."],
            ["15", "Dupa prima mutare placa este intre X 85...145 si Y 85...115. Dupa a doua: latura de sus pe "
                   "Y = 0, placa intre Y -30 si 0, X neschimbat (85...145); gaura in 100;-15."],
+           ["16", "Ø55 este in intervalul 50...58: pana 16 x 10, t1 = 6, t2 = 4,3. Cote: b = 16, "
+                  "d + t2 = 59,3; fundul canalului in X = 75 + 27,5 + 4,3 = 106,8."],
            ["14", "Raza exterioara 50 + 5 = R55, raza interioara 50 - 5 = R45; lungimea axei = 50 · π / 2 = "
                   "78,539816 mm (90°); capetele sunt semicercuri R5 cu centrele in 24,644661;-35,355339 si "
                   "95,355339;-35,355339."]],
@@ -909,7 +951,7 @@ def continut():
            ["Modificarea cotei e refuzata.", "O cota impusa ar fi schimbata - mesajul spune care. Debifati-o sau "
                                              "alegeti alt capat."],
            ["Unghiul nu se poate modifica.", "Coltul este racordat: faceti-l intai ascutit (Racordare R0)."],
-           ["Masina nu citeste fisierul.", "Folositi Export profil DXF cu R12."]], [5.2, 11.2])
+           ["Masina nu citeste fisierul.", "Folositi Export profil cu R12."]], [5.2, 11.2])
 
     H1("Istoricul versiunilor manualului")
     TABLE([["Versiune", "Data", "Ce s-a schimbat"]] + [list(r) for r in ISTORIC], [2, 2.6, 11.8])
