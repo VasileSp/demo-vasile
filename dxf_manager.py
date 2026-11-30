@@ -1826,7 +1826,7 @@ dxf_ro = fara_diacritice
 GEOM_TYPES = ("LINE", "ARC", "CIRCLE", "LWPOLYLINE", "POLYLINE", "SPLINE", "ELLIPSE")
 AXES_LAYER = "AXE"                  # axele X / Y (referinta pentru cote; nu intra in profil)
 AXES_COLOR = 1                      # rosu: axele se vad clar langa contur
-NON_PROFILE_LAYERS = {"COTE", "CONSTRUCTIE", "TABEL", "TABEL_GAURI", "DEFPOINTS", AXES_LAYER}
+NON_PROFILE_LAYERS = {"COTE", "CONSTRUCTIE", "TABEL", "TABEL_GAURI", "DEFPOINTS", AXES_LAYER, "FILET"}
 
 
 def is_profile_entity(e):
@@ -2386,6 +2386,252 @@ def key_profile(dia, b, depth, cx=0.0, cy=0.0, ang=90.0):
     t = math.radians(ang - 90)
     c, s_ = math.cos(t), math.sin(t)
     return [(cx + x * c - y * s_, cy + x * s_ + y * c, w) for x, y, w in V]
+
+
+# ======================================================================= tolerante ISO 286 / ISO 2768
+ISO_STEPS = [3, 6, 10, 18, 30, 50, 80, 120, 180, 250, 315, 400, 500]          # "peste ... pana la" (mm)
+# tolerante fundamentale IT1...IT18 [um], ISO 286-1
+IT_TABLE = {
+    1: [0.8, 1, 1, 1.2, 1.5, 1.5, 2, 2.5, 3.5, 4.5, 6, 7, 8],
+    2: [1.2, 1.5, 1.5, 2, 2.5, 2.5, 3, 4, 5, 7, 8, 9, 10],
+    3: [2, 2.5, 2.5, 3, 4, 4, 5, 6, 8, 10, 12, 13, 15],
+    4: [3, 4, 4, 5, 6, 7, 8, 10, 12, 14, 16, 18, 20],
+    5: [4, 5, 6, 8, 9, 11, 13, 15, 18, 20, 23, 25, 27],
+    6: [6, 8, 9, 11, 13, 16, 19, 22, 25, 29, 32, 36, 40],
+    7: [10, 12, 15, 18, 21, 25, 30, 35, 40, 46, 52, 57, 63],
+    8: [14, 18, 22, 27, 33, 39, 46, 54, 63, 72, 81, 89, 97],
+    9: [25, 30, 36, 43, 52, 62, 74, 87, 100, 115, 130, 140, 155],
+    10: [40, 48, 58, 70, 84, 100, 120, 140, 160, 185, 210, 230, 250],
+    11: [60, 75, 90, 110, 130, 160, 190, 220, 250, 290, 320, 360, 400],
+    12: [100, 120, 150, 180, 210, 250, 300, 350, 400, 460, 520, 570, 630],
+    13: [140, 180, 220, 270, 330, 390, 460, 540, 630, 720, 810, 890, 970],
+    14: [250, 300, 360, 430, 520, 620, 740, 870, 1000, 1150, 1300, 1400, 1550],
+    15: [400, 480, 580, 700, 840, 1000, 1200, 1400, 1600, 1850, 2100, 2300, 2500],
+    16: [600, 750, 900, 1100, 1300, 1600, 1900, 2200, 2500, 2900, 3200, 3600, 4000],
+    17: [1000, 1200, 1500, 1800, 2100, 2500, 3000, 3500, 4000, 4600, 5200, 5700, 6300],
+    18: [1400, 1800, 2200, 2700, 3300, 3900, 4600, 5400, 6300, 7200, 8100, 8900, 9700],
+}
+# abaterea fundamentala a arborilor [um]: es pentru d...h, ei pentru k...s (pe treptele ISO_STEPS)
+SHAFT_ES = {
+    "d": [-20, -30, -40, -50, -65, -80, -100, -120, -145, -170, -190, -210, -230],
+    "e": [-14, -20, -25, -32, -40, -50, -60, -72, -85, -100, -110, -125, -135],
+    "f": [-6, -10, -13, -16, -20, -25, -30, -36, -43, -50, -56, -62, -68],
+    "g": [-2, -4, -5, -6, -7, -9, -10, -12, -14, -15, -17, -18, -20],
+    "h": [0] * 13,
+}
+SHAFT_EI = {
+    "k": [0, 1, 1, 1, 2, 2, 2, 3, 3, 4, 4, 4, 5],          # pentru IT4...IT7; altfel 0
+    "m": [2, 4, 6, 7, 8, 9, 11, 13, 15, 17, 20, 21, 23],
+    "n": [4, 8, 10, 12, 15, 17, 20, 23, 27, 31, 34, 37, 40],
+    "p": [6, 12, 15, 18, 22, 26, 32, 37, 43, 50, 56, 62, 68],
+}
+RS_STEPS = [3, 6, 10, 18, 30, 50, 65, 80, 100, 120, 140, 160, 180, 200, 225, 250, 280, 315, 355, 400, 450, 500]
+SHAFT_EI_RS = {
+    "r": [10, 15, 19, 23, 28, 34, 41, 43, 51, 54, 63, 65, 68, 77, 80, 84, 94, 98, 108, 114, 126, 132],
+    "s": [14, 19, 23, 28, 35, 43, 53, 59, 71, 79, 92, 100, 108, 122, 130, 140, 158, 170, 190, 208, 232, 252],
+}
+ISO_LETTERS = "d e f g h js k m n p r s".split()
+
+
+def _step(size, steps):
+    if not 0 < size <= steps[-1] + 1e-9:
+        raise ValueError(f"dimensiunea trebuie sa fie intre 0 si {steps[-1]} mm (ISO 286)")
+    return next(i for i, b in enumerate(steps) if size <= b + 1e-9)
+
+
+def iso_it(grade, size):
+    """Toleranta fundamentala IT<grade> [mm] pentru dimensiunea nominala size [mm]."""
+    if grade not in IT_TABLE:
+        raise ValueError("treapta de toleranta IT1...IT18")
+    return IT_TABLE[grade][_step(size, ISO_STEPS)] / 1000.0
+
+
+def iso_fit(spec, size):
+    """Campul de toleranta ISO 286 (ex. "H7", "g6", "JS9") -> (abatere superioara, abatere inferioara) in mm.
+    Literele mari = alezaje (gauri), mici = arbori. Litere: D E F G H JS K M N P R S, d e f g h js k m n p r s."""
+    m = re.fullmatch(r"\s*([A-Za-z]{1,2})\s*(\d{1,2})\s*", spec or "")
+    if not m:
+        raise ValueError("camp ISO de forma H7, g6, JS9 ...")
+    let, grade = m.group(1), int(m.group(2))
+    hole = let[0].isupper()
+    lo = let.lower()
+    if lo not in ISO_LETTERS or (len(let) == 2 and let not in ("js", "JS")):
+        raise ValueError(f"litera {let} nu e in baza (D E F G H JS K M N P R S / d e f g h js k m n p r s)")
+    it = IT_TABLE.get(grade)
+    if it is None:
+        raise ValueError("treapta de toleranta IT1...IT18")
+    i = _step(size, ISO_STEPS)
+    T = it[i]                                               # um
+
+    def ei_shaft():                                         # abaterea fundamentala de jos a arborelui
+        if lo == "k":
+            return SHAFT_EI["k"][i] if 4 <= grade <= 7 else 0
+        if lo in SHAFT_EI:
+            return SHAFT_EI[lo][i]
+        return SHAFT_EI_RS[lo][_step(size, RS_STEPS)]
+    if lo == "js":
+        h_ = (T - 1) / 2 if 7 <= grade <= 11 and T == int(T) and int(T) % 2 else T / 2
+        up, dn = h_, -h_
+    elif not hole:
+        if lo in SHAFT_ES:
+            up = SHAFT_ES[lo][i]
+            dn = up - T
+        else:
+            dn = ei_shaft()
+            up = dn + T
+    else:
+        if lo in SHAFT_ES:                                  # D...H: EI = -es
+            dn = -SHAFT_ES[lo][i]
+            up = dn + T
+        else:
+            ei = SHAFT_EI["k"][i] if lo == "k" else ei_shaft()
+            delta = 0.0 if size <= 3 or grade < 2 else T - IT_TABLE[grade - 1][i]
+            if lo == "k":
+                up = (-ei + delta) if grade <= 8 else 0
+            elif lo == "m":
+                up = (-ei + delta) if grade <= 8 else -ei
+            elif lo == "n":
+                up = (-ei + delta) if grade <= 8 else 0
+            else:                                           # P, R, S
+                up = (-ei + delta) if grade <= 7 else -ei
+            dn = up - T
+    return round(up / 1000.0, 6) + 0.0, round(dn / 1000.0, 6) + 0.0
+
+
+# ISO 2768-1: tolerante generale pentru dimensiuni liniare (+-, mm)
+ISO2768_STEPS = [(0.5, 3), (3, 6), (6, 30), (30, 120), (120, 400), (400, 1000), (1000, 2000), (2000, 4000)]
+ISO2768 = {"f": [0.05, 0.05, 0.1, 0.15, 0.2, 0.3, 0.5, None],
+           "m": [0.1, 0.1, 0.2, 0.3, 0.5, 0.8, 1.2, 2.0],
+           "c": [0.2, 0.3, 0.5, 0.8, 1.2, 2.0, 3.0, 4.0],
+           "v": [None, 0.5, 1.0, 1.5, 2.5, 4.0, 6.0, 8.0]}
+ISO2768_RAD = {"f": [0.2, 0.5, 1.0], "m": [0.2, 0.5, 1.0], "c": [0.4, 1.0, 2.0], "v": [0.4, 1.0, 2.0]}
+ISO2768_ANG = {"f": ["±1°", "±0°30'", "±0°20'", "±0°10'", "±0°5'"], "m": ["±1°", "±0°30'", "±0°20'", "±0°10'", "±0°5'"],
+               "c": ["±1°30'", "±1°", "±0°30'", "±0°15'", "±0°10'"], "v": ["±3°", "±2°", "±1°", "±0°30'", "±0°20'"]}
+
+
+def iso2768(cls, size):
+    """Toleranta generala ISO 2768-1 (+- mm) pentru clasa f / m / c / v."""
+    c = (cls or "").strip().lower()
+    if c not in ISO2768:
+        raise ValueError("clasa ISO 2768: f, m, c sau v")
+    if size < 0.5 - 1e-9:
+        raise ValueError("sub 0,5 mm toleranta se scrie la cota (ISO 2768)")
+    for k, (a, b) in enumerate(ISO2768_STEPS):
+        if size <= b + 1e-9:
+            t = ISO2768[c][k]
+            if t is None:
+                raise ValueError(f"clasa {c} nu are toleranta pentru {size:g} mm")
+            return t
+    raise ValueError("peste 4000 mm ISO 2768 nu da toleranta")
+
+
+TOL_APPID = "DXFMGR_TOL"
+
+
+def tol_tag(doc, e, kind=None, spec=""):
+    """Marcheaza cota cu campul ISO 286 / clasa ISO 2768 (kind "ISO286" / "ISO2768"); kind None = sterge."""
+    try:
+        if kind is None:
+            if e.has_xdata(TOL_APPID):
+                e.discard_xdata(TOL_APPID)
+            return
+        if TOL_APPID not in doc.appids:
+            doc.appids.new(TOL_APPID)
+        e.set_xdata(TOL_APPID, [(1000, "TOL"), (1000, kind), (1000, spec)])
+    except Exception:
+        pass
+
+
+def tol_info(e):
+    """(kind, spec) al cotei sau None."""
+    try:
+        if e.has_xdata(TOL_APPID):
+            v = [t.value for t in e.get_xdata(TOL_APPID)]
+            if len(v) >= 3 and v[0] == "TOL":
+                return v[1], v[2]
+    except Exception:
+        pass
+    return None
+
+
+def tol_dev(kind, spec, size):
+    """(abatere sup, abatere inf) [mm] dupa ISO 286 sau ISO 2768."""
+    if kind == "ISO286":
+        return iso_fit(spec, size)
+    t = iso2768(spec, size)
+    return t, -t
+
+
+# ======================================================================= filete metrice ISO
+THREAD_COARSE = [(1, 0.25), (1.2, 0.25), (1.4, 0.3), (1.6, 0.35), (2, 0.4), (2.5, 0.45), (3, 0.5), (3.5, 0.6),
+                 (4, 0.7), (5, 0.8), (6, 1.0), (8, 1.25), (10, 1.5), (12, 1.75), (14, 2.0), (16, 2.0), (18, 2.5),
+                 (20, 2.5), (22, 2.5), (24, 3.0), (27, 3.0), (30, 3.5), (33, 3.5), (36, 4.0), (39, 4.0), (42, 4.5),
+                 (45, 4.5), (48, 5.0), (52, 5.0), (56, 5.5), (60, 5.5), (64, 6.0), (68, 6.0)]
+THREAD_FINE = [(3, 0.35), (4, 0.5), (5, 0.5), (6, 0.75), (8, 1.0), (10, 1.0), (10, 1.25), (12, 1.25), (12, 1.5),
+               (14, 1.5), (16, 1.5), (18, 1.5), (18, 2.0), (20, 1.5), (20, 2.0), (22, 1.5), (24, 1.5), (24, 2.0),
+               (27, 2.0), (30, 1.5), (30, 2.0), (33, 2.0), (36, 1.5), (36, 3.0), (39, 3.0), (42, 3.0), (45, 3.0),
+               (48, 3.0), (52, 4.0), (56, 4.0), (60, 4.0), (64, 4.0), (68, 4.0)]
+# gauri de trecere ISO 273: fin / mijlociu / grosier
+THREAD_CLEAR = {1: (1.1, 1.2, 1.3), 1.2: (1.3, 1.4, 1.5), 1.4: (1.5, 1.6, 1.8), 1.6: (1.7, 1.8, 2.0),
+                2: (2.2, 2.4, 2.6), 2.5: (2.7, 2.9, 3.1), 3: (3.2, 3.4, 3.6), 3.5: (3.7, 3.9, 4.2),
+                4: (4.3, 4.5, 4.8), 5: (5.3, 5.5, 5.8), 6: (6.4, 6.6, 7.0), 8: (8.4, 9.0, 10.0),
+                10: (10.5, 11.0, 12.0), 12: (13.0, 13.5, 14.5), 14: (15.0, 15.5, 16.5), 16: (17.0, 17.5, 18.5),
+                18: (19.0, 20.0, 21.0), 20: (21.0, 22.0, 24.0), 22: (23.0, 24.0, 26.0), 24: (25.0, 26.0, 28.0),
+                27: (28.0, 30.0, 32.0), 30: (31.0, 33.0, 35.0), 33: (34.0, 36.0, 38.0), 36: (37.0, 39.0, 42.0),
+                39: (40.0, 42.0, 45.0), 42: (43.0, 45.0, 48.0), 45: (46.0, 48.0, 52.0), 48: (50.0, 52.0, 56.0),
+                52: (54.0, 56.0, 62.0), 56: (58.0, 62.0, 66.0), 60: (62.0, 66.0, 70.0), 64: (66.0, 70.0, 74.0),
+                68: (70.0, 74.0, 78.0)}
+THREAD_LAYER = "FILET"
+# burghiu pentru filet, pas gros (DIN 336 / ISO 2306)
+THREAD_DRILL = {1: 0.75, 1.2: 0.95, 1.4: 1.1, 1.6: 1.25, 2: 1.6, 2.5: 2.05, 3: 2.5, 3.5: 2.9, 4: 3.3, 5: 4.2,
+                6: 5.0, 8: 6.8, 10: 8.5, 12: 10.2, 14: 12.0, 16: 14.0, 18: 15.5, 20: 17.5, 22: 19.5, 24: 21.0,
+                27: 24.0, 30: 26.5, 33: 29.5, 36: 32.0, 39: 35.0, 42: 37.5, 45: 40.5, 48: 43.0, 52: 47.0,
+                56: 50.5, 60: 54.5, 64: 58.0, 68: 62.0}
+
+
+def thread_name(d, P):
+    coarse = (d, P) in THREAD_COARSE
+    return f"M{d:g}" if coarse else f"M{d:g}x{P:g}".replace(".", ",")
+
+
+def thread_data(d, P):
+    """Dimensiunile filetului metric ISO (ISO 68-1 / 724): d2, d3 (arbore), D1 (piulita), burghiu, trecere."""
+    H = math.sqrt(3) / 2 * P
+    drill = d - P
+    if (d, P) in THREAD_COARSE and d in THREAD_DRILL:
+        drill = THREAD_DRILL[d]
+    elif d >= 3:                                            # pas fin: d - P rotunjit la 0,1 (8,75 -> 8,8)
+        drill = math.floor(drill * 10 + 0.5 + 1e-9) / 10
+    return dict(name=thread_name(d, P), d=d, P=P, H=H, d2=d - 0.649519 * P, d3=d - 1.226869 * P,
+                D1=d - 1.082532 * P, drill=round(drill, 3), coarse=(d, P) in THREAD_COARSE,
+                clear=THREAD_CLEAR.get(d))
+
+
+def thread_parse(t):
+    """"M10", "M10x1,25", "10x1.25" -> (d, P)."""
+    s = (t or "").strip().upper().replace(",", ".").replace(" ", "").lstrip("M")
+    m = re.fullmatch(r"(\d+(?:\.\d+)?)(?:[X×*](\d+(?:\.\d+)?))?", s)
+    if not m:
+        raise ValueError("filet de forma M10 sau M10x1,25")
+    d = float(m.group(1))
+    if m.group(2):
+        P = float(m.group(2))
+    else:
+        P = next((p for dd, p in THREAD_COARSE if abs(dd - d) < 1e-9), None)
+        if P is None:
+            raise ValueError(f"M{d:g} nu are pas gros in baza - scrieti si pasul (ex. M{d:g}x1,5)")
+    if P <= 0 or P >= d:
+        raise ValueError("pasul trebuie > 0 si mai mic decat diametrul")
+    return d, P
+
+
+def thread_for_hole(dia):
+    """Filetul (pas gros) potrivit pentru o gaura de diametrul dia: diametrul nominal egal, altfel burghiul cel
+    mai apropiat."""
+    for d, P in THREAD_COARSE:
+        if abs(d - dia) < 1e-6:
+            return d, P
+    return min(THREAD_COARSE, key=lambda t: abs(thread_data(*t)["drill"] - dia))
 
 
 def regular_polygon(n, dia, inner=False, cx=0.0, cy=0.0, rot=0.0):
@@ -3464,6 +3710,313 @@ class PolygonDialog(tk.Toplevel):
         d = polygon_data(p["n"], p["dia"], self.inner.get())
         app.set_status(f"Poligon regulat cu {p['n']} laturi, latura {d['a']:.6g}, R = {d['R']:.6g}, "
                        f"r = {d['r']:.6g} generat.  Ctrl+Z = anuleaza")
+
+
+class ThreadDialog(tk.Toplevel):
+    """Baza de filete metrice ISO (pas gros + fin) si gaura filetata: transforma gaurile selectate
+    (cercul devine cercul de burghiu + 3/4 cerc subtire la diametrul nominal, ISO 6410) sau deseneaza una noua."""
+    COLS = (("filet", "Filet", 86), ("pas", "Pas", 46), ("d2", "d2", 62), ("d3", "d3", 62), ("D1", "D1", 62),
+            ("burghiu", "Burghiu", 64), ("trecere", "Trecere f / m / c", 130))
+
+    def __init__(self, app):
+        super().__init__(app)
+        self.app = app
+        self.title("Filete metrice ISO / gaura filetata")
+        self.transient(app)
+        self.resizable(False, False)
+        frm = ttk.Frame(self, padding=10)
+        frm.pack(fill="both", expand=True)
+        self.circles = [e for e in app.sel if e.dxftype() == "CIRCLE" and e.is_alive]
+        left = ttk.Frame(frm)
+        left.grid(row=0, column=0, sticky="nsew")
+        ttk.Label(left, text="Baza de filete (click pe rand = alege):", font=("Segoe UI", 10, "bold"),
+                  foreground="#1f4e79").pack(anchor="w")
+        tf = ttk.Frame(left)
+        tf.pack(fill="both", expand=True, pady=(2, 0))
+        self.tree = ttk.Treeview(tf, columns=[c[0] for c in self.COLS], show="headings", height=18,
+                                 selectmode="browse")
+        for k, t, w in self.COLS:
+            self.tree.heading(k, text=t)
+            self.tree.column(k, width=w, anchor="center")
+        sb = ttk.Scrollbar(tf, orient="vertical", command=self.tree.yview)
+        self.tree.configure(yscrollcommand=sb.set)
+        self.tree.pack(side="left", fill="both", expand=True)
+        sb.pack(side="left", fill="y")
+        f = lambda v: f"{v:.3f}".rstrip("0").rstrip(".").replace(".", ",")
+        for d, P in sorted(set(THREAD_COARSE) | set(THREAD_FINE)):
+            t = thread_data(d, P)
+            cl = " / ".join(f(v) for v in t["clear"]) if t["clear"] and t["coarse"] else ""
+            self.tree.insert("", "end", iid=t["name"], values=(t["name"], f(P), f(t["d2"]), f(t["d3"]), f(t["D1"]),
+                                                               f(t["drill"]), cl),
+                             tags=("gros",) if t["coarse"] else ())
+        self.tree.tag_configure("gros", font=("Segoe UI", 9, "bold"))
+        self.tree.bind("<<TreeviewSelect>>", self.on_pick)
+        right = ttk.Frame(frm)
+        right.grid(row=0, column=1, sticky="nsew", padx=(14, 0))
+        r = 0
+        ttk.Label(right, text="Filet:").grid(row=r, column=0, sticky="w", pady=2)
+        self.th = tk.StringVar(value="M10")
+        e = ttk.Entry(right, textvariable=self.th, width=14, font=("Consolas", 11))
+        e.grid(row=r, column=1, sticky="w", padx=4)
+        e.bind("<Return>", lambda ev: self.generate())
+        r += 1
+        self.v = {}
+        for lbl, key in (("Centru X", "cx"), ("Centru Y", "cy")):
+            ttk.Label(right, text=lbl + ":").grid(row=r, column=0, sticky="w", pady=2)
+            self.v[key] = tk.StringVar(value="0")
+            ttk.Entry(right, textvariable=self.v[key], width=14).grid(row=r, column=1, sticky="w", padx=4)
+            r += 1
+        self.hole = tk.StringVar(value="drill")
+        ttk.Radiobutton(right, text="Cercul gaurii = burghiul (pentru gaurire)", value="drill",
+                        variable=self.hole, command=self.update_info).grid(row=r, column=0, columnspan=2, sticky="w")
+        r += 1
+        ttk.Radiobutton(right, text="Cercul gaurii = D1 (diametrul interior al filetului)", value="D1",
+                        variable=self.hole, command=self.update_info).grid(row=r, column=0, columnspan=2, sticky="w")
+        r += 1
+        self.note = tk.BooleanVar(value=True)
+        ttk.Checkbutton(right, text="Nota cu filetul langa gaura (strat COTE)", variable=self.note).grid(
+            row=r, column=0, columnspan=2, sticky="w", pady=(2, 0))
+        r += 1
+        self.info = tk.Text(right, width=52, height=15, font=("Consolas", 9), relief="solid", bd=1,
+                            wrap="word", padx=8, pady=6, background="#fbfcfe")
+        self.info.grid(row=r, column=0, columnspan=2, sticky="nsew", pady=(8, 0))
+        self.info.tag_configure("h", font=("Segoe UI", 10, "bold"), foreground="#1f4e79", spacing1=4, spacing3=2)
+        self.info.tag_configure("v", font=("Consolas", 9, "bold"))
+        self.info.tag_configure("n", foreground="#555")
+        self.info.tag_configure("w", foreground="#b00", font=("Segoe UI", 9, "bold"))
+        r += 1
+        b = ttk.Frame(frm)
+        b.grid(row=1, column=0, columnspan=2, sticky="we", pady=(10, 0))
+        n = len(self.circles)
+        self.go = ttk.Button(b, text=(f"Transforma gaurile selectate ({n}) in gauri filetate" if n else
+                                      "Deseneaza gaura filetata in X;Y"), command=self.generate)
+        self.go.pack(side="left")
+        ttk.Button(b, text="Inchide", command=self.destroy).pack(side="right")
+        if self.circles:
+            c0 = self.circles[0]
+            self.th.set(thread_name(*thread_for_hole(2 * c0.dxf.radius)))
+            self.v["cx"].set(f"{c0.dxf.center.x:g}".replace(".", ","))
+            self.v["cy"].set(f"{c0.dxf.center.y:g}".replace(".", ","))
+        self.th.trace_add("write", lambda *a: self.update_info())
+        self.update_info()
+        self._show_row()
+
+    def _show_row(self):
+        try:
+            name = thread_name(*thread_parse(self.th.get()))
+        except ValueError:
+            return
+        if self.tree.exists(name) and tuple(self.tree.selection()) != (name,):
+            self.tree.selection_set(name)
+            self.tree.see(name)
+
+    def on_pick(self, ev=None):
+        s = self.tree.selection()
+        if not s:
+            return
+        try:
+            cur = thread_name(*thread_parse(self.th.get()))
+        except ValueError:
+            cur = None
+        if s[0] != cur:                                # fara bucla: randul ales = filetul scris
+            self.th.set(s[0])
+
+    def update_info(self):
+        if not hasattr(self, "info"):
+            return
+        T = self.info
+        T.configure(state="normal")
+        T.delete("1.0", "end")
+        put = lambda t, tag=None: T.insert("end", t, tag)
+        f = lambda v: f"{v:.4f}".rstrip("0").rstrip(".").replace(".", ",")
+        try:
+            t = thread_data(*thread_parse(self.th.get()))
+            put(f"FILET {t['name']}  ({'pas gros' if t['coarse'] else 'pas fin'})\n", "h")
+            for lbl, v in (("Diametrul nominal d = D", t["d"]), ("Pasul P", t["P"]),
+                           ("Diametrul mediu d2 = D2", t["d2"]), ("Interior surub d3", t["d3"]),
+                           ("Interior piulita D1", t["D1"]), ("Inaltimea profilului H", t["H"]),
+                           ("Burghiu pentru filet", t["drill"])):
+                put(f"{lbl:<26}= ", None)
+                put(f"{f(v):>10}\n", "v")
+            if t["clear"] and t["coarse"]:
+                put(f"{'Gaura de trecere f/m/c':<26}= ", None)
+                put(" / ".join(f(v) for v in t["clear"]) + "\n", "v")
+            put("\nIN DESEN (ISO 6410)\n", "h")
+            put(f"• cercul gaurii: Ø{f(t['drill'] if self.hole.get() == 'drill' else t['D1'])}"
+                f" (contur, pentru masina);\n• 3/4 cerc subtire Ø{f(t['d'])} pe stratul {THREAD_LAYER} "
+                "(nu intra in profil).\n", "n")
+            put("\nADANCIME DE INSURUBARE (orientativ)\n", "h")
+            put(f"otel ≈ {f(t['d'])}  •  fonta ≈ {f(1.25 * t['d'])}  •  aluminiu ≈ {f(2 * t['d'])} mm\n", "n")
+            if self.circles:
+                put(f"\nGauri selectate: {len(self.circles)} (Ø"
+                    + ", Ø".join(sorted({f(2 * c.dxf.radius) for c in self.circles})) + ")\n", "n")
+            else:
+                put("\nSelectati gaurile in desen (Selectare, Ctrl+click) inainte de a deschide fereastra "
+                    "ca sa le transformati; altfel se deseneaza o gaura noua in X;Y.\n", "n")
+        except ValueError as ex:
+            put(f"✖ {ex}", "w")
+        T.configure(state="disabled")
+        self._show_row()
+
+    def apply(self):
+        self.generate()
+
+    def generate(self):
+        app = self.app
+        try:
+            t = thread_data(*thread_parse(self.th.get()))
+            cx = calc(self.v["cx"].get() or "0")
+            cy = calc(self.v["cy"].get() or "0")
+        except ValueError as ex:
+            messagebox.showerror("Filet", str(ex), parent=self)
+            return
+        if app.doc is None:
+            app.new_drawing()
+        doc, msp = app.doc, app.doc.modelspace()
+        if THREAD_LAYER not in doc.layers:
+            doc.layers.add(THREAD_LAYER, color=7)
+        rh = (t["drill"] if self.hole.get() == "drill" else t["D1"]) / 2
+        targets = [c for c in self.circles if c.is_alive] or [None]
+        removed, added = [], []
+        try:
+            h = float(str(app.txt_h.get()).replace(",", "."))
+        except ValueError:
+            h = 3.5
+        for c in targets:
+            if c is None:
+                ctr, attrs = (cx, cy), {}
+            else:
+                ctr = (c.dxf.center.x, c.dxf.center.y)
+                attrs = {"layer": c.dxf.get("layer", "0")}
+                removed.append(c)
+                for o in list(msp):                         # filetul vechi al aceleiasi gauri
+                    if o.dxftype() == "ARC" and o.dxf.get("layer", "") == THREAD_LAYER \
+                            and math.dist((o.dxf.center.x, o.dxf.center.y), ctr) < 1e-6:
+                        removed.append(o)
+            added.append(msp.add_circle(ctr, rh, dxfattribs=attrs))
+            added.append(msp.add_arc(ctr, t["d"] / 2, 90, 0, dxfattribs={"layer": THREAD_LAYER}))
+            if self.note.get():
+                k = t["d"] / 2 * 0.75
+                added.append(msp.add_text(t["name"], height=h, dxfattribs={
+                    "layer": "COTE", "insert": (ctr[0] + k + h * 0.3, ctr[1] + k + h * 0.3)}))
+        for e in removed:
+            msp.unlink_entity(e)
+        app.added_dims.append(("replace", removed, added))
+        app.sel = []
+        self.circles = []
+        self.go.configure(text="Deseneaza gaura filetata in X;Y")
+        app.modified = True
+        app.collect_geometry()
+        app.render(keep_view=True)
+        app.update_info()
+        n = len(targets) if targets != [None] else 0
+        app.set_status((f"{n} gauri transformate in {t['name']}" if n else f"Gaura filetata {t['name']} desenata")
+                       + f" (burghiu Ø{t['drill']:g}).  Ctrl+Z = anuleaza".replace(".", ","))
+        self.update_info()
+
+
+class ToleranceDialog(tk.Toplevel):
+    """Baza de tolerante: ISO 286 (campuri, ajustaje) si ISO 2768-1 (tolerante generale)."""
+
+    def __init__(self, app):
+        super().__init__(app)
+        self.app = app
+        self.title("Tolerante ISO 286 / ISO 2768")
+        self.transient(app)
+        self.resizable(False, False)
+        frm = ttk.Frame(self, padding=10)
+        frm.pack(fill="both", expand=True)
+        self.v = {}
+        for i, (lbl, key, val) in enumerate((("Dimensiunea nominala [mm]", "size", "25"),
+                                             ("Camp / ajustaj ISO 286 (H7, g6, H7/g6)", "fit", "H7/g6"),
+                                             ("Clasa ISO 2768 (f, m, c, v)", "cls", "m"))):
+            ttk.Label(frm, text=lbl + ":").grid(row=i, column=0, sticky="w", pady=2)
+            var = tk.StringVar(value=val)
+            ttk.Entry(frm, textvariable=var, width=14, font=("Consolas", 11)).grid(row=i, column=1, sticky="w", padx=4)
+            var.trace_add("write", lambda *a: self.update_info())
+            self.v[key] = var
+        self.info = tk.Text(frm, width=78, height=26, font=("Consolas", 9), relief="solid", bd=1,
+                            wrap="word", padx=8, pady=6, background="#fbfcfe")
+        self.info.grid(row=3, column=0, columnspan=2, sticky="nsew", pady=(8, 0))
+        self.info.tag_configure("h", font=("Segoe UI", 10, "bold"), foreground="#1f4e79", spacing1=4, spacing3=2)
+        self.info.tag_configure("v", font=("Consolas", 9, "bold"))
+        self.info.tag_configure("n", foreground="#555")
+        self.info.tag_configure("w", foreground="#b00", font=("Segoe UI", 9, "bold"))
+        b = ttk.Frame(frm)
+        b.grid(row=4, column=0, columnspan=2, sticky="we", pady=(10, 0))
+        ttk.Button(b, text="Copie la media tolerantelor", command=app.tol_mean_copy).pack(side="left")
+        ttk.Button(b, text="Inchide", command=self.destroy).pack(side="right")
+        self.update_info()
+
+    def update_info(self):
+        if not hasattr(self, "info"):
+            return
+        T = self.info
+        T.configure(state="normal")
+        T.delete("1.0", "end")
+        put = lambda t, tag=None: T.insert("end", t, tag)
+        um = lambda v: f"{v * 1000:+.1f}".replace(".0", "").replace(".", ",") if abs(v) > 1e-12 else "0"
+        mm = lambda v: f"{v:.4f}".replace(".", ",")
+        try:
+            size = calc(self.v["size"].get())
+            put(f"DIMENSIUNEA NOMINALA {size:g} mm\n".replace(".", ","), "h")
+            try:
+                put("Tolerante fundamentale [µm]:  ", None)
+                put("  ".join(f"IT{g}={iso_it(g, size) * 1000:g}" for g in range(5, 12)) + "\n", "v")
+            except ValueError as ex:
+                put(f"{ex}\n", "w")
+            fits = [s_.strip() for s_ in self.v["fit"].get().replace("\\", "/").split("/") if s_.strip()]
+            devs = []
+            for sp in fits:
+                try:
+                    up, dn = iso_fit(sp, size)
+                except ValueError as ex:
+                    put(f"\n{sp}: {ex}\n", "w")
+                    continue
+                devs.append((sp, up, dn))
+                kind = "alezaj (gaura)" if sp[0].isupper() else "arbore"
+                put(f"\n{size:g} {sp}  -  {kind}\n".replace(".", ","), "h")
+                for lbl, v in (("abatere superioara", f"{um(up)} µm"), ("abatere inferioara", f"{um(dn)} µm"),
+                               ("dimensiune maxima", mm(size + up)), ("dimensiune minima", mm(size + dn)),
+                               ("MEDIA (pentru masina)", mm(size + (up + dn) / 2)),
+                               ("toleranta", f"{(up - dn) * 1000:g} µm".replace(".", ","))):
+                    put(f"  {lbl:<24}= ", None)
+                    put(f"{v}\n", "v")
+            holes = [d_ for d_ in devs if d_[0][0].isupper()]
+            shafts = [d_ for d_ in devs if d_[0][0].islower()]
+            if holes and shafts:
+                (hs, hu, hd), (ss, su, sd) = holes[0], shafts[0]
+                jmax, jmin = hu - sd, hd - su
+                put(f"\nAJUSTAJ {hs}/{ss}\n", "h")
+                if jmin >= 0:
+                    put(f"  cu joc: joc minim {um(jmin)} µm, joc maxim {um(jmax)} µm\n", "v")
+                elif jmax <= 0:
+                    put(f"  cu strangere: strangere minima {um(-jmax)} µm, maxima {um(-jmin)} µm\n", "v")
+                else:
+                    put(f"  intermediar: joc maxim {um(jmax)} µm, strangere maxima {um(-jmin)} µm\n", "v")
+            cls = self.v["cls"].get().strip().lower()
+            if cls:
+                put(f"\nISO 2768-1 clasa {cls}\n", "h")
+                try:
+                    put(f"  dimensiune liniara {size:g}: ±{iso2768(cls, size):g} mm\n".replace(".", ","), "v")
+                except ValueError as ex:
+                    put(f"  {ex}\n", "w")
+                if cls in ISO2768_RAD:
+                    rr = ISO2768_RAD[cls]
+                    put(f"  raze / tesituri: 0,5-3: ±{rr[0]:g}   3-6: ±{rr[1]:g}   peste 6: ±{rr[2]:g}\n"
+                        .replace(".", ","), "n")
+                    put("  unghiuri (latura scurta): ≤10: " + "  10-50: ".join(ISO2768_ANG[cls][:2])
+                        + "  50-120: " + ISO2768_ANG[cls][2] + "  120-400: " + ISO2768_ANG[cls][3]
+                        + "  >400: " + ISO2768_ANG[cls][4] + "\n", "n")
+            put("\nPE DESEN\n", "h")
+            put("• Dublu click pe o cota -> Toleranta: ISO 286 (scrieti campul, ex. H7) sau ISO 2768 (clasa), sau "
+                "abateri scrise de mana. Abaterile se recalculeaza cand se schimba valoarea cotei.\n"
+                "• Copie la media tolerantelor: desen nou in care fiecare cota tolerata este adusa la mijlocul "
+                "tolerantei (ex. Ø25 H7 -> 25,0105), pentru CNC / electroeroziune. Originalul ramane neschimbat.\n",
+                "n")
+        except ValueError as ex:
+            put(f"✖ {ex}", "w")
+        T.configure(state="disabled")
 
 
 class KeyDialog(tk.Toplevel):
@@ -5545,7 +6098,7 @@ class TransDialog(tk.Toplevel):
 
 class DimEditDialog(tk.Toplevel):
     """Editarea unei cote: valoare (recalculeaza desenul), text, tolerante, zecimale, pozitie."""
-    TOL = ["fara", "simetrica ±", "abateri (sup / inf)"]
+    TOL = ["fara", "simetrica ±", "abateri (sup / inf)", "ISO 286 (camp H7, g6...)", "ISO 2768 (clasa f/m/c/v)"]
 
     def __init__(self, app, dim):
         super().__init__(app)
@@ -5620,8 +6173,22 @@ class DimEditDialog(tk.Toplevel):
         ttk.Label(frm, text="Toleranta:", font=F).grid(row=r, column=0, sticky="w")
         self.tol = tk.StringVar(value=self.TOL[0] if not ov.get("dimtol", 0) else
                                 (self.TOL[1] if abs(ov.get("dimtp", 0) - ov.get("dimtm", 0)) < 1e-12 else self.TOL[2]))
-        ttk.Combobox(frm, textvariable=self.tol, values=self.TOL, state="readonly", width=20).grid(
+        ti = tol_info(dim)
+        if ti:
+            self.tol.set(self.TOL[3] if ti[0] == "ISO286" else self.TOL[4])
+        ttk.Combobox(frm, textvariable=self.tol, values=self.TOL, state="readonly", width=24).grid(
             row=r, column=1, sticky="w", pady=3)
+        r += 1
+        isf = ttk.Frame(frm)
+        isf.grid(row=r, column=0, columnspan=3, sticky="w")
+        ttk.Label(isf, text="Camp ISO 286 / clasa ISO 2768:").pack(side="left")
+        self._old_spec = ti[1] if ti else ""
+        self.spec = tk.StringVar(value=ti[1] if ti else "H7")
+        ttk.Entry(isf, textvariable=self.spec, width=8, font=("Consolas", 10)).pack(side="left", padx=(2, 8))
+        self.spec_res = ttk.Label(isf, foreground="#06c")
+        self.spec_res.pack(side="left")
+        for v_ in (self.spec, self.tol, self.val):
+            v_.trace_add("write", lambda *a: self.show_spec())
         r += 1
         tf = ttk.Frame(frm)
         tf.grid(row=r, column=0, columnspan=3, sticky="w")
@@ -5658,6 +6225,9 @@ class DimEditDialog(tk.Toplevel):
         self.dim = dim
         g = dim_geom(dim)
         self.g = g
+        self._old_spec = (tol_info(dim) or (None, ""))[1]
+        if self._old_spec and (dim.dxf.get("text", "") or "") in (f"<> {self._old_spec}", f"<>{self._old_spec}"):
+            self.text.set("<>")                        # textul automat al campului ISO nu se mai repeta
         if g.get("center") is not None and not g["linear"]:
             self.rm_fr.grid()
         else:
@@ -5751,14 +6321,47 @@ class DimEditDialog(tk.Toplevel):
         dec = int(self.dec.get())
         vars_ = {"dimdec": dec, "dimtdec": dec, "dimadec": dec, "dimtxt": h, "dimasz": h, "dimgap": h * 0.25}
         t = self.tol.get()
-        tol = None
+        tol, spec = None, None
+        text = self.text.get().strip()
+        if self._old_spec and text in (f"<> {self._old_spec}", f"<>{self._old_spec}"):
+            text = ""                                  # textul pus automat pentru campul vechi
         if t == self.TOL[1]:
             v = abs(num(self.tp.get()))
             tol = (v, v)
         elif t == self.TOL[2]:
             tol = (num(self.tp.get()), num(self.tm.get()))
-        text = self.text.get().strip()
-        return {"vars": vars_, "tol": tol, "text": "" if text in ("", "<>") else fara_diacritice(text)}
+        elif t in self.TOL[3:]:
+            kind = "ISO286" if t == self.TOL[3] else "ISO2768"
+            sp = self.spec.get().strip()
+            up, dn = tol_dev(kind, sp, self._spec_size())
+            tol, spec = (up, -dn), (kind, sp)
+            if kind == "ISO286" and text in ("", "<>"):
+                text = f"<> {sp}"
+        return {"vars": vars_, "tol": tol, "spec": spec,
+                "text": "" if text in ("", "<>") else fara_diacritice(text)}
+
+    def _spec_size(self):
+        try:
+            v = calc(self.val.get())
+        except ValueError:
+            v = self.g["value"]
+        return v if self.regen.get() else self.g["value"]
+
+    def show_spec(self):
+        if not hasattr(self, "spec_res"):
+            return
+        t = self.tol.get()
+        if t not in self.TOL[3:]:
+            self.spec_res.configure(text="")
+            return
+        try:
+            up, dn = tol_dev("ISO286" if t == self.TOL[3] else "ISO2768", self.spec.get(), self._spec_size())
+            f = lambda v: f"{v:+.4f}".rstrip("0").rstrip(".").replace(".", ",") if abs(v) > 1e-12 else "0"
+            self.spec_res.configure(text=f"abateri {f(up)} / {f(dn)}  ->  media "
+                                         f"{self._spec_size() + (up + dn) / 2:.4f}".replace(".", ","),
+                                    foreground="#06c")
+        except ValueError as ex:
+            self.spec_res.configure(text=str(ex), foreground="#c00")
 
     def _run(self, **kw):
         try:
@@ -5833,9 +6436,9 @@ def install_round_buttons(root):
         st.layout(name, lay(el))
     st.configure("TButton", padding=(8, 2), foreground="#10243a", anchor="center")
     st.map("TButton", foreground=[("disabled", "#9aa5b1")])
-    st.configure("Tool.TButton", padding=(4, 2), width=0, font=("Segoe UI", 10), foreground="#10243a")
-    st.configure("ToolBold.TButton", padding=(4, 2), width=0, font=("Segoe UI", 10, "bold"), foreground="#1f4e79")
-    st.configure("Tool.TRadiobutton", padding=(4, 2), font=("Segoe UI", 10), foreground="#10243a",
+    st.configure("Tool.TButton", padding=(3, 2), width=0, font=("Segoe UI", 10), foreground="#10243a")
+    st.configure("ToolBold.TButton", padding=(3, 2), width=0, font=("Segoe UI", 10, "bold"), foreground="#1f4e79")
+    st.configure("Tool.TRadiobutton", padding=(3, 2), font=("Segoe UI", 10), foreground="#10243a",
                  anchor="center")
     st.map("Tool.TRadiobutton", foreground=[("selected", "#0b2f57")])
 
@@ -5931,6 +6534,12 @@ HELP = {
             "optional si tabel cu datele rotii.",
     "polygon": "Poligon regulat (macro)\nPoligon cu n laturi pe cercul exterior (varfurile pe cerc) sau pe cercul "
                "interior (laturile tangente).\nSelectati intai un cerc: diametrul si centrul se iau de la el.",
+    "thread": "Filet (gaura filetata)\nSelectati gaurile (Selectare, Ctrl+click), apoi Filet: cercul devine "
+              "gaura de burghiu, plus 3/4 cerc subtire la diametrul nominal (ISO 6410) si nota M10.\n"
+              "Filetul se propune dupa diametrul gaurii. Fereastra are si baza de filete M (pas gros si fin).",
+    "tol": "Tolerante\nBaza ISO 286 (H7, g6, ajustaje) si ISO 2768 (f, m, c, v).\n▾ = Copie a desenului la "
+           "media tolerantelor: fiecare cota tolerata (dublu click pe cota -> Toleranta) e adusa la mijlocul "
+           "tolerantei, pentru CNC / electroeroziune.",
     "key": "Alezaj + canal de pana (macro)\nAlezaj (butuc) sau arbore cu canal de pana paralela; b, t1, t2 "
            "standard DIN 6885-1 dupa diametru.\nSelectati intai un cerc: il inlocuieste, cu acelasi centru si diametru.",
     "tutorials": "Tutoriale (F1)\nPasii pentru fiecare instrument de desenare, modificare, cotare si masina,\n"
@@ -6387,6 +6996,32 @@ TUTORIALS = [
        [("tool", "diam"), ("click", 30 + 15 * 0.7071, 25 + 15 * 0.7071)]),
       ("Raza: click pe al doilea cerc.", [("tool", "rad"), ("click", 100, 25)])],
      ""),
+    ("Tehnologie", "Gaura filetata (Filet)", (-15, 115, -15, 75), [],
+     "Transforma gaurile selectate in gauri filetate: cercul burghiului + 3/4 cerc subtire la diametrul nominal.",
+     [("Placa 100 x 60 cu doua gauri Ø8,5 (burghiul pentru M10).",
+       [("tool", "rect"), ("typ", "0;0"), ("typ", "@100;60"), ("tool", "circle"), ("typ", "20;30"),
+        ("typ", "d8,5"), ("typ", "80;30"), ("typ", "d8,5")]),
+      ("Selectare: click pe prima gaura, Ctrl+click pe a doua.",
+       [("tool", ""), ("click", 24.25, 30), ("click", 84.25, 30, "control")]),
+      ("Butonul Filet (grupul Tehnologie): programul propune M10 dupa diametrul gaurilor. Transforma.",
+       [("call", "open_thread"), ("apply", "thread_dialog")]),
+      ("Fara gauri selectate se deseneaza o gaura noua: M6 in 50;45.",
+       [("set", "thread_dialog", "th", "M6"), ("set", "thread_dialog", "cx", "50"),
+        ("set", "thread_dialog", "cy", "45"), ("apply", "thread_dialog")])],
+     "Arcul 3/4 este pe stratul FILET: nu intra in profilul pentru masina. In tabelul ferestrei: d2, d3, D1, "
+     "burghiul si gaurile de trecere pentru fiecare filet M."),
+    ("Tehnologie", "Tolerante ISO si media tolerantelor", (-20, 110, -30, 60), [],
+     "Baza ISO 286 (H7, g6, ajustaje) si ISO 2768. Pe cote: dublu click -> Toleranta ISO 286 / ISO 2768.",
+     [("Placa 80 x 40 cu o gaura Ø25 pentru un bolt.",
+       [("tool", "rect"), ("typ", "0;0"), ("typ", "@80;40"), ("tool", "circle"), ("typ", "40;20"),
+        ("typ", "d25")]),
+      ("Butonul Tolerante: Ø25 cu ajustajul H7/g6 - abaterile, media si jocul.",
+       [("call", "open_tolerances"), ("set", "tol_dialog", "size", "25"), ("set", "tol_dialog", "fit", "H7/g6")]),
+      ("Ajustaj cu strangere: H7/p6.", [("set", "tol_dialog", "fit", "H7/p6")]),
+      ("Dimensiune 80, arbore h9 si clasa generala ISO 2768-m.",
+       [("set", "tol_dialog", "size", "80"), ("set", "tol_dialog", "fit", "h9"), ("set", "tol_dialog", "cls", "m")])],
+     "Dupa ce puneti tolerantele pe cote, Tolerante ▾ -> Copie a desenului la media tolerantelor face un desen "
+     "nou cu fiecare cota adusa la mijlocul tolerantei (pentru CNC). Originalul ramane neschimbat."),
     ("Macro", "Poligon regulat", (-60, 120, -75, 60), [("call", "open_polygon")],
      "Poligon cu n laturi: varfurile pe un cerc (cerc exterior) sau laturile tangente la un cerc (cerc interior).",
      [("Butonul Poligon (grupul Desenare): hexagon (n = 6) pe cercul exterior Ø50, centrul 0;0.",
@@ -6526,8 +7161,10 @@ class TutorialDialog(tk.Toplevel):
         elif k == "click":
             from matplotlib.backend_bases import MouseEvent
             px, py = a.ax.transData.transform((act[1], act[2]))
+            key_ = act[3] if len(act) > 3 else None   # ("click", x, y, "control") = Ctrl+click
             for ev in ("motion_notify_event", "button_press_event", "button_release_event"):
-                a.canvas.callbacks.process(ev, MouseEvent(ev, a.canvas, px, py, button=1))
+                a.canvas.callbacks.process(ev, MouseEvent(ev, a.canvas, px, py, button=1,
+                                                          key=key_ if ev == "button_press_event" else None))
             self._show_click(act[1], act[2])
         elif k == "sel":
             a.finish_selection()
@@ -6796,15 +7433,19 @@ class App(tk.Tk):
         r2b = tk.Frame(bar, background="#eef1f5", padx=6, pady=2)
         r2b.pack(side="top", fill="x")
         g = group(r2b, "Modificare")
-        for lbl, m in (("✂ Trim", "trim"), ("⟼ Prelungire", "extend"), ("⟼⟻ La intersectie", "extend2"),
+        for lbl, m in (("✂ Trim", "trim"), ("⟼ Prelungire", "extend"), ("⟼⟻ Intersectie", "extend2"),
                        ("⇉ Offset", "offset"), ("⛓ Uneste", "join"), ("◜ Racordare", "fillet"),
                        ("◸ Tesire", "chamfer"), ("⇋ Oglindire", "mirror"), ("↻ Rotire", "rotate"),
                        ("⟳ Rotire-copiere", "rotcopy"), ("✥ Translatie", "move"), ("🗑 Sterge", "erase")):
             tool(g, lbl, m)
         action(g, "↶ Anuleaza", self.undo_dim, "undo")
+        g = group(r2b, "Tehnologie")
+        action(g, "⊘ Filet", self.open_thread, "thread")
+        mb = action(g, "± Tolerante ▾", None, "tol")
+        mb.configure(command=lambda w=mb: self.tol_menu(w))
         g = group(r2b, "Ajutor")
-        action(g, "❓ Tutoriale (F1)", self.open_tutorials, "tutorials", bold=True)
-        action(g, "📖 Manual PDF", self.open_manual, "manual")
+        action(g, "❓ Tutoriale", self.open_tutorials, "tutorials", bold=True)
+        action(g, "📖 Manual", self.open_manual, "manual")
 
         hline()
         r3 = tk.Frame(bar, background="#eef1f5", padx=8, pady=4)
@@ -10637,7 +11278,19 @@ class App(tk.Tk):
                     else:
                         ov["dimtol"], ov["dimlim"] = 0, 0
                     n.dxf.text = fmt.get("text", "")
+                    spec_ = fmt.get("spec")
+                    tol_tag(self.doc, n, *(spec_ or (None,)))
                     ov.commit()
+                ti_ = tol_info(n)                      # ISO 286 / 2768: abaterile urmeaza valoarea cotei
+                if ti_:
+                    try:
+                        up_, dn_ = tol_dev(ti_[0], ti_[1], dim_geom(n)["value"])
+                        cur = self.dim_tol(n)
+                        if cur is None or abs(cur[0] - up_) > 1e-9 or abs(cur[1] - dn_) > 1e-9:
+                            ov.set_tolerance(up_, -dn_, hfactor=0.7, dec=ov.get("dimdec", 4))
+                            ov.commit()
+                    except ValueError:
+                        pass
                 ov.render()
         for e in removed:
             msp.unlink_entity(e)
@@ -10648,6 +11301,143 @@ class App(tk.Tk):
         self.update_info()
         self.set_status("Cota modificata" + (f": {msg}" if msg else "") + ".  Ctrl+Z = anuleaza")
         return newdim
+
+    def open_thread(self):
+        if getattr(self, "thread_dialog", None) is not None and self.thread_dialog.winfo_exists():
+            self.thread_dialog.destroy()
+        self.thread_dialog = ThreadDialog(self)
+
+    def open_tolerances(self):
+        if getattr(self, "tol_dialog", None) is not None and self.tol_dialog.winfo_exists():
+            self.tol_dialog.destroy()
+        self.tol_dialog = ToleranceDialog(self)
+
+    def tol_menu(self, w):
+        mnu = tk.Menu(self, tearoff=0)
+        mnu.add_command(label="Baza de tolerante ISO 286 / ISO 2768…", command=self.open_tolerances)
+        mnu.add_command(label="Copie a desenului la media tolerantelor (pentru CNC)", command=self.tol_mean_copy)
+        mnu.tk_popup(w.winfo_rootx(), w.winfo_rooty() + w.winfo_height())
+
+    @staticmethod
+    def dim_tol(d):
+        """(abatere superioara, abatere inferioara) [mm] ale cotei sau None (fara toleranta / limite)."""
+        try:
+            ov = d.override()
+            if not ov.get("dimtol", 0) or ov.get("dimlim", 0):
+                return None
+            return float(ov.get("dimtp", 0.0) or 0.0), -float(ov.get("dimtm", 0.0) or 0.0)
+        except Exception:
+            return None
+
+    def tol_mean_copy(self):
+        """Desen nou (copie) in care fiecare cota cu toleranta nesimetrica e adusa la mijlocul tolerantei;
+        cotele raman tolerate ±(jumatate din toleranta). Originalul nu se modifica."""
+        import io as _io
+        if self.doc is None:
+            messagebox.showinfo("Media tolerantelor", "Deschideti intai un desen.")
+            return
+        items, sym, skip = [], 0, 0
+        for d in self.doc.modelspace().query("DIMENSION"):
+            t = self.dim_tol(d)
+            if t is None:
+                continue
+            g = dim_geom(d)
+            off = (t[0] + t[1]) / 2
+            if abs(off) < 1e-12:
+                sym += 1
+                continue
+            if not (g["linear"] or g.get("center") is not None) or g.get("angular"):
+                skip += 1
+                continue
+            items.append((d.dxf.handle, g["value"], g["value"] + off, t))
+        if not items:
+            messagebox.showinfo("Media tolerantelor",
+                                "Nu exista cote cu toleranta nesimetrica (ex. H7, g6, +0,05/0)."
+                                + (f"\n{sym} cote au toleranta simetrica (±) - media este chiar valoarea lor."
+                                   if sym else ""))
+            return
+        if not self.confirm_discard():
+            return
+        src = os.path.basename(self.doc_path) if self.doc_path else "desen"
+        buf = _io.StringIO()
+        self.doc.write(buf)
+        buf.seek(0)
+        new = ezdxf.read(buf)
+        MID = "DXFMGR_MEDIE"
+        if MID not in new.appids:
+            new.appids.new(MID)
+        locked0 = {}
+        for k, (hnd, v0, v1, t) in enumerate(items):
+            e = new.entitydb.get(hnd)
+            if e is None:
+                continue
+            e.set_xdata(MID, [(1000, str(k))])
+            locked0[k] = is_locked(e)
+        self._cancel_fmt()
+        self.doc, self.doc_path, self.current_id = new, None, None
+        self.added_dims, self.picks, self.sel = [], [], []
+        self.collect_geometry()
+
+        def find(k):
+            for e in self.doc.modelspace().query("DIMENSION"):
+                try:
+                    if e.has_xdata(MID) and e.get_xdata(MID)[0].value == str(k):
+                        return e
+                except Exception:
+                    pass
+            return None
+        done, fails = {}, {}
+        for _pass in range(3):
+            for k, (hnd, v0, v1, t) in enumerate(items):
+                d = find(k)
+                if d is None or abs(dim_geom(d)["value"] - v1) <= 1e-9:
+                    if d is not None:
+                        done[k] = True
+                        set_locked(self.doc, d, True)       # nu se mai strica la urmatoarele cote
+                    continue
+                try:
+                    nd = self.edit_dimension(d, new_value=v1, side="2")
+                    set_locked(self.doc, nd, True)
+                    done[k] = True
+                    fails.pop(k, None)
+                except Exception as ex:
+                    fails[k] = str(ex)
+            if all(find(k) is not None and abs(dim_geom(find(k))["value"] - items[k][2]) <= 1e-9
+                   for k in range(len(items)) if k not in fails):
+                break
+        lines = []
+        for k, (hnd, v0, v1, t) in enumerate(items):
+            d = find(k)
+            if d is None:
+                continue
+            set_locked(self.doc, d, locked0.get(k, False))
+            d.discard_xdata(MID)
+            ok_ = k not in fails and abs(dim_geom(d)["value"] - v1) <= 1e-9
+            if ok_:                                         # toleranta devine simetrica in jurul mediei
+                h_ = (t[0] - t[1]) / 2
+                ov = d.override()
+                ov.set_tolerance(h_, h_, hfactor=0.7, dec=ov.get("dimdec", 4))
+                d.dxf.text = ""
+                tol_tag(self.doc, d, None)
+                ov.commit()
+                ov.render()
+            f = lambda v: f"{v:.6f}".rstrip("0").rstrip(".").replace(".", ",")
+            lines.append(f"{'✔' if ok_ else '✖'} {dim_geom(d)['kind']} {f(v0)} -> {f(v1)}"
+                         + ("" if ok_ else f"  ({fails.get(k, 'nu s-a putut')})"))
+        self.added_dims = []
+        self.modified = True
+        self.collect_geometry()
+        self.render(keep_view=True)
+        self.update_info()
+        nok = sum(1 for s_ in lines if s_.startswith("✔"))
+        self.set_status(f"Copie la media tolerantelor (din {src}): {nok} din {len(items)} cote modificate. "
+                        "Desen NOU, nesalvat - Salveaza ca… / In baza. Originalul a ramas neschimbat.")
+        messagebox.showinfo("Media tolerantelor",
+                            f"Copie a desenului {src} la media tolerantelor.\n\n" + "\n".join(lines[:40])
+                            + ("\n…" if len(lines) > 40 else "")
+                            + (f"\n\n{sym} cote cu toleranta simetrica (±) raman la fel." if sym else "")
+                            + (f"\n{skip} cote unghiulare nu se modifica." if skip else "")
+                            + "\n\nCopia NU este salvata: Salveaza ca… sau In baza.")
 
     def open_gear(self):
         if getattr(self, "gear_dialog", None) is not None and self.gear_dialog.winfo_exists():

@@ -22,9 +22,14 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.2"
+VERSIUNE = "4.3"
 DATA = "30.11.2026"
 ISTORIC = [
+    ("4.3", "30.11.2026", "Grupul Tehnologie (randul 3): Filet - baza de filete metrice ISO (pas gros si fin: d2, d3, "
+                          "D1, burghiu, gauri de trecere) si transformarea gaurilor selectate in gauri filetate "
+                          "(ISO 6410); Tolerante - baza ISO 286 (H7, g6, ajustaje) si ISO 2768, toleranta ISO pe cote "
+                          "(se recalculeaza cu valoarea) si Copie a desenului la media tolerantelor (pentru CNC). "
+                          "Butoane: Tutoriale, Manual, Intersectie (etichete mai scurte). Exercitiile 18 si 19."),
     ("4.2", "30.11.2026", "Cota liniara / aliniata: click pe o latura dreapta (nu pe un capat) ia automat "
                           "capetele ei, ramane doar pozitia liniei de cota. Corectura: la modificarea unei cote se "
                           "intinde doar conturul pe care sta cota (cu gaurile lui), chiar daca un chenar sau alt "
@@ -267,7 +272,7 @@ def continut():
            ["Randul 2", "Desenare (inclusiv cercuri, bisectoare, canale alungite si poligon regulat) si Cotare (inclusiv "
                         "editarea cotelor)."],
            ["Randul 3", "Modificare (trim, prelungire, offset, uneste, racordare, tesire, oglindire, rotire, "
-                        "translatie, stergere) si Ajutor (Tutoriale F1, Manual PDF)."],
+                        "translatie, stergere), Tehnologie (Filet, Tolerante) si Ajutor (Tutoriale, Manual)."],
            ["Randul 4", "Linia de comanda (coordonate, valori), Orto, Agatare, Grila si pasul ei, casetele Axe "
                         "si Cote, inaltimea textului cotelor, zecimale."],
            ["Stanga", "Cautarea in baza, lista desenelor, butoanele Export PDF si Nota de comanda."],
@@ -284,10 +289,10 @@ def continut():
       "intra in DXF sau in PDF.")
     IMG_("origine.png", 4.5, "Simbolul originii (punct zero piesa).")
     H2("Tutoriale (F1) si Manual PDF")
-    P(f"Grupul Ajutor (randul 3 al barei) are doua butoane. {K('Manual PDF')} deschide acest manual "
+    P(f"Grupul Ajutor (randul 3 al barei) are doua butoane. {K('Manual')} deschide acest manual "
       "(fisierul Manual_DXF_Manager.pdf de langa program sau din folderul manual) in programul de PDF al "
       "calculatorului.")
-    P(f"Butonul {K('Tutoriale (F1)')} (sau tasta F1) deschide o fereastra cu mici tutoriale "
+    P(f"Butonul {K('Tutoriale')} (sau tasta F1) deschide o fereastra cu mici tutoriale "
       "pentru fiecare instrument: desenare (punct, linie, polilinie, dreptunghi, cercuri, arc, tangenta, canale, "
       "fereastra Coordonate), modificare (trim, prelungire, offset, racordare, tesire, oglindire, rotire-copiere, "
       "translatie), cotare si masina (pocket, trocoidal). In stanga alegeti subiectul; in dreapta apar pasii si "
@@ -466,7 +471,7 @@ def continut():
            ["Prelungire", "click pe elementul de prelungit, langa capatul care trebuie sa creasca, apoi click pe "
                           "elementul limita. Daca limita e prea scurta, se foloseste prelungirea ei. Merge pe "
                           "linii, arce si capetele poliliniilor deschise; rezultatul se vede inainte de click."],
-           ["La intersectie", "click pe doua elemente: amandoua se prelungesc pana la punctul lor de intersectie "
+           ["Intersectie", "click pe doua elemente: amandoua se prelungesc pana la punctul lor de intersectie "
                               "(colt). Daca se incruciseaza, raman partile pe care ati dat click, ca la Racordare "
                               "cu R0."],
            ["Offset", "tastati distanta cu semn + Enter: 5 = spre exterior, -5 = spre interior, s5 (sau ±5, "
@@ -555,7 +560,9 @@ def continut():
                        "latura 2, latura 1 sau ambele."],
            ["Cota impusa", "Cota constransa: ramane neschimbata cand editati alte cote (vezi 6.3)."],
            ["Text cota", "&lt;&gt; = valoarea. Ex: Ø&lt;&gt; H7, 4x Ø&lt;&gt;, &lt;&gt; ±0,02."],
-           ["Toleranta", "fara, simetrica ± sau abateri superioara/inferioara."],
+           ["Toleranta", "fara, simetrica ±, abateri superioara/inferioara, ISO 286 (campul, ex. H7, g6) sau "
+                         "ISO 2768 (clasa f, m, c, v). La ISO abaterile se calculeaza singure si se recalculeaza "
+                         "cand se schimba valoarea cotei (vezi capitolul Tolerante)."],
            ["Zecimale, Inaltime text", "Formatul cotei."],
            ["Muta linia de cota", "Click pe desen pentru noua pozitie."]], [4, 12.4])
     story.append(Paragraph(B("Cum se recalculeaza desenul:"), ParagraphStyle("pk", parent=S["p"], keepWithNext=1)))
@@ -623,6 +630,63 @@ def continut():
     (150, 170, 40, 22, 13.0, 9.4), (170, 200, 45, 25, 15.0, 10.4), (200, 230, 50, 28, 17.0, 11.4),
     (230, 260, 56, 32, 20.0, 12.4), (260, 290, 63, 32, 20.0, 12.4), (290, 330, 70, 36, 22.0, 14.4),
     (330, 380, 80, 40, 25.0, 15.4), (380, 440, 90, 45, 28.0, 17.4), (440, 500, 100, 50, 31.0, 19.5)]  # DIN 6885-1, la fel ca in program
+
+    H1("Tolerante ISO 286 / ISO 2768 si media tolerantelor")
+    P(f"{K('Tolerante ▾')} (grupul Tehnologie, randul 3) deschide baza de tolerante; sageata din buton are si "
+      f"comanda {B('Copie a desenului la media tolerantelor')}.")
+    STEPS(["Baza de tolerante: scrieti dimensiunea nominala si campul ISO 286 (litera mare = alezaj / gaura: "
+           "D E F G H JS K M N P R S; litera mica = arbore: d e f g h js k m n p r s; treptele IT1...IT18, pana la "
+           "500 mm). Fereastra arata abaterile, dimensiunea maxima / minima, MEDIA si toleranta.",
+           "Ajustaj: scrieti doua campuri, de ex. H7/g6. Programul spune daca e cu joc, cu strangere sau "
+           "intermediar si da jocul / strangerea minima si maxima.",
+           "Clasa ISO 2768-1 (f, m, c, v): toleranta generala pentru dimensiunea data, plus tolerantele pentru "
+           "raze / tesituri si unghiuri."], bullet=True)
+    IMG_("tolerante.png", 14, "Baza de tolerante: Ø25 H7/g6 si ISO 2768-m.")
+    H2("Toleranta pe o cota")
+    STEPS([f"Dublu click pe cota. La {B('Toleranta')} alegeti ISO 286 (camp H7, g6...) sau ISO 2768 (clasa).",
+           f"Scrieti campul in {B('Camp ISO 286 / clasa ISO 2768')} (ex. H7). Langa camp apar abaterile si media.",
+           f"{K('Aplica')}: cota primeste abaterile (scrise mic, dupa valoare) si, la ISO 286, textul campului "
+           "(ex. Ø25 H7). Daca schimbati apoi valoarea cotei, abaterile se recalculeaza pentru noua dimensiune.",
+           "Abaterile scrise de mana (simetrica ± sau superioara / inferioara) raman ca inainte."])
+    H2("Copie a desenului la media tolerantelor")
+    P("Masinile CNC si electroeroziunea taie cota nominala; la o toleranta nesimetrica (H7, g6, +0,05/0) piesa "
+      "iese la marginea campului. Comanda face un DESEN NOU in care fiecare cota cu toleranta nesimetrica e adusa "
+      "la mijlocul tolerantei, iar geometria se recalculeaza ca la editarea cotei:")
+    STEPS(["Puneti tolerantele pe cote (dublu click pe cota).",
+           f"{K('Tolerante ▾')} → {B('Copie a desenului la media tolerantelor')}. Daca desenul are modificari "
+           "nesalvate, programul intreaba intai daca le salveaza.",
+           "Fiecare cota tolerata se modifica pe rand (capatul 2 se muta), iar cotele deja aduse la medie raman "
+           "impuse cat timp se lucreaza la celelalte. Cotele cu toleranta simetrica (±, ISO 2768) raman la fel.",
+           "La sfarsit apare lista cotelor (valoare veche → media). In copie cotele au toleranta simetrica "
+           "± jumatate din toleranta, in jurul mediei.",
+           f"Copia NU e salvata: {K('Salveaza ca…')} sau {K('In baza')}. Desenul original ramane neschimbat."])
+    TABLE([["Cota", "Abateri", "Media (in copie)"],
+           ["Ø10 H7", "+0,015 / 0", "Ø10,0075 ±0,0075"],
+           ["60 f7", "-0,030 / -0,060", "59,955 ±0,015"],
+           ["30 ISO 2768-m", "±0,2", "30 ±0,2 (neschimbat)"]], [5, 5, 6.4])
+    BOX("Cotele unghiulare nu se aduc la medie. Daca o cota nu se poate modifica (de ex. din cauza cotelor "
+        "impuse), apare cu ✖ in lista si ramane la valoarea nominala.", "warn")
+
+    H1("Filete metrice si gauri filetate")
+    P(f"{K('Filet')} (grupul Tehnologie, randul 3) transforma o gaura in gaura filetata. Fereastra contine si "
+      "baza de filete metrice ISO: pas gros si pas fin, de la M1 la M68.")
+    STEPS(["Selectati gaurile (modul Selectare: click pe cerc; Ctrl+click pentru mai multe gauri).",
+           f"{K('Filet')}: filetul se propune dupa diametrul gaurii (Ø8,5 → M10; o gaura Ø10 → tot M10). Puteti "
+           "scrie altul (M12, M12x1,5) sau alege un rand din tabel.",
+           f"{K('Transforma gaurile selectate')}: cercul devine cercul burghiului (sau D1, la alegere), iar pe "
+           "stratul FILET apare 3/4 de cerc subtire la diametrul nominal (reprezentarea ISO 6410). Nota M10 se "
+           "scrie langa gaura (strat COTE).",
+           "Fara gauri selectate, butonul deseneaza o gaura filetata noua in X;Y.",
+           "Aceeasi gaura se poate refileta (arcul vechi dispare). Ctrl+Z anuleaza tot."])
+    TABLE([["Coloana", "Semnificatie"],
+           ["d2 / d3 / D1", "diametrul mediu, interiorul surubului, interiorul piulitei (ISO 724)"],
+           ["Burghiu", "burghiul pentru filet: pas gros din DIN 336 (M12 → 10,2), pas fin d - P"],
+           ["Trecere f / m / c", "gaura de trecere pentru surub, ISO 273: fin / mijlociu / grosier"]], [4, 12.4])
+    IMG_("filet_dialog.png", 16, "Fereastra Filet: baza de filete si M10 pentru doua gauri Ø8,5 selectate.")
+    IMG_("filet.png", 8, "Placa cu doua gauri filetate M10 si o gaura M6.")
+    BOX("Arcul 3/4 de pe stratul FILET si nota nu intra in profilul pentru masina si nici in tabelul gaurilor: "
+        "masina gaureste cercul burghiului.", "info")
+
     H1("Macro: poligon regulat")
     P(f"{K('Poligon')} (randul 2, la capatul grupului Desenare) deseneaza un poligon regulat cu oricate laturi "
       "(minim 3), ca o polilinie inchisa. Marimea se da prin diametrul unui cerc:")
@@ -802,7 +866,7 @@ def continut():
            f"{K('Prelungire')}: click pe prima linie langa capatul din dreapta (45;0), apoi pe linia verticala. "
            "Linia ajunge la 100;0.",
            f"{K('Linie')}: {K('0;60')} {K('40;60')} si {K('70;90')} {K('70;130')} (nu se ating).",
-           f"{K('La intersectie')}: click pe linia de sus langa capatul din dreapta, apoi pe linia verticala langa "
+           f"{K('Intersectie')}: click pe linia de sus langa capatul din dreapta, apoi pe linia verticala langa "
            "capatul de jos. Ambele se prelungesc pana in coltul 70;60."])
     IMG_("ex2e_prelungire.png", 7, "Exemplul 2e - dupa prelungiri.")
     H2("Exemplul 2f - Canale alungite")
@@ -943,6 +1007,11 @@ def continut():
          "placii pe axa X (bifati Axe)."),
         ("Exercitiul 17 - Poligon regulat", "Desenati un hexagon pentru o cheie de 24 (cerc interior Ø24) in 0;0 si "
          "un octogon inscris in cercul Ø100 in 150;0. Cititi din fereastra latura si aria fiecaruia."),
+        ("Exercitiul 18 - Gauri filetate", "Desenati o placa 0;0 @100;60 cu doua gauri Ø6,8 in 20;30 si 80;30. "
+         "Selectati-le si transformati-le in gauri filetate. Ce filet propune programul? Ce gaura de trecere "
+         "(mijlocie) trebuie in piesa care se prinde cu acesti suruburi?"),
+        ("Exercitiul 19 - Media tolerantelor", "Placa 0;0 @80;40 cu o gaura Ø20 in 40;20. Puneti pe cota Ø20 "
+         "toleranta H7 si pe cota 80 toleranta h9. Faceti copia la media tolerantelor si cititi cotele."),
         ("Exercitiul 16 - Alezaj + pana", "Desenati o placa 0;0 @150;100 cu un cerc Ø55 in 75;50. Selectati cercul "
          "si transformati-l cu Alezaj+pana in alezaj cu canal spre dreapta (0°). Cititi din tabel ce pana se "
          "foloseste si ce cote de executie rezulta."),
@@ -976,6 +1045,9 @@ def continut():
                   "Y = 0, placa intre Y -30 si 0, X neschimbat (85...145); gaura in 100;-15."],
            ["17", "Hexagon cheia 24: intre colturi 27,712813, latura 13,856406, aria 498,830633. Octogon pe Ø100: "
                   "latura 38,268343, cheia (intre fete) 92,387953, aria 7071,067812."],
+           ["18", "Ø6,8 = burghiul pentru M8 (pas 1,25): se propune M8. Gaura de trecere mijlocie ISO 273: Ø9."],
+           ["19", "Ø20 H7 = +0,021 / 0 → media Ø20,0105 (±0,0105); 80 h9 = 0 / -0,074 → media 79,963 (±0,037). "
+                  "Gaura ramane in centrul ei, latura din dreapta a placii ajunge la X = 79,963."],
            ["16", "Ø55 este in intervalul 50...58: pana 16 x 10, t1 = 6, t2 = 4,3. Cote: b = 16, "
                   "d + t2 = 59,3; fundul canalului in X = 75 + 27,5 + 4,3 = 106,8."],
            ["14", "Raza exterioara 50 + 5 = R55, raza interioara 50 - 5 = R45; lungimea axei = 50 · π / 2 = "

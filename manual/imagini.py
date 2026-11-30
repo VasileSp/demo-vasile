@@ -31,6 +31,11 @@ def setup():
     M.DB_PATH = os.path.join(WORK, "desene.db")
     M.STORE = os.path.join(WORK, "desene")
     M.OUT = WORK
+    for st_ in (sys.stdout, sys.stderr):
+        try:
+            st_.reconfigure(errors="replace")           # mesaje cu ✔ / ✖ pe consola cp1252
+        except Exception:
+            pass
     for n in ("showinfo", "showerror", "showwarning"):
         setattr(M.messagebox, n, lambda *a, **k: print("   [mesaj]", a[1][:120] if len(a) > 1 else a, flush=True))
     M.messagebox.askyesnocancel = lambda *a, **k: False     # "Nu" = continua fara salvare
@@ -757,6 +762,67 @@ def main():
           f"latura {o_['a']:.6f}, cheia {o_['flats']:.6f}, aria {o_['A']:.6f}",
           f"{h_['corners']:.6f}" == "27.712813" and f"{h_['a']:.6f}" == "13.856406" and f"{h_['A']:.6f}" == "498.830633"
           and f"{o_['a']:.6f}" == "38.268343" and f"{o_['flats']:.6f}" == "92.387953" and f"{o_['A']:.6f}" == "7071.067812")
+
+    # ---------------- Filet: gauri filetate (Exercitiul 18 + imagini)
+    D.new(); D.view(-15, 115, -15, 75)
+    a.grid_on.set(False); a.update_grid()
+    D.tool("rect"); D.typ("0;0"); D.typ("@100;60")
+    D.tool("circle"); D.typ("20;30"); D.typ("d6,8"); D.typ("80;30"); D.typ("d6,8")
+    D.tool(""); D.click(23.4, 30); D.click(83.4, 30, key="control")
+    a.open_thread(); td_ = a.thread_dialog
+    check(f"Ex18: gauri Ø6,8 selectate {len(td_.circles)} -> filet propus {td_.th.get()}, trecere mijlocie "
+          f"{M.thread_data(8, 1.25)['clear'][1]:g}", len(td_.circles) == 2 and td_.th.get() == "M8"
+          and M.thread_data(8, 1.25)["clear"][1] == 9.0)
+    D.new(); D.view(-15, 115, -15, 75)
+    D.tool("rect"); D.typ("0;0"); D.typ("@100;60")
+    D.tool("circle"); D.typ("20;30"); D.typ("d8,5"); D.typ("80;30"); D.typ("d8,5")
+    D.tool(""); D.click(24.25, 30); D.click(84.25, 30, key="control")
+    a.open_thread(); td_ = a.thread_dialog
+    td_.geometry("+20+40"); a.update()
+    D.grab(td_, os.path.join(IMG, "filet_dialog.png"))
+    td_.generate()
+    td_.v["cx"].set("50"); td_.v["cy"].set("45"); td_.th.set("M6"); td_.generate()
+    td_.destroy()
+    arcs_ = [e_ for e_ in a.doc.modelspace() if e_.dxftype() == "ARC" and e_.dxf.layer == M.THREAD_LAYER]
+    cir_ = sorted(round(2 * e_.dxf.radius, 6) for e_ in D.ents("CIRCLE"))
+    check(f"Filet: gauri {cir_} (burghiu M10 8,5 si M6 5), arce 3/4 Ø{sorted(round(2 * e_.dxf.radius, 6) for e_ in arcs_)}"
+          f" pe stratul FILET (nu intra in profil)", cir_ == [5, 8.5, 8.5]
+          and sorted(round(2 * e_.dxf.radius, 6) for e_ in arcs_) == [6, 10, 10]
+          and not any(M.is_profile_entity(e_) for e_ in arcs_))
+    doc_png(a.doc, os.path.join(IMG, "filet.png"), width_in=3.6)
+    check(f"ISO 286: Ø25 H7 {M.iso_fit('H7', 25)}, g6 {M.iso_fit('g6', 25)}, P7 {M.iso_fit('P7', 25)}, "
+          f"80 h9 {M.iso_fit('h9', 80)}",
+          M.iso_fit("H7", 25) == (0.021, 0.0) and M.iso_fit("g6", 25) == (-0.007, -0.02)
+          and M.iso_fit("P7", 25) == (-0.014, -0.035) and M.iso_fit("h9", 80) == (0.0, -0.074))
+
+    # ---------------- Tolerante: baza + copia la media tolerantelor (Exercitiul 19)
+    a.open_tolerances(); tl_ = a.tol_dialog
+    tl_.geometry("+20+40"); a.update()
+    D.grab(tl_, os.path.join(IMG, "tolerante.png"))
+    t_ = tl_.info.get("1.0", "end")
+    check("Baza de tolerante: Ø25 H7/g6 cu joc 7...41 µm, media alezajului 25,0105, ISO 2768-m ±0,2",
+          "joc minim +7" in t_ and "joc maxim +41" in t_ and "25,0105" in t_ and "±0,2" in t_)
+    tl_.destroy()
+    D.new(); D.view(-20, 110, -30, 60)
+    D.tool("rect"); D.typ("0;0"); D.typ("@80;40")
+    D.tool("circle"); D.typ("40;20"); D.typ("d20")
+    D.tool("horiz"); D.typ("0;0"); D.typ("80;0"); D.typ("40;-12")
+    ov_ = a.doc.modelspace().add_diameter_dim(center=(40, 20), radius=10, angle=45, dimstyle="EZDXF",
+                                             override=a.dim_override(), dxfattribs={"layer": "COTE"})
+    ov_.render()
+    a.render(keep_view=True)
+    for d_, sp_ in ((ov_.dimension, "H7"), ([e_ for e_ in D.dims() if abs(e_.get_measurement() - 80) < 1e-9][0], "h9")):
+        a.open_dim_editor(d_); de_ = a.dim_dialog
+        de_.tol.set(de_.TOL[3]); de_.spec.set(sp_); de_.apply(); de_.close()
+    orig_ = a.doc
+    a.tol_mean_copy()
+    vals_ = sorted(round(e_.get_measurement(), 6) for e_ in D.dims())
+    pl_ = [e_ for e_ in D.ents("LWPOLYLINE")][0]
+    xs_ = sorted({round(p_[0], 6) for p_ in pl_.get_points()})
+    check(f"Ex19: copie la media tolerantelor: cote {vals_}, placa X {xs_}, originalul "
+          f"{sorted(round(e_.get_measurement(), 6) for e_ in orig_.modelspace().query('DIMENSION'))}",
+          a.doc is not orig_ and vals_ == [20.0105, 79.963] and xs_ == [0, 79.963]
+          and sorted(round(e_.get_measurement(), 6) for e_ in orig_.modelspace().query("DIMENSION")) == [20, 80])
 
     # ---------------- Alezaj + canal de pana
     D.new(); D.view(-30, 150, -50, 110)
