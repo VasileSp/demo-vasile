@@ -2224,6 +2224,78 @@ def write_machine_dxf(path, ents, version="R12", explode=True):
     return stats
 
 
+TABLE_LAYERS = ("TABEL", "TABEL_GAURI")
+
+
+def tag_table(doc, ents):
+    """Marcheaza entitatile unui tabel (XDATA DXFMGR "TABEL" + id) ca sa se poata muta impreuna."""
+    import uuid
+    if LOCK_APPID not in doc.appids:
+        doc.appids.new(LOCK_APPID)
+    uid = uuid.uuid4().hex[:12]
+    for e in ents:
+        e.set_xdata(LOCK_APPID, [(1000, "TABEL"), (1000, uid)])
+    return uid
+
+
+def table_id(e):
+    try:
+        if e.has_xdata(LOCK_APPID):
+            v = [t.value for t in e.get_xdata(LOCK_APPID)]
+            if len(v) >= 2 and v[0] == "TABEL":
+                return v[1]
+    except Exception:
+        pass
+    return None
+
+
+def table_group(msp, e):
+    """Toate entitatile tabelului din care face parte e (lista goala daca e nu e intr-un tabel).
+    Tabelele noi au eticheta; la cele vechi: liniile legate intre ele (cadrul, minim 6 linii) + textele din cadru."""
+    uid = table_id(e)
+    if uid:
+        return [o for o in msp if table_id(o) == uid]
+    lay = e.dxf.get("layer", "0").upper()
+    if lay not in TABLE_LAYERS:
+        return []
+    lines = [o for o in msp if o.dxftype() == "LINE" and o.dxf.get("layer", "0").upper() == lay and not table_id(o)]
+    tol = 1e-6
+
+    def box(o):
+        a, b = o.dxf.start, o.dxf.end
+        return min(a.x, b.x) - tol, min(a.y, b.y) - tol, max(a.x, b.x) + tol, max(a.y, b.y) + tol
+    bx = [box(o) for o in lines]
+    parent = list(range(len(lines)))
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+    for i in range(len(lines)):
+        for j in range(i + 1, len(lines)):
+            a, b = bx[i], bx[j]
+            if a[0] <= b[2] and b[0] <= a[2] and a[1] <= b[3] and b[1] <= a[3]:
+                parent[find(i)] = find(j)
+    comps = {}
+    for i in range(len(lines)):
+        comps.setdefault(find(i), []).append(i)
+    for idx in comps.values():
+        if len(idx) < 6:
+            continue
+        x0 = min(bx[i][0] for i in idx); y0 = min(bx[i][1] for i in idx)
+        x1 = max(bx[i][2] for i in idx); y1 = max(bx[i][3] for i in idx)
+        grp = [lines[i] for i in idx]
+        for o in msp:
+            if o.dxftype() in ("TEXT", "MTEXT") and o.dxf.get("layer", "0").upper() == lay:
+                p = o.dxf.insert
+                if x0 <= p.x <= x1 and y0 <= p.y <= y1:
+                    grp.append(o)
+        if any(o is e for o in grp):
+            return grp
+    return []
+
+
 def draw_table(msp, x0, ytop, title, rows, cw, h, layer):
     """Tabel DXF (linii + texte). rows: lista de tupluri cu len(cw) coloane. Returneaza entitatile."""
     from ezdxf.enums import TextEntityAlignment as TA
@@ -2805,6 +2877,7 @@ class HoleDialog(tk.Toplevel):
         line((ox, oy - 2 * h), (ox, oy + 2 * h))
         txt("X0,Y0", ox + h * 0.4, oy - h * 0.4, TA.TOP_LEFT, h * 0.7)
         # tabel in dreapta piesei
+        n_before = len(ents)
         cw = [5 * h, (6 + dec) * h, (6 + dec) * h, (4 + dec) * h]
         rh = 2 * h
         x0 = ext.extmax.x + 8 * h
@@ -2829,6 +2902,7 @@ class HoleDialog(tk.Toplevel):
             y = ytop - (k + 2.5) * rh
             for j, s in enumerate((str(i), fmt_num(X, dec), fmt_num(Y, dec), fmt_num(d, dec))):
                 txt(s, xs[j], y, TA.MIDDLE_CENTER, h * 0.9)
+        tag_table(doc, ents[n_before:])
         app.added_dims.append(ents)          # se poate anula cu „Anuleaza cota”
         app.modified = True
         app.collect_geometry()
@@ -2836,7 +2910,11 @@ class HoleDialog(tk.Toplevel):
         app.update_info()
         if self._hl is not None:
             self._hl = None
-        app.set_status(f"Tabel cu {len(self.rows)} gauri inserat (stratul TABEL_GAURI). Ctrl+Z il anuleaza.")
+        if app.mode.get():
+            app.mode.set("")
+            app.on_mode()
+        app.set_status(f"Tabel cu {len(self.rows)} gauri inserat (stratul TABEL_GAURI). Il puteti muta oriunde: "
+                       "click pe el si trageti (sau click, apoi click unde sa ajunga). Ctrl+Z il anuleaza.")
 
     # ---- Excel
     def export_excel(self):
@@ -3127,8 +3205,10 @@ class GearDialog(tk.Toplevel):
                 ("Nr. dinti pentru masurare", "k", str(g["k"])),
                 ("Cota peste k dinti", f"W{g['k']}", f6(g["Wk"])),
             ]
-            ents += draw_table(msp, g["da"] / 2 + max(8 * h, 0.25 * g["da"]), g["da"] / 2,
-                               "DATE ROATA DINTATA", rows, [17 * h, 4 * h, 15 * h], h, "TABEL")
+            tb = draw_table(msp, g["da"] / 2 + max(8 * h, 0.25 * g["da"]), g["da"] / 2,
+                            "DATE ROATA DINTATA", rows, [17 * h, 4 * h, 15 * h], h, "TABEL")
+            tag_table(doc, tb)
+            ents += tb
         app.added_dims.append(ents)
         app.modified = True
         app.collect_geometry()
@@ -6115,6 +6195,7 @@ class App(tk.Tk):
         self.fcorner = None
         self.offset_sel = None
         self.co = None                               # coincidenta: piesa aleasa si elementul ei
+        self._tdrag = None                           # tabel mutat cu mouse-ul
         self.bis = None                              # bisectoare: (varf, directie, lungime implicita)
 
         self._build_ui()
@@ -6938,7 +7019,14 @@ class App(tk.Tk):
         if ev.button == 1 and ev.xdata is not None and m == "join":
             self._jbox = (ev.xdata, ev.ydata, ev.x, ev.y)     # click sau inceputul ferestrei de selectie
             return
+        if ev.button == 1 and ev.xdata is not None and getattr(self, "_tdrag", None):
+            td = self._tdrag
+            if td["carry"]:                                   # tabelul "lipit" de mouse: click = aici
+                self.table_drop(ev.xdata, ev.ydata)
+            return
         if ev.button == 1 and ev.xdata is not None and not m and not ev.dblclick:
+            if self.table_pick(ev.xdata, ev.ydata, ev.x, ev.y):
+                return
             self.select_click(ev.xdata, ev.ydata, single=(ev.key in ("control", "ctrl")))
             return
         if ev.button == 1 and ev.xdata is not None and (m == "dimedit" or (not m and ev.dblclick)):
@@ -7688,6 +7776,76 @@ class App(tk.Tk):
                         f"unghi {math.degrees(math.atan2(b[1], b[0])) % 360:.4f}°.  " + MODE_HINT["bisect"])
         self.update_preview()
 
+    # ---- mutarea tabelelor (tabel gauri / date roata dintata) cu mouse-ul, in modul Selectare
+    def table_pick(self, x, y, px, py):
+        e = self.pick_entity(x, y, px=6, filt=lambda o: o.dxftype() in ("LINE", "TEXT", "MTEXT")
+                             and (table_id(o) or o.dxf.get("layer", "0").upper() in TABLE_LAYERS))
+        if e is None:
+            return False
+        grp = table_group(self.doc.modelspace(), e)
+        if not grp:
+            return False
+        xy = []
+        for o in grp:
+            try:
+                if o.dxftype() == "LINE":
+                    xy.append(([o.dxf.start.x, o.dxf.end.x], [o.dxf.start.y, o.dxf.end.y]))
+            except Exception:
+                pass
+        if self.sel:
+            self.clear_selection()
+        self._tdrag = {"ents": grp, "start": (x, y), "px": (px, py), "carry": False, "xy": xy}
+        self.set_status(f"Tabel ({len(grp)} elemente): trageti-l unde vreti, sau eliberati si dati click "
+                        "unde sa ajunga (Esc = renunta)")
+        return True
+
+    def table_preview(self, x, y):
+        self._ensure_overlay()
+        td = self._tdrag
+        dx, dy = x - td["start"][0], y - td["start"][1]
+        xs, ys = [], []
+        for u, v in td["xy"]:
+            xs += [u[0] + dx, u[1] + dx, np.nan]
+            ys += [v[0] + dy, v[1] + dy, np.nan]
+        self._preview.set_data(xs, ys)
+        self.set_status(f"Tabel: deplasare dX = {dx:.3f}  dY = {dy:.3f}  -  click / eliberare = aici, Esc = renunta")
+        self.canvas.draw_idle()
+
+    def table_drop(self, x, y):
+        from ezdxf.math import Matrix44
+        td, self._tdrag = self._tdrag, None
+        dx, dy = x - td["start"][0], y - td["start"][1]
+        if self._preview is not None:
+            self._preview.set_data([], [])
+        if abs(dx) < 1e-12 and abs(dy) < 1e-12:
+            self.canvas.draw_idle()
+            return
+        self.move_entities(td["ents"], Matrix44.translate(dx, dy, 0),
+                           f"Tabel mutat cu dX = {dx:.3f}, dY = {dy:.3f}")
+
+    def move_entities(self, ents, mtx, msg):
+        """Inlocuieste entitatile cu copii transformate (o singura operatie, Ctrl+Z o anuleaza)."""
+        msp = self.doc.modelspace()
+        added, bad = [], 0
+        for e in ents:
+            try:
+                c = e.copy()
+                msp.add_entity(c)
+                c.transform(mtx)
+                if c.dxftype() != "DIMENSION":
+                    clean_entity(c)
+                added.append(c)
+            except Exception:
+                bad += 1
+        for e in ents:
+            msp.unlink_entity(e)
+        self.added_dims.append(("replace", list(ents), added))
+        self.modified = True
+        self.collect_geometry()
+        self.render(keep_view=True)
+        self.update_info()
+        self.set_status(msg + (f" ({bad} elemente nu s-au putut muta)" if bad else "") + "  (Ctrl+Z = anuleaza)")
+
     # ---- coincidenta: muta toata piesa (punct -> punct, dreapta -> coliniara, arc -> centru)
     CO_PTS = ("End", "Int", "Nod", "Mid", "Qua", "Cen")
     CO_GEO = ("LINE", "ARC", "CIRCLE", "LWPOLYLINE", "POLYLINE")
@@ -7869,29 +8027,9 @@ class App(tk.Tk):
                               "dreptele sunt acum coliniare")
 
     def coinc_apply(self, mtx, msg):
-        co, msp = self.co, self.doc.modelspace()
-        removed = co["piece"] + co["dims"]
-        added, bad = [], 0
-        for e in removed:
-            try:
-                c = e.copy()
-                msp.add_entity(c)
-                c.transform(mtx)
-                if c.dxftype() != "DIMENSION":
-                    clean_entity(c)
-                added.append(c)
-            except Exception:
-                bad += 1
-        for e in removed:
-            msp.unlink_entity(e)
-        self.added_dims.append(("replace", removed, added))
-        self.co = None
-        self.modified = True
-        self.collect_geometry()
-        self.render(keep_view=True)
-        self.update_info()
-        self.set_status(msg + (f" ({bad} elemente nu s-au putut muta)" if bad else "")
-                        + "  (Ctrl+Z = anuleaza).  " + MODE_HINT["coinc"])
+        co, self.co = self.co, None
+        self.move_entities(co["piece"] + co["dims"], mtx, msg)
+        self.set_status(self.status.cget("text") + ".  " + MODE_HINT["coinc"])
 
     def coinc_preview(self, rx, ry):
         """Previzualizare: elementul de sub mouse (faza 1) / piesa in pozitia noua (faza 2)."""
@@ -8770,6 +8908,14 @@ class App(tk.Tk):
 
     def on_release(self, ev):
         self._pan = None
+        td = getattr(self, "_tdrag", None)
+        if td and not td["carry"] and ev.button == 1:
+            if ev.x is not None and ev.xdata is not None and math.hypot(ev.x - td["px"][0], ev.y - td["px"][1]) >= 5:
+                self.table_drop(ev.xdata, ev.ydata)          # tras cu mouse-ul apasat
+            else:
+                td["carry"] = True                          # click simplu: tabelul urmeaza mouse-ul
+                self.set_status("Tabel: mutati mouse-ul si dati click unde sa ajunga (Esc = renunta)")
+            return
         box, self._jbox = getattr(self, "_jbox", None), None
         if box and self.mode.get() == "join" and ev.button == 1:
             if ev.x is None or ev.xdata is None or math.hypot(ev.x - box[2], ev.y - box[3]) < 6:
@@ -8789,6 +8935,9 @@ class App(tk.Tk):
             self.canvas.draw_idle()
             return
         if ev.inaxes != self.ax or ev.xdata is None or self.doc is None:
+            return
+        if getattr(self, "_tdrag", None):
+            self.table_preview(ev.xdata, ev.ydata)
             return
         if self.snap.get():
             self._touch_circle(ev.xdata, ev.ydata)
@@ -9076,6 +9225,7 @@ class App(tk.Tk):
         self._jbox = None
         self.bis = None
         self.co = None
+        self._tdrag = None
         if self.mode.get() in ("horiz", "vert", "aligned", "diam", "rad", "angle", "dimedit") \
                 and not self.show_dims.get() and self.doc is not None:
             self.show_dims.set(True)                  # la cotare cotele trebuie sa se vada
@@ -9105,6 +9255,7 @@ class App(tk.Tk):
             self.tc_dialog.close()
         self.bis = None
         self.co = None
+        self._tdrag = None
         self.picks = []
         self.fcorner = None
         self.offset_sel = None

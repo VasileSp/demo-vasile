@@ -77,11 +77,19 @@ class Driver:
         a.update()
 
     def view(self, x0, x1, y0, y1):
+        """Vederea care contine sigur dreptunghiul cerut (aspect "equal" poate taia din Y daca fereastra e joasa)."""
         a = self.app
-        a.ax.set_xlim(x0, x1)
-        a.ax.set_ylim(y0, y1)
-        a.canvas.draw()
-        a.update()
+        for _ in range(3):
+            a.ax.set_xlim(x0, x1)
+            a.ax.set_ylim(y0, y1)
+            a.canvas.draw()
+            a.update()
+            gy0, gy1 = a.ax.get_ylim()
+            if gy0 <= y0 + 1e-9 and gy1 >= y1 - 1e-9:
+                break
+            k = (y1 - y0) / max(gy1 - gy0, 1e-9) * 1.02          # se largeste X ca sa intre tot Y
+            cx, hw = (x0 + x1) / 2, (x1 - x0) / 2 * k
+            x0, x1 = cx - hw, cx + hw
 
     def new(self):
         self.app.modified = False
@@ -214,7 +222,24 @@ def main():
     wb = openpyxl.load_workbook(xl)
     cnc = [r[5] for r in wb["Gauri"].iter_rows(values_only=True) if r and isinstance(r[5], str) and r[5].startswith("X")]
     check("Tabel gauri: coloana CNC contine X105.000 Y15.000", "X105.000 Y15.000" in cnc)
-    hd.close()
+    hd.insert_in_drawing(); hd.close()
+    tb_ = [e_ for e_ in a.doc.modelspace() if M.table_id(e_)]
+    tl_ = [e_ for e_ in tb_ if e_.dxftype() == "LINE"]
+    fx_ = min(min(e_.dxf.start.x, e_.dxf.end.x) for e_ in tl_)
+    fy_ = max(max(e_.dxf.start.y, e_.dxf.end.y) for e_ in tl_)
+    a.fit_view(); a.update()
+    p0_, p1_ = (fx_, fy_ - 0.3), (fx_ - 40, fy_ - 120.3)
+    for k_, (x_, y_) in (("motion_notify_event", p0_), ("button_press_event", p0_), ("motion_notify_event", p1_),
+                         ("button_release_event", p1_)):
+        px_, py_ = a.ax.transData.transform((x_, y_))
+        a.canvas.callbacks.process(k_, MouseEvent(k_, a.canvas, px_, py_, button=1))
+    a.update()
+    tl2_ = [e_ for e_ in a.doc.modelspace() if M.table_id(e_) and e_.dxftype() == "LINE"]
+    gx_ = min(min(e_.dxf.start.x, e_.dxf.end.x) for e_ in tl2_)
+    gy_ = max(max(e_.dxf.start.y, e_.dxf.end.y) for e_ in tl2_)
+    check(f"Tabel gauri in desen: tras cu mouse-ul (Selectare) cu {gx_ - fx_:g}; {gy_ - fy_:g} ({len(tb_)} elemente)",
+          abs(gx_ - fx_ + 40) < 1e-6 and abs(gy_ - fy_ + 120) < 1e-6 and len(tb_) > 20)
+    a.modified = False
 
     # ---------------- Exemplul 4 (pe placa): cote impuse + modificare latime
     a.modified = False

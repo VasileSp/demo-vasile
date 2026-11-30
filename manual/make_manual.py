@@ -22,9 +22,11 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "3.6"
+VERSIUNE = "3.7"
 DATA = "30.11.2026"
 ISTORIC = [
+    ("3.7", "30.11.2026", "Tabelul gaurilor (si tabelul rotii dintate) din desen se muta liber cu mouse-ul: in "
+                          "modul Selectare click pe tabel si tragere, sau click + click la destinatie."),
     ("3.6", "30.11.2026", "Buton Coincidenta (grupul Pozitionare): muta toata piesa ca un punct al ei sa ajunga in "
                           "alt punct, o dreapta sa devina coliniara cu alta (cu rotire daca nu sunt paralele) sau "
                           "centrul unui arc sa ajunga intr-un punct / in centrul altui arc. Axele sunt acum rosii "
@@ -577,7 +579,10 @@ def continut():
     IMG_("tabel_gauri.png", 9, "Tabelul gaurilor pentru placa din exemplul 1.")
     STEPS(["Alegeti originea coordonatelor: originea desenului, un colt al piesei sau un punct ales pe desen.",
            "Alegeti 6 sau 3 zecimale; optional grupati dupa diametru.",
-           f"{K('Numeroteaza + tabel in desen')} pune numerele langa gauri si tabelul in desen.",
+           f"{K('Numeroteaza + tabel in desen')} pune numerele langa gauri si tabelul in desen (in dreapta "
+           "piesei). Tabelul se poate muta oriunde: in modul Selectare, click pe el si trageti cu butonul apasat, "
+           "sau click (tabelul urmeaza mouse-ul, se vede punctat) si inca un click unde sa ajunga. Esc = renunta, "
+           "Ctrl+Z = inapoi. Numerele de langa gauri raman pe loc. La fel se muta tabelul cu datele rotii dintate.",
            f"{K('Export Excel...')} creeaza un fisier cu foile: Gauri (inclusiv coloana {B('Cicluri gaurire (CNC)')} "
            "cu texte de forma X105.000 Y15.000), CNC (aceleasi coordonate grupate pe diametre, gata de copiat in "
            "program) si Sumar."])
