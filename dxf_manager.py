@@ -2225,6 +2225,7 @@ def write_machine_dxf(path, ents, version="R12", explode=True):
 
 
 TABLE_LAYERS = ("TABEL", "TABEL_GAURI")
+HOLE_APPID = "DXFMGR_GAURI"                 # setarile tabelului de gauri (pe textul titlului)
 
 
 def tag_table(doc, ents):
@@ -3153,8 +3154,18 @@ class HoleDialog(tk.Toplevel):
         ttk.Button(b, text="Numeroteaza + tabel in desen", command=self.insert_in_drawing).pack(side="left")
         ttk.Button(b, text="Export Excel…", command=self.export_excel).pack(side="left", padx=4)
         ttk.Button(b, text="Inchide", command=self.close).pack(side="right")
+        b2 = ttk.Frame(frm)
+        b2.pack(fill="x", pady=(4, 0))
+        self.regen_btn = ttk.Button(b2, text="↻ Regenereaza tabelul din desen", command=self.regenerate)
+        self.regen_btn.pack(side="left")
+        self.del_btn = ttk.Button(b2, text="🗑 Sterge tabelul din desen", command=self.delete_table)
+        self.del_btn.pack(side="left", padx=4)
+        Tooltip(self.regen_btn, "Dupa ce ati adaugat / sters / mutat gauri: tabelul si numerele se refac\n"
+                                "cu aceleasi setari (origine, zecimale, grupare) si in acelasi loc.")
+        Tooltip(self.del_btn, "Sterge tabelul de gauri, numerele de langa gauri si marcajul originii. Ctrl+Z = anuleaza.")
         self.protocol("WM_DELETE_WINDOW", self.close)
         self._hl = None
+        self.load_settings()
         self.refresh()
 
     # ---- origine
@@ -3180,7 +3191,7 @@ class HoleDialog(tk.Toplevel):
         if o == self.ORIGINS[3] and self.picked:
             return self.picked
         if o in self.ORIGINS[1:3]:
-            ext = bbox.extents(self.app.doc.modelspace())
+            ext = bbox.extents([e for e in self.app.doc.modelspace() if is_profile_entity(e)])
             if ext.has_data:
                 return (ext.extmin.x, ext.extmin.y if o == self.ORIGINS[1] else ext.extmax.y)
         return (0.0, 0.0)
@@ -3212,6 +3223,10 @@ class HoleDialog(tk.Toplevel):
         for *_, d, _X, _Y in self.rows:
             k = fmt_num(d, dec)
             cnt[k] = cnt.get(k, 0) + 1
+        has = bool(self.table_ents())
+        for b_ in (getattr(self, "regen_btn", None), getattr(self, "del_btn", None)):
+            if b_ is not None:
+                b_.state(["!disabled"] if has else ["disabled"])
         nth = sum(1 for v in self.thr.values() if v)
         self.summary.configure(text=f"{len(self.rows)} gauri" + (f" ({nth} filetate)" if nth else "") + ".  " +
                                ",  ".join(f"Ø{k} × {v}" for k, v in sorted(cnt.items(), key=lambda kv: -float(kv[0].replace(',', '.'))))
@@ -3243,12 +3258,90 @@ class HoleDialog(tk.Toplevel):
         self.app.hole_dialog = None
         self.destroy()
 
+    # ---- tabelul existent: gasire, setari, regenerare, stergere
+    def table_ents(self):
+        """Tot ce a pus tabelul de gauri in desen (stratul TABEL_GAURI): tabelul, numerele, marcajul originii."""
+        if self.app.doc is None:
+            return []
+        return [e for e in self.app.doc.modelspace() if e.dxf.get("layer", "0").upper() == "TABEL_GAURI"]
+
+    def _title(self, ents=None):
+        return next((e for e in (ents if ents is not None else self.table_ents())
+                     if e.dxftype() == "TEXT" and e.dxf.text == "TABEL GAURI"), None)
+
+    def table_pos(self, ents):
+        """Coltul stanga-sus al cadrului tabelului (si dupa ce a fost mutat)."""
+        t = self._title(ents)
+        if t is None:
+            return None
+        grp = [e for e in table_group(self.app.doc.modelspace(), t) if e.dxftype() == "LINE"]
+        if not grp:
+            return None
+        xs = [p.x for e in grp for p in (e.dxf.start, e.dxf.end)]
+        ys = [p.y for e in grp for p in (e.dxf.start, e.dxf.end)]
+        return min(xs), max(ys)
+
+    def load_settings(self):
+        """Setarile cu care a fost facut tabelul din desen (origine, punct, zecimale, grupare)."""
+        t = self._title()
+        try:
+            if t is None or not t.has_xdata(HOLE_APPID):
+                return False
+            v = [x.value for x in t.get_xdata(HOLE_APPID)]
+            if len(v) < 6 or v[0] != "SETARI":
+                return False
+            self.origin.set(self.ORIGINS[int(v[1])])
+            self.picked = (float(v[2]), float(v[3])) if int(v[1]) == 3 else self.picked
+            self.dec.set(int(v[4]))
+            self.group.set(bool(v[5]))
+            return True
+        except Exception:
+            return False
+
+    def regenerate(self):
+        old = self.table_ents()
+        if not old:
+            messagebox.showinfo("Tabel gauri", "In desen nu exista un tabel de gauri. Folositi "
+                                               "Numeroteaza + tabel in desen.", parent=self)
+            return
+        same = self.load_settings()
+        pos = self.table_pos(old)
+        self.refresh()
+        self.insert_in_drawing(at=pos, replace=old)
+        self.app.set_status(f"Tabel gauri regenerat: {len(self.rows)} gauri, "
+                            + ("aceleasi setari" if same else "setarile din fereastra")
+                            + (" si acelasi loc" if pos else "") + ".  Ctrl+Z = anuleaza")
+
+    def delete_table(self):
+        old = self.table_ents()
+        if not old:
+            messagebox.showinfo("Tabel gauri", "In desen nu exista un tabel de gauri.", parent=self)
+            return
+        app = self.app
+        msp = app.doc.modelspace()
+        for e in old:
+            msp.unlink_entity(e)
+        app.added_dims.append(("replace", old, []))
+        app.modified = True
+        app.collect_geometry()
+        app.render(keep_view=True)
+        app.update_info()
+        self.refresh()
+        app.set_status("Tabelul de gauri, numerele si marcajul originii au fost sterse.  Ctrl+Z = anuleaza")
+
     # ---- inserare in DXF
-    def insert_in_drawing(self):
+    def insert_in_drawing(self, at=None, replace=None):
         app = self.app
         if not self.rows:
             messagebox.showinfo("Tabel gauri", "Nu am gasit gauri rotunde in desen.", parent=self)
             return
+        if replace is None and self.table_ents():
+            if not messagebox.askyesno("Tabel gauri", "Desenul are deja un tabel de gauri. Il inlocuiesc "
+                                                      "(acelasi loc)?\nNu = mai pune unul.", parent=self):
+                replace = []
+            else:
+                replace = self.table_ents()
+                at = self.table_pos(replace)
         from ezdxf.enums import TextEntityAlignment as TA
         doc, msp = app.doc, app.doc.modelspace()
         if "TABEL_GAURI" not in doc.layers:
@@ -3258,7 +3351,9 @@ class HoleDialog(tk.Toplevel):
         except ValueError:
             h = 3.5
         dec = int(self.dec.get())
-        at = {"layer": "TABEL_GAURI"}
+        pos_, at = at, {"layer": "TABEL_GAURI"}
+        for e in (replace or []):                       # tabelul vechi iese inainte de calculul locului
+            msp.unlink_entity(e)
         ext = bbox.extents(msp)
         ents = []
 
@@ -3283,8 +3378,7 @@ class HoleDialog(tk.Toplevel):
         n_before = len(ents)
         cw = [5 * h, (6 + dec) * h, (6 + dec) * h, max(9, 4 + dec) * h, 8 * h]
         rh = 2 * h
-        x0 = ext.extmax.x + 8 * h
-        ytop = ext.extmax.y
+        x0, ytop = pos_ if pos_ else (ext.extmax.x + 8 * h, ext.extmax.y)
         W = sum(cw)
         nrows = len(self.rows) + 2          # titlu + cap de tabel
         ybot = ytop - nrows * rh
@@ -3298,6 +3392,11 @@ class HoleDialog(tk.Toplevel):
             xc += w
             line((xc, ytop - rh), (xc, ybot))
         txt("TABEL GAURI", x0 + W / 2, ytop - rh / 2, TA.MIDDLE_CENTER)
+        if HOLE_APPID not in doc.appids:
+            doc.appids.new(HOLE_APPID)
+        ppx, ppy = self.picked if self.picked else (0.0, 0.0)
+        ents[-1].set_xdata(HOLE_APPID, [(1000, "SETARI"), (1070, self.ORIGINS.index(self.origin.get())),
+                                        (1040, ppx), (1040, ppy), (1070, dec), (1070, 1 if self.group.get() else 0)])
         xs = [x0 + sum(cw[:j]) + cw[j] / 2 for j in range(len(cw))]
         for j, s in enumerate(("Nr.", "X", "Y", "%%c burghiu", "Filet")):     # %%c = Ø in DXF
             txt(s, xs[j], ytop - 1.5 * rh, TA.MIDDLE_CENTER)
@@ -3308,13 +3407,17 @@ class HoleDialog(tk.Toplevel):
                 if s:
                     txt(s, xs[j], y, TA.MIDDLE_CENTER, h * 0.9)
         tag_table(doc, ents[n_before:])
-        app.added_dims.append(ents)          # se poate anula cu „Anuleaza cota”
+        if replace:
+            app.added_dims.append(("replace", list(replace), ents))
+        else:
+            app.added_dims.append(ents)      # se poate anula cu „Anuleaza cota”
         app.modified = True
         app.collect_geometry()
-        app.render(keep_view=False)
+        app.render(keep_view=bool(replace))
         app.update_info()
         if self._hl is not None:
             self._hl = None
+        self.refresh()
         if app.mode.get():
             app.mode.set("")
             app.on_mode()

@@ -799,8 +799,22 @@ def main():
     check(f"Tabel gauri cu filet: coloana Filet {fl_}, cap de tabel Nr./X/Y/Ø burghiu/Filet",
           fl_ == ["", "M10", "M10", "M6"] and all(t_ in tt_ for t_ in ("Nr.", "X", "Y", "%%c burghiu", "Filet"))
           and sorted(t_ for t_ in tt_ if t_.startswith("M")) == ["M10", "M10", "M6"])
-    hl_.close()
     doc_png(a.doc, os.path.join(IMG, "tabel_filet.png"), width_in=6.4)
+    # gaura noua dupa tabel -> Regenereaza (aceleasi setari, acelasi loc), apoi Sterge
+    tg_ = lambda: [e_ for e_ in a.doc.modelspace() if e_.dxf.get("layer", "") == "TABEL_GAURI"]
+    p0_ = hl_.table_pos(tg_())
+    hl_.dec.set(3); hl_.refresh()
+    D.tool("circle"); D.typ("40;10"); D.typ("d4")
+    hl_.regenerate()
+    t_ = [e_.dxf.text for e_ in tg_() if e_.dxftype() == "TEXT"]
+    check(f"Regenereaza tabelul: {len(hl_.rows)} gauri, {hl_.dec.get()} zecimale ca la inceput, acelasi loc "
+          f"({p0_ == hl_.table_pos(tg_())}), un singur tabel",
+          len(hl_.rows) == 5 and hl_.dec.get() == 6 and p0_ == hl_.table_pos(tg_()) and t_.count("TABEL GAURI") == 1
+          and "4,000000" in t_)
+    hl_.delete_table()
+    check(f"Sterge tabelul: raman {len(tg_())} elemente pe stratul TABEL_GAURI", not tg_())
+    a.undo_dim()
+    hl_.close()
     check(f"ISO 286: Ø25 H7 {M.iso_fit('H7', 25)}, g6 {M.iso_fit('g6', 25)}, P7 {M.iso_fit('P7', 25)}, "
           f"80 h9 {M.iso_fit('h9', 80)}",
           M.iso_fit("H7", 25) == (0.021, 0.0) and M.iso_fit("g6", 25) == (-0.007, -0.02)

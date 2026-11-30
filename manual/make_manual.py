@@ -22,9 +22,13 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.4"
+VERSIUNE = "4.5"
 DATA = "30.11.2026"
 ISTORIC = [
+    ("4.5", "30.11.2026", "Tabel gauri: butoanele Regenereaza tabelul (dupa gauri noi / sterse / mutate: tabelul si "
+                          "numerele se refac cu aceleasi setari si in acelasi loc) si Sterge tabelul; a doua "
+                          "apasare pe Numeroteaza + tabel intreaba daca inlocuieste tabelul existent. Originea "
+                          "Colt stanga-jos / stanga-sus se ia numai din piesa (fara tabel, cote, texte)."),
     ("4.4", "30.11.2026", "Tabelul gaurilor din desen are coloanele Nr., X, Y, Ø burghiu si Filet (rubrica Filet "
                           "ramane goala la gaurile nefiletate); coloana Filet si in fereastra Tabel gauri. Nota M10 "
                           "a gaurii filetate se scrie in dreapta-jos, ca sa nu se suprapuna cu numarul gaurii."),
@@ -618,6 +622,13 @@ def continut():
            "piesei). Tabelul se poate muta oriunde: in modul Selectare, click pe el si trageti cu butonul apasat, "
            "sau click (tabelul urmeaza mouse-ul, se vede punctat) si inca un click unde sa ajunga. Esc = renunta, "
            "Ctrl+Z = inapoi. Numerele de langa gauri raman pe loc. La fel se muta tabelul cu datele rotii dintate.",
+           f"Daca ati adaugat, sters sau mutat gauri dupa ce ati pus tabelul: {K('Regenereaza tabelul din desen')}. "
+           "Tabelul, numerele de langa gauri si marcajul originii se refac cu ACELEASI setari cu care a fost facut "
+           "tabelul (originea, punctul ales, zecimalele, gruparea - se pastreaza in desen, si dupa salvare) si in "
+           "acelasi loc (si daca l-ati mutat). Ctrl+Z = tabelul vechi.",
+           f"{K('Sterge tabelul din desen')} scoate tabelul, numerele si marcajul originii (Ctrl+Z = inapoi). "
+           f"Daca apasati din nou {K('Numeroteaza + tabel in desen')} cand exista deja un tabel, programul "
+           "intreaba: Da = il inlocuieste (in acelasi loc), Nu = mai pune unul.",
            f"{K('Export Excel...')} creeaza un fisier cu foile: Gauri (inclusiv coloana {B('Cicluri gaurire (CNC)')} "
            "cu texte de forma X105.000 Y15.000), CNC (aceleasi coordonate grupate pe diametre, gata de copiat in "
            "program) si Sumar."])
