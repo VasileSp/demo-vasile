@@ -623,6 +623,27 @@ def main():
     a.grid_on.set(True); a.update_grid(); D.tool("")
     doc_png(a.doc, os.path.join(IMG, "ex2j_coincidenta.png"), width_in=4.2)
 
+    # ---------------- Exemplul 2k: copiere prin coincidenta
+    D.new(); D.view(-50, 800, -200, 300)
+    D.tool("rect"); D.typ("0;0"); D.typ("@100;60"); D.tool("circle"); D.typ("30;30"); D.typ("5")
+    a.cancel_pick()
+
+    def holes_k():
+        return sorted((round(e_.dxf.center.x, 6), round(e_.dxf.center.y, 6)) for e_ in D.ents("CIRCLE"))
+    a.set_coinc_copy(True); a.coinc_click(0, 0)
+    D.typ("150;0")
+    check(f"Ex2k: copiere 150;0: gauri {holes_k()}, placa ramane aleasa",
+          holes_k() == [(30, 30), (180, 30)] and a.co is not None and len(D.ents("LWPOLYLINE")) == 2)
+    D.typ("@150;0*3")
+    check(f"Ex2k: @150;0*3 -> {holes_k()}", holes_k() == [(30, 30), (180, 30), (330, 30), (480, 30), (630, 30)])
+    D.typ("@0;-100")
+    check("Ex2k: @0;-100 fata de ultima copie -> 630;-70", (630, -70) in holes_k())
+    a.undo_dim(); a.undo_dim()
+    check(f"Ex2k: Ctrl+Z de 2 ori -> {holes_k()}", holes_k() == [(30, 30), (180, 30)])
+    a.cancel_pick(); a.set_coinc_copy(False)
+    check("Ex2k: Esc + inapoi la Coincidenta", a.co is None and not a.co_copy
+          and a.coinc_btn.cget("text") == "⊜ Coincidenta")
+
     # ---------------- Exemplul 3: parghie (tangente + trim) si export profil
     D.new()
     D.view(-40, 130, -60, 60)

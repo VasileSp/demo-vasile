@@ -23,9 +23,13 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.14"
+VERSIUNE = "4.15"
 DATA = "01.12.2026"
 ISTORIC = [
+    ("4.15", "01.12.2026", "Copiere prin coincidenta: sageata ▾ de langa Coincidenta -> Copiere; piesa aleasa ramane "
+                           "pe loc si fiecare click pe o tinta (punct, dreapta, arc) pune o copie, pana la Esc; "
+                           "@dX;dY = fata de ultima copie, @dX;dY*N = N copii la pas egal. Butonul Desen nou se "
+                           "numeste acum Nou."),
     ("4.14", "01.12.2026", "Paralel: latura unui contur interior (alezaj cu canal de pana, buzunar) roteste doar acel "
                            "contur, in jurul centrului lui (alezajul ramane pe loc, cotele lui raman parametrice); ca "
                            "referinta se poate alege si o linie libera desenata pe piesa (ramane pe loc)."),
@@ -367,7 +371,7 @@ def continut():
     # ---------------- 2 baza
     H1("Baza de desene")
     H2("Adaugarea unui desen in baza")
-    STEPS([f"Deschideti un DXF cu {K('Deschide')} sau desenati unul nou cu {K('Desen nou')}.",
+    STEPS([f"Deschideti un DXF cu {K('Deschide')} sau desenati unul nou cu {K('Nou')}.",
            f"Apasati {K('In baza')}.",
            f"Completati: {B('Cod')} (obligatoriu, unic - ex. PL-001), {B('Denumire')} (obligatoriu), "
            f"{B('Destinatie')} (alegeti din lista valorilor deja folosite sau scrieti una noua) si "
@@ -572,6 +576,12 @@ def continut():
                            "daca nu sunt paralele, piesa se roteste intai cu unghiul cel mai mic, in jurul "
                            "mijlocului dreptei; ARC: centrul lui ajunge in punctul ales sau in centrul altui arc / "
                            "cerc atins. Pozitia noua se vede punctat inainte de click. Ctrl+Z anuleaza."],
+           ["Copiere", "(sageata ▾ de langa Coincidenta -> Copiere; butonul arata apoi ⧉ Copiere) ca la "
+                       "Coincidenta, dar piesa ramane pe loc si se pun COPII ale ei, de cate ori vreti: 1) click pe "
+                       "punctul / dreapta / arcul piesei; 2) fiecare click pe o tinta (sau X;Y + Enter) = inca o "
+                       "copie, piesa ramane aleasa. @dX;dY = fata de ultima copie; @dX;dY*N = N copii la pas egal "
+                       "(ex. @150;0*4). Esc = gata; Ctrl+Z anuleaza ultima copie (sau ultimul grup *N). Inapoi la "
+                       "mutare: ▾ -> Coincidenta."],
            ["Rotire", "click pe obiecte (T = toate), Enter; in fereastra: centrul X;Y (sau butonul Centrul pe "
                       "desen), unghiul (+ = sens trigonometric), Aplica. Originalul se muta."],
            ["Rotire-copiere", "la fel, plus numarul de repetari si pozitiile care NU apar (ex. 2, 5-6). "
@@ -926,7 +936,7 @@ def continut():
     H1("Exemple de desenare pas cu pas")
     P("Toate exemplele au fost construite in program exact cu pasii de mai jos; rezultatele sunt verificate.")
     H2("Exemplul 1 - Placa cu racordari si gauri")
-    STEPS([f"{K('Desen nou')}. {K('Dreptunghi')}: tastati {K('0;0')} Enter, apoi {K('@120;80')} Enter.",
+    STEPS([f"{K('Nou')}. {K('Dreptunghi')}: tastati {K('0;0')} Enter, apoi {K('@120;80')} Enter.",
            f"{K('Racordare')}: click pe coltul din dreapta-sus, tastati {K('10')} Enter. "
            "Pentru celelalte trei colturi: click pe colt + Enter (raza ramane 10).",
            f"{K('Cerc')}: {K('15;15')} Enter, {K('d10')} Enter. Repetati pentru {K('105;15')}, {K('105;65')}, "
@@ -1051,6 +1061,14 @@ def continut():
     IMG_("ex2j_coincidenta.png", 8, "Exemplul 2j - placa (cu gaura si cota) asezata pe linia inclinata.")
     P(f"Daca vreti doar ca latura sa fie paralela cu linia (fara mutare), folositi {K('Paralel')}: click pe latura "
       "placii, apoi pe linie; placa se roteste pe loc, in jurul mijlocului laturii.")
+    H2("Exemplul 2k - Copiere prin coincidenta (mai multe copii)")
+    STEPS([f"{K('Nou')}. Placa {K('Dreptunghi')} {K('0;0')} {K('@100;60')}, gaura {K('Cerc')} {K('30;30')} {K('5')}.",
+           f"Sageata {K('▾')} de langa {K('Coincidenta')} → {K('Copiere')}. Click pe coltul 0;0 al placii.",
+           f"Tastati {K('150;0')} Enter: prima copie, cu gaura in 180;30. Placa initiala ramane pe loc si ramane "
+           "aleasa.",
+           f"Tastati {K('@150;0*3')} Enter: inca 3 copii la pas de 150 (gaurile in 330, 480, 630). "
+           f"{K('@0;-100')} Enter = o copie sub ultima. Click-urile pe puncte din desen pun si ele copii.",
+           f"{K('Esc')} = gata. Ctrl+Z anuleaza ultima copie (sau tot grupul *3)."])
     BOX("Canalul este o polilinie inchisa obisnuita: se poate cota, racorda, decala (offset), folosi la Pocket "
         "sau la frezarea trocoidala.", "info")
     H2("Exemplul 3 - Parghie: tangente, trim si export pentru masina")

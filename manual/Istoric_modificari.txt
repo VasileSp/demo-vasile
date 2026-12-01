@@ -1,6 +1,11 @@
 DXF Manager - istoricul modificarilor
 ======================================
-Versiunea curenta: 4.14 (01.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 4.15 (01.12.2026). Cele mai noi modificari sunt primele.
+
+v4.15  -  01.12.2026
+    Copiere prin coincidenta: sageata ▾ de langa Coincidenta -> Copiere; piesa aleasa ramane pe loc
+    si fiecare click pe o tinta (punct, dreapta, arc) pune o copie, pana la Esc; @dX;dY = fata de
+    ultima copie, @dX;dY*N = N copii la pas egal. Butonul Desen nou se numeste acum Nou.
 
 v4.14  -  01.12.2026
     Paralel: latura unui contur interior (alezaj cu canal de pana, buzunar) roteste doar acel

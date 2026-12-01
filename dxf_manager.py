@@ -7008,7 +7008,7 @@ HELP = {
              "2) click pe dreapta de referinta (linie, latura altei piese, axa, linie de constructie).\n"
              "Piesa se roteste cu unghiul cel mai mic (cel mult 90°) in jurul mijlocului laturii, pana latura\n"
              "devine paralela cu dreapta aleasa. Gaurile si cotele piesei se rotesc odata cu ea.",
-    "coinc": "Coincidenta (muta toata piesa)\n"
+    "coinc": "Coincidenta (muta toata piesa; sageata ▾ -> Copiere = copii ale piesei, de mai multe ori)\n"
              "1) click pe un PUNCT al profilului (capat, intersectie...), pe o DREAPTA sau pe un ARC / cerc;\n"
              "2) PUNCT: click pe punctul tinta (sau X;Y + Enter) - piesa se muta acolo;\n"
              "   DREAPTA: click pe alta dreapta (si axele) - piesa se muta (si se roteste daca nu sunt\n"
@@ -7126,7 +7126,7 @@ MODE_HINT = {
     "arc3": "Arc prin 3 puncte: punctul de start",
     "slot": "Canal alungit drept: centrul primului capat",
     "bisect": "Bisectoare: click pe prima linie, langa latura unghiului",
-    "coinc": "Coincidenta: click pe un punct, o dreapta sau un arc al piesei de mutat",
+    "coinc": "Coincidenta: click pe un punct, o dreapta sau un arc al piesei de mutat (▾ = Copiere)",
     "paral": "Paralel: click pe latura dreapta a piesei care trebuie sa devina paralela, apoi pe dreapta de referinta",
     "slotarc": "Canal pe cerc: centrul cercului axei",
     "erase": "Sterge: click pe obiectul de sters",
@@ -7438,6 +7438,16 @@ TUTORIALS = [
       ("ARC: click pe gaura (pe cerc), apoi pe cercul R5: centrul gaurii ajunge in centrul lui (170;80).",
        [("click", 238, 50), ("click", 175, 80)])],
      "Dreptele neparalele: piesa se roteste intai cu unghiul cel mai mic. Ctrl+Z anuleaza o mutare."),
+    ("Modificare", "Copiere prin coincidenta (mai multe copii)", (-40, 560, -60, 140), [("call", "coinc_copy_on")],
+     "Sageata ▾ de langa Coincidenta -> Copiere: piesa ramane pe loc si fiecare click pe o tinta pune o copie a ei "
+     "(contur + gauri + cote), pana la Esc.",
+     [("O placa 0;0 @100;60 cu o gaura R5 in 30;30.",
+       [("tool", "rect"), ("typ", "0;0"), ("typ", "@100;60"), ("tool", "circle"), ("typ", "30;30"), ("typ", "5")]),
+      ("▾ -> Copiere, click pe coltul 0;0 al placii, apoi 150;0 + Enter: prima copie.",
+       [("call", "coinc_copy_on"), ("click", 0, 0), ("typ", "150;0")]),
+      ("@150;0*2 + Enter: inca 2 copii la pas de 150. Esc = gata.",
+       [("typ", "@150;0*2")])],
+     "@dX;dY se masoara fata de ultima copie. Ctrl+Z anuleaza ultima copie. Inapoi la mutare: ▾ -> Coincidenta."),
     ("Cotare", "Cote orizontale si verticale", (-30, 130, -40, 70), [("tool", "horiz")],
      "Cota intre doua puncte; al treilea click da pozitia liniei de cota.",
      [("Dreptunghi 0;0  @100;50.", [("tool", "rect"), ("typ", "0;0"), ("typ", "@100;50")]),
@@ -7803,6 +7813,7 @@ class App(tk.Tk):
         self.fcorner = None
         self.offset_sel = None
         self.co = None                               # coincidenta: piesa aleasa si elementul ei
+        self.co_copy = False                         # coincidenta: True = copiere (de mai multe ori)
         self._tdrag = None                           # tabel mutat cu mouse-ul
         self.bis = None                              # bisectoare: (varf, directie, lungime implicita)
 
@@ -7865,7 +7876,7 @@ class App(tk.Tk):
         r1.pack(side="top", fill="x")
         g = group(r1, "Fisier")
         action(g, "📂 Deschide", self.open_dxf, "open")
-        action(g, "🗋 Desen nou", self.new_drawing, "new")
+        action(g, "🗋 Nou", self.new_drawing, "new")
         action(g, "💾 Salveaza", self.save_changes, "save")
         mb = ttk.Button(g, text="▾", width=2, style="Tool.TButton", cursor="hand2", takefocus=False)
         mb.pack(side="left", padx=(0, 2), pady=2)
@@ -7885,7 +7896,11 @@ class App(tk.Tk):
         action(g, "⌀ Alezaj+pana", self.open_key, "key")
         action(g, "⊕ Tabel gauri", self.open_holes, "holes")
         g = group(r1, "Pozitionare")
-        tool(g, "⊜ Coincidenta", "coinc")
+        self.coinc_btn = tool(g, "⊜ Coincidenta", "coinc")
+        mb = ttk.Button(g, text="▾", width=2, style="Tool.TButton", cursor="hand2", takefocus=False)
+        mb.pack(side="left", padx=(0, 2), pady=2)
+        mb.configure(command=lambda w=mb: self.coinc_menu(w))
+        self._tips.append(Tooltip(mb, "Coincidenta: muta piesa sau o COPIAZA de mai multe ori"))
         tool(g, "∥ Paralel", "paral")
 
         hline()
@@ -9676,7 +9691,11 @@ class App(tk.Tk):
             nxt = {"pt": "click pe punctul tinta (sau X;Y + Enter)",
                    "line": "click pe dreapta cu care sa devina coliniara",
                    "arc": "click pe punctul tinta sau pe alt arc / cerc (centrul lui); X;Y + Enter"}[kind]
-            self.set_status(f"Coincidenta: piesa are {n} elemente, se muta {what}. Acum {nxt}.  Esc = renunta")
+            if self.co_copy:
+                self.set_status(f"Copiere: piesa are {n} elemente, se copiaza {what}. Acum {nxt}; fiecare click "
+                                "= inca o copie (@dX;dY*N = N copii la pas egal).  Esc = gata")
+            else:
+                self.set_status(f"Coincidenta: piesa are {n} elemente, se muta {what}. Acum {nxt}.  Esc = renunta")
             if kind != "line":
                 self.cmd_entry.focus_set()
             self.update_preview()
@@ -9706,6 +9725,7 @@ class App(tk.Tk):
     def coinc_to_point(self, T):
         from ezdxf.math import Matrix44
         S = self.co["src"]
+        self.co["last"] = T
         dx, dy = T[0] - S[0], T[1] - S[1]
         self.coinc_apply(Matrix44.translate(dx, dy, 0),
                          f"Coincidenta: piesa mutata cu dX = {dx:.6f}, dY = {dy:.6f} "
@@ -9722,9 +9742,67 @@ class App(tk.Tk):
                               "dreptele sunt acum coliniare")
 
     def coinc_apply(self, mtx, msg):
+        if self.co_copy:
+            self.coinc_copies([mtx], msg)
+            return
         co, self.co = self.co, None
         self.move_entities(co["piece"] + co["dims"], mtx, msg)
         self.set_status(self.status.cget("text") + ".  " + MODE_HINT["coinc"])
+
+    # ---- coincidenta cu copiere: piesa ramane, fiecare click pune o copie (Esc = gata)
+    def mode_hint(self, m):
+        if m == "coinc" and self.co_copy:
+            return ("Copiere: click pe un punct, o dreapta sau un arc al piesei de copiat; apoi fiecare click "
+                    "pe o tinta pune o copie (piesa ramane pe loc).  Esc = gata  (▾ = Coincidenta, muta piesa)")
+        return MODE_HINT.get(m, "")
+
+    def coinc_copy_on(self):
+        self.set_coinc_copy(True)
+
+    def coinc_menu(self, w):
+        mnu = tk.Menu(self, tearoff=0)
+        mnu.add_command(label="⊜ Coincidenta - muta piesa", command=lambda: self.set_coinc_copy(False))
+        mnu.add_command(label="⧉ Copiere - copiaza piesa de mai multe ori (Esc = gata)",
+                        command=lambda: self.set_coinc_copy(True))
+        mnu.tk_popup(w.winfo_rootx(), w.winfo_rooty() + w.winfo_height())
+
+    def set_coinc_copy(self, on):
+        self.co_copy = bool(on)
+        self.coinc_btn.configure(text="⧉ Copiere" if on else "⊜ Coincidenta")
+        self.mode.set("coinc")
+        self.on_mode()
+
+    def coinc_copies(self, mtxs, msg):
+        """Adauga copii transformate ale piesei alese (piesa ramane pe loc si ramane aleasa)."""
+        co = self.co
+        msp = self.doc.modelspace()
+        added, bad = [], 0
+        for mtx in mtxs:
+            for e in co["piece"] + co["dims"]:
+                try:
+                    c = e.copy()
+                    msp.add_entity(c)
+                    c.transform(mtx)
+                    if c.dxftype() != "DIMENSION":
+                        clean_entity(c)
+                    added.append(c)
+                except Exception:
+                    bad += 1
+        if not added:
+            self.set_status("Copiere: nu s-a putut copia piesa")
+            return
+        self.added_dims.append(("replace", [], added))
+        co["n"] = co.get("n", 0) + len(mtxs)
+        self.modified = True
+        self.collect_geometry()
+        self.render(keep_view=True)
+        self.update_info()
+        nx = "click pe alt punct tinta (X;Y, @dX;dY sau @dX;dY*N = N copii la pas egal)" if co["kind"] != "line" \
+            else "click pe alta dreapta tinta"
+        self.set_status(msg.replace("Coincidenta: piesa mutata", "Copiere: copie pusa")
+                        .replace("Coincidenta: piesa ", "Copiere: copie ")
+                        + (f" ({bad} elemente nu s-au putut copia)" if bad else "")
+                        + f".  Copii facute: {co['n']}. Acum {nx}.  Esc = gata, Ctrl+Z = anuleaza ultima")
 
     # ---- paralel: roteste toata piesa ca o latura dreapta a ei sa fie paralela cu o dreapta aleasa
     def _par_ref(self, x, y, excl=()):
@@ -10674,14 +10752,30 @@ class App(tk.Tk):
             try:
                 rel = s.startswith("@")
                 body = s[1:] if rel else s
+                nrep = 1
+                if self.co_copy and "*" in body:
+                    body, nn = body.rsplit("*", 1)
+                    nrep = int(calc(nn))
+                    if nrep < 1 or nrep > 1000 or not rel:
+                        raise ValueError
                 parts = body.split(";") if ";" in body else body.split(",")
                 if len(parts) != 2:
                     raise ValueError
                 T = (calc(parts[0]), calc(parts[1]))
                 if rel:
-                    T = (co["src"][0] + T[0], co["src"][1] + T[1])
+                    B = co.get("last", co["src"]) if self.co_copy else co["src"]
+                    T = (B[0] + T[0], B[1] + T[1])
             except ValueError:
-                self.set_status(f"Coincidenta: punct invalid „{s}” (X;Y sau @dX;dY)")
+                self.set_status(f"Coincidenta: punct invalid „{s}” (X;Y sau @dX;dY"
+                                + (", @dX;dY*N = N copii" if self.co_copy else "") + ")")
+                return
+            if nrep > 1:
+                from ezdxf.math import Matrix44
+                B, S = co.get("last", co["src"]), co["src"]
+                ddx, ddy = T[0] - B[0], T[1] - B[1]
+                mt = [Matrix44.translate(B[0] - S[0] + k * ddx, B[1] - S[1] + k * ddy, 0) for k in range(1, nrep + 1)]
+                co["last"] = (B[0] + nrep * ddx, B[1] + nrep * ddy)
+                self.coinc_copies(mt, f"Copiere: {nrep} copii puse la pas dX = {ddx:.6f}, dY = {ddy:.6f}")
                 return
             self.coinc_to_point(T)
             return
@@ -11092,7 +11186,7 @@ class App(tk.Tk):
                 self.toolbar.pan()
             elif self.toolbar.mode.name == "ZOOM":
                 self.toolbar.zoom()
-        self.set_status(MODE_HINT.get(m, "") if m else
+        self.set_status(self.mode_hint(m) if m else
                         "Selectare: click pe contur = tot conturul legat;  Ctrl+click = un obiect;  "
                         "Esc = deselecteaza;  apoi 'Export profil'.")
         if self._preview is not None:
@@ -11114,7 +11208,7 @@ class App(tk.Tk):
         if self._preview is not None:
             self._preview.set_data([], [])
             self.canvas.draw_idle()
-        self.set_status(MODE_HINT.get(self.mode.get(), ""))
+        self.set_status(self.mode_hint(self.mode.get()))
 
     # ------------------------------------------------------------ cote
     def _cancel_fmt(self):
