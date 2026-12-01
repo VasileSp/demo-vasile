@@ -28,9 +28,13 @@ din depozit nu tin de acest proiect - nu le atinge).
 - Dupa modificari: `python -m py_compile dxf_manager.py`; copia de pe Desktop se actualizeaza prin
   `sincronizare.py` (nu mai e nevoie de copiere manuala).
 - Bara de instrumente are 4 randuri si trebuie sa incapa in ~1500 px (verifica `manual/img/bara.png`).
-- **Tinta finala: .exe care ruleaza fara Python** (PyInstaller). Doar dependinte care se pot impacheta
-  (vezi `requirements.txt`). De rezolvat la impachetare: `BASE` (inceputul lui `dxf_manager.py`) vine din
-  `__file__`; cand e "frozen" trebuie `os.path.dirname(sys.executable)`.
+- **Varianta portabila (.exe, fara Python) - FACUTA (v4.13)**: `python portabil/build_portabil.py` -> PyInstaller
+  onedir (`--contents-directory biblioteci`, `--collect-data/-submodules ezdxf`, intermediare in `..\_build_portabil`)
+  -> `Desktop\DXF_Manager_Portabil\` (DXF_Manager.exe, biblioteci\, date\desene.db + date\desene\, export\, manual\,
+  exemple\, CITESTE.txt) + .zip; datele existente din folderul portabil NU se suprascriu. In program: `FROZEN`,
+  `BASE` = folderul exe-ului, `DATA_DIR` = BASE\date (doar la exe). Verificare fara ecran:
+  `DXF_Manager.exe --autotest raport.txt` (si `python dxf_manager.py --autotest ...`). Doar dependinte care se pot
+  impacheta (vezi `requirements.txt`). La o schimbare importanta: reconstruiti varianta portabila.
 
 ## Testare
 - Testele GUI se fac simuland evenimente matplotlib (`MouseEvent` pe `app.canvas.callbacks.process`) si

@@ -23,9 +23,13 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.12"
+VERSIUNE = "4.13"
 DATA = "01.12.2026"
 ISTORIC = [
+    ("4.13", "01.12.2026", "Varianta portabila: folderul DXF_Manager_Portabil cu DXF_Manager.exe (merge fara Python, "
+                           "pe orice Windows), bibliotecile in biblioteci\\, baza si desenele in date\\, exporturile in "
+                           "export\\, manualul si istoricul in manual\\, exemplul in exemple\\. Se face cu "
+                           "python portabil\\build_portabil.py (pastreaza datele existente) + arhiva .zip."),
     ("4.12", "01.12.2026", "Corectura: cotele liniare / aliniate cu textul intors (scris cu susul in jos, de ex. "
                            "dupa rotire sau oglindire, sau desenate de la dreapta la stanga) se intorc singure ca sa "
                            "se poata citi; valoarea si cota impusa raman."),
@@ -297,6 +301,22 @@ def continut():
                                       "schimbat (cele mai noi sus)."]], [5, 11.4])
     BOX("Copiati periodic tot folderul DXF_Manager pe un stick sau in alt loc - asa aveti copie a bazei "
         "si a tuturor desenelor.", "tip")
+    H2("Varianta portabila (fara Python)")
+    P(f"Pentru calculatoarele fara Python exista varianta portabila: folderul {B('DXF_Manager_Portabil')} "
+      "(si arhiva DXF_Manager_Portabil.zip). Se copiaza intreg, oriunde (stick, alt calculator cu Windows 10 / 11), "
+      f"si se porneste cu dublu-click pe {K('DXF_Manager.exe')}. Nu trebuie instalat nimic.")
+    TABLE([["Fisier / folder", "Ce contine"],
+           ["DXF_Manager.exe", "Programul."],
+           ["biblioteci\\", "Python si toate bibliotecile programului - nu se sterge si nu se muta nimic din el."],
+           ["date\\desene.db, date\\desene\\", "Baza de desene si DXF-urile ei."],
+           ["export\\", "PDF-urile si notele de comanda exportate."],
+           ["manual\\", "Acest manual (si butonul Manual din program) + Istoric_modificari.txt."],
+           ["exemple\\", "Un desen de proba (exemplu_flansa.dxf)."],
+           ["CITESTE.txt", "Explicatia folderului."]], [5, 11.4])
+    BOX("Varianta portabila are baza ei de desene (date\\) si NU se sincronizeaza cu GitHub. Pentru copie de "
+        "siguranta copiati folderul date\\. La o versiune noua a programului (python portabil\\build_portabil.py), "
+        "baza si desenele din folderul portabil se pastreaza; se inlocuiesc doar programul, bibliotecile, "
+        "manualul si exemplele.", "info")
     H2("Fereastra programului")
     IMG_("fereastra.png", 16.4, "Fereastra principala: sus barele de instrumente, stanga baza de desene, "
                                 "dreapta desenul, jos bara de stare.")

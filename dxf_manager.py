@@ -44,9 +44,11 @@ for _k in list(matplotlib.rcParams):
     if _k.startswith("keymap."):
         matplotlib.rcParams[_k] = []
 
-BASE = os.path.dirname(os.path.abspath(__file__))
-DB_PATH = os.path.join(BASE, "desene.db")
-STORE = os.path.join(BASE, "desene")        # aici se pastreaza DXF-urile din baza
+FROZEN = bool(getattr(sys, "frozen", False))   # varianta portabila (DXF_Manager.exe facut cu PyInstaller)
+BASE = os.path.dirname(sys.executable if FROZEN else os.path.abspath(__file__))
+DATA_DIR = os.path.join(BASE, "date") if FROZEN else BASE   # portabil: baza si desenele in subfolderul date\
+DB_PATH = os.path.join(DATA_DIR, "desene.db")
+STORE = os.path.join(DATA_DIR, "desene")    # aici se pastreaza DXF-urile din baza
 OUT = os.path.join(BASE, "export")          # aici ies PDF-urile si notele de comanda
 MANUAL_NAME = "Manual_DXF_Manager.pdf"
 os.makedirs(STORE, exist_ok=True)
@@ -12795,5 +12797,78 @@ class App(tk.Tk):
         super().destroy()
 
 
+def autotest(report):
+    """Verificare rapida, fara ecran (pentru varianta portabila): DXF_Manager.exe --autotest raport.txt"""
+    lines, ok = [], True
+
+    def chk(name, fn):
+        nonlocal ok
+        try:
+            r = fn()
+            lines.append(f"OK    {name}: {r}")
+        except Exception as ex:
+            ok = False
+            import traceback
+            lines.append(f"EROARE {name}: {ex!r}\n{traceback.format_exc()}")
+    lines.append(f"BASE={BASE}  DATA={DATA_DIR}  FROZEN={FROZEN}")
+    app = App()
+    app.attributes("-alpha", 0.0)
+    app.update()
+    tmp = os.path.join(OUT, "_autotest")
+    os.makedirs(tmp, exist_ok=True)
+
+    def draw():
+        app.modified = False
+        app.new_drawing()
+        app.modified = False
+        msp = app.doc.modelspace()
+        msp.add_lwpolyline([(0, 0), (100, 0), (100, 60), (0, 60)], close=True)
+        msp.add_circle((30, 30), 5)
+        app.collect_geometry()
+        app.render(keep_view=False)
+        return len(msp)
+    chk("desen nou", draw)
+    chk("poligon (shapely)", lambda: round(profile_props(list(app.doc.modelspace()))["area_net"], 6))
+    chk("pocket / regiune (shapely)", lambda: len(region_profile.__code__.co_varnames) > 0)
+    chk("filet / tolerante", lambda: (thread_data(*thread_parse("M10"))["drill"], iso_fit("H7", 25)))
+    chk("cota", lambda: (app.doc.modelspace().add_linear_dim(base=(50, -10), p1=(0, 0), p2=(100, 0),
+                                                             dimstyle="EZDXF", override=app.dim_override())
+                         .render(), "ok")[1])
+    p_dxf = os.path.join(tmp, "test.dxf")
+    chk("salvare + citire DXF", lambda: (app.doc.saveas(p_dxf), len(read_dxf(p_dxf).modelspace()))[1])
+    chk("export profil R12", lambda: write_machine_dxf(os.path.join(tmp, "profil.dxf"),
+                                                      [e for e in app.doc.modelspace() if is_profile_entity(e)]))
+    rec = {"cod": "TEST", "denumire": "Autotest", "destinatie": "", "descriere": ""}
+    chk("PDF desen (matplotlib)", lambda: (sheet_to_pdf(app.doc, rec, os.path.join(tmp, "a.pdf")),
+                                           os.path.getsize(os.path.join(tmp, "a.pdf")))[1])
+    chk("PDF nota (reportlab)", lambda: (order_pdf(os.path.join(tmp, "n.pdf"), {
+        "numar": "1", "data": today(), "furnizor": "", "beneficiar": "", "termen": "", "observatii": "",
+        "anexe": ""}, [dict(cod="TEST", denumire="Autotest", destinatie="", descriere="", cantitate="1", um="buc")]),
+        os.path.getsize(os.path.join(tmp, "n.pdf")))[1])
+    chk("unire PDF (PyMuPDF)", lambda: (merge_pdfs([os.path.join(tmp, "a.pdf"), os.path.join(tmp, "n.pdf")],
+                                                  os.path.join(tmp, "m.pdf")), "ok")[1])
+
+    def xl():
+        import openpyxl
+        wb = openpyxl.Workbook()
+        wb.active["A1"] = 1
+        wb.save(os.path.join(tmp, "t.xlsx"))
+        return "ok"
+    chk("Excel (openpyxl)", xl)
+    chk("baza de desene", lambda: len(app.db.search(None, "")))
+    chk("manual gasit", lambda: next((p for p in (os.path.join(BASE, MANUAL_NAME),
+                                                  os.path.join(BASE, "manual", MANUAL_NAME)) if os.path.isfile(p)),
+                                     "NU"))
+    app.modified = False
+    app.destroy()
+    shutil.rmtree(tmp, ignore_errors=True)
+    lines.append("TOTAL " + ("OK" if ok else "EROARE"))
+    with open(report, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines))
+
+
 if __name__ == "__main__":
-    App().mainloop()
+    if len(sys.argv) > 2 and sys.argv[1] == "--autotest":
+        autotest(sys.argv[2])
+    else:
+        App().mainloop()

@@ -1,6 +1,12 @@
 DXF Manager - istoricul modificarilor
 ======================================
-Versiunea curenta: 4.12 (01.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 4.13 (01.12.2026). Cele mai noi modificari sunt primele.
+
+v4.13  -  01.12.2026
+    Varianta portabila: folderul DXF_Manager_Portabil cu DXF_Manager.exe (merge fara Python, pe
+    orice Windows), bibliotecile in biblioteci\, baza si desenele in date\, exporturile in export\,
+    manualul si istoricul in manual\, exemplul in exemple\. Se face cu python
+    portabil\build_portabil.py (pastreaza datele existente) + arhiva .zip.
 
 v4.12  -  01.12.2026
     Corectura: cotele liniare / aliniate cu textul intors (scris cu susul in jos, de ex. dupa rotire
