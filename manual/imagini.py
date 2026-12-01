@@ -644,6 +644,30 @@ def main():
     check("Ex2k: Esc + inapoi la Coincidenta", a.co is None and not a.co_copy
           and a.coinc_btn.cget("text") == "⊜ Coincidenta")
 
+    # ---------------- Exemplul 2l: copiere in grila
+    D.new(); D.view(-40, 400, -40, 220)
+    D.tool("rect"); D.typ("0;0"); D.typ("@100;60"); D.tool("circle"); D.typ("30;30"); D.typ("5")
+    a.cancel_pick()
+    a.set_grid_copy(); a.grid_click(70, 45)
+    gd_ = a.grid_dialog
+    check(f"Ex2l: click in interior -> fereastra, baza {gd_ and gd_.v['bx'].get()};{gd_ and gd_.v['by'].get()}",
+          gd_ is not None and (gd_.v["bx"].get(), gd_.v["by"].get()) == ("70", "45") and len(gd_.piece) == 2)
+    gd_.v["nc"].set("3"); gd_.v["nr"].set("2"); gd_.gap.set(True); gd_.v["px"].set("10"); gd_.v["py"].set("20")
+    gd_.v["ang"].set("0"); gd_.v["skip"].set(""); gd_.refresh()
+    rows_ = [gd_.tree.item(i_, "values") for i_ in gd_.tree.get_children()]
+    check(f"Ex2l: tabel 6 pozitii, pozitia 5 la {rows_[5][3:5] if len(rows_) > 5 else None}",
+          len(rows_) == 6 and rows_[5][3:5] == ("290.0000", "125.0000"))
+    gd_.v["skip"].set("4"); a.update()
+    gd_.geometry("+60+80"); a.update()
+    D.grab(gd_, os.path.join(IMG, "grila_dialog.png"))
+    gd_.apply()
+    hl_ = sorted((round(e_.dxf.center.x, 6), round(e_.dxf.center.y, 6)) for e_ in D.ents("CIRCLE"))
+    check(f"Ex2l: Aplica -> gauri {hl_}", hl_ == [(30, 30), (30, 110), (140, 30), (250, 30), (250, 110)]
+          and len(D.ents("LWPOLYLINE")) == 5)
+    a.undo_dim()
+    check("Ex2l: un Ctrl+Z anuleaza toata grila", len(D.ents("LWPOLYLINE")) == 1)
+    a.set_coinc_copy(False)
+
     # ---------------- Exemplul 3: parghie (tangente + trim) si export profil
     D.new()
     D.view(-40, 130, -60, 60)

@@ -23,9 +23,13 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.15"
+VERSIUNE = "4.16"
 DATA = "01.12.2026"
 ISTORIC = [
+    ("4.16", "01.12.2026", "Copiere in grila (sageata ▾ de langa Coincidenta -> Copiere grila): click in interiorul "
+                           "piesei sau pe conturul oricarui profil = piesa intreaga + punctul de baza; fereastra cu "
+                           "coloane, randuri, pas sau distanta intre piese, unghiul grilei, pozitii omise si tabelul "
+                           "pozitiilor (ca la Rotire-copiere)."),
     ("4.15", "01.12.2026", "Copiere prin coincidenta: sageata ▾ de langa Coincidenta -> Copiere; piesa aleasa ramane "
                            "pe loc si fiecare click pe o tinta (punct, dreapta, arc) pune o copie, pana la Esc; "
                            "@dX;dY = fata de ultima copie, @dX;dY*N = N copii la pas egal. Butonul Desen nou se "
@@ -582,6 +586,15 @@ def continut():
                        "copie, piesa ramane aleasa. @dX;dY = fata de ultima copie; @dX;dY*N = N copii la pas egal "
                        "(ex. @150;0*4). Esc = gata; Ctrl+Z anuleaza ultima copie (sau ultimul grup *N). Inapoi la "
                        "mutare: ▾ -> Coincidenta."],
+           ["Copiere grila", "(sageata ▾ de langa Coincidenta -> Copiere grila; butonul arata apoi ⊞ Grila) click "
+                             "in INTERIORUL unei piese (contur inchis) sau pe conturul oricarui profil (si deschis): "
+                             "se alege toata piesa (gauri, cote) si punctul de baza = punctul atins (sau capatul / "
+                             "centrul agatat). In fereastra: punctul de baza (si ⌖ pe desen), coloane, randuri, pas X "
+                             "/ Y sau - cu caseta bifata - distanta INTRE piese (pas = gabarit + distanta), unghiul "
+                             "grilei, pozitiile care NU apar. Tabelul arata fiecare pozitie (rand, coloana, X / Y ale "
+                             "punctului de baza); click pe un rand = apare / nu apare; pe desen copiile se vad "
+                             "punctat, cu numarul pozitiei. Pozitia 0 = originalul (omisa = originalul dispare). "
+                             "Pas negativ = spre stanga / in jos. Un singur Ctrl+Z anuleaza toata grila."],
            ["Rotire", "click pe obiecte (T = toate), Enter; in fereastra: centrul X;Y (sau butonul Centrul pe "
                       "desen), unghiul (+ = sens trigonometric), Aplica. Originalul se muta."],
            ["Rotire-copiere", "la fel, plus numarul de repetari si pozitiile care NU apar (ex. 2, 5-6). "
@@ -1069,6 +1082,15 @@ def continut():
            f"Tastati {K('@150;0*3')} Enter: inca 3 copii la pas de 150 (gaurile in 330, 480, 630). "
            f"{K('@0;-100')} Enter = o copie sub ultima. Click-urile pe puncte din desen pun si ele copii.",
            f"{K('Esc')} = gata. Ctrl+Z anuleaza ultima copie (sau tot grupul *3)."])
+    H2("Exemplul 2l - Copiere in grila (cu tabel)")
+    STEPS([f"{K('Nou')}. Placa {K('Dreptunghi')} {K('0;0')} {K('@100;60')}, gaura {K('Cerc')} {K('30;30')} {K('5')}.",
+           f"Sageata {K('▾')} de langa {K('Coincidenta')} → {K('Copiere grila')}. Click in interiorul placii, in "
+           "70;45 (nu pe gaura): fereastra se deschide cu punctul de baza 70;45.",
+           f"Coloane {K('3')}, randuri {K('2')}, caseta „Pasul = distanta INTRE piese” bifata, distanta X "
+           f"{K('10')}, Y {K('20')}: pasul devine 110 / 80. Tabelul arata 6 pozitii; pozitia 5 are baza in 290;125.",
+           f"Click pe randul 4 din tabel: devine NU (gri). {K('Aplica')}: 5 placi, gaurile in 30;30, 140;30, "
+           "250;30, 30;110 si 250;110. Ctrl+Z anuleaza toata grila."])
+    IMG_("grila_dialog.png", 9, "Fereastra Copiere in grila: baza, coloane, randuri, pas, unghi si tabelul pozitiilor.")
     BOX("Canalul este o polilinie inchisa obisnuita: se poate cota, racorda, decala (offset), folosi la Pocket "
         "sau la frezarea trocoidala.", "info")
     H2("Exemplul 3 - Parghie: tangente, trim si export pentru masina")

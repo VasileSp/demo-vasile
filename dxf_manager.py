@@ -6267,6 +6267,226 @@ class RotDialog(tk.Toplevel):
         self.destroy()
 
 
+class GridDialog(tk.Toplevel):
+    """Copiere in grila (randuri x coloane) a unei piese intregi, pornind de la un punct de baza ales de
+    utilizator (in interiorul piesei sau pe contur). Tabel cu pozitiile, ca la Rotire-copiere."""
+
+    def __init__(self, app, piece, dims, base):
+        super().__init__(app)
+        self.app, self.piece, self.dims = app, list(piece), list(dims)
+        self.title("Copiere in grila")
+        self.transient(app)
+        self.resizable(False, True)
+        self._art = []
+        self.prims = []
+        for e in self.piece:
+            try:
+                self.prims += ent_prims(e)
+            except Exception:
+                pass
+        xs, ys = [], []
+        for P in self.prims:
+            u, v = prim_xy(P, 72)
+            xs += list(u)
+            ys += list(v)
+        self.box = (min(xs), min(ys), max(xs), max(ys)) if xs else (0.0, 0.0, 0.0, 0.0)
+        last = getattr(app, "_last_grid", None) or {}
+        W, H = self.box[2] - self.box[0], self.box[3] - self.box[1]
+        f = ttk.Frame(self, padding=8)
+        f.pack(fill="both", expand=True)
+        self.v = {}
+        self.gap = tk.BooleanVar(value=last.get("gap", True))
+        rows = [("Punct de baza X", "bx", f"{base[0]:.6f}".rstrip("0").rstrip(".")),
+                ("Punct de baza Y", "by", f"{base[1]:.6f}".rstrip("0").rstrip(".")),
+                ("Coloane (pe X)", "nc", last.get("nc", "3")), ("Randuri (pe Y)", "nr", last.get("nr", "2")),
+                ("Pas X", "px", last.get("px", "5")), ("Pas Y", "py", last.get("py", "5")),
+                ("Unghiul grilei [°]", "ang", last.get("ang", "0")),
+                ("Pozitii care NU apar", "skip", "")]
+        self.lbl = {}
+        self.entries = {}
+        for i, (lbl, k, val) in enumerate(rows):
+            self.lbl[k] = ttk.Label(f, text=lbl + ":")
+            self.lbl[k].grid(row=i, column=0, sticky="w", pady=2)
+            self.v[k] = tk.StringVar(value=val)
+            e = ttk.Entry(f, textvariable=self.v[k], width=18)
+            e.grid(row=i, column=1, sticky="we", pady=2, padx=4)
+            e.bind("<Return>", lambda ev: self.apply())
+            self.v[k].trace_add("write", lambda *a: self.refresh())
+            self.entries[k] = e
+        ttk.Button(f, text="⌖ Baza pe desen", command=self.pick_base).grid(
+            row=0, column=2, rowspan=2, sticky="ns", padx=4)
+        ttk.Checkbutton(f, text="Pasul = distanta INTRE piese (gabarit + pas)", variable=self.gap,
+                        command=self.refresh).grid(row=4, column=2, rowspan=2, sticky="w", padx=4)
+        ttk.Label(f, text=f"Piesa: {len(self.piece)} elemente, {len(self.dims)} cote; gabarit "
+                          f"{W:.4f} x {H:.4f}.\nPozitia 0 = piesa originala (0 la „NU apar” = originalul dispare).\n"
+                          "Numerotarea: pe randuri, de la baza (coloana 1..N, apoi randul urmator).\n"
+                          "Pozitii: ex. 2, 4-6.   Click pe un rand din tabel = apare / nu apare.\n"
+                          "Pas negativ = grila spre stanga / in jos.",
+                  foreground="#666", justify="left").grid(row=8, column=0, columnspan=3, sticky="w")
+        cols = ("poz", "rand", "col", "x", "y", "apare")
+        tf = ttk.Frame(f)
+        tf.grid(row=9, column=0, columnspan=3, sticky="nsew", pady=4)
+        f.rowconfigure(9, weight=1)
+        self.tree = ttk.Treeview(tf, columns=cols, show="headings", height=10, selectmode="none")
+        for c, t, w in zip(cols, ("Poz.", "Rand", "Coloana", "X baza", "Y baza", "Apare"),
+                           (70, 50, 60, 115, 115, 55)):
+            self.tree.heading(c, text=t)
+            self.tree.column(c, width=w, anchor="center")
+        sb = ttk.Scrollbar(tf, orient="vertical", command=self.tree.yview)
+        self.tree.configure(yscrollcommand=sb.set)
+        self.tree.pack(side="left", fill="both", expand=True)
+        sb.pack(side="left", fill="y")
+        self.tree.tag_configure("nu", foreground="#999999", background="#f0f0f0")
+        self.tree.bind("<ButtonRelease-1>", self.toggle_row)
+        self.msg = ttk.Label(f, text="", foreground="#06c", wraplength=480, justify="left")
+        self.msg.grid(row=10, column=0, columnspan=3, sticky="w")
+        bf = ttk.Frame(f)
+        bf.grid(row=11, column=0, columnspan=3, sticky="e", pady=(6, 0))
+        ttk.Button(bf, text="Aplica", command=self.apply).pack(side="left", padx=4)
+        ttk.Button(bf, text="Renunta", command=self.close).pack(side="left")
+        self.protocol("WM_DELETE_WINDOW", self.close)
+        self.bind("<Escape>", lambda e: self.close())
+        self.refresh()
+
+    # ---------------------------------------------------------------
+    def values(self):
+        bx, by = calc(self.v["bx"].get()), calc(self.v["by"].get())
+        nc, nr = calc(self.v["nc"].get()), calc(self.v["nr"].get())
+        for n, t in ((nc, "coloane"), (nr, "randuri")):
+            if abs(n - round(n)) > 1e-9 or n < 1 or n > 500:
+                raise ValueError(f"numarul de {t}: intreg intre 1 si 500")
+        nc, nr = int(round(nc)), int(round(nr))
+        if nc * nr > 5000:
+            raise ValueError("cel mult 5000 de pozitii")
+        px, py = calc(self.v["px"].get()), calc(self.v["py"].get())
+        ang = calc(self.v["ang"].get())
+        if self.gap.get():                      # distanta intre piese -> pas = gabarit + distanta (cu semn)
+            W, H = self.box[2] - self.box[0], self.box[3] - self.box[1]
+            px = (W + abs(px)) * (-1 if px < 0 else 1)
+            py = (H + abs(py)) * (-1 if py < 0 else 1)
+        if nc > 1 and abs(px) < 1e-9 or nr > 1 and abs(py) < 1e-9:
+            raise ValueError("pasul este zero")
+        skip = parse_positions(self.v["skip"].get())
+        n = nc * nr - 1
+        bad = sorted(k for k in skip if k > n)
+        if bad:
+            raise ValueError(f"pozitia {bad[0]} nu exista (pozitii 0..{n})")
+        return (bx, by), nc, nr, px, py, ang, skip
+
+    @staticmethod
+    def offsets(nc, nr, px, py, ang):
+        """[(poz, rand, coloana, dX, dY)] - deplasarea fiecarei pozitii fata de piesa originala."""
+        c, s_ = math.cos(math.radians(ang)), math.sin(math.radians(ang))
+        out = []
+        for i in range(nr):
+            for j in range(nc):
+                u, v = j * px, i * py
+                out.append((i * nc + j, i + 1, j + 1, u * c - v * s_, u * s_ + v * c))
+        return out
+
+    def refresh(self):
+        self.tree.delete(*self.tree.get_children())
+        self.lbl["px"].configure(text=("Distanta intre piese X" if self.gap.get() else "Pas X") + ":")
+        self.lbl["py"].configure(text=("Distanta intre piese Y" if self.gap.get() else "Pas Y") + ":")
+        try:
+            b, nc, nr, px, py, ang, skip = self.values()
+        except ValueError as ex:
+            self.msg.config(text=f"Valoare invalida: {ex}", foreground="#c00")
+            self.preview(None)
+            return
+        offs = self.offsets(nc, nr, px, py, ang)
+        nshow = sum(1 for o in offs if o[0] not in skip)
+        self.msg.config(text=(f"Grila {nc} x {nr}, pas {px:.4f} / {py:.4f}" + (f", rotita {ang:g}°" if ang else "")
+                              + f"; {nshow} piese (din care {nshow - (0 not in skip)} copii noi).")
+                        if nshow else "Toate pozitiile sunt omise – nu ramane nimic.",
+                        foreground="#06c" if nshow else "#c00")
+        for k, i, j, dx, dy in offs:
+            ok = k not in skip
+            self.tree.insert("", "end", iid=str(k),
+                             values=(k if k else "0 (orig.)", i, j, f"{round(b[0] + dx, 4) + 0.0:.4f}",
+                                     f"{round(b[1] + dy, 4) + 0.0:.4f}", "da" if ok else "NU"),
+                             tags=() if ok else ("nu",))
+        self.preview((b, offs, skip))
+
+    def toggle_row(self, ev):
+        iid = self.tree.identify_row(ev.y)
+        if not iid:
+            return
+        try:
+            skip = parse_positions(self.v["skip"].get())
+        except ValueError:
+            skip = set()
+        skip ^= {int(iid)}
+        self.v["skip"].set(fmt_positions(skip))
+
+    def preview(self, data):
+        ax = self.app.ax
+        for a in self._art:
+            try:
+                a.remove()
+            except Exception:
+                pass
+        self._art = []
+        if data:
+            b, offs, skip = data
+            base = [prim_xy(P, 40) for P in self.prims]
+            big = len(offs) > 400                    # multe pozitii: doar numerele, fara contururi
+            for k, i, j, dx, dy in offs:
+                ok = k not in skip
+                if k and not big:
+                    xs, ys = [], []
+                    for u, v in base:
+                        xs += [p + dx for p in u] + [np.nan]
+                        ys += [q + dy for q in v] + [np.nan]
+                    (ln,) = ax.plot(xs, ys, "--" if ok else ":", color="#0070ff" if ok else "#bbbbbb",
+                                    lw=1.2 if ok else 0.8, zorder=1e6)
+                    self._art.append(ln)
+                col = "#c00000" if ok else "#999999"
+                if len(offs) <= 200:
+                    self._art.append(ax.text(b[0] + dx, b[1] + dy, str(k), color=col, fontsize=9, fontweight="bold",
+                                             ha="center", va="center", zorder=1e6 + 1,
+                                             bbox=dict(boxstyle="circle,pad=0.2", fc="white", ec=col, lw=1)))
+            (cm,) = ax.plot([b[0]], [b[1]], "+", ms=14, mew=2, color="#c00000", zorder=1e6 + 2)
+            self._art.append(cm)
+        self.app.canvas.draw_idle()
+
+    def pick_base(self):
+        self.app.set_status("Copiere grila: click pe noul punct de baza (agatarea e activa)")
+
+        def cb(x, y):
+            self.v["bx"].set(f"{x:.6f}".rstrip("0").rstrip("."))
+            self.v["by"].set(f"{y:.6f}".rstrip("0").rstrip("."))
+            self.lift()
+        self.app.pick_origin_cb = cb
+
+    def apply(self):
+        try:
+            b, nc, nr, px, py, ang, skip = self.values()
+        except ValueError as ex:
+            self.msg.config(text=f"Valoare invalida: {ex}", foreground="#c00")
+            return
+        offs = self.offsets(nc, nr, px, py, ang)
+        if all(o[0] in skip for o in offs):
+            self.msg.config(text="Toate pozitiile sunt omise – nu ramane nimic.", foreground="#c00")
+            return
+        self.app._last_grid = {k: self.v[k].get() for k in ("nc", "nr", "px", "py", "ang")}
+        self.app._last_grid["gap"] = self.gap.get()
+        self.preview(None)
+        self.app.pick_origin_cb = None
+        self.app.grid_dialog = None
+        self.app.grid_apply(self.piece, self.dims, [(o[3], o[4]) for o in offs if o[0] and o[0] not in skip],
+                            0 in skip, f"Copiere grila {nc} x {nr}, pas {px:g} / {py:g}"
+                            + (f", unghi {ang:g}°" if ang else ""))
+        self.destroy()
+
+    def close(self):
+        self.preview(None)
+        self.app.pick_origin_cb = None
+        self.app.grid_dialog = None
+        self.app.set_status(self.app.mode_hint(self.app.mode.get()))
+        self.destroy()
+
+
 class JoinDialog(tk.Toplevel):
     """Unirea segmentelor selectate: elimina suprapunerile, inchide golurile <= toleranta,
     arata rezultatul pe desen inainte de Aplica."""
@@ -7008,6 +7228,10 @@ HELP = {
              "2) click pe dreapta de referinta (linie, latura altei piese, axa, linie de constructie).\n"
              "Piesa se roteste cu unghiul cel mai mic (cel mult 90°) in jurul mijlocului laturii, pana latura\n"
              "devine paralela cu dreapta aleasa. Gaurile si cotele piesei se rotesc odata cu ea.",
+    "gridcopy": "Copiere in grila (sageata ▾ de langa Coincidenta)\n"
+                "Click in interiorul unei piese (contur inchis) sau pe conturul oricarui profil: se alege toata\n"
+                "piesa (gauri, cote) si punctul de baza. In fereastra: coloane, randuri, pas sau distanta intre\n"
+                "piese, unghiul grilei si tabelul pozitiilor (click pe rand = apare / nu apare).",
     "coinc": "Coincidenta (muta toata piesa; sageata ▾ -> Copiere = copii ale piesei, de mai multe ori)\n"
              "1) click pe un PUNCT al profilului (capat, intersectie...), pe o DREAPTA sau pe un ARC / cerc;\n"
              "2) PUNCT: click pe punctul tinta (sau X;Y + Enter) - piesa se muta acolo;\n"
@@ -7127,6 +7351,8 @@ MODE_HINT = {
     "slot": "Canal alungit drept: centrul primului capat",
     "bisect": "Bisectoare: click pe prima linie, langa latura unghiului",
     "coinc": "Coincidenta: click pe un punct, o dreapta sau un arc al piesei de mutat (▾ = Copiere)",
+    "gridcopy": "Copiere grila: click in INTERIORUL piesei sau pe conturul ei = piesa + punctul de baza "
+                "(capat / centru agatat sau punctul liber); in fereastra: coloane, randuri, pas, tabelul pozitiilor",
     "paral": "Paralel: click pe latura dreapta a piesei care trebuie sa devina paralela, apoi pe dreapta de referinta",
     "slotarc": "Canal pe cerc: centrul cercului axei",
     "erase": "Sterge: click pe obiectul de sters",
@@ -7197,7 +7423,7 @@ EDIT_ROW = [("Trim", "trim"), ("Prelungire", "extend"), ("Prelungire la intersec
             ("Rotire", "rotate"), ("Rotire-copiere", "rotcopy"), ("Translatie", "move"), ("Coincidenta", "coinc"), ("Sterge", "erase")]
 DRAW_TOOLS = DRAW_ROW + EDIT_ROW
 PICK_TOOLS = ("consprof", "paral", "erase", "trim", "offset", "tangent", "fillet", "chamfer", "mirror", "rotate", "rotcopy", "move",
-              "circ2t", "circ3t", "extend", "extend2", "pocket", "troc", "join", "bisect", "coinc")
+              "circ2t", "circ3t", "extend", "extend2", "pocket", "troc", "join", "bisect", "coinc", "gridcopy")
 CIRCLE_KINDS = [("◯ Cerc", "circle", "Centru + raza / diametru"),
                 ("◯ Cerc 2T+R", "circ2t", "Tangent la 2 linii + raza"),
                 ("◯ Cerc 3T", "circ3t", "Tangent la 3 linii")]
@@ -7448,6 +7674,17 @@ TUTORIALS = [
       ("@150;0*2 + Enter: inca 2 copii la pas de 150. Esc = gata.",
        [("typ", "@150;0*2")])],
      "@dX;dY se masoara fata de ultima copie. Ctrl+Z anuleaza ultima copie. Inapoi la mutare: ▾ -> Coincidenta."),
+    ("Modificare", "Copiere in grila (cu tabel)", (-40, 400, -40, 220), [("call", "set_grid_copy")],
+     "Sageata ▾ de langa Coincidenta -> Copiere grila: click in interiorul piesei (sau pe contur) = piesa + punctul "
+     "de baza; in fereastra coloane, randuri, pas sau distanta intre piese si tabelul pozitiilor.",
+     [("O placa 0;0 @100;60 cu o gaura R5 in 30;30.",
+       [("tool", "rect"), ("typ", "0;0"), ("typ", "@100;60"), ("tool", "circle"), ("typ", "30;30"), ("typ", "5")]),
+      ("▾ -> Copiere grila, click in interiorul placii (70;45): se deschide fereastra cu tabelul.",
+       [("call", "set_grid_copy"), ("click", 70, 45)]),
+      ("3 coloane x 2 randuri, 10 / 20 mm intre piese (caseta bifata), Aplica.",
+       [("set", "grid_dialog", "gap", True), ("set", "grid_dialog", "nc", "3"), ("set", "grid_dialog", "nr", "2"), ("set", "grid_dialog", "px", "10"),
+        ("set", "grid_dialog", "py", "20"), ("apply", "grid_dialog")])],
+     "Click pe un rand din tabel = pozitia nu apare. Pas negativ = spre stanga / in jos. Ctrl+Z anuleaza grila."),
     ("Cotare", "Cote orizontale si verticale", (-30, 130, -40, 70), [("tool", "horiz")],
      "Cota intre doua puncte; al treilea click da pozitia liniei de cota.",
      [("Dreptunghi 0;0  @100;50.", [("tool", "rect"), ("typ", "0;0"), ("typ", "@100;50")]),
@@ -7814,6 +8051,7 @@ class App(tk.Tk):
         self.offset_sel = None
         self.co = None                               # coincidenta: piesa aleasa si elementul ei
         self.co_copy = False                         # coincidenta: True = copiere (de mai multe ori)
+        self.grid_dialog = None                      # copiere in grila: fereastra deschisa
         self._tdrag = None                           # tabel mutat cu mouse-ul
         self.bis = None                              # bisectoare: (varf, directie, lungime implicita)
 
@@ -8742,6 +8980,9 @@ class App(tk.Tk):
             return
         if m == "coinc":
             self.coinc_click(ev.xdata, ev.ydata)
+            return
+        if m == "gridcopy":
+            self.grid_click(ev.xdata, ev.ydata)
             return
         if m == "paral":
             self.paral_click(ev.xdata, ev.ydata)
@@ -9764,13 +10005,95 @@ class App(tk.Tk):
         mnu.add_command(label="⊜ Coincidenta - muta piesa", command=lambda: self.set_coinc_copy(False))
         mnu.add_command(label="⧉ Copiere - copiaza piesa de mai multe ori (Esc = gata)",
                         command=lambda: self.set_coinc_copy(True))
+        mnu.add_command(label="⊞ Copiere grila - randuri x coloane, cu tabel", command=self.set_grid_copy)
         mnu.tk_popup(w.winfo_rootx(), w.winfo_rooty() + w.winfo_height())
 
     def set_coinc_copy(self, on):
         self.co_copy = bool(on)
-        self.coinc_btn.configure(text="⧉ Copiere" if on else "⊜ Coincidenta")
+        self.coinc_btn.configure(text="⧉ Copiere" if on else "⊜ Coincidenta", value="coinc")
         self.mode.set("coinc")
         self.on_mode()
+
+    def set_grid_copy(self):
+        self.coinc_btn.configure(text="⊞ Grila", value="gridcopy")
+        self.mode.set("gridcopy")
+        self.on_mode()
+
+    # ---- copiere in grila
+    def grid_pick(self, x, y):
+        """Click -> (piesa, cote, punct de baza) sau None: pe contur (orice profil) sau in interiorul
+        celui mai mic contur inchis care contine punctul."""
+        from shapely.geometry import Polygon, Point
+        from shapely.validation import make_valid
+        sx, sy, sn = self.snap_point(x, y)
+        k = getattr(self, "_snap_kind", None) if sn is True else None
+        base = (sx, sy) if k in self.CO_PTS else (x, y)
+        e = self.pick_entity(x, y, types=self.CO_GEO, filt=lambda o: self._co_filt(o))
+        if e is None and k in self.CO_PTS:
+            e = self.pick_entity(sx, sy, types=self.CO_GEO, filt=lambda o: self._co_filt(o), px=14)
+        if e is None:
+            geo = [o for o in self.doc.modelspace() if is_profile_entity(o) and o.dxftype() in self.CO_GEO
+                   and o.dxf.get("layer", "") not in (POCKET_LAYER, "TROCOIDAL")]
+            best = None
+            for ch, ring in closed_contours(geo):
+                try:
+                    P = make_valid(Polygon(ring))
+                except Exception:
+                    continue
+                if P.area > 1e-9 and P.contains(Point(x, y)) and (best is None or P.area < best[0]):
+                    best = (P.area, ch[0])
+            if best is None:
+                return None
+            e = best[1]
+        piece, dims, ids, xy = self.coinc_piece(e)
+        return piece, dims, base
+
+    def grid_click(self, x, y):
+        try:
+            r = self.grid_pick(x, y)
+        except Exception as ex:
+            self.set_status(f"Copiere grila: nu am putut determina piesa ({ex})")
+            return
+        if r is None:
+            self.set_status("Copiere grila: click in interiorul unei piese (contur inchis) sau pe conturul ei")
+            return
+        if self.grid_dialog is not None:
+            try:
+                self.grid_dialog.close()
+            except Exception:
+                pass
+        self.grid_dialog = GridDialog(self, *r)
+        self.set_status(f"Copiere grila: piesa cu {len(r[0])} elemente, baza ({r[2][0]:.6f}; {r[2][1]:.6f}). "
+                        "Completati fereastra (tabelul arata pozitiile), apoi Aplica.")
+
+    def grid_apply(self, piece, dims, offs, drop_orig, msg):
+        """Adauga copiile piesei deplasate cu offs [(dX, dY)]; drop_orig = originalul dispare. Un singur Ctrl+Z."""
+        from ezdxf.math import Matrix44
+        msp = self.doc.modelspace()
+        added, bad = [], 0
+        for dx, dy in offs:
+            mtx = Matrix44.translate(dx, dy, 0)
+            for e in piece + dims:
+                try:
+                    c = e.copy()
+                    msp.add_entity(c)
+                    c.transform(mtx)
+                    if c.dxftype() != "DIMENSION":
+                        clean_entity(c)
+                    added.append(c)
+                except Exception:
+                    bad += 1
+        removed = list(piece) + list(dims) if drop_orig else []
+        for e in removed:
+            msp.unlink_entity(e)
+        self.added_dims.append(("replace", removed, added))
+        self.modified = True
+        self.collect_geometry()
+        self.render(keep_view=True)
+        self.update_info()
+        self.set_status(msg + f": {len(offs)} copii" + (", originalul a disparut" if drop_orig else "")
+                        + (f" ({bad} elemente nu s-au putut copia)" if bad else "")
+                        + ".  Ctrl+Z = anuleaza.  " + self.mode_hint("gridcopy"))
 
     def coinc_copies(self, mtxs, msg):
         """Adauga copii transformate ale piesei alese (piesa ramane pe loc si ramane aleasa)."""
@@ -11005,6 +11328,10 @@ class App(tk.Tk):
         elif m == "coinc":
             rx, ry = getattr(self, "_raw_cursor", (x, y))
             xs, ys, info = self.coinc_preview(rx, ry)
+        elif m == "gridcopy" and self.grid_dialog is None:
+            rx, ry = getattr(self, "_raw_cursor", (x, y))
+            xs, ys, info = self.coinc_preview(rx, ry)
+            info = "click pe contur sau in interiorul piesei = piesa + punctul de baza"
         elif m == "paral":
             rx, ry = getattr(self, "_raw_cursor", (x, y))
             xs, ys, info = self.paral_preview(rx, ry)
@@ -11168,6 +11495,11 @@ class App(tk.Tk):
         self._jbox = None
         self.bis = None
         self.co = None
+        if getattr(self, "grid_dialog", None) is not None:
+            try:
+                self.grid_dialog.close()
+            except Exception:
+                self.grid_dialog = None
         self._tdrag = None
         if self.mode.get() in ("horiz", "vert", "aligned", "diam", "rad", "angle", "dimedit") \
                 and not self.show_dims.get() and self.doc is not None:
