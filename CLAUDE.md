@@ -28,6 +28,7 @@ din depozit nu tin de acest proiect - nu le atinge).
 - Dupa modificari: `python -m py_compile dxf_manager.py`; copia de pe Desktop se actualizeaza prin
   `sincronizare.py` (nu mai e nevoie de copiere manuala).
 - Bara de instrumente are 4 randuri si trebuie sa incapa in ~1500 px (verifica `manual/img/bara.png`).
+- **NU reconstrui varianta portabila fara acordul utilizatorului** (o testeaza; cerinta 01.12.2026).
 - **Varianta portabila (.exe, fara Python) - FACUTA (v4.13)**: `python portabil/build_portabil.py` -> PyInstaller
   onedir (`--contents-directory biblioteci`, `--collect-data/-submodules ezdxf`, intermediare in `..\_build_portabil`)
   -> `Desktop\DXF_Manager_Portabil\` (DXF_Manager.exe, biblioteci\, date\desene.db + date\desene\, export\, manual\,
@@ -51,7 +52,7 @@ din depozit nu tin de acest proiect - nu le atinge).
   rezerva 0.003 mm fata de pereti; pocket: minim POCKET_MIN_GAP = 0,1 mm intre portiuni (cerinta).
 
 ## Stare (actualizati la sfarsitul fiecarei sesiuni)
-- v4.14: Paralel: faza 1 incearca `_inner_group(mijlocul laturii, punct departe)` -> contur interior (alezaj/buzunar): se roteste doar el (+ cotele din zona) in jurul `co["center"]` (centrul arcului cel mai mare sau centroidul); altfel `coinc_piece` ca inainte. Referinta: `_par_ref_co` (si linii libere din piesa: `_par_loose`, raman pe loc). Manual v4.14 (115/115), PDF NEregenerat; portabil reconstruit.
+- v4.14: Paralel: faza 1 incearca `_inner_group(mijlocul laturii, punct departe)` -> contur interior (alezaj/buzunar): se roteste doar el (+ cotele din zona) in jurul `co["center"]` (centrul arcului cel mai mare sau centroidul); altfel `coinc_piece` ca inainte. Referinta: `_par_ref_co` (si linii libere din piesa: `_par_loose`, raman pe loc). Manual v4.14 (115/115), PDF NEregenerat; varianta portabila NU e reconstruita (e cea v4.13 - utilizatorul o testeaza).
 - v4.12: `dim_upright(d)` (cota liniara cu unghi in (90, 270] -> unghi - 180; aliniata cu p1->p2 spre stanga -> se schimba p1/p2) apelat la inceputul `render()` pentru toate cotele, cele schimbate se redeseneaza (`override().render()`). Cauza: cote cu angle=180 (dupa rotire / oglindire) - ezdxf scrie textul in directia liniei. Manual v4.12 (114/114) regenerat 01.12.2026, fara istoric (istoricul in `Istoric_modificari.txt`).
 - v4.11: Crestatura pe disc: in `edit_dimension` cota unghiulara (3p) incearca intai `_disc_notch_edit` (bratul = linie prin varf; `_notch_feature(items, arm)` = elementele legate de brat pana la arcele discului (raza maxima, acelasi centru C), exact 2 contacte; rotire cu +/-delta in jurul lui C aleasa ca unghiul nou sa iasa exact; arcele discului isi schimba capatul atins; cotele cu toate punctele pe crestatura se rotesc (`transform`), cota editata primeste varful nou = intersectia), altfel `_angular_edit` ca inainte. Manual v4.11 (113/113), PDF NEregenerat.
 - v4.10: FASIE in `edit_dimension` (dupa candidatii single/symm, inainte de `_rigid_dim` pe celalalt capat): `band_list(pm, pf)` = [(pm, uo, delta), (taietura mai departe, uo, -delta)] la mijlocul dintre noduri; se evalueaza toate si se alege cea care schimba cele mai putine cote neimpuse (`alld`), apoi capatul ales, apoi cea mai apropiata. Mesaj "s-a mutat doar fasia". Manual v4.10 (112/112), PDF NEregenerat.
