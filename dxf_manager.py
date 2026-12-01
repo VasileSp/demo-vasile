@@ -11990,7 +11990,9 @@ class App(tk.Tk):
         which = {"2": "latura 2", "1": "latura 1", "sym": "ambele laturi"}[side if side in ("1", "2", "sym") else "2"]
         return f"unghi {g['value']:.6g}° → {new_value:.6g}° ({which} rotita in jurul varfului)"
 
-    def _free_arm_edit(self, dim, g, new_value, side, removed, added, mapping):
+    def _free_arm_edit(self, dim, g, new_value, side, removed, added, mapping, attached=False):
+        # attached=True: doar linia care PORNESTE din varf, varful fiind pe profil (linia e legata de piesa in
+        # acel punct) - are prioritate fata de crestatura pe disc
         """Cota unghiulara cu o latura = LINIE LIBERA (capatul ei departe de varf nu e legat de alt element; in
         varf poate fi legata de profil - capat comun sau pe o latura): se roteste doar linia, in jurul varfului,
         profilul ramane neschimbat. -> mesaj sau None."""
@@ -12021,6 +12023,9 @@ class App(tk.Tk):
                     continue
                 if any(ends.get(K(q), set()) - {id(e)} for q in _prim_ends(P) if math.dist(q, V) > 1e-6):
                     continue                              # legata de alt element si la celalalt capat = profil
+                if attached and not (min(math.dist(q, V) for q in _prim_ends(P)) < 1e-6 and any(
+                        o is not e and any(prim_dist(Q, V) < 1e-6 for Q in pr) for o, pr in items)):
+                    continue
                 return e, P
             return None
 
@@ -12554,7 +12559,8 @@ class App(tk.Tk):
             if g["linear"] and side in ("1", "2"):          # cota spre un buzunar / gaura: il mutam intreg
                 rig_ = self._rigid_dim(dim, g, new_value, [side], removed, added, mapping)
             if g.get("angular"):
-                msg = (self._disc_notch_edit(dim, g, new_value, side, removed, added, mapping)
+                msg = (self._free_arm_edit(dim, g, new_value, side, removed, added, mapping, attached=True)
+                       or self._disc_notch_edit(dim, g, new_value, side, removed, added, mapping)
                        or self._free_arm_edit(dim, g, new_value, side, removed, added, mapping)
                        or self._angular_edit(dim, g, new_value, side, removed, added, mapping))
             elif rig_:

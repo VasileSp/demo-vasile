@@ -23,9 +23,12 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.18"
+VERSIUNE = "4.19"
 DATA = "01.12.2026"
 ISTORIC = [
+    ("4.19", "01.12.2026", "Cota unghiulara: linia care porneste din varf (legata de profil in acel punct) se roteste "
+                           "INAINTE de verificarea crestaturii pe disc - pe un profil cu arc mare (segment de cerc) se "
+                           "rotea latura profilului in loc de linie."),
     ("4.18", "01.12.2026", "Cota unghiulara profil - linie: linia se roteste (profilul ramane) si cand e LEGATA de profil "
                            "in varf (capat comun cu laturile profilului, latura rupta in acel punct, varf de polilinie); "
                            "conteaza doar ca celalalt capat al ei sa fie liber."),

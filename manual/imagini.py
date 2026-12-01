@@ -982,6 +982,29 @@ def main():
           abs(dir_ - 45) < 1e-6 and math.dist((ln_.dxf.start.x, ln_.dxf.start.y), V_) < 1e-9
           and [tuple(p_) for p_ in D.ents("LWPOLYLINE")[0].get_points("xyb")] == pf0_)
 
+    # ---------------- segment de cerc (arc 218°) + linie legata in varf: se roteste linia, nu "crestatura"
+    D.new(); D.view(-40, 80, 70, 170)
+    Cs_, Rs_ = (15.0, 120.0), 26.0
+    ps_ = lambda a_: (Cs_[0] + Rs_ * math.cos(math.radians(a_)), Cs_[1] + Rs_ * math.sin(math.radians(a_)))
+    Vs_ = (10.642528, 112.224246)
+    Es_ = (Vs_[0] + 70 * math.cos(math.radians(28.4)), Vs_[1] + 70 * math.sin(math.radians(28.4)))
+    a.doc.modelspace().add_lwpolyline([(*ps_(-48), math.tan(math.radians(218) / 4)), (*ps_(170), 0), (*Vs_, 0)],
+                                      format="xyb", close=True)
+    a.doc.modelspace().add_line(Vs_, Es_)
+    a.collect_geometry()
+    pf0_ = [tuple(p_) for p_ in D.ents("LWPOLYLINE")[0].get_points("xyb")]
+    a.create_angular(("L", Vs_, ps_(-48)), ("L", Vs_, Es_), (Vs_[0] + 15, Vs_[1] - 3))
+    an_d = [d_ for d_ in D.dims() if (d_.dimtype & 7) == 5][0]
+    a.edit_dimension(an_d, new_value=90, side="2")
+    ln_ = D.ents("LINE")[0]
+    rf_ = math.degrees(math.atan2(ps_(-48)[1] - Vs_[1], ps_(-48)[0] - Vs_[0]))
+    dl_ = math.degrees(math.atan2(ln_.dxf.end.y - ln_.dxf.start.y, ln_.dxf.end.x - ln_.dxf.start.x))
+    check(f"Segment de cerc + linie legata in varf: unghi "
+          f"{M.dim_geom([d_ for d_ in D.dims() if (d_.dimtype & 7) == 5][0])['value']:.6f}, linia perpendiculara, "
+          "profilul neschimbat", abs(((dl_ - rf_) % 180) - 90) < 1e-6
+          and math.dist((ln_.dxf.start.x, ln_.dxf.start.y), Vs_) < 1e-9
+          and [tuple(p_) for p_ in D.ents("LWPOLYLINE")[0].get_points("xyb")] == pf0_)
+
     # ---------------- textul cotelor intoarse (unghi 180) se indreapta
     D.new(); D.view(-20, 120, -40, 60)
     D.tool("rect"); D.typ("0;0"); D.typ("@100;40")
