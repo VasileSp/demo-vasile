@@ -1,6 +1,11 @@
 DXF Manager - istoricul modificarilor
 ======================================
-Versiunea curenta: 4.17 (01.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 4.18 (01.12.2026). Cele mai noi modificari sunt primele.
+
+v4.18  -  01.12.2026
+    Cota unghiulara profil - linie: linia se roteste (profilul ramane) si cand e LEGATA de profil in
+    varf (capat comun cu laturile profilului, latura rupta in acel punct, varf de polilinie);
+    conteaza doar ca celalalt capat al ei sa fie liber.
 
 v4.17  -  01.12.2026
     Cota unghiulara intre o latura a profilului si o linie LIBERA (nelegata de alt element): la

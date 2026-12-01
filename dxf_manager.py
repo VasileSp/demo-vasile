@@ -11991,9 +11991,9 @@ class App(tk.Tk):
         return f"unghi {g['value']:.6g}° → {new_value:.6g}° ({which} rotita in jurul varfului)"
 
     def _free_arm_edit(self, dim, g, new_value, side, removed, added, mapping):
-        """Cota unghiulara cu o latura = LINIE LIBERA (capetele ei nu sunt legate de alt element; poate atinge
-        profilul in varf sau oriunde pe o latura): se roteste doar linia, in jurul varfului, profilul ramane
-        neschimbat. -> mesaj sau None."""
+        """Cota unghiulara cu o latura = LINIE LIBERA (capatul ei departe de varf nu e legat de alt element; in
+        varf poate fi legata de profil - capat comun sau pe o latura): se roteste doar linia, in jurul varfului,
+        profilul ramane neschimbat. -> mesaj sau None."""
         from ezdxf.math import Matrix44
         if g.get("vertex") is None or (dim.dimtype & 7) != 5 or not 0 < new_value < 360:
             return None
@@ -12019,8 +12019,8 @@ class App(tk.Tk):
                 dx, dy = P[2][0] - P[1][0], P[2][1] - P[1][1]
                 if abs(dx * (V[1] - P[1][1]) - dy * (V[0] - P[1][0])) > 1e-6 * math.hypot(dx, dy):
                     continue
-                if any(ends.get(K(q), set()) - {id(e)} for q in _prim_ends(P)):
-                    continue                              # legata de alt element = face parte din profil
+                if any(ends.get(K(q), set()) - {id(e)} for q in _prim_ends(P) if math.dist(q, V) > 1e-6):
+                    continue                              # legata de alt element si la celalalt capat = profil
                 return e, P
             return None
 
@@ -12042,7 +12042,7 @@ class App(tk.Tk):
                 val = meas(p1, par) if arm_side == "2" else meas(par, p2)
                 if abs(val - new_value) > 1e-6:
                     continue
-                moved = {K(q): rotp(q) for q in _prim_ends(P)}
+                moved = {K(q): rotp(q) for q in _prim_ends(P) if math.dist(q, V) > 1e-6}
                 for d in msp:                             # cotele impuse legate de linie nu au voie sa se schimbe
                     if d.dxftype() != "DIMENSION" or d is dim or not is_locked(d):
                         continue

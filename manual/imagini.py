@@ -966,6 +966,21 @@ def main():
     check(f"Cota unghiulara profil - linie libera {a0_:.4f} -> {an1_:.6f}: linia la {dir_:.6f}°, profilul neschimbat",
           abs(an1_ - 90) < 1e-6 and abs(dir_ - 45) < 1e-6
           and [tuple(p_) for p_ in D.ents("LWPOLYLINE")[0].get_points("xyb")] == pf0_)
+    # aceeasi, cu linia LEGATA de profil in varf (varf de polilinie in punctul de legatura), latura profilului
+    D.new(); D.view(-80, 220, -60, 180)
+    a.doc.modelspace().add_lwpolyline([(100 - h_, -h_, b_(135)), (130, 0, 0), (130, 100, b_(90)), (100, 130, 0),
+                                       (0, 130, b_(135)), (-h_, 100 - h_, 0), (V_[0], V_[1], 0)], format="xyb", close=True)
+    a.doc.modelspace().add_line(V_, (186.8, 135.8))
+    a.collect_geometry()
+    pf0_ = [tuple(p_) for p_ in D.ents("LWPOLYLINE")[0].get_points("xyb")]
+    a.create_angular(("L", V_, (100 - h_, -h_)), ("L", V_, (186.8, 135.8)), (V_[0] + 40, V_[1] + 5))
+    an_d = [d_ for d_ in D.dims() if (d_.dimtype & 7) == 5][0]
+    a.edit_dimension(an_d, new_value=90, side="1")
+    ln_ = D.ents("LINE")[0]
+    dir_ = math.degrees(math.atan2(ln_.dxf.end.y - ln_.dxf.start.y, ln_.dxf.end.x - ln_.dxf.start.x)) % 180
+    check(f"Linie legata de profil in varf: linia la {dir_:.6f}°, porneste din {ln_.dxf.start.x:.6f}, profilul neschimbat",
+          abs(dir_ - 45) < 1e-6 and math.dist((ln_.dxf.start.x, ln_.dxf.start.y), V_) < 1e-9
+          and [tuple(p_) for p_ in D.ents("LWPOLYLINE")[0].get_points("xyb")] == pf0_)
 
     # ---------------- textul cotelor intoarse (unghi 180) se indreapta
     D.new(); D.view(-20, 120, -40, 60)

@@ -23,9 +23,12 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.17"
+VERSIUNE = "4.18"
 DATA = "01.12.2026"
 ISTORIC = [
+    ("4.18", "01.12.2026", "Cota unghiulara profil - linie: linia se roteste (profilul ramane) si cand e LEGATA de profil "
+                           "in varf (capat comun cu laturile profilului, latura rupta in acel punct, varf de polilinie); "
+                           "conteaza doar ca celalalt capat al ei sa fie liber."),
     ("4.17", "01.12.2026", "Cota unghiulara intre o latura a profilului si o linie LIBERA (nelegata de alt element): "
                            "la unghi nou se roteste doar linia, in jurul varfului - profilul ramane neschimbat (inainte "
                            "un profil cu racordari era luat drept disc cu crestatura si se modifica)."),
@@ -680,9 +683,10 @@ def continut():
            "referinta): crestatura se roteste in jurul CENTRULUI DISCULUI cu diferenta de unghi; latimea si "
            "adancimea ei raman exacte, arcele discului din stanga si din dreapta ei se lungesc / scurteaza, cotele "
            "crestaturii (latime, adancime) se rotesc odata cu ea.",
-           "<b>Cota unghiulara intre profil si o linie libera</b> (linie ale carei capete nu sunt legate de alt "
-           "element - poate porni de pe o latura a profilului): se roteste doar LINIA, in jurul varfului; profilul "
-           "ramane neschimbat. Cotele legate de capetele liniei o urmeaza.",
+           "<b>Cota unghiulara intre profil si o linie libera</b> (linie cu capatul departe de varf liber; in varf "
+           "poate fi legata de profil - pornita de pe o latura, capat comun, latura rupta acolo): se roteste doar "
+           "LINIA, in jurul varfului (punctul de legatura ramane); profilul ramane neschimbat. Cotele legate de "
+           "capatul liber al liniei o urmeaza.",
            "<b>Cota unghiulara</b>: latura aleasa se roteste in jurul varfului; linia urmatoare isi pastreaza "
            "directia si doar se lungeste/scurteaza."], bullet=True)
     H2("Cote impuse (constranse)")
