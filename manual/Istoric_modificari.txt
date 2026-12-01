@@ -1,6 +1,11 @@
 DXF Manager - istoricul modificarilor
 ======================================
-Versiunea curenta: 4.16 (01.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 4.17 (01.12.2026). Cele mai noi modificari sunt primele.
+
+v4.17  -  01.12.2026
+    Cota unghiulara intre o latura a profilului si o linie LIBERA (nelegata de alt element): la
+    unghi nou se roteste doar linia, in jurul varfului - profilul ramane neschimbat (inainte un
+    profil cu racordari era luat drept disc cu crestatura si se modifica).
 
 v4.16  -  01.12.2026
     Copiere in grila (sageata ▾ de langa Coincidenta -> Copiere grila): click in interiorul piesei

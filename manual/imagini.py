@@ -946,6 +946,27 @@ def main():
           bt_ and abs(math.dist(*bt_[0]) - 10) < 1e-6 and abs(db_ - 42) < 1e-6
           and abs(M.dim_geom([d_ for d_ in D.dims() if (d_.dimtype & 7) == 5][0])["value"] - 60) < 1e-6)
 
+    # ---------------- cota unghiulara profil (racordat) - linie libera: se roteste doar linia
+    D.new(); D.view(-80, 220, -60, 180)
+    h_ = 30 / math.sqrt(2)
+    b_ = lambda deg: math.tan(math.radians(deg) / 4)
+    a.doc.modelspace().add_lwpolyline([(100 - h_, -h_, b_(135)), (130, 0, 0), (130, 100, b_(90)), (100, 130, 0),
+                                       (0, 130, b_(135)), (-h_, 100 - h_, 0)], format="xyb", close=True)
+    V_ = (50 - h_, 50 - h_)
+    a.doc.modelspace().add_line(V_, (186.8, 135.8))
+    a.collect_geometry()
+    pf0_ = [tuple(p_) for p_ in D.ents("LWPOLYLINE")[0].get_points("xyb")]
+    a.create_angular(("L", (-h_, 100 - h_), (100 - h_, -h_)), ("L", V_, (186.8, 135.8)), (V_[0] + 40, V_[1] + 5))
+    an_d = [d_ for d_ in D.dims() if (d_.dimtype & 7) == 5][0]
+    a0_ = M.dim_geom(an_d)["value"]
+    a.edit_dimension(an_d, new_value=90, side="2")
+    ln_ = D.ents("LINE")[0]
+    dir_ = math.degrees(math.atan2(ln_.dxf.end.y - ln_.dxf.start.y, ln_.dxf.end.x - ln_.dxf.start.x)) % 180
+    an1_ = M.dim_geom([d_ for d_ in D.dims() if (d_.dimtype & 7) == 5][0])["value"]
+    check(f"Cota unghiulara profil - linie libera {a0_:.4f} -> {an1_:.6f}: linia la {dir_:.6f}°, profilul neschimbat",
+          abs(an1_ - 90) < 1e-6 and abs(dir_ - 45) < 1e-6
+          and [tuple(p_) for p_ in D.ents("LWPOLYLINE")[0].get_points("xyb")] == pf0_)
+
     # ---------------- textul cotelor intoarse (unghi 180) se indreapta
     D.new(); D.view(-20, 120, -40, 60)
     D.tool("rect"); D.typ("0;0"); D.typ("@100;40")

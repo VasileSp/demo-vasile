@@ -11990,6 +11990,109 @@ class App(tk.Tk):
         which = {"2": "latura 2", "1": "latura 1", "sym": "ambele laturi"}[side if side in ("1", "2", "sym") else "2"]
         return f"unghi {g['value']:.6g}° → {new_value:.6g}° ({which} rotita in jurul varfului)"
 
+    def _free_arm_edit(self, dim, g, new_value, side, removed, added, mapping):
+        """Cota unghiulara cu o latura = LINIE LIBERA (capetele ei nu sunt legate de alt element; poate atinge
+        profilul in varf sau oriunde pe o latura): se roteste doar linia, in jurul varfului, profilul ramane
+        neschimbat. -> mesaj sau None."""
+        from ezdxf.math import Matrix44
+        if g.get("vertex") is None or (dim.dimtype & 7) != 5 or not 0 < new_value < 360:
+            return None
+        msp = self.doc.modelspace()
+        V, p1, p2 = g["vertex"], g["p1"], g["p2"]
+        items = self._profile_items()
+        K = lambda q: _key(q, 6)
+        ends = {}
+        for e, prims in items:
+            for P in prims:
+                if P[0] == "A" and P[5]:
+                    continue
+                for q in _prim_ends(P):
+                    ends.setdefault(K(q), set()).add(id(e))
+
+        def free_line(pa):
+            for e, prims in items:
+                if e.dxftype() != "LINE" or len(prims) != 1:
+                    continue
+                P = prims[0]
+                if prim_dist(P, pa) > 1e-6:
+                    continue
+                dx, dy = P[2][0] - P[1][0], P[2][1] - P[1][1]
+                if abs(dx * (V[1] - P[1][1]) - dy * (V[0] - P[1][0])) > 1e-6 * math.hypot(dx, dy):
+                    continue
+                if any(ends.get(K(q), set()) - {id(e)} for q in _prim_ends(P)):
+                    continue                              # legata de alt element = face parte din profil
+                return e, P
+            return None
+
+        g0 = ang_value(V, p1, p2)
+        meas = (lambda a, b: ang_value(V, a, b)) if abs(g0 - g["value"]) < 1e-6 else \
+            (lambda a, b: 360 - ang_value(V, a, b))
+        order = ([side] if side in ("1", "2") else []) + [x for x in ("2", "1") if x != side]
+        for arm_side in order:
+            pa = p2 if arm_side == "2" else p1
+            fl = free_line(pa)
+            if fl is None:
+                continue
+            e, P = fl
+            for th in (new_value - g["value"], g["value"] - new_value):
+                c_, s_ = math.cos(math.radians(th)), math.sin(math.radians(th))
+                rotp = lambda p, c_=c_, s_=s_: (V[0] + (p[0] - V[0]) * c_ - (p[1] - V[1]) * s_,
+                                               V[1] + (p[0] - V[0]) * s_ + (p[1] - V[1]) * c_)
+                par = rotp(pa)
+                val = meas(p1, par) if arm_side == "2" else meas(par, p2)
+                if abs(val - new_value) > 1e-6:
+                    continue
+                moved = {K(q): rotp(q) for q in _prim_ends(P)}
+                for d in msp:                             # cotele impuse legate de linie nu au voie sa se schimbe
+                    if d.dxftype() != "DIMENSION" or d is dim or not is_locked(d):
+                        continue
+                    if any(K(q) in moved for q in (dim_meas_points(d) or [])):
+                        gg = dim_geom(d)
+                        raise ValueError(f"cota impusa {gg['kind']} {gg['value']:.6g} e legata de linia care s-ar "
+                                         "roti. Debifati 'Cota impusa' la ea.")
+                mtx = Matrix44.chain(Matrix44.translate(-V[0], -V[1], 0), Matrix44.z_rotate(math.radians(th)),
+                                     Matrix44.translate(V[0], V[1], 0))
+                c = e.copy()
+                msp.add_entity(c)
+                c.transform(mtx)
+                clean_entity(c)
+                removed.append(e)
+                added.append(c)
+                mapping[id(e)] = c
+                for d in list(msp):                       # alte cote legate de capetele liniei
+                    if d.dxftype() != "DIMENSION" or d is dim or any(d is x for x in added):
+                        continue
+                    mp = dim_meas_points(d) or []
+                    hit = [K(q) in moved for q in mp]
+                    if not any(hit):
+                        continue
+                    n = d.copy()
+                    msp.add_entity(n)
+                    for a_ in DIM_PTS:
+                        if n.dxf.hasattr(a_) and K(n.dxf.get(a_)) in moved:
+                            q = moved[K(n.dxf.get(a_))]
+                            n.dxf.set(a_, (q[0], q[1], 0.0))
+                    removed.append(d)
+                    added.append(n)
+                    mapping[id(d)] = n
+                nd = dim.copy()
+                msp.add_entity(nd)
+                if arm_side == "2":
+                    nd.dxf.defpoint3 = (par[0], par[1], 0.0)
+                else:
+                    nd.dxf.defpoint2 = (par[0], par[1], 0.0)
+                loc = nd.dxf.defpoint
+                h_ = math.radians(th / 2)
+                lx, ly = loc.x - V[0], loc.y - V[1]
+                nd.dxf.defpoint = (V[0] + lx * math.cos(h_) - ly * math.sin(h_),
+                                   V[1] + lx * math.sin(h_) + ly * math.cos(h_), 0.0)
+                removed.append(dim)
+                added.append(nd)
+                mapping[id(dim)] = nd
+                return (f"unghi {g['value']:.6g}° → {new_value:.6g}°: linia libera rotita cu {th:+.6g}° in jurul "
+                        f"varfului ({V[0]:.6f}; {V[1]:.6f}); profilul a ramas neschimbat")
+        return None
+
     @staticmethod
     def _notch_feature(items, arm):
         """Crestatura pe un disc: pornind de la latura arm=(ie, k), elementele legate de ea pana la arcele
@@ -12018,6 +12121,8 @@ class App(tk.Tk):
         R = max(a[2] for a in arcs)
         C = next(a[1] for a in arcs if abs(a[2] - R) < 1e-9)
         rim = {i for i in comp if flat[i][0] == "A" and abs(flat[i][2] - R) < 1e-6 and math.dist(flat[i][1], C) < 1e-6}
+        if sum(360.0 if flat[i][5] else _span(flat[i]) for i in rim) < 180:
+            return None                                    # nu e un disc (ex. racordarile unui profil)
         feat, stack, contacts = {arm}, [arm], []
         while stack:
             i = stack.pop()
@@ -12450,6 +12555,7 @@ class App(tk.Tk):
                 rig_ = self._rigid_dim(dim, g, new_value, [side], removed, added, mapping)
             if g.get("angular"):
                 msg = (self._disc_notch_edit(dim, g, new_value, side, removed, added, mapping)
+                       or self._free_arm_edit(dim, g, new_value, side, removed, added, mapping)
                        or self._angular_edit(dim, g, new_value, side, removed, added, mapping))
             elif rig_:
                 msg = rig_

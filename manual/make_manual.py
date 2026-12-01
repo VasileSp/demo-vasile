@@ -23,9 +23,12 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.16"
+VERSIUNE = "4.17"
 DATA = "01.12.2026"
 ISTORIC = [
+    ("4.17", "01.12.2026", "Cota unghiulara intre o latura a profilului si o linie LIBERA (nelegata de alt element): "
+                           "la unghi nou se roteste doar linia, in jurul varfului - profilul ramane neschimbat (inainte "
+                           "un profil cu racordari era luat drept disc cu crestatura si se modifica)."),
     ("4.16", "01.12.2026", "Copiere in grila (sageata ▾ de langa Coincidenta -> Copiere grila): click in interiorul "
                            "piesei sau pe conturul oricarui profil = piesa intreaga + punctul de baza; fereastra cu "
                            "coloane, randuri, pas sau distanta intre piese, unghiul grilei, pozitii omise si tabelul "
@@ -677,6 +680,9 @@ def continut():
            "referinta): crestatura se roteste in jurul CENTRULUI DISCULUI cu diferenta de unghi; latimea si "
            "adancimea ei raman exacte, arcele discului din stanga si din dreapta ei se lungesc / scurteaza, cotele "
            "crestaturii (latime, adancime) se rotesc odata cu ea.",
+           "<b>Cota unghiulara intre profil si o linie libera</b> (linie ale carei capete nu sunt legate de alt "
+           "element - poate porni de pe o latura a profilului): se roteste doar LINIA, in jurul varfului; profilul "
+           "ramane neschimbat. Cotele legate de capetele liniei o urmeaza.",
            "<b>Cota unghiulara</b>: latura aleasa se roteste in jurul varfului; linia urmatoare isi pastreaza "
            "directia si doar se lungeste/scurteaza."], bullet=True)
     H2("Cote impuse (constranse)")
