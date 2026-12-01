@@ -23,9 +23,12 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.13"
+VERSIUNE = "4.14"
 DATA = "01.12.2026"
 ISTORIC = [
+    ("4.14", "01.12.2026", "Paralel: latura unui contur interior (alezaj cu canal de pana, buzunar) roteste doar acel "
+                           "contur, in jurul centrului lui (alezajul ramane pe loc, cotele lui raman parametrice); ca "
+                           "referinta se poate alege si o linie libera desenata pe piesa (ramane pe loc)."),
     ("4.13", "01.12.2026", "Varianta portabila: folderul DXF_Manager_Portabil cu DXF_Manager.exe (merge fara Python, "
                            "pe orice Windows), bibliotecile in biblioteci\\, baza si desenele in date\\, exporturile in "
                            "export\\, manualul si istoricul in manual\\, exemplul in exemple\\. Se face cu "
@@ -554,11 +557,13 @@ def continut():
                           "desen: punctul de baza, apoi destinatia) si numarul de copii. 0 copii = obiectele se "
                           "muta; n copii = n pozitii noi la 1x, 2x ... nx (dX; dY), originalul ramane. "
                           "Copiile se vad punctat inainte de Aplica."],
-           ["Paralel", "(randul 1, grupul Pozitionare) roteste TOATA piesa (conturul ei, gaurile, cotele - ca la "
-                       "Coincidenta): 1) click pe o latura dreapta a piesei; 2) click pe dreapta de referinta (linie, "
-                       "latura altei piese, axa, linie de constructie). Piesa se roteste cu unghiul cel mai mic "
-                       "(cel mult 90°) in jurul mijlocului laturii, pana latura devine paralela cu referinta; nu "
-                       "se muta in alt loc. Esc = renunta, Ctrl+Z = anuleaza."],
+           ["Paralel", "(randul 1, grupul Pozitionare) 1) click pe o latura dreapta; 2) click pe dreapta de "
+                       "referinta (linie, latura altei piese, axa, linie de constructie sau o linie libera desenata pe "
+                       "piesa - ea ramane pe loc). Latura conturului EXTERIOR: se roteste toata piesa (gauri, cote) in "
+                       "jurul mijlocului laturii. Latura unui contur INTERIOR (alezaj cu canal de pana, buzunar): se "
+                       "roteste doar acel contur, in jurul centrului lui - de ex. canalul de pana se orienteaza dupa "
+                       "o linie inclinata, alezajul ramane pe loc. Unghiul e cel mai mic (cel mult 90°). Esc = "
+                       "renunta, Ctrl+Z = anuleaza."],
            ["Coincidenta", "(randul 1, grupul Pozitionare) muta TOATA piesa: conturul inchis exterior care contine "
                            "elementul atins, plus tot ce e in el (gauri, trasee Pocket, cotele masurate pe piesa). "
                            "1) click pe un punct al piesei (capat, intersectie, centru), pe o dreapta sau pe un arc / "

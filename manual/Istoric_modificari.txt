@@ -1,6 +1,11 @@
 DXF Manager - istoricul modificarilor
 ======================================
-Versiunea curenta: 4.13 (01.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 4.14 (01.12.2026). Cele mai noi modificari sunt primele.
+
+v4.14  -  01.12.2026
+    Paralel: latura unui contur interior (alezaj cu canal de pana, buzunar) roteste doar acel
+    contur, in jurul centrului lui (alezajul ramane pe loc, cotele lui raman parametrice); ca
+    referinta se poate alege si o linie libera desenata pe piesa (ramane pe loc).
 
 v4.13  -  01.12.2026
     Varianta portabila: folderul DXF_Manager_Portabil cu DXF_Manager.exe (merge fara Python, pe

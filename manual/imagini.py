@@ -939,6 +939,19 @@ def main():
     check(f"Ex21: Paralel: latura de jos la {an_:.6f}°, mijlocul in {mm_[0]:.6f}; {mm_[1]:.6f}",
           abs(an_ - 10) < 1e-9 and f"{mm_[0]:.6f};{mm_[1]:.6f}" == "32.766082;22.943057")
 
+    # ---------------- Paralel pe canalul de pana (contur interior) dupa o linie inclinata de pe piesa
+    D.new(); D.view(-160, 160, 0, 300)
+    D.tool("circle"); D.typ("0;140"); D.typ("140")
+    a.open_key(); kd2_ = a.key_dialog
+    kd2_.v["d"].set("40"); kd2_.v["cx"].set("0"); kd2_.v["cy"].set("140"); a.update(); kd2_.generate(); kd2_.destroy()
+    D.tool("line"); D.typ("95;210"); D.typ("125;120"); a.cancel_pick()
+    D.tool("paral"); a.paral_click(6, 161); a.paral_click(110, 165)
+    kg_ = M.key_geom([e_ for e_ in a.doc.modelspace() if M.key_info(e_) and M.key_info(e_)[1] == "P"][0])
+    dd_ = (kg_["ang"] - math.degrees(math.atan2(-90, 30))) % 180
+    check(f"Paralel pe canalul de pana: unghiul canalului {kg_['ang']:.6f}°, centrul alezajului "
+          f"{kg_['cx']:.6f};{kg_['cy']:.6f}", min(dd_, 180 - dd_) < 1e-6
+          and math.dist((kg_["cx"], kg_["cy"]), (0, 140)) < 1e-6 and abs(kg_["d"] - 40) < 1e-9)
+
     # ---------------- Constructie + Profil (Exercitiul 20 + imagine)
     D.new(); D.view(-20, 140, -20, 100)
     D.tool("rect"); D.typ("0;0"); D.typ("@120;80"); D.tool("circle"); D.typ("60;40"); D.typ("20")

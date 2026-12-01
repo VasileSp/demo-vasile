@@ -7127,7 +7127,7 @@ MODE_HINT = {
     "slot": "Canal alungit drept: centrul primului capat",
     "bisect": "Bisectoare: click pe prima linie, langa latura unghiului",
     "coinc": "Coincidenta: click pe un punct, o dreapta sau un arc al piesei de mutat",
-    "paral": "Paralel: click pe latura dreapta a piesei care trebuie sa devina paralela",
+    "paral": "Paralel: click pe latura dreapta a piesei care trebuie sa devina paralela, apoi pe dreapta de referinta",
     "slotarc": "Canal pe cerc: centrul cercului axei",
     "erase": "Sterge: click pe obiectul de sters",
 }
@@ -9738,6 +9738,39 @@ class App(tk.Tk):
             return (px, py), (px + dx, py + dy)
         return None
 
+    def _par_ref_co(self, x, y, co):
+        """Dreapta de referinta la Paralel -> ((A, B), id-ul elementului care trebuie sa ramana pe loc) sau None.
+        Merge si o linie LIBERA desenata in interiorul piesei (nu face parte dintr-un contur inchis)."""
+        T = self._par_ref(x, y, excl=co["ids"])
+        if T is not None:
+            return T, None
+        loose = co.get("loose", set())
+        if not loose:
+            return None
+        e = self.pick_entity(x, y, types=("LINE", "LWPOLYLINE", "POLYLINE"), filt=lambda o: id(o) in loose)
+        if e is None:
+            return None
+        try:
+            P = min((q for q in ent_prims(e) if q[0] == "L"), key=lambda q: prim_dist(q, (x, y)))
+        except ValueError:
+            return None
+        return (tuple(P[1][:2]), tuple(P[2][:2])), id(e)
+
+    def _par_loose(self, piece):
+        """Liniile libere din piesa (linii / polilinii care nu fac parte dintr-un contur inchis)."""
+        geo = [o for o in piece if o.dxftype() in ("LINE", "ARC", "LWPOLYLINE", "POLYLINE") and is_profile_entity(o)]
+        out = set()
+        for o in geo:
+            if o.dxftype() not in ("LINE", "LWPOLYLINE", "POLYLINE") or id(o) in out:
+                continue
+            try:
+                grp = join_group(o, geo, 0.01)
+                if open_ends(profile_prims(grp)):
+                    out |= {id(g) for g in grp if g.dxftype() in ("LINE", "LWPOLYLINE", "POLYLINE")}
+            except Exception:
+                continue
+        return out
+
     @staticmethod
     def par_angle(S, T):
         """Rotirea minima (|unghi| <= 90°) care face dreapta S paralela cu T."""
@@ -9755,23 +9788,54 @@ class App(tk.Tk):
                 self.set_status("Paralel: click pe o latura DREAPTA a piesei (linie sau latura de polilinie)")
                 return
             _, src, e = el
-            try:
-                piece, dims, ids, xy = self.coinc_piece(e)
-            except Exception as ex:
-                self.set_status(f"Paralel: nu am putut determina piesa ({ex})")
-                return
-            self.co = {"kind": "par", "src": src, "piece": piece, "dims": dims, "ids": ids, "xy": xy}
-            self.set_status(f"Paralel: piesa are {len(piece) + len(dims)} elemente. Acum click pe dreapta cu care "
+            center = None
+            mid = ((src[0][0] + src[1][0]) / 2, (src[0][1] + src[1][1]) / 2)
+            inner = self._inner_group(mid, (1e12, 1e12))      # latura unui contur interior (alezaj, buzunar)?
+            if inner:
+                from shapely.geometry import Point as _Pt
+                zone, piece = inner
+                ids = {id(o) for o in piece}
+                dims = [d for d in self.doc.modelspace().query("DIMENSION")
+                        if (dim_meas_points(d) or []) and all(zone.contains(_Pt(q)) for q in dim_meas_points(d))]
+                arcs = [P for o in piece for P in ent_prims(o) if P[0] == "A"]
+                if arcs:                                       # alezaj: se roteste in jurul centrului lui
+                    center = tuple(max(arcs, key=lambda P: P[2])[1][:2])
+                else:
+                    c_ = zone.centroid
+                    center = (c_.x, c_.y)
+                xy = []
+            else:
+                try:
+                    piece, dims, ids, xy = self.coinc_piece(e)
+                except Exception as ex:
+                    self.set_status(f"Paralel: nu am putut determina piesa ({ex})")
+                    return
+            loose = self._par_loose(piece) - {id(e)}
+            xy_by = []
+            for o in piece:
+                try:
+                    for P in ent_prims(o):
+                        u, v = prim_xy(P, 48)
+                        xy_by.append((id(o), np.array([list(u), list(v)], float)))
+                except Exception:
+                    pass
+            self.co = {"kind": "par", "src": src, "piece": piece, "dims": dims, "ids": ids, "xy": xy,
+                       "loose": loose, "xy_by": xy_by, "center": center}
+            self.set_status((f"Paralel: conturul interior (alezaj / buzunar) cu {len(piece) + len(dims)} elemente se "
+                             f"roteste in jurul centrului lui ({center[0]:.4f}; {center[1]:.4f})." if center else
+                             f"Paralel: piesa are {len(piece) + len(dims)} elemente.") + " Acum click pe dreapta cu care "
                             "latura sa devina paralela (linie, latura, axa, linie de constructie).  Esc = renunta")
             self.update_preview()
             return
-        T = self._par_ref(x, y, excl=co["ids"])
-        if T is None:
-            self.set_status("Paralel: click pe o dreapta din afara piesei (linie, latura, axa, linie de constructie)")
+        res = self._par_ref_co(x, y, co)
+        if res is None:
+            self.set_status("Paralel: click pe dreapta de referinta (linie, latura altei piese, axa, linie de "
+                            "constructie sau o linie libera desenata pe piesa)")
             return
+        T, ref_id = res
         th = self.par_angle(co["src"], T)
         a, b = co["src"]
-        M = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+        M = co.get("center") or ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
         if th == 0.0:
             self.co = None
             self.set_status("Paralel: latura este deja paralela cu dreapta aleasa.  " + MODE_HINT["paral"])
@@ -9779,9 +9843,10 @@ class App(tk.Tk):
         mtx = Matrix44.chain(Matrix44.translate(-M[0], -M[1], 0), Matrix44.z_rotate(math.radians(th)),
                              Matrix44.translate(M[0], M[1], 0))
         self.co = None
-        self.move_entities(co["piece"] + co["dims"], mtx,
-                           f"Paralel: piesa rotita cu {th:.6f}° in jurul mijlocului laturii "
-                           f"({M[0]:.6f}; {M[1]:.6f}) - latura e acum paralela cu dreapta aleasa")
+        self.move_entities([o for o in co["piece"] if id(o) != ref_id] + co["dims"], mtx,
+                           ("Paralel: conturul interior rotit cu " if co.get("center") else "Paralel: piesa rotita cu ")
+                           + f"{th:.6f}° in jurul " + ("centrului lui " if co.get("center") else "mijlocului laturii ")
+                           + f"({M[0]:.6f}; {M[1]:.6f}) - latura e acum paralela cu dreapta aleasa")
         self.set_status(self.status.cget("text") + ".  " + MODE_HINT["paral"])
 
     def paral_preview(self, rx, ry):
@@ -9797,13 +9862,16 @@ class App(tk.Tk):
         (a, b) = co["src"]
         xs += [a[0], b[0], np.nan]
         ys += [a[1], b[1], np.nan]
-        T = self._par_ref(rx, ry, excl=co["ids"])
-        if T is None:
-            return xs, ys, "click pe dreapta de referinta (din afara piesei)"
+        res = self._par_ref_co(rx, ry, co)
+        if res is None:
+            return xs, ys, "click pe dreapta de referinta"
+        T, ref_id = res
         th = self.par_angle(co["src"], T)
-        M = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+        M = co.get("center") or ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
         c, s_ = math.cos(math.radians(th)), math.sin(math.radians(th))
-        for arr in co["xy"]:
+        for oid, arr in co.get("xy_by", [(None, q) for q in co["xy"]]):
+            if oid is not None and oid == ref_id:
+                continue
             u, v = arr[0], arr[1]
             xs.extend(list(M[0] + (u - M[0]) * c - (v - M[1]) * s_) + [np.nan])
             ys.extend(list(M[1] + (u - M[0]) * s_ + (v - M[1]) * c) + [np.nan])
