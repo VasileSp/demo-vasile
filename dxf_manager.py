@@ -1351,6 +1351,24 @@ def prim_xy(P, n=60):
     return list(c[0] + r * np.cos(t)), list(c[1] + r * np.sin(t))
 
 
+def prims_bbox(prims):
+    """Gabaritul EXACT al primitivelor (x0, y0, x1, y1): la arce / cercuri capetele + punctele de cadran
+    (0, 90, 180, 270°) care cad pe arc - nu un poligon aproximativ. None daca nu exista primitive."""
+    xs, ys = [], []
+    for P in prims:
+        if P[0] == "L":
+            xs += [P[1][0], P[2][0]]
+            ys += [P[1][1], P[2][1]]
+            continue
+        pts = [_pt_at(P, P[3]), _pt_at(P, P[3] + _span(P))]
+        pts += [_pt_at(P, q) for q in (0.0, 90.0, 180.0, 270.0) if on_arc(P, q)]
+        xs += [p[0] for p in pts]
+        ys += [p[1] for p in pts]
+    if not xs:
+        return None
+    return min(xs), min(ys), max(xs), max(ys)
+
+
 def mirror_entity(msp, e, A, B):
     """Copie oglindita a lui e fata de dreapta AB. Returneaza lista entitatilor noi."""
     from ezdxf.math import Matrix44
@@ -7152,18 +7170,21 @@ class GridDialog(tk.Toplevel):
                 self.prims += ent_prims(e)
             except Exception:
                 pass
-        xs, ys = [], []
-        for P in self.prims:
-            u, v = prim_xy(P, 72)
-            xs += list(u)
-            ys += list(v)
-        self.box = (min(xs), min(ys), max(xs), max(ys)) if xs else (0.0, 0.0, 0.0, 0.0)
+        # gabaritul exact (cercurile / arcele dupa punctele de cadran): pasul = gabarit + distanta trebuie sa
+        # iasa exact (inainte: poligon cu 72 de puncte -> cerc Ø10 = 9,9951 x 9,9976)
+        self.box = prims_bbox(self.prims) or (0.0, 0.0, 0.0, 0.0)
         last = getattr(app, "_last_grid", None) or {}
         W, H = self.box[2] - self.box[0], self.box[3] - self.box[1]
         f = ttk.Frame(self, padding=8)
         f.pack(fill="both", expand=True)
         self.v = {}
-        self.gap = tk.BooleanVar(value=last.get("gap", True))
+        # gauri (piesa = numai cercuri): pasul se da intotdeauna de la centru la centru, baza = centrul
+        self.holes = bool(self.piece) and all(e.dxftype() == "CIRCLE" for e in self.piece)
+        if self.holes:
+            cs = [e for e in self.piece if e.dxftype() == "CIRCLE"]
+            if len(cs) == 1:
+                base = (cs[0].dxf.center.x, cs[0].dxf.center.y)
+        self.gap = tk.BooleanVar(value=False if self.holes else last.get("gap", False))
         rows = [("Punct de baza X", "bx", f"{base[0]:.6f}".rstrip("0").rstrip(".")),
                 ("Punct de baza Y", "by", f"{base[1]:.6f}".rstrip("0").rstrip(".")),
                 ("Coloane (pe X)", "nc", last.get("nc", "3")), ("Randuri (pe Y)", "nr", last.get("nr", "2")),
@@ -7254,8 +7275,8 @@ class GridDialog(tk.Toplevel):
 
     def refresh(self):
         self.tree.delete(*self.tree.get_children())
-        self.lbl["px"].configure(text=("Distanta intre piese X" if self.gap.get() else "Pas X") + ":")
-        self.lbl["py"].configure(text=("Distanta intre piese Y" if self.gap.get() else "Pas Y") + ":")
+        self.lbl["px"].configure(text=("Distanta intre piese X" if self.gap.get() else "Pas X (centru la centru)") + ":")
+        self.lbl["py"].configure(text=("Distanta intre piese Y" if self.gap.get() else "Pas Y (centru la centru)") + ":")
         try:
             b, nc, nr, px, py, ang, skip = self.values()
         except ValueError as ex:

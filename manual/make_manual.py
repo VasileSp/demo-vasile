@@ -23,9 +23,15 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.24"
+VERSIUNE = "4.25"
 DATA = "02.12.2026"
 ISTORIC = [
+    ("4.25", "02.12.2026", "Copiere in grila precisa: gabaritul piesei se calculeaza exact (cercurile si arcele "
+                           "dupa punctele de cadran), nu dintr-un poligon aproximativ - inainte o gaura Ø10 avea "
+                           "gabaritul 9,9951 x 9,9976 si pasul 'distanta intre piese' iesea 29,9951 in loc de 30. "
+                           "La gauri (piesa = cercuri) baza este centrul gaurii si pasul este implicit de la centru "
+                           "la centru (caseta 'distanta INTRE piese' debifata); eticheta arata 'Pas X (centru la "
+                           "centru)'."),
     ("4.24", "02.12.2026", "Postprocesor Fidia, gaurire: dupa scula (M06 T) si turatie (S.. M03, M08) urmeaza "
                            "direct ciclul G8x complet pe prima gaura (fara G00 X Y / G00 Z inainte). La "
                            "urmatoarele gauri se scriu doar coordonatele care se schimba. Sfarsitul operatiei: "
@@ -629,7 +635,9 @@ def continut():
                              "in INTERIORUL unei piese (contur inchis) sau pe conturul oricarui profil (si deschis): "
                              "se alege toata piesa (gauri, cote) si punctul de baza = punctul atins (sau capatul / "
                              "centrul agatat). In fereastra: punctul de baza (si ⌖ pe desen), coloane, randuri, pas X "
-                             "/ Y sau - cu caseta bifata - distanta INTRE piese (pas = gabarit + distanta), unghiul "
+                             "/ Y (centru la centru) sau - cu caseta bifata - distanta INTRE piese (pas = gabaritul "
+                             "exact + distanta). La o gaura (cerc) baza e centrul ei si pasul e implicit de la centru "
+                             "la centru. Unghiul "
                              "grilei, pozitiile care NU apar. Tabelul arata fiecare pozitie (rand, coloana, X / Y ale "
                              "punctului de baza); click pe un rand = apare / nu apare; pe desen copiile se vad "
                              "punctat, cu numarul pozitiei. Pozitia 0 = originalul (omisa = originalul dispare). "

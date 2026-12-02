@@ -1,6 +1,13 @@
 DXF Manager - istoricul modificarilor
 ======================================
-Versiunea curenta: 4.24 (02.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 4.25 (02.12.2026). Cele mai noi modificari sunt primele.
+
+v4.25  -  02.12.2026
+    Copiere in grila precisa: gabaritul piesei se calculeaza exact (cercurile si arcele dupa
+    punctele de cadran), nu dintr-un poligon aproximativ - inainte o gaura Ø10 avea gabaritul 9,9951
+    x 9,9976 si pasul 'distanta intre piese' iesea 29,9951 in loc de 30. La gauri (piesa = cercuri)
+    baza este centrul gaurii si pasul este implicit de la centru la centru (caseta 'distanta INTRE
+    piese' debifata); eticheta arata 'Pas X (centru la centru)'.
 
 v4.24  -  02.12.2026
     Postprocesor Fidia, gaurire: dupa scula (M06 T) si turatie (S.. M03, M08) urmeaza direct ciclul
