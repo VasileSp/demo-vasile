@@ -85,19 +85,25 @@ class Driver:
         a.update()
 
     def view(self, x0, x1, y0, y1):
-        """Vederea care contine sigur dreptunghiul cerut (aspect "equal" poate taia din Y daca fereastra e joasa)."""
+        """Vederea care contine sigur dreptunghiul cerut (aspect "equal" poate taia din X sau Y)."""
         a = self.app
         for _ in range(3):
             a.ax.set_xlim(x0, x1)
             a.ax.set_ylim(y0, y1)
             a.canvas.draw()
             a.update()
+            gx0, gx1 = a.ax.get_xlim()
             gy0, gy1 = a.ax.get_ylim()
-            if gy0 <= y0 + 1e-9 and gy1 >= y1 - 1e-9:
+            if gy0 > y0 + 1e-9 or gy1 < y1 - 1e-9:
+                k = (y1 - y0) / max(gy1 - gy0, 1e-9) * 1.02      # se largeste X ca sa intre tot Y
+                cx, hw = (x0 + x1) / 2, (x1 - x0) / 2 * k
+                x0, x1 = cx - hw, cx + hw
+            elif gx0 > x0 + 1e-9 or gx1 < x1 - 1e-9:
+                k = (x1 - x0) / max(gx1 - gx0, 1e-9) * 1.02      # se largeste Y ca sa intre tot X
+                cy, hh = (y0 + y1) / 2, (y1 - y0) / 2 * k
+                y0, y1 = cy - hh, cy + hh
+            else:
                 break
-            k = (y1 - y0) / max(gy1 - gy0, 1e-9) * 1.02          # se largeste X ca sa intre tot Y
-            cx, hw = (x0 + x1) / 2, (x1 - x0) / 2 * k
-            x0, x1 = cx - hw, cx + hw
 
     def new(self):
         self.app.modified = False
@@ -392,7 +398,8 @@ def main():
     D.typ("-5"); D.click(50, 0)
     check("Ex2d: offset -5 -> 5;5..95;55 cu R5", last_bb() == ((5, 5, 95, 55), [5] * 4))
     D.typ("-12"); D.click(50, 0)
-    check("Ex2d: offset -12 refuzat", "prea mare" in a.status.cget("text"))
+    check(f"Ex2d: offset -12 (mai mare decat R10) -> colturi ascutite 12;12..88;48: {last_bb()}",
+          last_bb() == ((12, 12, 88, 48), []))
     n_ = len(D.ents("LWPOLYLINE"))
     D.typ("s2"); D.click(50, 65)          # simetric pe conturul +5
     bbs_ = []
@@ -828,6 +835,31 @@ def main():
           f"latura {o_['a']:.6f}, cheia {o_['flats']:.6f}, aria {o_['A']:.6f}",
           f"{h_['corners']:.6f}" == "27.712813" and f"{h_['a']:.6f}" == "13.856406" and f"{h_['A']:.6f}" == "498.830633"
           and f"{o_['a']:.6f}" == "38.268343" and f"{o_['flats']:.6f}" == "92.387953" and f"{o_['A']:.6f}" == "7071.067812")
+
+    # ---------------- Filet pus pe desen: cu mouse-ul si din fereastra
+    D.new(); D.view(-15, 115, -15, 75)
+    D.tool("rect"); D.typ("0;0"); D.typ("@100;60")
+    D.tool("point"); D.typ("20;10"); D.typ("40;10"); D.typ("60;10")
+    D.tool("circle"); D.typ("80;45"); D.typ("d10")
+    a.cancel_pick()
+    a.open_thread(); tp_d = a.thread_dialog
+    tp_d.th.set("M5"); a.update()
+    a.thread_place_box()
+    tp_d.place_box((10, 3), (70, 17))
+    thr_ = lambda: sorted((round(e_.dxf.center.x, 6), round(e_.dxf.center.y, 6), round(2 * e_.dxf.radius, 4),
+                           e_.get_xdata(M.THREAD_APPID)[0].value) for e_ in D.ents("CIRCLE")
+                          if e_.has_xdata(M.THREAD_APPID))
+    check(f"Filet din fereastra: punctele 20/40/60;10 -> {thr_()}",
+          thr_() == [(20, 10, 4.2, "M5"), (40, 10, 4.2, "M5"), (60, 10, 4.2, "M5")]
+          and not D.ents("POINT"))
+    tp_d.th.set("M8"); a.update()
+    a.thread_place_click()
+    D.click(80, 45)
+    check(f"Filet cu mouse-ul: click pe centrul gaurii Ø10 -> {[h_ for h_ in thr_() if h_[0] == 80]}",
+          [h_ for h_ in thr_() if h_[0] == 80] == [(80, 45, 6.8, "M8")]
+          and len([e_ for e_ in D.ents("CIRCLE") if abs(e_.dxf.center.x - 80) < 1e-9]) == 1)
+    a.cancel_pick(); tp_d.close()
+    check("Filet: Esc / Inchide opresc plasarea", a.thread_place is None)
 
     # ---------------- Filet: gauri filetate (Exercitiul 18 + imagini)
     D.new(); D.view(-15, 115, -15, 75)

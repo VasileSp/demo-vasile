@@ -5203,7 +5203,12 @@ class ThreadDialog(tk.Toplevel):
         self.go = ttk.Button(b, text=(f"Transforma gaurile selectate ({n}) in gauri filetate" if n else
                                       "Deseneaza gaura filetata in X;Y"), command=self.generate)
         self.go.pack(side="left")
-        ttk.Button(b, text="Inchide", command=self.destroy).pack(side="right")
+        self.bclick = ttk.Button(b, text="⌖ Cu mouse-ul", command=lambda: self.start_place("click"))
+        self.bclick.pack(side="left", padx=(8, 0))
+        self.bbox = ttk.Button(b, text="⬚ Puncte din fereastra", command=lambda: self.start_place("box"))
+        self.bbox.pack(side="left", padx=(4, 0))
+        ttk.Button(b, text="Inchide", command=self.close).pack(side="right")
+        self.protocol("WM_DELETE_WINDOW", self.close)
         if self.circles:
             c0 = self.circles[0]
             self.th.set(thread_name(*thread_for_hole(2 * c0.dxf.radius)))
@@ -5265,6 +5270,11 @@ class ThreadDialog(tk.Toplevel):
             else:
                 put("\nSelectati gaurile in desen (Selectare, Ctrl+click) inainte de a deschide fereastra "
                     "ca sa le transformati; altfel se deseneaza o gaura noua in X;Y.\n", "n")
+            put("\nPE DESEN\n", "h")
+            put("⌖ Cu mouse-ul: fiecare click pe desen pune o gaura filetata (agatarea pe capete, "
+                "centre, intersectii, puncte e activa). ⬚ Puncte din fereastra: trageti o fereastra - "
+                "punctele (Punct) din ea devin gauri filetate, cercurile cuprinse se transforma. Filetul se "
+                "poate schimba intre click-uri. Esc = gata.\n", "n")
         except ValueError as ex:
             put(f"✖ {ex}", "w")
         T.configure(state="disabled")
@@ -5274,36 +5284,134 @@ class ThreadDialog(tk.Toplevel):
         self.generate()
 
     def generate(self):
-        app = self.app
         try:
-            t = thread_data(*thread_parse(self.th.get()))
             cx = calc(self.v["cx"].get() or "0")
             cy = calc(self.v["cy"].get() or "0")
         except ValueError as ex:
             messagebox.showerror("Filet", str(ex), parent=self)
             return
+        targets = [c for c in self.circles if c.is_alive] or [None]
+        self.make_holes([(None, c) if c is not None else ((cx, cy), None) for c in targets])
+        self.circles = []
+        self.go.configure(text="Deseneaza gaura filetata in X;Y")
+        self.update_info()
+
+    # ---- gauri puse pe desen: cu mouse-ul sau din fereastra
+    def start_place(self, kind):
+        app = self.app
+        if app.doc is None:
+            app.new_drawing()
+        try:
+            t = thread_data(*thread_parse(self.th.get()))
+        except ValueError as ex:
+            messagebox.showerror("Filet", str(ex), parent=self)
+            return
+        app.cancel_pick()
+        app.thread_place = {"kind": kind, "dlg": self}
+        app.canvas.get_tk_widget().focus_set()
+        app.set_status((f"Filet {t['name']}: click pe desen = gaura filetata (agatarea e activa)" if kind == "click"
+                        else f"Filet {t['name']}: trageti o fereastra peste punctele / gaurile de filetat "
+                             "(click simplu = o gaura in punctul atins)") + ".  Esc = gata")
+
+    def stop_place(self):
+        if getattr(self.app, "thread_place", None) and self.app.thread_place.get("dlg") is self:
+            self.app.thread_place = None
+
+    def place_points(self, pts):
+        """Gauri filetate in punctele date (punctele - entitati POINT - din acel loc se inlocuiesc)."""
+        msp = self.app.doc.modelspace()
+        items = []
+        for p in pts:
+            olds = [o for o in msp if o.dxftype() == "POINT" and math.dist((o.dxf.location.x, o.dxf.location.y), p) < 1e-6]
+            circ = [o for o in msp if o.dxftype() == "CIRCLE" and is_profile_entity(o)
+                    and math.dist((o.dxf.center.x, o.dxf.center.y), p) < 1e-6]
+            if circ:                                        # click pe centrul unei gauri: gaura se transforma
+                items.append((None, circ[0], olds + circ[1:]))
+            else:
+                items.append((tuple(p), None, olds))
+        return self.make_holes(items)
+
+    def place_box(self, p0, p1):
+        """Punctele (POINT) si cercurile cuprinse complet in fereastra -> gauri filetate."""
+        x0, x1 = sorted((p0[0], p1[0]))
+        y0, y1 = sorted((p0[1], p1[1]))
+        inb = lambda x, y: x0 - 1e-9 <= x <= x1 + 1e-9 and y0 - 1e-9 <= y <= y1 + 1e-9
+        msp = self.app.doc.modelspace()
+        items, seen = [], set()
+        for o in msp:
+            if o.dxftype() == "POINT" and inb(o.dxf.location.x, o.dxf.location.y):
+                k = (round(o.dxf.location.x, 6), round(o.dxf.location.y, 6))
+                if k in seen:
+                    continue
+                seen.add(k)
+                items.append(((o.dxf.location.x, o.dxf.location.y), None,
+                              [q for q in msp if q.dxftype() == "POINT"
+                               and math.dist((q.dxf.location.x, q.dxf.location.y), k) < 1e-6]))
+        for o in msp:
+            if o.dxftype() == "CIRCLE" and is_profile_entity(o):
+                c, r = o.dxf.center, o.dxf.radius
+                k = (round(c.x, 6), round(c.y, 6))
+                if inb(c.x - r, c.y - r) and inb(c.x + r, c.y + r):
+                    i = next((j for j, it in enumerate(items) if it[0] is not None
+                              and (round(it[0][0], 6), round(it[0][1], 6)) == k), None)
+                    prev = next((it for it in items if it[1] is not None and
+                                 (round(it[1].dxf.center.x, 6), round(it[1].dxf.center.y, 6)) == k), None)
+                    if prev is not None:                    # cercuri concentrice: o singura gaura
+                        prev[2].append(o)
+                    elif i is not None:                     # punct + cerc in acelasi loc: se transforma cercul
+                        items[i] = (None, o, items[i][2])
+                    else:
+                        seen.add(k)
+                        items.append((None, o, []))
+        if not items:
+            self.app.set_status("Filet: in fereastra nu este niciun punct (Punct) si nicio gaura cuprinsa complet. "
+                                "Trageti alta fereastra sau Esc = gata")
+            return 0
+        return self.make_holes(items)
+
+    def make_holes(self, items):
+        """items = [(centru sau None, cerc de transformat sau None, [entitati de inlocuit])] -> numarul de gauri."""
+        app = self.app
+        try:
+            t = thread_data(*thread_parse(self.th.get()))
+        except ValueError as ex:
+            messagebox.showerror("Filet", str(ex), parent=self)
+            return 0
         if app.doc is None:
             app.new_drawing()
         doc, msp = app.doc, app.doc.modelspace()
         if THREAD_LAYER not in doc.layers:
             doc.layers.add(THREAD_LAYER, color=7)
         rh = (t["drill"] if self.hole.get() == "drill" else t["D1"]) / 2
-        targets = [c for c in self.circles if c.is_alive] or [None]
         removed, added = [], []
         try:
             h = float(str(app.txt_h.get()).replace(",", "."))
         except ValueError:
             h = 3.5
-        for c in targets:
-            if c is None:
-                ctr, attrs = (cx, cy), {}
-            else:
+        for it in items:
+            ctr, c, extra = it if len(it) == 3 else (it[0], it[1], [])
+            attrs = {}
+            if c is not None:
                 ctr = (c.dxf.center.x, c.dxf.center.y)
                 attrs = {"layer": c.dxf.get("layer", "0")}
                 removed.append(c)
-                for o in list(msp):                         # filetul vechi al aceleiasi gauri
-                    if o.dxftype() == "ARC" and o.dxf.get("layer", "") == THREAD_LAYER \
-                            and math.dist((o.dxf.center.x, o.dxf.center.y), ctr) < 1e-6:
+            removed.extend(o for o in extra if not any(o is q for q in removed))
+            for o in list(msp):                             # filetul vechi (arc + nota) al aceleiasi gauri
+                if o.dxftype() == "ARC" and o.dxf.get("layer", "") == THREAD_LAYER \
+                        and math.dist((o.dxf.center.x, o.dxf.center.y), ctr) < 1e-6:
+                    removed.append(o)
+                elif o.dxftype() == "CIRCLE" and o.has_xdata(THREAD_APPID) \
+                        and math.dist((o.dxf.center.x, o.dxf.center.y), ctr) < 1e-6 and not any(o is q for q in removed):
+                    removed.append(o)                       # gaura filetata deja in acel punct: se inlocuieste
+                elif o.dxftype() == "TEXT" and o.dxf.get("layer", "") == "COTE" and not any(o is q for q in removed):
+                    try:                                    # nota veche a filetului (pusa de program langa gaura)
+                        to_ = thread_data(*thread_parse(o.dxf.text))
+                    except Exception:
+                        continue
+                    ho_ = o.dxf.get("height", h)
+                    ko_ = to_["d"] / 2 * 0.75
+                    if math.dist((o.dxf.insert.x, o.dxf.insert.y),
+                                 (ctr[0] + ko_ + ho_ * 0.3, ctr[1] - ko_ - ho_ * 1.3)) < 1e-6:
                         removed.append(o)
             hc = msp.add_circle(ctr, rh, dxfattribs=attrs)
             if THREAD_APPID not in doc.appids:
@@ -5319,16 +5427,25 @@ class ThreadDialog(tk.Toplevel):
             msp.unlink_entity(e)
         app.added_dims.append(("replace", removed, added))
         app.sel = []
-        self.circles = []
-        self.go.configure(text="Deseneaza gaura filetata in X;Y")
         app.modified = True
         app.collect_geometry()
         app.render(keep_view=True)
         app.update_info()
-        n = len(targets) if targets != [None] else 0
-        app.set_status((f"{n} gauri transformate in {t['name']}" if n else f"Gaura filetata {t['name']} desenata")
-                       + f" (burghiu Ø{t['drill']:g}).  Ctrl+Z = anuleaza".replace(".", ","))
-        self.update_info()
+        n = len(items)
+        nconv = sum(1 for it in items if it[1] is not None)
+        msg = (f"{n} gauri filetate {t['name']}" if n > 1 else f"Gaura filetata {t['name']}") + \
+            (f" ({nconv} transformate din gauri existente)" if nconv else "") + \
+            f" (burghiu Ø{t['drill']:g}".replace(".", ",") + ").  Ctrl+Z = anuleaza"
+        if getattr(app, "thread_place", None):
+            msg += "  |  " + ("click = alta gaura" if app.thread_place["kind"] == "click" else "alta fereastra") + \
+                ", Esc = gata"
+        app.set_status(msg)
+        return n
+
+    def close(self):
+        self.stop_place()
+        self.app.set_status(self.app.mode_hint(self.app.mode.get()))
+        self.destroy()
 
 
 class ToleranceDialog(tk.Toplevel):
@@ -8184,7 +8301,9 @@ HELP = {
                 "inchisa cu linii si arce, pe stratul 0), cu insulele din interior. Click in alta zona = alt profil.",
     "thread": "Filet (gaura filetata)\nSelectati gaurile (Selectare, Ctrl+click), apoi Filet: cercul devine "
               "gaura de burghiu, plus 3/4 cerc subtire la diametrul nominal (ISO 6410) si nota M10.\n"
-              "Filetul se propune dupa diametrul gaurii. Fereastra are si baza de filete M (pas gros si fin).",
+              "Filetul se propune dupa diametrul gaurii. Fereastra are si baza de filete M (pas gros si fin).\n"
+              "⌖ Cu mouse-ul = fiecare click pe desen pune o gaura filetata; ⬚ Puncte din fereastra = punctele\n"
+              "(Punct) si gaurile cuprinse in fereastra trasa devin gauri filetate. Esc = gata.",
     "tol": "Tolerante\nBaza ISO 286 (H7, g6, ajustaje) si ISO 2768 (f, m, c, v).\n▾ = Copie a desenului la "
            "media tolerantelor: fiecare cota tolerata (dublu click pe cota -> Toleranta) e adusa la mijlocul "
            "tolerantei, pentru CNC / electroeroziune.",
@@ -8721,7 +8840,7 @@ TUTORIALS = [
        "cercul (dreptunghiul nu e cuprins complet).", [("tool", "erase"), ("drag", 10, 15, 40, 45)]),
       ("Trageti de la dreapta la stanga peste cercul din dreapta si latura dreapta: se sterg si cercul, si "
        "dreptunghiul (amandoua sunt atinse de fereastra).", [("drag", 110, 25, 70, 35)]),
-      ("Ctrl+Z = anuleaza ultima stergere.", [])],
+      ("Ctrl+Z = anuleaza ultima stergere (cercul si dreptunghiul revin).", [("call", "undo_dim")])],
      "Click simplu = obiectul atins (evidentiat inainte de click). Fereastra dreapta->stanga prinde si liniile "
      "infinite de constructie."),
     ("Tehnologie", "Gaura filetata (Filet)", (-15, 115, -15, 75), [],
@@ -8735,7 +8854,13 @@ TUTORIALS = [
        [("call", "open_thread"), ("apply", "thread_dialog")]),
       ("Fara gauri selectate se deseneaza o gaura noua: M6 in 50;45.",
        [("set", "thread_dialog", "th", "M6"), ("set", "thread_dialog", "cx", "50"),
-        ("set", "thread_dialog", "cy", "45"), ("apply", "thread_dialog")])],
+        ("set", "thread_dialog", "cy", "45"), ("apply", "thread_dialog")]),
+      ("Doua puncte (Punct) in 20;10 si 40;10, apoi M5 si ⬚ Puncte din fereastra: o fereastra peste ele "
+       "le face gauri filetate.",
+       [("tool", "point"), ("typ", "20;10"), ("typ", "40;10"), ("set", "thread_dialog", "th", "M5"),
+        ("call", "thread_place_box"), ("drag", 10, 3, 50, 17)]),
+      ("⌖ Cu mouse-ul: fiecare click pune o gaura (aici in 65;10). Esc = gata.",
+       [("call", "thread_place_click"), ("click", 65, 10)])],
      "Arcul 3/4 este pe stratul FILET: nu intra in profilul pentru masina. In tabelul ferestrei: d2, d3, D1, "
      "burghiul si gaurile de trecere pentru fiecare filet M."),
     ("Tehnologie", "Tolerante ISO si media tolerantelor", (-20, 110, -30, 60), [],
@@ -9069,6 +9194,7 @@ class App(tk.Tk):
         self.co = None                               # coincidenta: piesa aleasa si elementul ei
         self.co_copy = False                         # coincidenta: True = copiere (de mai multe ori)
         self.grid_dialog = None                      # copiere in grila: fereastra deschisa
+        self.thread_place = None                     # filet pus pe desen: {"kind": "click"/"box", "dlg": ThreadDialog}
         self._tdrag = None                           # tabel mutat cu mouse-ul
         self.bis = None                              # bisectoare: (varf, directie, lungime implicita)
 
@@ -10006,6 +10132,17 @@ class App(tk.Tk):
             else:
                 self.cancel_pick()
             return
+        tp = getattr(self, "thread_place", None)
+        if tp and ev.button == 1 and ev.xdata is not None:
+            if not tp["dlg"].winfo_exists():
+                self.thread_place = None
+            elif tp["kind"] == "click":
+                x, y, _ = self.snap_point(ev.xdata, ev.ydata)
+                tp["dlg"].place_points([(x, y)])
+                return
+            else:
+                self._jbox = (ev.xdata, ev.ydata, ev.x, ev.y)
+                return
         if ev.button == 1 and self.pick_origin_cb and ev.xdata is not None:
             x, y, _ = self.snap_point(ev.xdata, ev.ydata)
             cb, self.pick_origin_cb = self.pick_origin_cb, None
@@ -12387,6 +12524,17 @@ class App(tk.Tk):
             end = (ev.xdata, ev.ydata) if ev.xdata is not None else \
                 tuple(self.ax.transData.inverted().transform((ev.x, ev.y)))
         drag = end is not None and math.hypot(ev.x - box[2], ev.y - box[3]) >= 6
+        tp = getattr(self, "thread_place", None)
+        if box and tp and tp["kind"] == "box" and ev.button == 1:
+            if not tp["dlg"].winfo_exists():
+                self.thread_place = None
+            elif drag:
+                tp["dlg"].place_box(box[:2], end)
+            else:
+                x, y, _ = self.snap_point(box[0], box[1])
+                tp["dlg"].place_points([(x, y)])
+            self.update_preview()
+            return
         if box and self.mode.get() == "join" and ev.button == 1:
             if not drag:
                 self.join_click(box[0], box[1])           # click simplu
@@ -12462,7 +12610,28 @@ class App(tk.Tk):
         x, y = self._cursor
         xs, ys, info = [], [], ""
         dec = int(self.decimals.get())
-        if self.picks and m in DIM_LINEAR:
+        tp = getattr(self, "thread_place", None)
+        if tp and not tp["dlg"].winfo_exists():
+            self.thread_place = tp = None
+        if tp:
+            box = getattr(self, "_jbox", None)
+            rx, ry = getattr(self, "_raw_cursor", (x, y))
+            if box:
+                bx, by = box[0], box[1]
+                xs, ys = [bx, rx, rx, bx, bx], [by, by, ry, ry, by]
+                info = "punctele si gaurile cuprinse devin gauri filetate"
+            else:
+                try:
+                    t_ = thread_data(*thread_parse(tp["dlg"].th.get()))
+                    for r_ in (t_["d"] / 2, t_["drill"] / 2):
+                        a_ = np.linspace(0, 2 * np.pi, 73)
+                        xs += list(x + r_ * np.cos(a_)) + [np.nan]
+                        ys += list(y + r_ * np.sin(a_)) + [np.nan]
+                    info = f"{t_['name']}: " + ("click = gaura aici" if tp["kind"] == "click" else
+                                                "trageti o fereastra (click = gaura aici)")
+                except ValueError:
+                    info = "filet invalid in fereastra Filet"
+        elif self.picks and m in DIM_LINEAR:
             xs, ys, val = self.preview_shape(m, x, y)
             info = f"cota = {val:.{dec}f}"
         elif m == "mirror" and self.xphase == "p1":
@@ -12721,6 +12890,7 @@ class App(tk.Tk):
         return [p[0] for p in pts], [p[1] for p in pts], val
 
     def on_mode(self):
+        self.thread_place = None
         if getattr(self, "tc_dialog", None):
             self.tc_dialog.close()
         if getattr(self, "pocket_dialog", None):
@@ -12765,6 +12935,7 @@ class App(tk.Tk):
     def cancel_pick(self):
         if getattr(self, "tc_dialog", None):
             self.tc_dialog.close()
+        self.thread_place = None
         self.bis = None
         self.co = None
         self._tdrag = None
@@ -14333,6 +14504,14 @@ class App(tk.Tk):
         self.set_status(f"Profil generat: contur inchis cu {nseg} segmente" +
                         (f" + {len(rings) - 1} contur(uri) interior(oare)" if len(rings) > 1 else "")
                         + ". Click in alta zona = alt profil; Esc = gata.  Ctrl+Z = anuleaza")
+
+    def thread_place_click(self):
+        if getattr(self, "thread_dialog", None) is not None and self.thread_dialog.winfo_exists():
+            self.thread_dialog.start_place("click")
+
+    def thread_place_box(self):
+        if getattr(self, "thread_dialog", None) is not None and self.thread_dialog.winfo_exists():
+            self.thread_dialog.start_place("box")
 
     def open_thread(self):
         if getattr(self, "thread_dialog", None) is not None and self.thread_dialog.winfo_exists():

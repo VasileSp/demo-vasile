@@ -23,9 +23,12 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.29"
+VERSIUNE = "4.30"
 DATA = "02.12.2026"
 ISTORIC = [
+    ("4.30", "02.12.2026", "Filet: gaurile filetate se pun si pe desen - ⌖ Cu mouse-ul (fiecare click = o gaura, cu "
+                           "agatare) si ⬚ Puncte din fereastra (punctele si gaurile cuprinse devin gauri filetate); "
+                           "refiletarea inlocuieste si nota veche."),
     ("4.29", "02.12.2026", "Desene vechi R12 (AC1009): Dreptunghi, Polilinie, Poligon, Canal, Alezaj+pana, Pocket "
                            "si celelalte instrumente care fac polilinii dadeau eroarea 'LWPOLYLINE requires DXF "
                            "R2000'. Acum in desenele R12 se creeaza o polilinie POLYLINE echivalenta (aceleasi "
@@ -937,7 +940,13 @@ def continut():
            "stratul FILET apare 3/4 de cerc subtire la diametrul nominal (reprezentarea ISO 6410). Nota M10 se "
            "scrie langa gaura (strat COTE).",
            "Fara gauri selectate, butonul deseneaza o gaura filetata noua in X;Y.",
-           "Aceeasi gaura se poate refileta (arcul vechi dispare). Ctrl+Z anuleaza tot."])
+           f"{K('⌖ Cu mouse-ul')}: fiecare click pe desen pune o gaura filetata cu filetul ales (agatarea pe "
+           "capete, centre, intersectii, puncte e activa; click pe centrul unei gauri = gaura se transforma). "
+           "Filetul se poate schimba in fereastra intre click-uri.",
+           f"{K('⬚ Puncte din fereastra')}: trageti o fereastra pe desen - punctele desenate cu {K('Punct')} din ea "
+           "devin gauri filetate (punctul dispare), iar gaurile (cercurile) cuprinse complet se transforma. Click "
+           f"simplu = o gaura in punctul atins. {K('Esc')} = gata.",
+           "Aceeasi gaura se poate refileta (arcul si nota vechi dispar). Ctrl+Z anuleaza ultima operatie."])
     TABLE([["Coloana", "Semnificatie"],
            ["d2 / d3 / D1", "diametrul mediu, interiorul surubului, interiorul piulitei (ISO 724)"],
            ["Burghiu", "burghiul pentru filet: pas gros din DIN 336 (M12 → 10,2), pas fin d - P"],
@@ -1134,7 +1143,8 @@ def continut():
            "-5;-5 ... 105;65, cu racordari R15.",
            f"Tastati {K('-5')} Enter si click pe conturul initial: conturul interior 5;5 ... 95;55, cu "
            "racordari R5.",
-           f"Cu {K('-12')} offsetul e refuzat: racordarea R10 ar disparea.",
+           f"Cu {K('-12')} racordarile R10 dispar (sunt mai mici decat distanta): rezulta 12;12 ... 88;48 cu "
+           "colturi ascutite.",
            f"Simetric: tastati {K('s2')} Enter si click pe conturul de +5. Apar doua copii, la 2 mm de o parte "
            "si de alta: -7;-7 ... 107;67 si -3;-3 ... 103;63."])
     IMG_("ex2d_offset.png", 8, "Exemplul 2d - conturul initial, offseturile +5 si -5 si offsetul simetric "
