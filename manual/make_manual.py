@@ -23,9 +23,13 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.23"
+VERSIUNE = "4.24"
 DATA = "02.12.2026"
 ISTORIC = [
+    ("4.24", "02.12.2026", "Postprocesor Fidia, gaurire: dupa scula (M06 T) si turatie (S.. M03, M08) urmeaza "
+                           "direct ciclul G8x complet pe prima gaura (fara G00 X Y / G00 Z inainte). La "
+                           "urmatoarele gauri se scriu doar coordonatele care se schimba. Sfarsitul operatiei: "
+                           "G80, M09, M05 (fiecare pe randul lui)."),
     ("4.23", "02.12.2026", "Trim pe elementele de constructie: click pe o portiune a unei linii infinite o "
                            "elimina pana la cele mai apropiate intersectii; ce ramane devine linie semi-infinita "
                            "(RAY) sau segment, tot pe stratul CONSTRUCTIE. Liniile infinite taie si celelalte "
@@ -809,9 +813,10 @@ def continut():
            f"In tab: {K('Sus')} / {K('Jos')} schimba ordinea operatiilor, {K('Sterge')} scoate operatia aleasa, "
            f"{K('Program nou')} le sterge pe toate. {K('Salveaza programul...')} scrie fisierul .nc (CR LF, fara "
            f"diacritice) implicit in folderul export; {K('Copiaza')} il pune in clipboard."])
-    P("Fiecare operatie produce: M06 Tn, G00 Z final, S.. M03 (la tarodarea rigida S.. M19), M08, G00 la prima "
-      "gaura, G00 la Z ciclu, blocul ciclului cu F, X, Y, Z, R, E (si D la G83, L la G84 rigid, H), cate un bloc "
-      "X Y pentru fiecare gaura urmatoare, G80 si G00 Z final M05. Programul incepe cu G17 Q1 si G80 si se termina "
+    P("Fiecare operatie produce: M06 Tn, S.. M03 (la tarodarea rigida S.. M19), M08, apoi direct blocul complet al "
+      "ciclului pe prima gaura: F, G8x, X, Y, Z, R, E (si D la G83, L la G84 rigid, H). Ciclul e modal: la "
+      "urmatoarele gauri se scriu doar coordonatele care se schimba (de ex. doar X daca gaurile sunt pe acelasi "
+      "rand). La sfarsitul operatiei: G80, M09, M05. Programul incepe cu G17 Q1, G80, G00 Z final si se termina "
       "cu M30.")
     P("Cote: R = Z0 + apropierea, E = Z0 - adancimea; la G82 / G83 cu caseta <b>+ varful burghiului</b> se adauga "
       "0,3 x Ø (varful de 118°). Exemplu: Z0 = 0, R 2, adancime 25, burghiu Ø8,5 -> R2. E-27.55. Cu "

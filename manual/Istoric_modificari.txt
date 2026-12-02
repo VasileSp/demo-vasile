@@ -1,6 +1,11 @@
 DXF Manager - istoricul modificarilor
 ======================================
-Versiunea curenta: 4.23 (02.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 4.24 (02.12.2026). Cele mai noi modificari sunt primele.
+
+v4.24  -  02.12.2026
+    Postprocesor Fidia, gaurire: dupa scula (M06 T) si turatie (S.. M03, M08) urmeaza direct ciclul
+    G8x complet pe prima gaura (fara G00 X Y / G00 Z inainte). La urmatoarele gauri se scriu doar
+    coordonatele care se schimba. Sfarsitul operatiei: G80, M09, M05 (fiecare pe randul lui).
 
 v4.23  -  02.12.2026
     Trim pe elementele de constructie: click pe o portiune a unei linii infinite o elimina pana la

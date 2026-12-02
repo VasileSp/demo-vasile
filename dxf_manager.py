@@ -2976,16 +2976,15 @@ def fidia_program(ops, s):
         com(f"OP {k}: {cyc} {FIDIA_CYCLE[cyc][1]} - D{nc_num(op['D'])}"
             + (f" {op['thr']}" if cyc == "G84" and op.get("thr") else "")
             + f" {op['tool']} - ADANCIME {nc_num(op['depth'])}")
+        # scula + turatia, apoi direct ciclul G8x complet pe prima gaura (ciclul modal face apropierea);
+        # la urmatoarele gauri doar coordonatele care se schimba; la sfarsit G80, M09, M05
         blk(f"M06 T{op['T']}")
-        blk(f"G00 Z{nc_num(zend)}")
         rigid = cyc == "G84" and op.get("rigid")
         blk(f"S{op['S']} M19" if rigid else f"S{op['S']} M03")
         if s.get("coolant", True):
             blk("M08")
         pts = op["pts"]
         x1, y1 = pts[0][1], pts[0][2]
-        blk(f"G00 X{nc_num(x1)} Y{nc_num(y1)}")
-        blk(f"G00 Z{nc_num(op['zs'])}")
         b = f"F{op['F']} {cyc} X{nc_num(x1)} Y{nc_num(y1)} Z{nc_num(op['zs'])} R{nc_num(R)} E{nc_num(E)}"
         if cyc == "G83":
             b += f" D{nc_num(op['peck'])}"
@@ -2993,10 +2992,16 @@ def fidia_program(ops, s):
             b += f" L{nc_num(op['P'], 4)}"
         b += f" H{int(op.get('H', 0))}"
         blk(b)
+        px, py = nc_num(x1), nc_num(y1)
         for _nr, x, y in pts[1:]:
-            blk(f"X{nc_num(x)} Y{nc_num(y)}")
+            cx, cy = nc_num(x), nc_num(y)
+            w = (f"X{cx}" if cx != px else "") + (" " if cx != px and cy != py else "") + (f"Y{cy}" if cy != py else "")
+            if w:                                         # gaura in acelasi loc (dublura) nu se mai repeta
+                blk(w)
+            px, py = cx, cy
         blk("G80")
-        blk(f"G00 Z{nc_num(zend)} M05")
+        blk("M09")
+        blk("M05")
     blk("M30")
     return lines
 
@@ -4494,7 +4499,7 @@ class PostTab(ttk.Frame):
             Tooltip(en, tip)
         cf = ttk.Frame(sf)
         cf.grid(row=2, column=0, columnspan=8, sticky="w")
-        for txt, var, tip in (("Racire M08", self.coolant, "M08 dupa pornirea axului; M05 opreste axul si racirea."),
+        for txt, var, tip in (("Racire M08", self.coolant, "M08 dupa pornirea axului; dupa G80 urmeaza M09 (opreste racirea) si M05 (opreste axul)."),
                               ("Comentarii ( )", self.comments, "Comentarii intre paranteze. Atentie: daca parametrul "
                                "SWCNC1 ( este ON, fiecare comentariu opreste programul pana la START."),
                               ("Numerotare N", self.nnum, "Blocuri numerotate N10, N20, ..."),
