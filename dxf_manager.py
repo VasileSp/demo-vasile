@@ -2773,6 +2773,234 @@ def thread_for_hole(dia):
     return min(THREAD_COARSE, key=lambda t: abs(thread_data(*t)["drill"] - dia))
 
 
+# ======================================================================= gaurile ca in Tabel gauri
+HOLE_ORIGINS = ["Originea desenului (0,0)", "Colt stanga-jos", "Colt stanga-sus", "Punct ales pe desen"]
+
+
+def hole_origin(doc, idx, picked=None):
+    """Originea coordonatelor gaurilor: 0 = originea desenului, 1/2 = colt stanga-jos/sus al piesei, 3 = punct ales."""
+    if idx == 3 and picked:
+        return picked
+    if idx in (1, 2):
+        ext = bbox.extents([e for e in doc.modelspace() if is_profile_entity(e)])
+        if ext.has_data:
+            return (ext.extmin.x, ext.extmin.y if idx == 1 else ext.extmax.y)
+    return (0.0, 0.0)
+
+
+def hole_rows(doc, ox, oy, group=False):
+    """Gaurile numerotate exact ca in Tabel gauri: [(nr, x, y, d, X, Y)] (X, Y fata de origine)."""
+    holes = find_holes(doc)
+    if group:
+        holes.sort(key=lambda h: (-round(h[2], 3), -round(h[1], 2), h[0]))
+    else:
+        holes.sort(key=lambda h: (-round(h[1], 2), h[0]))
+    return [(i, x, y, d, x - ox, y - oy) for i, (x, y, d) in enumerate(holes, 1)]
+
+
+def hole_table_settings(doc):
+    """Setarile tabelului de gauri pus in desen (origine, punct ales, zecimale, grupare) sau None."""
+    try:
+        t = next((e for e in doc.modelspace() if e.dxftype() == "TEXT" and e.dxf.text == "TABEL GAURI"
+                  and e.dxf.get("layer", "0").upper() == "TABEL_GAURI"), None)
+        if t is None or not t.has_xdata(HOLE_APPID):
+            return None
+        v = [x.value for x in t.get_xdata(HOLE_APPID)]
+        if len(v) < 6 or v[0] != "SETARI":
+            return None
+        return dict(origin=int(v[1]), picked=(float(v[2]), float(v[3])) if int(v[1]) == 3 else None,
+                    dec=int(v[4]), group=bool(v[5]))
+    except Exception:
+        return None
+
+
+# ======================================================================= postprocesor Fidia (centru vertical)
+# Ciclurile fixe G80-G86 din manualul Fidia MDO2491 v6.1.0 (cap. 2.1.5). Sunt MODALE: blocul cu ciclul gaureste
+# prima pozitie, fiecare bloc urmator cu X/Y gaureste alta pozitie, G80 anuleaza ciclul.
+# Bloc: G8x X.. Y.. Z.. R.. E.. ; Z = planul de pornire / retragere, R = sfarsitul apropierii rapide,
+# E = fundul gaurii (R si E absolute cand CLFINCR = OF; incrementale cand CLFINCR = ON).
+FIDIA_CYCLES = [
+    ("G82", "Gaurire simpla",
+     "Gaurire dintr-o singura trecere (gauri scurte, centruire, lamare).\n"
+     "Miscari: rapid in X Y la cota Z  ->  rapid pana la R  ->  avans F pana la E  ->  pauza H (daca e data)  ->  "
+     "rapid inapoi la Z.\n"
+     "Folositi-l pentru gauri cu adancimea pana la ~3 x diametrul."),
+    ("G83", "Gaurire adanca cu ciupire",
+     "Gaurire in pasi de cate D mm (D = ciupirea), pentru gauri adanci (peste ~3 x diametrul) si materiale cu "
+     "span lung.\n"
+     "H = 0: dupa fiecare pas burghiul iese rapid la R (evacueaza spanul) si revine rapid pana la 1,5 mm "
+     "(parametrul G83K) deasupra fundului atins.\n"
+     "H > 0: dupa fiecare pas se opreste H secunde (rupe spanul), fara sa iasa.\n"
+     "La sfarsit: rapid inapoi la Z."),
+    ("G84", "Tarodare",
+     "Filetare cu tarodul: avans F pana la E, inversarea sensului axului, iesire cu avans F pana la R, "
+     "inversarea din nou, rapid la Z.\n"
+     "F = S x pas (calculat automat). In timpul ciclului potentiometrele de avans si turatie sunt blocate.\n"
+     "Tarodare rigida (ax cu traductor, MDG84 = ON): se scrie si L = pasul; ciclul porneste si se termina "
+     "cu axul oprit (se pune M19 inainte). Fara traductor: tarodul in mandrina compensatoare si axul pornit cu M03."),
+    ("G85", "Alezare (iesire cu avans)",
+     "Pentru alezor sau cutit de alezat: avans F pana la E, pauza H, iesire tot cu avans F pana la R "
+     "(peretele ramane curat), apoi rapid la Z.\n"
+     "Turatie mica, avans mai mare decat la gaurire."),
+    ("G86", "Alezare cu oprirea axului",
+     "Pentru bara de alezat: avans F pana la E, axul se opreste, pauza (H secunde; fara H = 5 s), iesire rapida "
+     "la Z, axul porneste din nou.\n"
+     "H negativ: axele se opresc la E, axul se opreste dupa H secunde."),
+]
+FIDIA_CYCLE = {c[0]: c for c in FIDIA_CYCLES}
+TOOL_TYPES = ["HSS", "HSS-Co", "Carbura"]
+PIECE_MATERIALS = ["Otel carbon (OL, C45)", "Otel aliat / tratat", "Inox", "Fonta", "Aluminiu", "Alama / bronz"]
+# viteze de aschiere orientative [m/min] pentru HSS, HSS-Co, Carbura
+DRILL_VC = [(25, 32, 90), (15, 22, 70), (10, 14, 50), (20, 26, 80), (60, 75, 200), (35, 45, 120)]
+TAP_VC = [(10, 13, 25), (6, 8, 18), (4, 5, 12), (8, 10, 22), (20, 25, 50), (12, 15, 30)]
+FEED_K = [1.0, 0.8, 0.6, 1.2, 1.3, 1.1]           # avansul pe rotatie fata de otel carbon
+DRILL_TIP = 0.3                                    # varful burghiului 118°: 0,3 x D
+
+
+def tap_speed(S, P):
+    """Turatia cea mai apropiata (in jos) pentru care F = S x P iese numar intreg de mm/min."""
+    S = max(int(S), 1)
+    for s in range(S, 0, -1):
+        if abs(s * P - round(s * P)) < 1e-6:
+            return s
+    return S
+
+
+def cut_data(cycle, tool, mat, D, P=None, smax=None):
+    """Turatia S [rot/min] si avansul F [mm/min] recomandate (valori orientative din tabelele de aschiere).
+    Rezultat: dict(S, F, vc, f, text)."""
+    ti = TOOL_TYPES.index(tool) if tool in TOOL_TYPES else 0
+    mi = PIECE_MATERIALS.index(mat) if mat in PIECE_MATERIALS else 0
+    D = max(float(D), 0.1)
+    k = FEED_K[mi]
+    f0 = 0.02 + 0.016 * D                           # avans gaurire otel carbon [mm/rot]
+    if cycle == "G84":
+        P = float(P or 1.0)
+        vc = TAP_VC[mi][ti]
+        S = 1000 * vc / (math.pi * D)
+        if smax:
+            S = min(S, smax)
+        S = tap_speed(S, P)
+        F = int(round(S * P))
+        return dict(S=S, F=F, vc=vc, f=P, text=f"Vc {vc} m/min, F = S x pas = {S} x {P:g}")
+    vc = DRILL_VC[mi][ti]
+    if cycle == "G82":
+        f = f0 * k
+    elif cycle == "G83":
+        f = f0 * k * 0.9
+    elif cycle == "G85":
+        vc, f = vc * 0.4, f0 * k * 1.6
+    else:                                           # G86 bara de alezat
+        vc, f = vc * 1.2, min(0.15, 0.04 + 0.004 * D) * k
+    if ti == 2 and cycle in ("G82", "G83"):
+        f *= 1.15
+    f = min(0.45, max(0.01, round(f / 0.005) * 0.005))
+    S = 1000 * vc / (math.pi * D)
+    if smax:
+        S = min(S, smax)
+    S = int(round(S / 10) * 10) if S > 500 else max(int(round(S)), 1)
+    F = max(int(round(S * f)), 1)
+    return dict(S=S, F=F, vc=round(vc, 1), f=f, text=f"Vc {vc:g} m/min, f {f:g} mm/rot")
+
+
+def nc_num(v, dec=3):
+    """Cota in format Fidia: 15. / -23.5 / 0.  (punct zecimal obligatoriu, fara -0.)"""
+    v = round(float(v), dec) + 0.0
+    s = f"{v:.{dec}f}".rstrip("0")
+    return "0." if s in ("-0.", "0.") else s
+
+
+def ro_num(v, dec=3):
+    """Numar scurt pentru campurile ferestrelor: 8,5 / 10 / 0,75."""
+    return nc_num(v, dec).rstrip(".").replace(".", ",")
+
+
+def order_nearest(pts):
+    """Ordinea pozitiilor cu cel mai scurt drum aproximativ (cel mai apropiat vecin, pornind de la prima)."""
+    if len(pts) < 3:
+        return list(pts)
+    rest, out = list(pts[1:]), [pts[0]]
+    while rest:
+        x, y = out[-1][1], out[-1][2]
+        j = min(range(len(rest)), key=lambda i: (rest[i][1] - x) ** 2 + (rest[i][2] - y) ** 2)
+        out.append(rest.pop(j))
+    return out
+
+
+def fidia_op_coords(op, z0, incr=False):
+    """(R, E) pentru blocul ciclului: absolute (CLFINCR = OF) sau incrementale (CLFINCR = ON)."""
+    r_abs = z0 + op["r"]
+    e_abs = z0 - op["depth"] - (DRILL_TIP * op["D"] if op.get("tip") and op["cycle"] in ("G82", "G83") else 0.0)
+    if incr:
+        return op["zs"] - r_abs, r_abs - e_abs
+    return r_abs, e_abs
+
+
+def fidia_program(ops, s):
+    """Programul pentru Fidia (centru vertical, plan G17 Q1) din operatiile de gaurire.
+    s = setari: name, piece, origin, z0, zend, coolant, comments, incr, nnum. Rezultat: lista de linii."""
+    lines, n = [], [0]
+
+    def blk(t):
+        if s.get("nnum", True):
+            n[0] += 10
+            lines.append(f"N{n[0]} {t}")
+        else:
+            lines.append(t)
+
+    def com(t):
+        if s.get("comments", True):
+            lines.append("(" + fara_diacritice(t).upper().replace("(", "[").replace(")", "]") + ")")
+
+    z0, zend = s.get("z0", 0.0), s.get("zend", 100.0)
+    com(f"DXF MANAGER - FIDIA CENTRU VERTICAL - {s.get('name', 'PROGRAM')}")
+    if s.get("piece"):
+        com(f"PIESA: {s['piece']}")
+    com(f"DATA: {today()}")
+    if s.get("origin"):
+        com(f"ORIGINE X0 Y0: {s['origin']}")
+    com(f"Z0 = SUPRAFATA PIESEI ({nc_num(z0)}); R E " + ("INCREMENTALE (CLFINCR=ON)" if s.get("incr")
+                                                        else "ABSOLUTE (CLFINCR=OF)"))
+    for k, op in enumerate(ops, 1):
+        th = f" {op['thr']}" if op["cycle"] == "G84" and op.get("thr") else ""
+        com(f"OP {k}: {op['cycle']} {FIDIA_CYCLE[op['cycle']][1]}{th} - SCULA T{op['T']} D{nc_num(op['D'])} "
+            f"{op['tool']} - {len(op['pts'])} GAURI: {fmt_positions(p[0] for p in op['pts'])}")
+    blk("G17 Q1")
+    blk("G80")
+    blk(f"G00 Z{nc_num(zend)}")
+    for k, op in enumerate(ops, 1):
+        if not op["pts"]:
+            continue
+        cyc = op["cycle"]
+        R, E = fidia_op_coords(op, z0, s.get("incr", False))
+        com(f"OP {k}: {cyc} {FIDIA_CYCLE[cyc][1]} - D{nc_num(op['D'])}"
+            + (f" {op['thr']}" if cyc == "G84" and op.get("thr") else "")
+            + f" {op['tool']} - ADANCIME {nc_num(op['depth'])}")
+        blk(f"M06 T{op['T']}")
+        blk(f"G00 Z{nc_num(zend)}")
+        rigid = cyc == "G84" and op.get("rigid")
+        blk(f"S{op['S']} M19" if rigid else f"S{op['S']} M03")
+        if s.get("coolant", True):
+            blk("M08")
+        pts = op["pts"]
+        x1, y1 = pts[0][1], pts[0][2]
+        blk(f"G00 X{nc_num(x1)} Y{nc_num(y1)}")
+        blk(f"G00 Z{nc_num(op['zs'])}")
+        b = f"F{op['F']} {cyc} X{nc_num(x1)} Y{nc_num(y1)} Z{nc_num(op['zs'])} R{nc_num(R)} E{nc_num(E)}"
+        if cyc == "G83":
+            b += f" D{nc_num(op['peck'])}"
+        if rigid:
+            b += f" L{nc_num(op['P'], 4)}"
+        b += f" H{int(op.get('H', 0))}"
+        blk(b)
+        for _nr, x, y in pts[1:]:
+            blk(f"X{nc_num(x)} Y{nc_num(y)}")
+        blk("G80")
+        blk(f"G00 Z{nc_num(zend)} M05")
+    blk("M30")
+    return lines
+
+
 # ======================================================================= elemente de constructie + profil
 CONS_LAYER = "CONSTRUCTIE"
 
@@ -3398,7 +3626,7 @@ class OrderDialog(tk.Toplevel):
 
 class HoleDialog(tk.Toplevel):
     """Tabel cu centrele gaurilor si diametrele lor; inserare in desen si export Excel."""
-    ORIGINS = ["Originea desenului (0,0)", "Colt stanga-jos", "Colt stanga-sus", "Punct ales pe desen"]
+    ORIGINS = HOLE_ORIGINS
 
     def __init__(self, app):
         super().__init__(app)
@@ -3483,14 +3711,7 @@ class HoleDialog(tk.Toplevel):
         self.lift()
 
     def origin_point(self):
-        o = self.origin.get()
-        if o == self.ORIGINS[3] and self.picked:
-            return self.picked
-        if o in self.ORIGINS[1:3]:
-            ext = bbox.extents([e for e in self.app.doc.modelspace() if is_profile_entity(e)])
-            if ext.has_data:
-                return (ext.extmin.x, ext.extmin.y if o == self.ORIGINS[1] else ext.extmax.y)
-        return (0.0, 0.0)
+        return hole_origin(self.app.doc, self.ORIGINS.index(self.origin.get()), self.picked)
 
     def origin_text(self):
         ox, oy = self.origin_point()
@@ -3502,12 +3723,7 @@ class HoleDialog(tk.Toplevel):
             self.rows = []
             return
         ox, oy = self.origin_point()
-        holes = find_holes(self.app.doc)
-        if self.group.get():
-            holes.sort(key=lambda h: (-round(h[2], 3), -round(h[1], 2), h[0]))
-        else:
-            holes.sort(key=lambda h: (-round(h[1], 2), h[0]))
-        self.rows = [(i, x, y, d, x - ox, y - oy) for i, (x, y, d) in enumerate(holes, 1)]
+        self.rows = hole_rows(self.app.doc, ox, oy, self.group.get())
         thr = hole_threads(self.app.doc)                # gaura nefiletata = rubrica Filet goala
         self.thr = {i: thr.get((round(x, 4), round(y, 4)), "") for i, x, y, *_ in self.rows}
         dec = int(self.dec.get())
@@ -3812,6 +4028,635 @@ class HoleDialog(tk.Toplevel):
             return
         app.set_status(f"Excel salvat: {p}")
         open_path(p)
+
+
+class DrillDialog(tk.Toplevel):
+    """Postprocesor Fidia - Gaurire G8x: 1) pozitiile bifate din tabelul de gauri, 2) ciclul (cu explicatii),
+    3) tipul sculei (HSS / HSS-Co / Carbura) si 4) parametrii; operatia se adauga in programul din tab-ul
+    Postprocesor."""
+
+    def __init__(self, app):
+        super().__init__(app)
+        self.app = app
+        self.title("Gaurire - cicluri fixe Fidia G8x")
+        self.transient(app)
+        self.geometry("1080x720")
+        self.minsize(940, 620)
+        self._hl, self._busy = None, False
+        post = app.post_tab
+        hd = app.hole_dialog
+        st = hole_table_settings(app.doc) or {}
+        if hd is not None:                      # aceeasi numerotare ca in fereastra Tabel gauri deschisa
+            self.origin_idx, self.picked, self.group = HOLE_ORIGINS.index(hd.origin.get()), hd.picked, hd.group.get()
+        else:                                   # ... sau ca in tabelul pus in desen
+            self.origin_idx, self.picked, self.group = st.get("origin", 0), st.get("picked"), st.get("group", False)
+        if self.origin_idx == 3 and not self.picked:
+            self.origin_idx = 0
+        frm = ttk.Frame(self, padding=8)
+        frm.pack(fill="both", expand=True)
+        frm.columnconfigure(0, weight=1)
+        frm.columnconfigure(1, weight=1)
+        frm.rowconfigure(0, weight=1)
+
+        # ---- 1. pozitii
+        f1 = ttk.LabelFrame(frm, text="1. Pozitiile de gaurit (numerele din tabelul de gauri)", padding=6)
+        f1.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
+        tf = ttk.Frame(f1)
+        tf.pack(fill="both", expand=True)
+        cols = (("chk", "✔", 34), ("nr", "Nr.", 44), ("x", "X", 90), ("y", "Y", 90), ("d", "Ø", 64),
+                ("f", "Filet", 64), ("op", "In op.", 60))
+        self.tree = ttk.Treeview(tf, columns=[c[0] for c in cols], show="headings", selectmode="none")
+        for c, t, w in cols:
+            self.tree.heading(c, text=t)
+            self.tree.column(c, width=w, anchor="center" if c in ("chk", "nr", "op") else "e", stretch=c in ("x", "y"))
+        ys = ttk.Scrollbar(tf, orient="vertical", command=self.tree.yview)
+        self.tree.configure(yscrollcommand=ys.set)
+        self.tree.pack(side="left", fill="both", expand=True)
+        ys.pack(side="right", fill="y")
+        self.tree.tag_configure("on", background="#dff0d8")
+        self.tree.bind("<Button-1>", self.on_click)
+        r = ttk.Frame(f1)
+        r.pack(fill="x", pady=(6, 0))
+        ttk.Label(r, text="Pozitii:").pack(side="left")
+        self.pos = tk.StringVar()
+        e = ttk.Entry(r, textvariable=self.pos, width=20)
+        e.pack(side="left", padx=4)
+        Tooltip(e, "Pozitiile bifate, de ex. 1-4, 7, 9 (se pot si tasta)")
+        self.pos.trace_add("write", lambda *a: self.from_text())
+        for t_, c_ in (("Toate", self.check_all), ("Niciuna", self.check_none), ("Inverseaza", self.check_invert)):
+            ttk.Button(r, text=t_, command=c_, width=10).pack(side="left", padx=1)
+        r2 = ttk.Frame(f1)
+        r2.pack(fill="x", pady=(4, 0))
+        ttk.Label(r2, text="Bifeaza dupa Ø:").pack(side="left")
+        self.by_d = tk.StringVar()
+        self.by_d_cb = ttk.Combobox(r2, textvariable=self.by_d, state="readonly", width=16)
+        self.by_d_cb.pack(side="left", padx=4)
+        self.by_d_cb.bind("<<ComboboxSelected>>", lambda ev: self.check_diameter())
+        self.nearest = tk.BooleanVar(value=False)
+        c = ttk.Checkbutton(r2, text="Drum scurt", variable=self.nearest)
+        c.pack(side="left", padx=(10, 0))
+        Tooltip(c, "Bifat: gaurile se fac in ordinea celui mai scurt drum (cel mai apropiat vecin).\n"
+                   "Nebifat: in ordinea numerelor din tabel.")
+        self.orig_lbl = ttk.Label(f1, text="", foreground="#555", wraplength=470, justify="left")
+        self.orig_lbl.pack(fill="x", pady=(4, 0))
+
+        # ---- 2. ciclu
+        right = ttk.Frame(frm)
+        right.grid(row=0, column=1, sticky="nsew")
+        f2 = ttk.LabelFrame(right, text="2. Ciclul (modal; G80 il anuleaza la sfarsit)", padding=6)
+        f2.pack(fill="x")
+        self.cycle = tk.StringVar(value="G82")
+        cl = ttk.Frame(f2)
+        cl.pack(fill="x")
+        for k, (code, name, expl) in enumerate(FIDIA_CYCLES):
+            b = ttk.Radiobutton(cl, text=f"{code}   {name}", value=code, variable=self.cycle)
+            b.grid(row=k // 2, column=k % 2, sticky="w", padx=(0, 14), pady=1)
+            Tooltip(b, expl)
+        self.expl = tk.Label(f2, text="", justify="left", anchor="nw", wraplength=500, background="#f6f8fb",
+                             relief="groove", padx=8, pady=5, font=("Segoe UI", 9), height=7)
+        self.expl.pack(fill="x", pady=(6, 0))
+
+        # ---- 3. scula
+        f3 = ttk.LabelFrame(right, text="3. Scula", padding=6)
+        f3.pack(fill="x", pady=(6, 0))
+        self.tool = tk.StringVar(value=TOOL_TYPES[1])
+        r = ttk.Frame(f3)
+        r.pack(fill="x")
+        ttk.Label(r, text="Tip:").pack(side="left")
+        for t_ in TOOL_TYPES:
+            ttk.Radiobutton(r, text=t_, value=t_, variable=self.tool).pack(side="left", padx=6)
+        self.v = {k: tk.StringVar(value=val) for k, val in
+                  (("T", "1"), ("D", ""), ("thr", ""), ("zs", post.v["zs"].get()), ("r", "2"), ("depth", "10"),
+                   ("H", "0"), ("peck", ""), ("S", ""), ("F", ""))}
+        self.mat = tk.StringVar(value=post.mat.get())
+        g = ttk.Frame(f3)
+        g.pack(fill="x", pady=(4, 0))
+        ttk.Label(g, text="Material piesa:").grid(row=0, column=0, sticky="w")
+        ttk.Combobox(g, textvariable=self.mat, values=PIECE_MATERIALS, state="readonly", width=22).grid(
+            row=0, column=1, columnspan=3, sticky="w", padx=4)
+        ttk.Label(g, text="Scula nr. T:").grid(row=1, column=0, sticky="w", pady=2)
+        ttk.Entry(g, textvariable=self.v["T"], width=7).grid(row=1, column=1, sticky="w", padx=4)
+        ttk.Label(g, text="Ø scula:").grid(row=1, column=2, sticky="e")
+        ttk.Entry(g, textvariable=self.v["D"], width=8).grid(row=1, column=3, sticky="w", padx=4)
+        ttk.Label(g, text="Filet:").grid(row=1, column=4, sticky="e")
+        self.thr_e = ttk.Entry(g, textvariable=self.v["thr"], width=10)
+        self.thr_e.grid(row=1, column=5, sticky="w", padx=4)
+        Tooltip(self.thr_e, "Doar la G84: M10 (pas gros) sau M10x1,25 (pas fin). Pasul da avansul F = S x pas.")
+
+        # ---- 4. parametri
+        f4 = ttk.LabelFrame(right, text="4. Parametri (mm; Z0 = suprafata piesei din tab-ul Postprocesor)", padding=6)
+        f4.pack(fill="x", pady=(6, 0))
+        g = ttk.Frame(f4)
+        g.pack(fill="x")
+        self.ents = {}
+        for k, (key, lbl, tip) in enumerate((
+                ("zs", "Z ciclu (pornire / retragere):", "Cota Z din blocul ciclului: aici vine rapid sculeta "
+                                                          "deasupra fiecarei gauri si tot aici se retrage intre "
+                                                          "gauri. Trebuie sa fie peste prinderi."),
+                ("r", "R - apropiere deasupra piesei:", "Pana la Z0 + R scula coboara rapid; de aici incepe avansul."),
+                ("depth", "Adancime (de la Z0):", "Adancimea gaurii (partea cilindrica). Fundul E = Z0 - adancime "
+                                                  "(- varful burghiului daca e bifat)."),
+                ("H", "H - pauza la fund [s]:", "Pauza in secunde la fundul gaurii (numar intreg). La G83: 0 = "
+                                                "iesire la R dupa fiecare pas, >0 = pauza de rupere a spanului."),
+                ("peck", "D - ciupire (G83):", "Adancimea fiecarui pas la gaurirea adanca G83."),
+                ("S", "S - turatie [rot/min]:", "Calculata din viteza de aschiere a sculei; se poate schimba."),
+                ("F", "F - avans [mm/min]:", "Calculat din avansul pe rotatie; la G84 F = S x pas."))):
+            row, col = k % 4, (k // 4) * 2
+            ttk.Label(g, text=lbl).grid(row=row, column=col, sticky="w", pady=2, padx=(0 if col == 0 else 14, 0))
+            en = ttk.Entry(g, textvariable=self.v[key], width=9)
+            en.grid(row=row, column=col + 1, sticky="w", padx=4)
+            Tooltip(en, tip)
+            self.ents[key] = en
+        self.tip = tk.BooleanVar(value=True)
+        self.tip_c = ttk.Checkbutton(g, text="+ varful burghiului (0,3 x Ø)", variable=self.tip)
+        self.tip_c.grid(row=3, column=2, columnspan=2, sticky="w", padx=(14, 0))
+        Tooltip(self.tip_c, "Burghiu 118°: adauga 0,3 x Ø la adancime, ca partea cilindrica sa aiba toata adancimea.")
+        self.rigid = tk.BooleanVar(value=True)
+        self.rigid_c = ttk.Checkbutton(f4, text="Tarodare rigida (ax cu traductor): M19 inainte si L = pasul in bloc",
+                                       variable=self.rigid)
+        self.rigid_c.pack(anchor="w", pady=(4, 0))
+        r = ttk.Frame(f4)
+        r.pack(fill="x", pady=(4, 0))
+        ttk.Button(r, text="↻ Recalculeaza S, F", command=self.recalc).pack(side="left")
+        self.cinfo = ttk.Label(r, text="", foreground="#1f4e79")
+        self.cinfo.pack(side="left", padx=8)
+
+        b = ttk.Frame(frm)
+        b.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(8, 0))
+        ttk.Button(b, text="➕ Adauga operatia in program", command=self.apply, style="ToolBold.TButton").pack(side="left")
+        self.msg = ttk.Label(b, text="", foreground="#2a7a2a")
+        self.msg.pack(side="left", padx=10)
+        ttk.Button(b, text="Inchide", command=self.close).pack(side="right")
+        self.protocol("WM_DELETE_WINDOW", self.close)
+        self.bind("<Escape>", lambda e: self.close())
+
+        self.checked = set()
+        self.load_rows()
+        self.cycle.trace_add("write", lambda *a: self.on_cycle())
+        for var in (self.tool, self.mat, self.v["D"], self.v["thr"]):
+            var.trace_add("write", lambda *a: self.recalc(quiet=True))
+        self.on_cycle()
+
+    # ---- pozitii
+    def load_rows(self):
+        doc = self.app.doc
+        ox, oy = hole_origin(doc, self.origin_idx, self.picked)
+        self.rows = hole_rows(doc, ox, oy, self.group)
+        thr = hole_threads(doc)
+        self.thr = {i: thr.get((round(x, 4), round(y, 4)), "") for i, x, y, *_ in self.rows}
+        self.origin_text = f"{HOLE_ORIGINS[self.origin_idx]} (X={fmt_num(ox, 3)}, Y={fmt_num(oy, 3)})"
+        self.orig_lbl.configure(text=f"{len(self.rows)} gauri. Coordonate fata de: {self.origin_text} - aceeasi "
+                                     "origine si numerotare ca in Tabel gauri. Click pe un rand = bifat / debifat.")
+        ds = sorted({round(r[3], 4) for r in self.rows}, reverse=True)
+        self.by_d_cb.configure(values=[f"Ø{fmt_num(d, 3)} ({sum(1 for r in self.rows if round(r[3], 4) == d)} buc)"
+                                       for d in ds])
+        self._ds = ds
+        self.checked &= {r[0] for r in self.rows}
+        self.fill_tree()
+
+    def in_ops(self, nr):
+        return ",".join(str(k) for k, op in enumerate(self.app.post_ops, 1)
+                        if op.get("doc_id") == id(self.app.doc) and nr in {p[0] for p in op["pts"]})
+
+    def fill_tree(self):
+        self.tree.delete(*self.tree.get_children())
+        for i, x, y, d, X, Y in self.rows:
+            on = i in self.checked
+            self.tree.insert("", "end", iid=str(i), tags=("on",) if on else (),
+                             values=("☑" if on else "☐", i, fmt_num(X, 3), fmt_num(Y, 3), fmt_num(d, 3),
+                                     self.thr.get(i, ""), self.in_ops(i)))
+
+    def on_click(self, ev):
+        iid = self.tree.identify_row(ev.y)
+        if not iid or self.tree.identify_region(ev.x, ev.y) == "heading":
+            return
+        self.set_checked(self.checked ^ {int(iid)})
+        return "break"
+
+    def set_checked(self, nums):
+        self._busy = True
+        self.pos.set(fmt_positions(nums))
+        self._busy = False
+        self.checked = set(nums)
+        self.after_checks()
+
+    def from_text(self):
+        if self._busy:
+            return
+        try:
+            nums = parse_positions(self.pos.get())
+        except ValueError:
+            return
+        self.checked = nums & {r[0] for r in self.rows}
+        self.after_checks()
+
+    def after_checks(self):
+        for i, *_ in self.rows:
+            on = i in self.checked
+            self.tree.set(str(i), "chk", "☑" if on else "☐")
+            self.tree.item(str(i), tags=("on",) if on else ())
+        self.highlight()
+        self.auto_tool()
+
+    def check_all(self):
+        self.set_checked({r[0] for r in self.rows})
+
+    def check_none(self):
+        self.set_checked(set())
+
+    def check_invert(self):
+        self.set_checked({r[0] for r in self.rows} - self.checked)
+
+    def check_diameter(self):
+        k = self.by_d_cb.current()
+        if k >= 0:
+            d = self._ds[k]
+            self.set_checked({r[0] for r in self.rows if round(r[3], 4) == d})
+
+    def highlight(self):
+        if self._hl is not None:
+            try:
+                self._hl.remove()
+            except Exception:
+                pass
+            self._hl = None
+        pts = [(r[1], r[2]) for r in self.rows if r[0] in self.checked]
+        if pts:
+            (self._hl,) = self.app.ax.plot([p[0] for p in pts], [p[1] for p in pts], "o", ms=16, mfc="none",
+                                           mec="#ff6600", mew=2, zorder=1e6)
+        self.app.canvas.draw_idle()
+
+    def sel_rows(self):
+        return [r for r in self.rows if r[0] in self.checked]
+
+    # ---- ciclu / scula
+    def on_cycle(self):
+        cyc = self.cycle.get()
+        self.expl.configure(text=FIDIA_CYCLE[cyc][2])
+        self.thr_e.state(["!disabled"] if cyc == "G84" else ["disabled"])
+        self.rigid_c.state(["!disabled"] if cyc == "G84" else ["disabled"])
+        self.tip_c.state(["!disabled"] if cyc in ("G82", "G83") else ["disabled"])
+        self.ents["peck"].state(["!disabled"] if cyc == "G83" else ["disabled"])
+        r = self.v["r"].get().strip()
+        if cyc == "G84" and r == "2":
+            self.v["r"].set("5")
+        elif cyc != "G84" and r == "5":
+            self.v["r"].set("2")
+        self.auto_tool()
+        if cyc == "G83" and not self.v["peck"].get().strip():
+            try:
+                self.v["peck"].set(ro_num(max(1.0, round(calc(self.v["D"].get()), 1)), 1))
+            except Exception:
+                pass
+        self.recalc(quiet=True)
+
+    def auto_tool(self):
+        """Ø sculei (si filetul la G84) dupa gaurile bifate."""
+        rows = self.sel_rows()
+        if not rows:
+            return
+        ds = {round(r[3], 4) for r in rows}
+        if self.cycle.get() == "G84":
+            ths = {self.thr.get(r[0], "") for r in rows}
+            if len(ths) == 1 and "" not in ths:
+                name = ths.pop()
+            elif len(ds) == 1:
+                name = thread_name(*thread_for_hole(next(iter(ds))))
+            else:
+                return
+            try:
+                d, _P = thread_parse(name)
+            except ValueError:
+                return
+            self.v["thr"].set(name)
+            self.v["D"].set(ro_num(d))
+        elif len(ds) == 1:
+            self.v["D"].set(ro_num(next(iter(ds))))
+
+    def recalc(self, quiet=False):
+        cyc = self.cycle.get()
+        try:
+            D = calc(self.v["D"].get())
+            P = thread_parse(self.v["thr"].get())[1] if cyc == "G84" else None
+            smax = calc(self.app.post_tab.v["smax"].get())
+        except Exception:
+            self.cinfo.configure(text="")
+            if not quiet:
+                messagebox.showerror("Gaurire", "Completati Ø sculei" + (" si filetul (M10)" if cyc == "G84" else "")
+                                     + ".", parent=self)
+            return
+        if D <= 0:
+            return
+        c = cut_data(cyc, self.tool.get(), self.mat.get(), D, P, smax)
+        self.v["S"].set(str(c["S"]))
+        self.v["F"].set(str(c["F"]))
+        self.cinfo.configure(text=f"{c['text']}  ->  S{c['S']}  F{c['F']}")
+
+    # ---- operatia
+    def make_op(self):
+        cyc = self.cycle.get()
+        rows = self.sel_rows()
+        if not rows:
+            raise ValueError("Bifati cel putin o pozitie din tabel.")
+
+        def num(key, name, pos=True, zero_ok=False):
+            try:
+                x = calc(self.v[key].get())
+            except Exception:
+                raise ValueError(f"{name}: valoare gresita „{self.v[key].get()}”")
+            if pos and (x < 0 or (x == 0 and not zero_ok)):
+                raise ValueError(f"{name} trebuie sa fie mai mare ca 0.")
+            return x
+
+        try:
+            T = int(self.v["T"].get().strip())
+            assert T >= 0
+        except Exception:
+            raise ValueError("Numarul sculei T trebuie sa fie un numar intreg (ex. 1).")
+        D = num("D", "Ø scula")
+        zs = num("zs", "Z ciclu", pos=False)
+        r = num("r", "R", zero_ok=True)
+        depth = num("depth", "Adancimea")
+        try:
+            H = int(self.v["H"].get().strip() or "0")
+        except ValueError:
+            raise ValueError("Pauza H se scrie in secunde intregi (ex. 0, 2).")
+        if H < 0 and cyc != "G86":
+            raise ValueError("Pauza H negativa se poate doar la G86.")
+        S = int(round(num("S", "Turatia S")))
+        F = int(round(num("F", "Avansul F")))
+        thr, P, peck = "", None, 0.0
+        if cyc == "G84":
+            try:
+                d_, P = thread_parse(self.v["thr"].get())
+            except ValueError as ex:
+                raise ValueError(f"Filet: {ex}")
+            thr = thread_name(d_, P)
+            S = tap_speed(S, P)
+            F = int(round(S * P))
+        if cyc == "G83":
+            peck = num("peck", "Ciupirea D")
+        z0 = self.app.post_tab.z0()
+        if zs <= z0 + r:
+            raise ValueError(f"Z ciclu ({fmt_num(zs, 3)}) trebuie sa fie deasupra planului R = Z0 + R "
+                             f"({fmt_num(z0 + r, 3)}).")
+        pts = [(i, X, Y) for i, _x, _y, _d, X, Y in rows]
+        if self.nearest.get():
+            pts = order_nearest(pts)
+        return dict(cycle=cyc, tool=self.tool.get(), mat=self.mat.get(), T=T, D=D, thr=thr, P=P, pts=pts, zs=zs,
+                    r=r, depth=depth, tip=self.tip.get() and cyc in ("G82", "G83"), H=H, peck=peck, S=S, F=F,
+                    rigid=self.rigid.get() and cyc == "G84", origin=self.origin_text, doc_id=id(self.app.doc),
+                    piece=self.app.post_tab.piece(),
+                    hole_d=sorted({round(rr[3], 4) for rr in rows}))
+
+    def apply(self):
+        try:
+            op = self.make_op()
+        except ValueError as ex:
+            messagebox.showerror("Gaurire", str(ex), parent=self)
+            return None
+        if len(op["hole_d"]) > 1 and not messagebox.askyesno(
+                "Gaurire", "Gaurile bifate au diametre diferite: "
+                + ", ".join("Ø" + ro_num(d) for d in op["hole_d"])
+                + f".\nToate se fac cu aceeasi scula Ø{ro_num(op['D'])}. Continuati?", parent=self):
+            return None
+        app = self.app
+        app.post_ops.append(op)
+        app.post_tab.refresh()
+        self.fill_tree()
+        k = len(app.post_ops)
+        txt = (f"Operatia {k} adaugata: {op['cycle']} {FIDIA_CYCLE[op['cycle']][1]}, T{op['T']} "
+               f"Ø{ro_num(op['D'])} {op['tool']}, {len(op['pts'])} gauri.")
+        self.msg.configure(text=txt)
+        app.set_status(txt + " Programul e in tab-ul Postprocesor (stanga).")
+        return op
+
+    def close(self):
+        if self._hl is not None:
+            try:
+                self._hl.remove()
+            except Exception:
+                pass
+            self.app.canvas.draw_idle()
+        self.app.drill_dialog = None
+        self.destroy()
+
+
+class PostTab(ttk.Frame):
+    """Tab-ul Postprocesor (in stanga, langa Baza desene): setarile programului, lista operatiilor si
+    programul generat pentru Fidia (centru vertical)."""
+
+    def __init__(self, parent, app):
+        super().__init__(parent, padding=4)
+        self.app = app
+        ttk.Label(self, text="Fidia - centru vertical   (plan G17 Q1, cicluri fixe G80-G86)",
+                  font=("Segoe UI", 10, "bold"), foreground="#1f4e79").pack(anchor="w")
+        sf = ttk.LabelFrame(self, text="Setari program", padding=4)
+        sf.pack(fill="x", pady=(4, 0))
+        self.v = {k: tk.StringVar(value=val) for k, val in
+                  (("name", ""), ("z0", "0"), ("zs", "25"), ("zend", "100"), ("smax", "8000"))}
+        self.mat = tk.StringVar(value=PIECE_MATERIALS[0])
+        self.coolant, self.comments = tk.BooleanVar(value=True), tk.BooleanVar(value=True)
+        self.incr, self.nnum = tk.BooleanVar(value=False), tk.BooleanVar(value=True)
+        ttk.Label(sf, text="Nume program:").grid(row=0, column=0, sticky="w")
+        e = ttk.Entry(sf, textvariable=self.v["name"], width=16)
+        e.grid(row=0, column=1, sticky="w", padx=3)
+        Tooltip(e, "Gol = codul desenului din baza (sau numele fisierului).")
+        ttk.Label(sf, text="Material:").grid(row=0, column=2, sticky="e")
+        ttk.Combobox(sf, textvariable=self.mat, values=PIECE_MATERIALS, state="readonly", width=20).grid(
+            row=0, column=3, columnspan=3, sticky="w", padx=3)
+        for k, (key, lbl, tip) in enumerate((
+                ("z0", "Z0 piesa:", "Cota Z a suprafetei piesei (de obicei 0)."),
+                ("zs", "Z ciclu:", "Z de pornire / retragere intre gauri (valoarea implicita pentru operatii noi)."),
+                ("zend", "Z final:", "Z de siguranta la inceput, la schimbarea sculei si la sfarsit."),
+                ("smax", "S max:", "Turatia maxima a axului; turatiile calculate nu o depasesc."))):
+            ttk.Label(sf, text=lbl).grid(row=1, column=2 * k, sticky="w" if k == 0 else "e", pady=2)
+            en = ttk.Entry(sf, textvariable=self.v[key], width=7)
+            en.grid(row=1, column=2 * k + 1, sticky="w", padx=3)
+            Tooltip(en, tip)
+        cf = ttk.Frame(sf)
+        cf.grid(row=2, column=0, columnspan=8, sticky="w")
+        for txt, var, tip in (("Racire M08", self.coolant, "M08 dupa pornirea axului; M05 opreste axul si racirea."),
+                              ("Comentarii ( )", self.comments, "Comentarii intre paranteze. Atentie: daca parametrul "
+                               "SWCNC1 ( este ON, fiecare comentariu opreste programul pana la START."),
+                              ("Numerotare N", self.nnum, "Blocuri numerotate N10, N20, ..."),
+                              ("R/E incrementale", self.incr, "Bifati doar daca masina are CLFINCR = ON (R = distanta "
+                               "de la Z ciclu, E = adancimea de la R). Implicit (OF) R si E sunt cote absolute.")):
+            c = ttk.Checkbutton(cf, text=txt, variable=var)
+            c.pack(side="left", padx=(0, 8))
+            Tooltip(c, tip)
+
+        of = ttk.LabelFrame(self, text="Operatii", padding=4)
+        of.pack(fill="x", pady=(4, 0))
+        bb = ttk.Frame(of)
+        bb.pack(fill="x")
+        b = ttk.Button(bb, text="⌀ Gaurire G8x…", command=app.open_drill, style="ToolBold.TButton")
+        b.pack(side="left")
+        Tooltip(b, HELP.get("drill", ""))
+        tf = ttk.Frame(of)
+        tf.pack(fill="x", pady=(4, 0))
+        cols = (("k", "Nr.", 34), ("c", "Ciclu", 52), ("t", "Scula", 150), ("p", "Gauri", 110), ("s", "S", 52),
+                ("f", "F", 48))
+        self.ops = ttk.Treeview(tf, columns=[c[0] for c in cols], show="headings", height=5, selectmode="browse")
+        for c, t, w in cols:
+            self.ops.heading(c, text=t)
+            self.ops.column(c, width=w, anchor="center" if c in ("k", "c") else "w", stretch=c == "t")
+        ys = ttk.Scrollbar(tf, orient="vertical", command=self.ops.yview)
+        self.ops.configure(yscrollcommand=ys.set)
+        self.ops.pack(side="left", fill="x", expand=True)
+        ys.pack(side="right", fill="y")
+        bb = ttk.Frame(of)
+        bb.pack(fill="x", pady=(4, 0))
+        for t_, c_ in (("▲ Sus", lambda: self.move(-1)), ("▼ Jos", lambda: self.move(1)),
+                       ("🗑 Sterge", self.delete), ("Program nou", self.clear)):
+            ttk.Button(bb, text=t_, command=c_).pack(side="left", padx=(0, 3))
+
+        pf = ttk.LabelFrame(self, text="Program generat", padding=4)
+        pf.pack(fill="both", expand=True, pady=(4, 0))
+        tf = ttk.Frame(pf)
+        tf.pack(fill="both", expand=True)
+        self.text = tk.Text(tf, font=("Consolas", 9), wrap="none", height=10, background="#fbfcfe")
+        ys = ttk.Scrollbar(tf, orient="vertical", command=self.text.yview)
+        xs = ttk.Scrollbar(tf, orient="horizontal", command=self.text.xview)
+        self.text.configure(yscrollcommand=ys.set, xscrollcommand=xs.set)
+        ys.pack(side="right", fill="y")
+        xs.pack(side="bottom", fill="x")
+        self.text.pack(side="left", fill="both", expand=True)
+        bb = ttk.Frame(pf)
+        bb.pack(fill="x", pady=(4, 0))
+        ttk.Button(bb, text="💾 Salveaza programul…", command=self.save).pack(side="left")
+        ttk.Button(bb, text="📋 Copiaza", command=self.copy).pack(side="left", padx=4)
+        self.lines = []
+        for var in list(self.v.values()) + [self.coolant, self.comments, self.incr, self.nnum]:
+            var.trace_add("write", lambda *a: self.refresh_program())
+        self.refresh()
+
+    # ---- setari
+    def z0(self):
+        try:
+            return calc(self.v["z0"].get())
+        except Exception:
+            return 0.0
+
+    def piece(self):
+        app = self.app
+        try:
+            if app.current_id:
+                r = app.db.get(app.current_id)
+                return r["cod"], f"{r['cod']} - {r['denumire']}"
+        except Exception:
+            pass
+        if app.doc_path:
+            n = os.path.splitext(os.path.basename(app.doc_path))[0]
+            return n, n
+        return "", ""
+
+    def settings(self):
+        out = {}
+        for k, name in (("z0", "Z0 piesa"), ("zend", "Z final"), ("smax", "S max")):
+            try:
+                out[k] = calc(self.v[k].get())
+            except Exception:
+                raise ValueError(f"{name}: valoare gresita „{self.v[k].get()}”")
+        pieces = [op["piece"] for op in self.app.post_ops if op.get("piece") and op["piece"][0]]
+        code, piece = pieces[0] if pieces else self.piece()
+        if len({p[0] for p in pieces}) > 1:
+            piece += " - ATENTIE: OPERATII DIN DESENE DIFERITE"
+        origins = {op.get("origin") for op in self.app.post_ops}
+        out.update(name=self.v["name"].get().strip() or code or "PROGRAM", piece=piece,
+                   origin=" / ".join(sorted(o for o in origins if o)) + (" - ATENTIE: ORIGINI DIFERITE"
+                                                                       if len(origins) > 1 else ""),
+                   coolant=self.coolant.get(), comments=self.comments.get(), incr=self.incr.get(),
+                   nnum=self.nnum.get())
+        zs_low = [k for k, op in enumerate(self.app.post_ops, 1) if op["zs"] > out["zend"]]
+        if zs_low:
+            raise ValueError(f"Z final ({fmt_num(out['zend'], 3)}) e sub Z ciclu la operatiile {fmt_positions(zs_low)}.")
+        return out
+
+    # ---- operatii
+    def refresh(self):
+        self.ops.delete(*self.ops.get_children())
+        for k, op in enumerate(self.app.post_ops, 1):
+            th = f" {op['thr']}" if op["cycle"] == "G84" else ""
+            self.ops.insert("", "end", iid=str(k), values=(
+                k, op["cycle"], f"T{op['T']} Ø{ro_num(op['D'])}{th} {op['tool']}",
+                f"{len(op['pts'])}: {fmt_positions(p[0] for p in op['pts'])}", op["S"], op["F"]))
+        self.refresh_program()
+
+    def refresh_program(self):
+        if not self.app.post_ops:
+            self.lines = []
+            txt = "(Niciun program inca.)\n\nApasati Gaurire G8x, bifati pozitiile din tabelul de gauri,\n" \
+                  "alegeti ciclul si scula, apoi Adauga operatia in program."
+        else:
+            try:
+                self.lines = fidia_program(self.app.post_ops, self.settings())
+                txt = "\n".join(self.lines)
+            except ValueError as ex:
+                self.lines = []
+                txt = f"(Setari gresite: {ex})"
+        self.text.configure(state="normal")
+        self.text.delete("1.0", "end")
+        self.text.insert("1.0", txt)
+        self.text.configure(state="disabled")
+
+    def _sel(self):
+        s = self.ops.selection()
+        return int(s[0]) - 1 if s else None
+
+    def move(self, d):
+        i = self._sel()
+        ops = self.app.post_ops
+        if i is None or not 0 <= i + d < len(ops):
+            return
+        ops[i], ops[i + d] = ops[i + d], ops[i]
+        self.refresh()
+        self.ops.selection_set(str(i + d + 1))
+
+    def delete(self):
+        i = self._sel()
+        if i is None:
+            return
+        del self.app.post_ops[i]
+        self.refresh()
+        self._sync_dialog()
+
+    def clear(self):
+        if self.app.post_ops and not messagebox.askyesno("Postprocesor", "Stergeti toate operatiile (program nou)?"):
+            return
+        self.app.post_ops.clear()
+        self.refresh()
+        self._sync_dialog()
+
+    def _sync_dialog(self):
+        d = self.app.drill_dialog
+        if d is not None and d.winfo_exists():
+            d.fill_tree()
+
+    # ---- fisier
+    def save(self):
+        if not self.lines:
+            messagebox.showinfo("Postprocesor", "Nu exista inca un program (adaugati operatii).")
+            return
+        name = safe_name(self.settings()["name"])
+        p = filedialog.asksaveasfilename(title="Salveaza programul CNC", initialdir=OUT, initialfile=f"{name}.nc",
+                                         defaultextension=".nc",
+                                         filetypes=[("Program CNC", "*.nc *.iso *.txt"), ("Toate fisierele", "*.*")])
+        if not p:
+            return
+        try:
+            with open(p, "w", encoding="ascii", errors="replace", newline="\r\n") as f:
+                f.write("\n".join(self.lines) + "\n")
+        except OSError as ex:
+            messagebox.showerror("Postprocesor", f"Nu pot scrie fisierul:\n{p}\n\n{ex}")
+            return
+        self.app.set_status(f"Program salvat: {p} ({len(self.lines)} linii)")
+
+    def copy(self):
+        if self.lines:
+            self.app.clipboard_clear()
+            self.app.clipboard_append("\r\n".join(self.lines) + "\r\n")
+            self.app.set_status(f"Programul ({len(self.lines)} linii) a fost copiat in clipboard.")
 
 
 class GearDialog(tk.Toplevel):
@@ -7194,6 +8039,9 @@ HELP = {
                "• Bifa 'Cota impusa' = cota constransa: programul cauta o solutie care o pastreaza.\n"
                "• Text, tolerante, zecimale, inaltime text, mutarea liniei de cota.",
     "holes": "Tabel gauri\nListeaza centrele si diametrele gaurilor; le numeroteaza in desen si le exporta in Excel.",
+    "drill": "Gaurire G8x (postprocesor Fidia)\n1. Bifati pozitiile din tabelul de gauri.\n2. Alegeti ciclul: G82 "
+             "gaurire, G83 gaurire adanca, G84 tarodare, G85 / G86 alezare.\n3. Alegeti scula: HSS, HSS-Co sau "
+             "Carbura (turatia si avansul se calculeaza).\nOperatia intra in programul din tab-ul Postprocesor.",
     "coords": "Desenare prin coordonate\nFereastra cu campuri pentru punct, linie (libera / orizontala / "
               "verticala), cerc, arc, dreptunghi. Campurile accepta calcule (ex. 100-2*7,5).",
     "gear": "Roata dintata (macro)\nGenereaza profilul evolventic centrat in origine, cu alezaj si pana "
@@ -7793,6 +8641,24 @@ TUTORIALS = [
        [("set", "troc_dialog", "D", "10"), ("set", "troc_dialog", "W", "16"), ("set", "troc_dialog", "pitch", "1.5"),
         ("apply", "troc_dialog")])],
      "Pozitia (exterior / interior / stanga / dreapta / centrat) se alege in fereastra."),
+    ("Masina", "Gaurire G8x (postprocesor Fidia)", (-20, 120, -20, 80), [("call", "open_drill")],
+     "Programul CNC de gaurire pentru Fidia (centru vertical): pozitiile se bifeaza din tabelul de gauri, apoi "
+     "ciclul G82-G86 (cu explicatii) si scula HSS / HSS-Co / Carbura; turatia S si avansul F se calculeaza.",
+     [("Placa 100 x 60 cu patru gauri Ø8,5.",
+       [("tool", "rect"), ("typ", "0;0"), ("typ", "@100;60"), ("tool", "circle"), ("typ", "15;15"), ("typ", "d8,5"),
+        ("typ", "85;15"), ("typ", "d8,5"), ("typ", "85;45"), ("typ", "d8,5"), ("typ", "15;45"), ("typ", "d8,5")]),
+      ("Tab-ul Postprocesor (stanga) -> Gaurire G8x: gaurile apar numerotate ca in Tabel gauri. Program nou = "
+       "operatiile vechi se sterg.", [("tool", ""), ("call", "post_new_program"), ("call", "open_drill")]),
+      ("Bifati pozitiile 1-4 (click pe randuri sau tastati 1-4).", [("set", "drill_dialog", "pos", "1-4")]),
+      ("Ciclul G83 gaurire adanca, scula HSS-Co, adancime 25: S si F se calculeaza singure.",
+       [("set", "drill_dialog", "cycle", "G83"), ("set", "drill_dialog", "tool", "HSS-Co"),
+        ("set", "drill_dialog", "depth", "25")]),
+      ("Adauga operatia in program: blocurile apar in tab-ul Postprocesor.", [("apply", "drill_dialog")]),
+      ("Operatia 2: tarodare M10 pe aceleasi gauri - ciclul G84, scula T2, adancime 18, Adauga.",
+       [("set", "drill_dialog", "cycle", "G84"), ("set", "drill_dialog", "T", "2"),
+        ("set", "drill_dialog", "depth", "18"), ("apply", "drill_dialog")])],
+     "Salveaza programul... scrie fisierul .nc (implicit in folderul export). Bifa R/E incrementale numai daca "
+     "masina are parametrul CLFINCR = ON."),
 ]
 
 
@@ -8028,6 +8894,8 @@ class App(tk.Tk):
         self._pan = None
         self.pick_origin_cb = None
         self.hole_dialog = None
+        self.drill_dialog = None                     # postprocesor: fereastra Gaurire G8x
+        self.post_ops = []                           # postprocesor: operatiile programului CNC
 
         self.mode = tk.StringVar(value="")
         self.snap = tk.BooleanVar(value=True)
@@ -8265,9 +9133,13 @@ class App(tk.Tk):
         pw = ttk.PanedWindow(self, orient="horizontal")
         pw.pack(fill="both", expand=True)
 
-        # ---- stanga: baza de date
-        left = ttk.Frame(pw, padding=4)
-        pw.add(left, weight=0)
+        # ---- stanga: taburile Baza desene / Postprocesor
+        self.left_nb = ttk.Notebook(pw)
+        pw.add(self.left_nb, weight=0)
+        left = ttk.Frame(self.left_nb, padding=4)
+        self.left_nb.add(left, text="🗄 Baza desene")
+        self.post_tab = PostTab(self.left_nb, self)
+        self.left_nb.add(self.post_tab, text="⚙ Postprocesor")
         sf = ttk.LabelFrame(left, text="Cautare in baza", padding=4)
         sf.pack(fill="x")
         self.s_field = tk.StringVar(value="Toate campurile")
@@ -8428,7 +9300,14 @@ class App(tk.Tk):
         self.render(keep_view=False)
         self.toolbar.update()
         self.update_info()
+        self._post_doc_changed()
         self.set_status(f"Deschis: {path}")
+
+    def _post_doc_changed(self):
+        """Alt desen: fereastra Gaurire (pozitiile desenului vechi) se inchide; antetul programului se reface."""
+        if self.drill_dialog is not None and self.drill_dialog.winfo_exists():
+            self.drill_dialog.close()
+        self.post_tab.refresh_program()
 
     def save_as(self):
         if not self.doc:
@@ -8509,6 +9388,7 @@ class App(tk.Tk):
         self.mode.set("line")
         self.on_mode()
         self.update_info()
+        self._post_doc_changed()
         self.cmd_entry.focus_set()
 
     def add_to_db(self):
@@ -13294,6 +14174,27 @@ class App(tk.Tk):
             self.hole_dialog.lift()
             return
         self.hole_dialog = HoleDialog(self)
+
+    def open_drill(self):
+        """Postprocesor Fidia: fereastra Gaurire G8x (pozitii din tabelul de gauri, ciclu, scula)."""
+        if self.doc is None:
+            messagebox.showinfo("Gaurire", "Deschideti intai un desen cu gauri.")
+            return
+        self.left_nb.select(self.post_tab)
+        if self.drill_dialog is not None and self.drill_dialog.winfo_exists():
+            self.drill_dialog.load_rows()
+            self.drill_dialog.lift()
+            return
+        if not find_holes(self.doc):
+            messagebox.showinfo("Gaurire", "Nu am gasit gauri rotunde in desen.")
+            return
+        self.drill_dialog = DrillDialog(self)
+
+    def post_new_program(self):
+        """Program nou in postprocesor, fara intrebare (tutoriale)."""
+        self.post_ops.clear()
+        self.post_tab.refresh()
+        self.left_nb.select(self.post_tab)
 
     # ------------------------------------------------------------ export
     def _load_rec_doc(self, rec):

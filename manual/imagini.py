@@ -1417,6 +1417,45 @@ def main():
     check(f"Butonul Manual PDF deschide {os.path.basename(_opened[0]) if _opened else '-'}",
           len(_opened) == 1 and os.path.isfile(_opened[0]) and _opened[0].endswith(M.MANUAL_NAME))
 
+    # ---------------- Postprocesor Fidia: Gaurire G8x (placa 100 x 60, 4 gauri Ø8,5 + una Ø12)
+    D.new()
+    D.tool("rect"); D.typ("0;0"); D.typ("@100;60")
+    D.tool("circle")
+    for c_ in ("15;15", "85;15", "85;45", "15;45"):
+        D.typ(c_); D.typ("d8,5")
+    D.typ("50;30"); D.typ("d12")
+    D.tool("")
+    a.post_new_program()
+    a.open_drill(); dd = a.drill_dialog
+    a.open_holes(); hd_ = a.hole_dialog
+    check("Gaurire G8x: aceeasi numerotare ca Tabel gauri", [r_[:4] for r_ in hd_.rows] == [r_[:4] for r_ in dd.rows])
+    hd_.close()
+    dd.pos.set("1, 2, 4, 5"); dd.cycle.set("G83"); dd.tool.set("HSS-Co"); dd.v["depth"].set("25"); a.update()
+    check(f"Gaurire G8x: Ø scula {dd.v['D'].get()}, ciupire {dd.v['peck'].get()} din gaurile bifate",
+          dd.v["D"].get() == "8,5" and dd.v["peck"].get() == "8,5")
+    dd.apply()
+    dd.cycle.set("G84"); dd.v["T"].set("2"); dd.v["depth"].set("18"); a.update()
+    check(f"Gaurire G8x: G84 -> filet {dd.v['thr'].get()}, R {dd.v['r'].get()}",
+          dd.v["thr"].get() == "M10" and dd.v["r"].get() == "5")
+    dd.apply()
+    dd.geometry("+40+60"); a.update()
+    D.grab(dd, os.path.join(IMG, "gaurire_dialog.png"))
+    dd.close()
+    L_ = [l_ for l_ in a.post_tab.lines if l_.startswith("N")]
+    g83_ = next(l_ for l_ in L_ if " G83 " in l_)
+    g84_ = next(l_ for l_ in L_ if " G84 " in l_)
+    check(f"Gaurire G8x: {g83_}", g83_.endswith("F168 G83 X15. Y45. Z25. R2. E-27.55 D8.5 H0"))
+    check(f"Gaurire G8x: {g84_} (F = S x 1,5)", " R5. E-18. L1.5 H0" in g84_ and "F618 " in g84_)
+    check("Gaurire G8x: G17 Q1 ... M30, 2 x M06, G80 dupa fiecare ciclu",
+          L_[0].endswith("G17 Q1") and L_[-1].endswith("M30") and sum("M06" in l_ for l_ in L_) == 2
+          and sum(l_.endswith(" G80") for l_ in L_) == 3)
+    a.post_tab.incr.set(True); a.update()
+    g83i_ = next(l_ for l_ in a.post_tab.lines if l_.startswith("N") and " G83 " in l_)
+    check(f"Gaurire G8x: CLFINCR=ON -> {g83i_}", " R23. E29.55 " in g83i_)
+    a.post_tab.incr.set(False); a.update()
+    D.grab(a.post_tab, os.path.join(IMG, "postprocesor_tab.png"))
+    a.post_new_program(); a.left_nb.select(0); a.modified = False
+
     # ---------------- Tutoriale (F1): fiecare demonstratie trebuie sa produca desenul
     a.modified = False
     a.open_tutorials(); td = a.tut_dialog

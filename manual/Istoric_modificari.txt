@@ -1,6 +1,14 @@
 DXF Manager - istoricul modificarilor
 ======================================
-Versiunea curenta: 4.19 (01.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 4.20 (02.12.2026). Cele mai noi modificari sunt primele.
+
+v4.20  -  02.12.2026
+    Postprocesor Fidia (centru vertical), prima faza: tab-ul Postprocesor in stanga (langa Baza
+    desene) cu setarile programului, lista operatiilor si programul generat (salvare .nc, copiere).
+    Butonul Gaurire G8x: pozitiile se bifeaza din tabelul de gauri (aceeasi numerotare si origine),
+    ciclul G82 / G83 / G84 / G85 / G86 cu explicatii (dupa manualul Fidia MDO2491), scula HSS / HSS-
+    Co / Carbura si materialul piesei -> S si F calculate; R / E absolute sau incrementale
+    (CLFINCR), tarodare rigida cu M19 si L = pas.
 
 v4.19  -  01.12.2026
     Cota unghiulara: linia care porneste din varf (legata de profil in acel punct) se roteste

@@ -23,9 +23,15 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.19"
-DATA = "01.12.2026"
+VERSIUNE = "4.20"
+DATA = "02.12.2026"
 ISTORIC = [
+    ("4.20", "02.12.2026", "Postprocesor Fidia (centru vertical), prima faza: tab-ul Postprocesor in stanga (langa "
+                           "Baza desene) cu setarile programului, lista operatiilor si programul generat (salvare "
+                           ".nc, copiere). Butonul Gaurire G8x: pozitiile se bifeaza din tabelul de gauri (aceeasi "
+                           "numerotare si origine), ciclul G82 / G83 / G84 / G85 / G86 cu explicatii (dupa manualul "
+                           "Fidia MDO2491), scula HSS / HSS-Co / Carbura si materialul piesei -> S si F calculate; "
+                           "R / E absolute sau incrementale (CLFINCR), tarodare rigida cu M19 si L = pas."),
     ("4.19", "01.12.2026", "Cota unghiulara: linia care porneste din varf (legata de profil in acel punct) se roteste "
                            "INAINTE de verificarea crestaturii pe disc - pe un profil cu arc mare (segment de cerc) se "
                            "rotea latura profilului in loc de linie."),
@@ -740,6 +746,59 @@ def continut():
            f"{K('Export Excel...')} creeaza un fisier cu foile: Gauri (inclusiv coloana {B('Cicluri gaurire (CNC)')} "
            "cu texte de forma X105.000 Y15.000), CNC (aceleasi coordonate grupate pe diametre, gata de copiat in "
            "program) si Sumar."])
+
+    # ---------------- 7b postprocesor Fidia
+    H1("Postprocesor Fidia: gaurire cu ciclurile G8x")
+    P("In stanga ferestrei, langa tab-ul <b>Baza desene</b>, tab-ul <b>Postprocesor</b> face programul CNC pentru "
+      "centrul vertical Fidia (plan de lucru G17 Q1). In prima faza: gaurirea cu ciclurile fixe G82-G86. Ciclurile "
+      "sunt MODALE (manualul Fidia MDO2491, cap. 2.1.5): blocul cu ciclul gaureste prima pozitie, fiecare bloc "
+      "urmator cu X Y gaureste alta pozitie, iar G80 anuleaza ciclul la sfarsit.")
+    IMG_("postprocesor_tab.png", 9, "Tab-ul Postprocesor: setarile, operatiile si programul generat.")
+    TABLE([["Ciclu", "Ce face", "Cand se foloseste"],
+           ["G82", "rapid la R, avans pana la E, pauza H, rapid la Z", "gauri scurte (pana la ~3 x Ø), centruire, lamare"],
+           ["G83", "gaurire in pasi de D mm; H = 0: iese la R dupa fiecare pas; H > 0: pauza de rupere a spanului",
+            "gauri adanci"],
+           ["G84", "avans pana la E, inversare ax, iesire cu avans; F = S x pas", "tarodare"],
+           ["G85", "avans pana la E, pauza H, iesire tot cu avans", "alezor, cutit de alezat"],
+           ["G86", "avans pana la E, ax oprit, pauza, iesire rapida, ax pornit", "bara de alezat"]],
+          [1.4, 8.6, 6.4])
+    P(f"{K('Setari program')} (sus in tab): numele programului (gol = codul desenului), materialul piesei, "
+      "<b>Z0 piesa</b> (cota suprafetei, de obicei 0), <b>Z ciclu</b> (cota de pornire / retragere intre gauri, "
+      "peste prinderi), <b>Z final</b> (la inceput, la schimbarea sculei si la sfarsit), <b>S max</b> (turatia "
+      "maxima a axului) si casetele Racire M08, Comentarii ( ), Numerotare N, R/E incrementale.")
+    IMG_("gaurire_dialog.png", 16, "Fereastra Gaurire G8x: 1 pozitiile bifate, 2 ciclul cu explicatia lui, "
+                                   "3 scula, 4 parametrii.")
+    STEPS([f"Deschideti desenul cu gauri si apasati {K('Gaurire G8x')} in tab-ul Postprocesor.",
+           "<b>1. Pozitiile</b>: lista are aceleasi numere si aceeasi origine ca Tabel gauri (fereastra deschisa "
+           "sau tabelul pus in desen). Click pe un rand = bifat / debifat; se pot si tasta (1-4, 7), sau Toate / "
+           "Niciuna / Inverseaza / Bifeaza dupa Ø. Pozitiile bifate apar incercuite cu portocaliu pe desen. "
+           "Coloana <b>In op.</b> arata operatiile in care e deja gaura. Drum scurt = ordinea celui mai apropiat "
+           "vecin, altfel ordinea din tabel.",
+           "<b>2. Ciclul</b>: sub lista apare explicatia ciclului ales (si ca indicatie pe fiecare buton).",
+           "<b>3. Scula</b>: HSS, HSS-Co sau Carbura, materialul piesei, numarul T si Ø sculei (vine singur din "
+           "gaurile bifate; la G84 filetul, de ex. M10 pentru gaura Ø8,5 sau filetul pus cu butonul Filet).",
+           "<b>4. Parametrii</b>: Z ciclu, R (apropierea deasupra piesei: 2 mm, la tarodare 5 mm), adancimea de la "
+           "Z0, pauza H, ciupirea D (G83). S si F se calculeaza din viteza de aschiere a sculei si materialului "
+           "(valori orientative, se pot schimba; Recalculeaza S, F le reface). La G84 F = S x pas exact (turatia se "
+           "potriveste ca F sa iasa intreg).",
+           f"{K('Adauga operatia in program')}: operatia apare in lista Operatii, iar programul se reface in "
+           "caseta Program generat. Fereastra ramane deschisa pentru operatia urmatoare (de ex. tarodarea pe "
+           "aceleasi gauri).",
+           f"In tab: {K('Sus')} / {K('Jos')} schimba ordinea operatiilor, {K('Sterge')} scoate operatia aleasa, "
+           f"{K('Program nou')} le sterge pe toate. {K('Salveaza programul...')} scrie fisierul .nc (CR LF, fara "
+           f"diacritice) implicit in folderul export; {K('Copiaza')} il pune in clipboard."])
+    P("Fiecare operatie produce: M06 Tn, G00 Z final, S.. M03 (la tarodarea rigida S.. M19), M08, G00 la prima "
+      "gaura, G00 la Z ciclu, blocul ciclului cu F, X, Y, Z, R, E (si D la G83, L la G84 rigid, H), cate un bloc "
+      "X Y pentru fiecare gaura urmatoare, G80 si G00 Z final M05. Programul incepe cu G17 Q1 si G80 si se termina "
+      "cu M30.")
+    P("Cote: R = Z0 + apropierea, E = Z0 - adancimea; la G82 / G83 cu caseta <b>+ varful burghiului</b> se adauga "
+      "0,3 x Ø (varful de 118°). Exemplu: Z0 = 0, R 2, adancime 25, burghiu Ø8,5 -> R2. E-27.55. Cu "
+      "<b>R/E incrementale</b> (numai daca masina are CLFINCR = ON): R = Z ciclu - R absolut, E = R absolut - E "
+      "absolut (acelasi exemplu cu Z ciclu 25: R23. E29.55).")
+    BOX("Verificati programul la masina inainte de prima piesa: originea (X0 Y0 ca in tabelul de gauri), Z0, "
+        "Z ciclu peste prinderi si scula din magazie. Vitezele si avansurile sunt orientative.", "warn")
+    BOX("Comentariile din program sunt intre paranteze. Daca la masina parametrul SWCNC1 ( este ON, fiecare "
+        "comentariu opreste programul pana la START - atunci debifati Comentarii ( ).", "info")
 
     # ---------------- 8 roata
     H1("Macro: roata dintata")
