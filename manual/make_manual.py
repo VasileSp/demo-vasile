@@ -23,9 +23,14 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.26"
+VERSIUNE = "4.27"
 DATA = "02.12.2026"
 ISTORIC = [
+    ("4.27", "02.12.2026", "Uneste pe desene importate cu defecte: elementele de lungime zero (arc degenerat) se "
+                           "ignora; fiecare capat se lipeste de cel mai apropiat capat liber, deci elementele mai "
+                           "scurte decat toleranta (racordari R0,02) nu mai dau ramificatii false; ramificatie = "
+                           "3+ capete exact in acelasi punct. Golul dintre doua linii paralele decalate se inchide cu "
+                           "un segment de legatura (liniile nu se mai rotesc)."),
     ("4.26", "02.12.2026", "Sterge: fereastra trasa cu mouse-ul ramane fereastra si cand butonul se elibereaza in "
                            "afara desenului (inainte devenea un simplu click). Tasta Delete sterge obiectele "
                            "selectate (si cand campul Comanda e gol si are focusul); Ctrl+Z = anuleaza."),
@@ -600,7 +605,10 @@ def continut():
                       "la intersectia lor) si bifa Elimina segmentele suprapuse / dublate. Rezultatul se vede pe "
                       "desen inainte de Aplica: verde = contur inchis, portocaliu = deschis, rosu = ramas neunit "
                       "(ramificatie cu 3+ capete intr-un punct - faceti intai Trim), cerc albastru = gol inchis. "
-                      "Fereastra spune si cel mai mic gol ramas, ca sa stiti ce toleranta trebuie."],
+                      "Fereastra spune si cel mai mic gol ramas, ca sa stiti ce toleranta trebuie. Fiecare capat "
+                      "se lipeste de cel mai apropiat capat liber (merge si cu elemente mai scurte decat "
+                      "toleranta); elementele de lungime zero se ignora; golul dintre doua linii paralele "
+                      "decalate se inchide cu un segment de legatura."],
            ["Racordare", "click pe COLTUL de rotunjit (patratul verde arata coltul si arcul punctat), tastati raza "
                          "+ Enter. Merge linie-linie, linie-arc, arc-arc, in polilinii (raman intregi) si la doua "
                          "linii in cruce (click in coltul care ramane). Enter gol = aceeasi raza. R0 = colt ascutit."],

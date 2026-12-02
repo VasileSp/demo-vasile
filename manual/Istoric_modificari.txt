@@ -1,6 +1,13 @@
 DXF Manager - istoricul modificarilor
 ======================================
-Versiunea curenta: 4.26 (02.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 4.27 (02.12.2026). Cele mai noi modificari sunt primele.
+
+v4.27  -  02.12.2026
+    Uneste pe desene importate cu defecte: elementele de lungime zero (arc degenerat) se ignora;
+    fiecare capat se lipeste de cel mai apropiat capat liber, deci elementele mai scurte decat
+    toleranta (racordari R0,02) nu mai dau ramificatii false; ramificatie = 3+ capete exact in
+    acelasi punct. Golul dintre doua linii paralele decalate se inchide cu un segment de legatura
+    (liniile nu se mai rotesc).
 
 v4.26  -  02.12.2026
     Sterge: fereastra trasa cu mouse-ul ramane fereastra si cand butonul se elibereaza in afara

@@ -2095,9 +2095,40 @@ def join_many(prims, tol):
         if P[0] == "A" and P[5]:
             loose.append(P)
             continue
+        plen = math.dist(P[1], P[2]) if P[0] == "L" else P[2] * math.radians(_span(P))
+        if plen <= 1e-9:                    # element de lungime zero (arc degenerat, linie punct): nu conteaza
+            continue
         s, e, b = _seg_ends(P)
         segs.append((tuple(s[:2]), tuple(e[:2]), b, P))
     n = len(segs)
+    pts = [(i, k, g[k]) for i, g in enumerate(segs) for k in (0, 1)]
+    cell = max(tol, 1e-6)
+    grid = {}
+    for i, k, p in pts:
+        grid.setdefault((math.floor(p[0] / cell), math.floor(p[1] / cell)), []).append((i, k, p))
+    # perechi de capete posibile (<= tol); ramificatie = 3+ capete EXACT in acelasi punct
+    EXACT = 1e-6
+    cand, exact, same = [], {}, []
+    for i, k, p in pts:
+        cx, cy = math.floor(p[0] / cell), math.floor(p[1] / cell)
+        for gx in (cx - 1, cx, cx + 1):
+            for gy in (cy - 1, cy, cy + 1):
+                for j, l, q in grid.get((gx, gy), ()):
+                    if i == j:
+                        continue
+                    d = math.dist(p, q)
+                    if d <= EXACT:
+                        exact[(i, k)] = exact.get((i, k), 0) + 1
+                        same.append((i, j))
+                    if (i, k) < (j, l) and d <= tol:
+                        cand.append((d, (i, k), (j, l)))
+    # fiecare capat se lipeste de CEL MAI APROPIAT capat liber (elementele mai scurte decat toleranta,
+    # ex. racordari R0,02, nu mai dau ramificatii false)
+    cand.sort()
+    mate = {}
+    for d, a, b in cand:
+        if a not in mate and b not in mate:
+            mate[a], mate[b] = b, a
     parent = list(range(n))
 
     def find(i):
@@ -2105,27 +2136,16 @@ def join_many(prims, tol):
             parent[i] = parent[parent[i]]
             i = parent[i]
         return i
-    pts = [(i, k, g[k]) for i, g in enumerate(segs) for k in (0, 1)]
-    cell = max(tol, 1e-6)
-    grid = {}
-    for i, k, p in pts:
-        grid.setdefault((math.floor(p[0] / cell), math.floor(p[1] / cell)), []).append((i, k, p))
-    deg = {}
-    for i, k, p in pts:
-        cx, cy = math.floor(p[0] / cell), math.floor(p[1] / cell)
-        for gx in (cx - 1, cx, cx + 1):
-            for gy in (cy - 1, cy, cy + 1):
-                for j, l, q in grid.get((gx, gy), ()):
-                    if (i, k) < (j, l) and i != j and math.dist(p, q) <= tol:
-                        parent[find(i)] = find(j)
-                        deg[(i, k)] = deg.get((i, k), 0) + 1
-                        deg[(j, l)] = deg.get((j, l), 0) + 1
+    for (i, _k), (j, _l) in mate.items():
+        parent[find(i)] = find(j)
+    for i, j in same:                            # capete in acelasi punct (ramificatie T = o singura componenta)
+        parent[find(i)] = find(j)
     comps = {}
     for i in range(n):
         comps.setdefault(find(i), []).append(i)
     chains = []
     for idx in comps.values():
-        bad = [segs[i][k] for i in idx for k in (0, 1) if deg.get((i, k), 0) > 1]
+        bad = [segs[i][k] for i in idx for k in (0, 1) if exact.get((i, k), 0) > 1]
         if bad:
             branches.append(bad[0])
             loose += [segs[i][3] for i in idx]
@@ -2136,11 +2156,23 @@ def join_many(prims, tol):
                 continue
             chains.append(([(s, e, b)], False))
             continue
-        res = _order_chain([segs[i][:3] for i in idx], tol)
-        if isinstance(res, str):
-            loose += [segs[i][3] for i in idx]
+        # parcurgere: de la un capat fara pereche (lant deschis) sau de oriunde (contur inchis)
+        start = next(((i, k) for i in idx for k in (0, 1) if (i, k) not in mate), (idx[0], 0))
+        closed = (start[0], start[1]) in mate
+        i, k = start
+        chain, seen = [], set()
+        while i not in seen:
+            seen.add(i)
+            s, e, b = segs[i][:3]
+            chain.append([s, e, b] if k == 0 else [e, s, -b])
+            nxt = mate.get((i, 1 - k))
+            if nxt is None:
+                break
+            i, k = nxt
+        if len(seen) != len(idx):
+            loose += [segs[q][3] for q in idx]
             continue
-        ch, closed, gp = res
+        ch, closed, gp = _close_gaps(chain, closed and len(chain) > 1, tol)
         gaps += gp
         chains.append((ch, closed))
     return {"chains": chains, "loose": loose, "branches": branches, "gaps": gaps}
@@ -2175,6 +2207,13 @@ def _order_chain(segs, tol):
         chain.append([s, e, b])
         used.add(i)
     closed = math.dist(chain[-1][1], chain[0][0]) <= tol and len(chain) > 1
+    return _close_gaps(chain, closed, tol)
+
+
+def _close_gaps(chain, closed, tol):
+    """Lant ordonat [[s, e, bulge], ...] -> golurile dintre elemente vecine inchise:
+    doua linii = coltul la intersectia lor; altfel se muta capatul liniei (arcele raman neatinse)."""
+    gaps, bridges = [], []
     m = len(chain)
     for j in range(m if closed else m - 1):         # golurile: capetele vecine se aduc in acelasi punct
         A, B = chain[j], chain[(j + 1) % m]
@@ -2187,7 +2226,13 @@ def _order_chain(segs, tol):
             ux, uy = A[1][0] - A[0][0], A[1][1] - A[0][1]
             vx, vy = B[1][0] - B[0][0], B[1][1] - B[0][1]
             den = ux * vy - uy * vx
-            if abs(den) > 1e-12 * math.hypot(ux, uy) * math.hypot(vx, vy):
+            nn = math.hypot(ux, uy) * math.hypot(vx, vy)
+            if abs(den) <= math.sin(math.radians(0.5)) * nn and d > 1e-4:
+                # linii (aproape) paralele decalate: segment de legatura, liniile raman neschimbate
+                bridges.append(j)
+                gaps.append((A[1], d))
+                continue
+            if abs(den) > 1e-12 * nn:
                 t = ((B[0][0] - A[0][0]) * vy - (B[0][1] - A[0][1]) * vx) / den
                 X = (A[0][0] + ux * t, A[0][1] + uy * t)
                 if max(math.dist(X, A[1]), math.dist(X, B[0])) > 3 * tol:
@@ -2199,6 +2244,13 @@ def _order_chain(segs, tol):
         else:                                         # altfel se muta inceputul urmatorului
             B[0] = A[1]
         gaps.append((A[1], d))
+    if bridges:
+        out = []
+        for j, q in enumerate(chain):
+            out.append(q)
+            if j in bridges:
+                out.append([q[1], chain[(j + 1) % m][0], 0.0])
+        chain, m = out, len(out)
     for j in range(1, m):                             # consecventa dupa mutari
         chain[j][0] = chain[j - 1][1]
     if closed:
