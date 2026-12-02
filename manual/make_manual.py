@@ -23,9 +23,14 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.22"
+VERSIUNE = "4.23"
 DATA = "02.12.2026"
 ISTORIC = [
+    ("4.23", "02.12.2026", "Trim pe elementele de constructie: click pe o portiune a unei linii infinite o "
+                           "elimina pana la cele mai apropiate intersectii; ce ramane devine linie semi-infinita "
+                           "(RAY) sau segment, tot pe stratul CONSTRUCTIE. Liniile infinite taie si celelalte "
+                           "elemente la Trim. Liniile semi-infinite se vad, se agata (capatul si intersectiile), "
+                           "se sterg, se prelungesc pana la ele si intra in Profil ca liniile infinite."),
     ("4.22", "02.12.2026", "Prelungire pana la cerc: la Prelungire la intersectie, daca al doilea element este un "
                            "cerc intreg (sau o polilinie inchisa, o linie infinita) primul element se prelungeste "
                            "pana la el, iar cercul ramane neschimbat (inainte aparea mesajul 'un cerc intreg nu are "
@@ -557,7 +562,10 @@ def continut():
            ["Trim", "click pe portiunea de eliminat; se taie pana la cele mai apropiate intersectii "
                     "(si la punctele de tangenta). Daca elementul - sau latura atinsa a unui dreptunghi / "
                     "polilinii - nu e taiat de nimic, se elimina intreg. Dreptunghiul si poliliniile raman "
-                    "polilinii (deschise acolo unde s-a taiat)."],
+                    "polilinii (deschise acolo unde s-a taiat). Merge si pe elementele de constructie: o linie "
+                    "infinita taiata devine linie semi-infinita (taiata la un capat) sau segment (taiata la "
+                    "ambele capete) si ramane pe stratul CONSTRUCTIE. Liniile infinite taie si celelalte "
+                    "elemente."],
            ["Prelungire", "click pe elementul de prelungit, langa capatul care trebuie sa creasca, apoi click pe "
                           "elementul limita. Daca limita e prea scurta, se foloseste prelungirea ei. Merge pe "
                           "linii, arce si capetele poliliniilor deschise; rezultatul se vede inainte de click. "

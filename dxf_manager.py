@@ -3014,8 +3014,11 @@ def ensure_cons_layer(doc):
 def is_cons_entity(e):
     """Element de constructie: linie infinita (XLINE) sau geometrie pe stratul CONSTRUCTIE."""
     t = e.dxftype()
-    return t == "XLINE" or (t in ("LINE", "ARC", "CIRCLE", "LWPOLYLINE", "POLYLINE")
-                            and e.dxf.get("layer", "0").upper() == CONS_LAYER)
+    return t in INF_TYPES or (t in ("LINE", "ARC", "CIRCLE", "LWPOLYLINE", "POLYLINE")
+                              and e.dxf.get("layer", "0").upper() == CONS_LAYER)
+
+
+INF_TYPES = ("XLINE", "RAY")          # linie infinita / semi-infinita (dupa Trim pe o linie infinita)
 
 
 def xline_pd(e):
@@ -3026,7 +3029,22 @@ def xline_pd(e):
 
 def xline_dist(e, q):
     (px, py), (dx, dy) = xline_pd(e)
+    if e.dxftype() == "RAY" and (q[0] - px) * dx + (q[1] - py) * dy < 0:
+        return math.hypot(q[0] - px, q[1] - py)            # in spatele punctului de start
     return abs((q[0] - px) * dy - (q[1] - py) * dx)
+
+
+def inf_prim(e, box):
+    """XLINE / RAY taiata la dreptunghiul box -> ("L", a, b) sau None (RAY: a = punctul de start)."""
+    p, d = xline_pd(e)
+    P = clip_xline(p, d, box)
+    if P is None or e.dxftype() != "RAY":
+        return P
+    t0 = (P[1][0] - p[0]) * d[0] + (P[1][1] - p[1]) * d[1]
+    t1 = (P[2][0] - p[0]) * d[0] + (P[2][1] - p[1]) * d[1]
+    if t1 <= 0:
+        return None
+    return ("L", p if t0 < 0 else P[1], P[2])
 
 
 def clip_xline(p, d, box):
@@ -3047,11 +3065,11 @@ def clip_xline(p, d, box):
 
 def cons_box(doc, extra=()):
     """Dreptunghi mare in jurul desenului (pentru liniile infinite)."""
-    ext = bbox.extents([e for e in doc.modelspace() if e.dxftype() != "XLINE"])
+    ext = bbox.extents([e for e in doc.modelspace() if e.dxftype() not in INF_TYPES])
     xs = [p[0] for p in extra]
     ys = [p[1] for p in extra]
     for e in doc.modelspace():
-        if e.dxftype() == "XLINE":
+        if e.dxftype() in INF_TYPES:
             p = e.dxf.start
             xs.append(p.x)
             ys.append(p.y)
@@ -3072,8 +3090,8 @@ def cons_prims(doc, box):
         if not is_cons_entity(e):
             continue
         try:
-            if e.dxftype() == "XLINE":
-                P = clip_xline(*xline_pd(e), box)
+            if e.dxftype() in INF_TYPES:
+                P = inf_prim(e, box)
                 if P:
                     out.append(P)
             else:
@@ -8110,7 +8128,9 @@ HELP = {
                "apoi latimea (numar + Enter sau click pe margine).",
     "tangent": "Tangenta\nClick pe primul cerc pe partea dorita, apoi pe al doilea.\n"
                "Aceeasi parte = tangenta exterioara, parti opuse = interioara. Se vede in timp real.",
-    "trim": "Trim (taiere)\nClick pe portiunea de eliminat; se taie pana la cele mai apropiate intersectii.",
+    "trim": "Trim (taiere)\nClick pe portiunea de eliminat; se taie pana la cele mai apropiate intersectii.\n"
+            "Merge si pe elementele de constructie: o linie infinita taiata devine segment sau linie\n"
+            "semi-infinita. Liniile infinite taie si ele celelalte elemente.",
     "troc": "Frezare trocoidala\nClick pe profil (deschis sau inchis). In fereastra: scula, latimea canalului,\n"
             "avansul pe bucla, pozitia canalului (exterior / interior / stanga / dreapta / centrat), adaosul.\n"
             "Rezulta o singura polilinie (bucle) pe stratul TROCOIDAL.",
@@ -9541,10 +9561,14 @@ class App(tk.Tk):
         except Exception:
             pass
         try:
-            xls = [e for e in self.doc.modelspace() if e.dxftype() == "XLINE"]
+            xls = [e for e in self.doc.modelspace() if e.dxftype() in INF_TYPES]
             if xls:
                 box_ = cons_box(self.doc)
-                xp = [P for P in (clip_xline(*xline_pd(e), box_) for e in xls) if P]
+                xp = [P for P in (inf_prim(e, box_) for e in xls) if P]
+                for e in xls:
+                    if e.dxftype() == "RAY":                  # capatul liniei semi-infinite
+                        p_ = xline_pd(e)[0]
+                        extra.append((p_[0], p_[1], "End"))
                 for i_, P in enumerate(xp):
                     for Q in xp[i_ + 1:] + prims[:3000]:
                         for q in inter_prims(P, Q):
@@ -9617,8 +9641,8 @@ class App(tk.Tk):
         xs, ys = [], []
         for e in ents:
             try:
-                if e.dxftype() == "XLINE":
-                    P = clip_xline(*xline_pd(e), box)
+                if e.dxftype() in INF_TYPES:
+                    P = inf_prim(e, box)
                     prims = [P] if P else []
                 else:
                     prims = ent_prims(e)
@@ -10004,8 +10028,8 @@ class App(tk.Tk):
         for e in self.sel:
             try:
                 prims = ent_prims(e)
-                if e.dxftype() == "XLINE":
-                    P_ = clip_xline(*xline_pd(e), (xl_[0], yl_[0], xl_[1], yl_[1]))
+                if e.dxftype() in INF_TYPES:
+                    P_ = inf_prim(e, (xl_[0], yl_[0], xl_[1], yl_[1]))
                     prims = [P_] if P_ else []
                 if prims:
                     for P in prims:
@@ -10369,7 +10393,7 @@ class App(tk.Tk):
                 continue
             try:
                 prims = ent_prims(e)
-                if t == "XLINE":
+                if t in INF_TYPES:
                     d = xline_dist(e, (x, y))
                 elif prims:
                     d = min(prim_dist(P, (x, y)) for P in prims)
@@ -10386,8 +10410,13 @@ class App(tk.Tk):
         return best
 
     def _create_item(self, P, a):
-        """Primitiva ('L'/'A') sau ('POLY', tip, puncte xyb, inchis) -> entitate noua in modelspace."""
+        """Primitiva ('L'/'A'), ('POLY', tip, puncte xyb, inchis) sau ('XL'/'RAY', punct, directie)
+        -> entitate noua in modelspace."""
         msp = self.doc.modelspace()
+        if P[0] == "XL":
+            return msp.add_xline(P[1], P[2], dxfattribs=a)
+        if P[0] == "RAY":
+            return msp.add_ray(P[1], P[2], dxfattribs=a)
         if P[0] == "POLY":
             _, typ, pts, closed = P
             if typ == "LWPOLYLINE" and self.doc.dxfversion > "AC1009":
@@ -10573,12 +10602,57 @@ class App(tk.Tk):
                 cut += ent_prims(e)
             except Exception:
                 pass
+        # liniile infinite / semi-infinite de constructie taie si ele (taiate la un dreptunghi foarte mare)
+        box = cons_box(self.doc)
+        for e in self.doc.modelspace():
+            if e is not exclude and e.dxftype() in INF_TYPES:
+                try:
+                    P = inf_prim(e, box)
+                except Exception:
+                    P = None
+                if P:
+                    cut.append(P)
         return cut
 
+    def trim_inf(self, e, x, y):
+        """Trim pe o linie infinita (XLINE) sau semi-infinita (RAY): portiunea pe care s-a dat click dispare;
+        ce ramane: segment (LINE), linie semi-infinita (RAY) sau nimic. Totul ramane pe stratul ei."""
+        box = cons_box(self.doc, [(x, y)])
+        P = inf_prim(e, box)
+        if P is None:
+            return
+        res = trim_prim(P, self._cutters(e), (x, y))
+        if res is None:
+            self.replace_entities([e], [], "Trim: linia nu era taiata de nimic – a fost eliminata intreaga. "
+                                           "Ctrl+Z = anuleaza")
+            return
+        attr = ent_attribs(e)
+        tol = 1e-6 * max(1.0, *(abs(c) for c in box))
+        far = [P[2]] if e.dxftype() == "RAY" else [P[1], P[2]]  # capetele "de la infinit"
+        new = []
+        for Q in res:
+            a, b = Q[1], Q[2]
+            ia = any(math.dist(a, f) <= tol for f in far)
+            ib = any(math.dist(b, f) <= tol for f in far)
+            d = (b[0] - a[0], b[1] - a[1])
+            L = math.hypot(*d) or 1.0
+            if ia and ib:
+                new.append((("XL", a, (d[0] / L, d[1] / L)), attr))
+            elif ib:
+                new.append((("RAY", a, (d[0] / L, d[1] / L)), attr))
+            elif ia:
+                new.append((("RAY", b, (-d[0] / L, -d[1] / L)), attr))
+            else:
+                new.append((("L", a, b), attr))
+        self.replace_entities([e], new, "Trim facut pe linia de constructie. Ctrl+Z = anuleaza")
+
     def trim_at(self, x, y):
-        e = self.pick_entity(x, y, types=("LINE", "CIRCLE", "ARC", "LWPOLYLINE", "POLYLINE"))
+        e = self.pick_entity(x, y, types=("LINE", "CIRCLE", "ARC", "LWPOLYLINE", "POLYLINE") + INF_TYPES)
         if e is None:
             self.set_status("Trim: niciun obiect aici – click pe portiunea de taiat")
+            return
+        if e.dxftype() in INF_TYPES:
+            self.trim_inf(e, x, y)
             return
         attr = ent_attribs(e)
         prims = ent_prims(e)
@@ -11062,7 +11136,7 @@ class App(tk.Tk):
         L = self.pick_line_prim(x, y, excl=excl)
         if L is not None:
             return L
-        e = self.pick_entity(x, y, types=("XLINE",))
+        e = self.pick_entity(x, y, types=INF_TYPES)
         if e is not None:
             (px, py), (dx, dy) = xline_pd(e)
             return (px, py), (px + dx, py + dy)
@@ -11564,13 +11638,13 @@ class App(tk.Tk):
     def _ext_to_boundary(self, e1, k1, end1, P1, xy):
         """Capatul ales al lui P1 prelungit pana la elementul limita de langa xy: orice geometrie (contur,
         cerc, arc, polilinie inchisa, elemente de constructie, linii infinite, axe, filet). -> plan / mesaj / None"""
-        b = self.pick_entity(*xy, types=GEOM_TYPES + ("XLINE",),
+        b = self.pick_entity(*xy, types=GEOM_TYPES + INF_TYPES,
                              filt=lambda o: o.dxf.get("layer", "0").upper() not in ("COTE", "TABEL", "TABEL_GAURI"))
         if b is None or b is e1:
             return None
         try:
-            if b.dxftype() == "XLINE":
-                P = clip_xline(*xline_pd(b), cons_box(self.doc, [_end_pt(P1, "s"), _end_pt(P1, "e")]))
+            if b.dxftype() in INF_TYPES:
+                P = inf_prim(b, cons_box(self.doc, [_end_pt(P1, "s"), _end_pt(P1, "e")]))
                 bprims = [P] if P else []
             else:
                 bprims = ent_prims(b)
@@ -11914,8 +11988,8 @@ class App(tk.Tk):
         for e in self.doc.modelspace():
             try:
                 t = e.dxftype()
-                if t == "XLINE":                          # infinita: niciodata cuprinsa complet
-                    if crossing and clip_xline(*xline_pd(e), (x0, y0, x1, y1)):
+                if t in INF_TYPES:                        # infinita: niciodata cuprinsa complet
+                    if crossing and inf_prim(e, (x0, y0, x1, y1)):
                         out.append(e)
                     continue
                 prims = ent_prims(e) if t in GEOM_TYPES else []
@@ -12350,7 +12424,7 @@ class App(tk.Tk):
                 e = self.pick_entity(rx, ry)
                 if e is not None:
                     try:
-                        prims = ([clip_xline(*xline_pd(e), cons_box(self.doc))] if e.dxftype() == "XLINE"
+                        prims = ([inf_prim(e, cons_box(self.doc))] if e.dxftype() in INF_TYPES
                                  else ent_prims(e))
                     except Exception:
                         prims = []
@@ -12789,7 +12863,7 @@ class App(tk.Tk):
     def select_click(self, x, y, single=False):
         e = self.pick_entity(x, y, types=GEOM_TYPES, filt=is_profile_entity)
         if e is None:                                   # element de constructie: se alege cate unul
-            c_ = self.pick_entity(x, y, types=GEOM_TYPES + ("XLINE",), filt=is_cons_entity)
+            c_ = self.pick_entity(x, y, types=GEOM_TYPES + INF_TYPES, filt=is_cons_entity)
             if c_ is not None:
                 if c_ in self.sel:
                     self.sel.remove(c_)
@@ -14077,7 +14151,7 @@ class App(tk.Tk):
             for e in sel:
                 if not is_cons_entity(e):
                     continue
-                if e.dxftype() == "XLINE":
+                if e.dxftype() in INF_TYPES:
                     skipped += 1
                     continue
                 n = e.copy()
