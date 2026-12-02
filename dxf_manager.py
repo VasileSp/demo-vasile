@@ -8119,9 +8119,12 @@ HELP = {
               "Rezulta traseul centrului sculei ca polilinie DESCHISA pe stratul POCKET.",
     "extend": "Prelungire pana la un element\nClick pe elementul de prelungit, langa capatul care creste,\n"
               "apoi click pe elementul limita. Daca limita nu e atinsa, se foloseste prelungirea ei.\n"
-              "Merge pe linii, arce si capetele poliliniilor deschise.",
+              "Merge pe linii, arce si capetele poliliniilor deschise. Limita poate fi si un cerc,\n"
+              "un element de constructie sau o linie infinita.",
     "extend2": "Prelungire la intersectie\nClick pe primul element langa capatul de prelungit, apoi pe al doilea.\n"
-               "Amandoua se prelungesc (sau se scurteaza) pana in punctul lor de intersectie.",
+               "Amandoua se prelungesc (sau se scurteaza) pana in punctul lor de intersectie.\n"
+               "Daca al doilea e un cerc (sau o polilinie inchisa, o linie infinita), se prelungeste doar primul\n"
+               "pana la el.",
     "offset": "Offset (paralela) pe tot conturul\nTastati distanta + Enter: 5 = spre exterior, -5 = spre interior,\n"
               "s5 (sau ±5, +-5) = simetric: o copie de fiecare parte, la 5 mm.\n"
               "Click pe contur (linie, arc, cerc, polilinie) - se ia tot conturul legat.\n"
@@ -11530,7 +11533,8 @@ class App(tk.Tk):
     # ---- prelungire
     def _ext_pick(self, x, y):
         """Element atins -> (entitate, index primitiva, capat 's'/'e', primitiva) sau mesaj / None."""
-        e = self.pick_entity(x, y, types=("LINE", "ARC", "LWPOLYLINE", "POLYLINE"), filt=is_profile_entity)
+        e = self.pick_entity(x, y, types=("LINE", "ARC", "LWPOLYLINE", "POLYLINE"),
+                             filt=lambda o: is_profile_entity(o) or is_cons_entity(o))
         if e is None:
             return None
         prims = ent_prims(e)
@@ -11557,25 +11561,40 @@ class App(tk.Tk):
             end = "s" if math.dist(_end_pt(P, "s"), (x, y)) <= math.dist(_end_pt(P, "e"), (x, y)) else "e"
         return e, k, end, P
 
+    def _ext_to_boundary(self, e1, k1, end1, P1, xy):
+        """Capatul ales al lui P1 prelungit pana la elementul limita de langa xy: orice geometrie (contur,
+        cerc, arc, polilinie inchisa, elemente de constructie, linii infinite, axe, filet). -> plan / mesaj / None"""
+        b = self.pick_entity(*xy, types=GEOM_TYPES + ("XLINE",),
+                             filt=lambda o: o.dxf.get("layer", "0").upper() not in ("COTE", "TABEL", "TABEL_GAURI"))
+        if b is None or b is e1:
+            return None
+        try:
+            if b.dxftype() == "XLINE":
+                P = clip_xline(*xline_pd(b), cons_box(self.doc, [_end_pt(P1, "s"), _end_pt(P1, "e")]))
+                bprims = [P] if P else []
+            else:
+                bprims = ent_prims(b)
+        except Exception:
+            return None
+        if not bprims:
+            return None
+        res = extend_to(P1, end1, bprims)
+        if isinstance(res, str):
+            return res
+        return [(e1, k1, res[0])], res[1]
+
     def _ext_plan(self, second_xy):
         """Rezultatul operatiei cu prima alegere din self.picks si al doilea click / cursor."""
         m = self.mode.get()
         e1, k1, end1, P1 = self.picks[0][:4]
         if m == "extend":
-            b = self.pick_entity(*second_xy, types=GEOM_TYPES, filt=is_profile_entity)
-            if b is None or b is e1:
-                return None
-            try:
-                bprims = ent_prims(b)
-            except Exception:
-                return None
-            res = extend_to(P1, end1, bprims)
-            if isinstance(res, str):
-                return res
-            return [(e1, k1, res[0])], res[1]
+            return self._ext_to_boundary(e1, k1, end1, P1, second_xy)
         r2 = self._ext_pick(*second_xy)
-        if r2 is None or isinstance(r2, str):
-            return r2
+        if isinstance(r2, str) or r2 is None:
+            # cerc intreg, polilinie inchisa, linie infinita, alt strat: al doilea element ramane cum e,
+            # primul se prelungeste pana la el (ca la Prelungire)
+            res = self._ext_to_boundary(e1, k1, end1, P1, second_xy)
+            return r2 if res is None else res
         e2, k2, end2, P2 = r2
         if e2 is e1 and k2 == k1:
             return None

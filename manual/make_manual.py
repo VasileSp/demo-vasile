@@ -23,9 +23,14 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.21"
+VERSIUNE = "4.22"
 DATA = "02.12.2026"
 ISTORIC = [
+    ("4.22", "02.12.2026", "Prelungire pana la cerc: la Prelungire la intersectie, daca al doilea element este un "
+                           "cerc intreg (sau o polilinie inchisa, o linie infinita) primul element se prelungeste "
+                           "pana la el, iar cercul ramane neschimbat (inainte aparea mesajul 'un cerc intreg nu are "
+                           "capete'). Limita la Prelungire poate fi si un element de constructie, o linie infinita "
+                           "sau un cerc de filet; se pot prelungi si liniile de constructie."),
     ("4.21", "02.12.2026", "Elementele de constructie se vad clar: linie-punct albastra, iar liniile infinite se "
                            "deseneaza pe toata fereastra (inainte se vedea doar un segment scurt langa punctul "
                            "lor). Sterge cu fereastra: trageti cu mouse-ul apasat; stanga->dreapta = se sterg "
@@ -555,7 +560,9 @@ def continut():
                     "polilinii (deschise acolo unde s-a taiat)."],
            ["Prelungire", "click pe elementul de prelungit, langa capatul care trebuie sa creasca, apoi click pe "
                           "elementul limita. Daca limita e prea scurta, se foloseste prelungirea ei. Merge pe "
-                          "linii, arce si capetele poliliniilor deschise; rezultatul se vede inainte de click."],
+                          "linii, arce si capetele poliliniilor deschise; rezultatul se vede inainte de click. "
+                          "Limita poate fi orice: contur, cerc, polilinie inchisa, cerc de filet, element de "
+                          "constructie sau linie infinita."],
            ["Intersectie", "click pe doua elemente: amandoua se prelungesc pana la punctul lor de intersectie "
                               "(colt). Daca se incruciseaza, raman partile pe care ati dat click, ca la Racordare "
                               "cu R0."],

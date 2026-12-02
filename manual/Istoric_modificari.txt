@@ -1,6 +1,13 @@
 DXF Manager - istoricul modificarilor
 ======================================
-Versiunea curenta: 4.21 (02.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 4.22 (02.12.2026). Cele mai noi modificari sunt primele.
+
+v4.22  -  02.12.2026
+    Prelungire pana la cerc: la Prelungire la intersectie, daca al doilea element este un cerc
+    intreg (sau o polilinie inchisa, o linie infinita) primul element se prelungeste pana la el, iar
+    cercul ramane neschimbat (inainte aparea mesajul 'un cerc intreg nu are capete'). Limita la
+    Prelungire poate fi si un element de constructie, o linie infinita sau un cerc de filet; se pot
+    prelungi si liniile de constructie.
 
 v4.21  -  02.12.2026
     Elementele de constructie se vad clar: linie-punct albastra, iar liniile infinite se deseneaza
