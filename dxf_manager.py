@@ -2890,9 +2890,18 @@ def hole_origin(doc, idx, picked=None):
     return (0.0, 0.0)
 
 
+def concentric_inner(holes, tol=1e-4):
+    """Cercuri concentrice (acelasi centru): ramane doar cel interior (cel mai mic diametru), o singura data."""
+    out = []
+    for x, y, d in sorted(holes, key=lambda h: h[2]):
+        if not any(abs(x - u) <= tol and abs(y - v) <= tol for u, v, _ in out):
+            out.append((x, y, d))
+    return out
+
+
 def hole_rows(doc, ox, oy, group=False):
     """Gaurile numerotate exact ca in Tabel gauri: [(nr, x, y, d, X, Y)] (X, Y fata de origine)."""
-    holes = find_holes(doc)
+    holes = concentric_inner(find_holes(doc))
     if group:
         holes.sort(key=lambda h: (-round(h[2], 3), -round(h[1], 2), h[0]))
     else:

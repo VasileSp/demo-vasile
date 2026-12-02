@@ -254,6 +254,13 @@ def main():
     wb = openpyxl.load_workbook(xl)
     cnc = [r[5] for r in wb["Gauri"].iter_rows(values_only=True) if r and isinstance(r[5], str) and r[5].startswith("X")]
     check("Tabel gauri: coloana CNC contine X105.000 Y15.000", "X105.000 Y15.000" in cnc)
+    cd_ = ezdxf.new(); cm_ = cd_.modelspace()
+    for r_ in (6, 4.25, 3):
+        cm_.add_circle((20, 10), r_)                       # lamaj / gaura filetata: cercuri concentrice
+    cm_.add_circle((50, 10), 5); cm_.add_circle((50, 10), 5)
+    cr_ = [(round(r_[1], 4), round(r_[2], 4), round(r_[3], 4)) for r_ in M.hole_rows(cd_, 0, 0)]
+    check(f"Tabel gauri: cercuri concentrice -> doar cel interior, o singura data {cr_}",
+          cr_ == [(20, 10, 6), (50, 10, 10)])
     hd.insert_in_drawing(); hd.close()
     tb_ = [e_ for e_ in a.doc.modelspace() if M.table_id(e_)]
     tl_ = [e_ for e_ in tb_ if e_.dxftype() == "LINE"]

@@ -23,9 +23,11 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.30"
+VERSIUNE = "4.31"
 DATA = "02.12.2026"
 ISTORIC = [
+    ("4.31", "02.12.2026", "Tabel gauri (si Gaurire): la cercuri concentrice (lamaj, gaura filetata) se ia doar "
+                           "cercul interior - coordonatele si numarul apar o singura data."),
     ("4.30", "02.12.2026", "Filet: gaurile filetate se pun si pe desen - ⌖ Cu mouse-ul (fiecare click = o gaura, cu "
                            "agatare) si ⬚ Puncte din fereastra (punctele si gaurile cuprinse devin gauri filetate); "
                            "refiletarea inlocuieste si nota veche."),
@@ -779,7 +781,9 @@ def continut():
 
     # ---------------- 7 gauri
     H1("Tabelul gaurilor si Excel pentru CNC")
-    P(f"{K('Tabel gauri')} (grupul Macro, randul 1) gaseste toate gaurile rotunde (cercuri si polilinii-cerc) cu centrul si diametrul.")
+    P(f"{K('Tabel gauri')} (grupul Macro, randul 1) gaseste toate gaurile rotunde (cercuri si polilinii-cerc) cu centrul si diametrul. "
+      "La cercuri concentrice (lamaj, gaura filetata) se ia doar cercul interior: coordonatele si numarul "
+      "apar o singura data.")
     P("Tabelul pus in desen are coloanele Nr., X, Y, Ø burghiu si Filet. Ø burghiu este diametrul cercului gaurii "
       f"(la o gaura filetata facuta cu {K('Filet')} este chiar burghiul pentru filet, de ex. 8,5 la M10). "
       "Coloana Filet arata filetul (M10, M12x1,5) numai la gaurile filetate; la gaurile simple ramane goala. "

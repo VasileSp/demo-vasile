@@ -1,6 +1,10 @@
 DXF Manager - istoricul modificarilor
 ======================================
-Versiunea curenta: 4.30 (02.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 4.31 (02.12.2026). Cele mai noi modificari sunt primele.
+
+v4.31  -  02.12.2026
+    Tabel gauri (si Gaurire): la cercuri concentrice (lamaj, gaura filetata) se ia doar cercul
+    interior - coordonatele si numarul apar o singura data.
 
 v4.30  -  02.12.2026
     Filet: gaurile filetate se pun si pe desen - ⌖ Cu mouse-ul (fiecare click = o gaura, cu agatare)
