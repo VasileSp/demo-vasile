@@ -1,6 +1,13 @@
 DXF Manager - istoricul modificarilor
 ======================================
-Versiunea curenta: 4.20 (02.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 4.21 (02.12.2026). Cele mai noi modificari sunt primele.
+
+v4.21  -  02.12.2026
+    Elementele de constructie se vad clar: linie-punct albastra, iar liniile infinite se deseneaza
+    pe toata fereastra (inainte se vedea doar un segment scurt langa punctul lor). Sterge cu
+    fereastra: trageti cu mouse-ul apasat; stanga->dreapta = se sterg obiectele cuprinse complet,
+    dreapta->stanga = si cele atinse (inclusiv liniile infinite). Obiectul de sters se evidentiaza
+    inainte de click. Tutorial nou: Sterge cu fereastra.
 
 v4.20  -  02.12.2026
     Postprocesor Fidia (centru vertical), prima faza: tab-ul Postprocesor in stanga (langa Baza

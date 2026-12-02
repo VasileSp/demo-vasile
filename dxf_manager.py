@@ -8049,7 +8049,7 @@ HELP = {
     "polygon": "Poligon regulat (macro)\nPoligon cu n laturi pe cercul exterior (varfurile pe cerc) sau pe cercul "
                "interior (laturile tangente).\nSelectati intai un cerc: diametrul si centrul se iau de la el.",
     "cons": "Constructie\nSelectati elemente (Ctrl+click = unul, click = tot conturul), apoi Constructie: devin "
-            "elemente de constructie (strat CONSTRUCTIE, gri, linie-punct): liniile devin infinite, arcele cercuri "
+            "elemente de constructie (strat CONSTRUCTIE, albastru, linie-punct): liniile devin infinite, arcele cercuri "
             "intregi (se poate opri din ▾). Selectie numai cu elemente de constructie = inapoi in contur.\n"
             "Elementele de constructie nu intra in profil, in export si in tabelul gaurilor.",
     "consprof": "Profil\nClick intr-o zona inchisa de elementele de constructie: se creeaza conturul ei (polilinie "
@@ -8142,7 +8142,10 @@ HELP = {
                "numarul de repetari si pozitiile care nu apar (tabel cu toate pozitiile).",
     "move": "Translatie (mutare / copiere)\nSelectati obiectele (T = toate), Enter; in fereastra: dX, dY\n"
             "(sau din 2 puncte pe desen) si numarul de copii (0 = obiectele se muta).",
-    "erase": "Sterge\nClick pe obiectul de sters.",
+    "erase": "Sterge\nClick pe obiectul de sters (se evidentiaza inainte de click).\n"
+             "Fereastra: trageti cu mouse-ul apasat. Stanga->dreapta = se sterg doar obiectele cuprinse complet;\n"
+             "dreapta->stanga = si cele atinse de fereastra (inclusiv liniile infinite de constructie).\n"
+             "Ctrl+Z = anuleaza.",
     "undo": "Anuleaza (Ctrl+Z)\nAnuleaza ultima operatie (cote, desenare, trim, editare cota…).",
     "cmd": "Linia de comanda\nCoordonate: 10;20   @50;0   @80<30\nValori: raza, distanta, unghi;copii.\n"
            "Accepta calcule: (100-2*7,5)/2   sqrt(2)*10   cos(30)*40.\nPuteti tasta direct pe desen.",
@@ -8203,7 +8206,8 @@ MODE_HINT = {
                 "(capat / centru agatat sau punctul liber); in fereastra: coloane, randuri, pas, tabelul pozitiilor",
     "paral": "Paralel: click pe latura dreapta a piesei care trebuie sa devina paralela, apoi pe dreapta de referinta",
     "slotarc": "Canal pe cerc: centrul cercului axei",
-    "erase": "Sterge: click pe obiectul de sters",
+    "erase": "Sterge: click pe obiect sau trageti o fereastra (stanga->dreapta = cuprinse complet, "
+             "dreapta->stanga = si cele atinse)",
 }
 def slot_straight(p1, p2, w):
     """Canal alungit drept: centrele capetelor p1, p2, latimea w -> varfuri LWPOLYLINE (x, y, bulge) sau mesaj."""
@@ -8575,6 +8579,18 @@ TUTORIALS = [
        [("tool", "consprof"), ("click", 10, 50)])],
      "Elementele de constructie nu intra in Export profil, in tabelul gaurilor si in profil. Liniile infinite au "
      "agatare pe intersectii. Constructie pe o selectie de elemente de constructie = le face din nou contur."),
+    ("Modificare", "Sterge cu fereastra", (-20, 120, -20, 80), [("tool", "erase")],
+     "Sterge un obiect cu click sau mai multe deodata cu o fereastra trasa cu mouse-ul.",
+     [("Un dreptunghi 100 x 60, un cerc R10 in 25;30 si unul in 75;30.",
+       [("tool", "rect"), ("typ", "0;0"), ("typ", "@100;60"), ("tool", "circle"), ("typ", "25;30"), ("typ", "10"),
+        ("typ", "75;30"), ("typ", "10")]),
+      ("Alegeti Sterge si trageti de la stanga la dreapta in jurul cercului din stanga: se sterge doar "
+       "cercul (dreptunghiul nu e cuprins complet).", [("tool", "erase"), ("drag", 10, 15, 40, 45)]),
+      ("Trageti de la dreapta la stanga peste cercul din dreapta si latura dreapta: se sterg si cercul, si "
+       "dreptunghiul (amandoua sunt atinse de fereastra).", [("drag", 110, 25, 70, 35)]),
+      ("Ctrl+Z = anuleaza ultima stergere.", [])],
+     "Click simplu = obiectul atins (evidentiat inainte de click). Fereastra dreapta->stanga prinde si liniile "
+     "infinite de constructie."),
     ("Tehnologie", "Gaura filetata (Filet)", (-15, 115, -15, 75), [],
      "Transforma gaurile selectate in gauri filetate: cercul burghiului + 3/4 cerc subtire la diametrul nominal.",
      [("Placa 100 x 60 cu doua gauri Ø8,5 (burghiul pentru M10).",
@@ -9586,6 +9602,33 @@ class App(tk.Tk):
         ax.annotate("0,0", (0, 0), xytext=(8, -16), textcoords="offset points",
                     color="#c00000", fontsize=8, zorder=z + 3)
 
+    CONS_COLOR = "#2f6fb0"                               # albastru: se deosebeste de contur (negru) si de grila
+
+    def draw_cons(self):
+        """Elementele de constructie pe ecran: linie-punct albastra; liniile infinite taiate la un dreptunghi
+        foarte mare in jurul desenului (se vad la orice zoom / deplasare). Nu se schimba nimic in DXF."""
+        ents = [e for e in self.doc.modelspace() if is_cons_entity(e)]
+        if not ents:
+            return
+        box = cons_box(self.doc)
+        xs, ys = [], []
+        for e in ents:
+            try:
+                if e.dxftype() == "XLINE":
+                    P = clip_xline(*xline_pd(e), box)
+                    prims = [P] if P else []
+                else:
+                    prims = ent_prims(e)
+                for P in prims:
+                    u, v = prim_xy(P)
+                    xs += list(u) + [np.nan]
+                    ys += list(v) + [np.nan]
+            except Exception:
+                continue
+        if xs:
+            self.ax.plot(xs, ys, color=self.CONS_COLOR, lw=0.9, linestyle=(0, (10, 3, 2, 3)), zorder=0.5,
+                         scalex=False, scaley=False)
+
     def render(self, keep_view=True):
         if self.doc is not None:                         # cote cu textul intors (dupa rotire / oglindire)
             for d_ in list(self.doc.modelspace().query("DIMENSION")):
@@ -9607,15 +9650,18 @@ class App(tk.Tk):
         cfg = Configuration(background_policy=BackgroundPolicy.WHITE)
         try:
             show_d = self.show_dims.get()
+            # elementele de constructie se deseneaza separat (draw_cons): ezdxf arata o linie infinita
+            # (XLINE) doar ca un segment scurt langa punctul ei, deci practic nu se vedea
             Frontend(RenderContext(self.doc), MatplotlibBackend(self.ax, adjust_figure=False),
                      config=cfg).draw_layout(
                 self.doc.modelspace(), finalize=True,
-                filter_func=None if show_d else (lambda e: e.dxftype() != "DIMENSION"))
+                filter_func=lambda e: not is_cons_entity(e) and (show_d or e.dxftype() != "DIMENSION"))
         except Exception as ex:
             messagebox.showerror("Eroare randare", str(ex))
         self.ax.set_axis_off()
         self.ax.set_aspect("equal", adjustable="datalim")
         self.ax.set_autoscale_on(False)
+        self.draw_cons()
         # originea 0,0 – marcata permanent pe ecran (nu intra in DXF)
         self.draw_origin()
         # cotele impuse – eticheta rosie (doar pe ecran)
@@ -9809,7 +9855,7 @@ class App(tk.Tk):
             self.set_status(f"Punct ales: X={x:.6f}  Y={y:.6f}")
             cb(x, y)
             return
-        if ev.button == 1 and ev.xdata is not None and m == "join":
+        if ev.button == 1 and ev.xdata is not None and m in ("join", "erase"):
             self._jbox = (ev.xdata, ev.ydata, ev.x, ev.y)     # click sau inceputul ferestrei de selectie
             return
         if ev.button == 1 and ev.xdata is not None and getattr(self, "_tdrag", None):
@@ -11837,6 +11883,58 @@ class App(tk.Tk):
             return
         self.replace_entities([best], [], f"Sters: {best.dxftype()}  (Ctrl+Z = anuleaza)")
 
+    def box_entities(self, p0, p1):
+        """Obiectele din fereastra trasa de la p0 la p1: stanga->dreapta = doar cele cuprinse complet;
+        dreapta->stanga = si cele atinse (intersectate). Toate tipurile: contur, cote, texte, constructie."""
+        from shapely.geometry import box as sbox, LineString, Point
+        x0, x1 = sorted((p0[0], p1[0]))
+        y0, y1 = sorted((p0[1], p1[1]))
+        B = sbox(x0, y0, x1, y1)
+        crossing = p1[0] < p0[0]
+        out = []
+        for e in self.doc.modelspace():
+            try:
+                t = e.dxftype()
+                if t == "XLINE":                          # infinita: niciodata cuprinsa complet
+                    if crossing and clip_xline(*xline_pd(e), (x0, y0, x1, y1)):
+                        out.append(e)
+                    continue
+                prims = ent_prims(e) if t in GEOM_TYPES else []
+                if prims:
+                    xs, ys = [], []
+                    for P in prims:
+                        u, v = prim_xy(P, 24)
+                        xs += list(u)
+                        ys += list(v)
+                    if crossing:
+                        ok = (LineString(list(zip(xs, ys))) if len(xs) > 1 else Point(xs[0], ys[0])).intersects(B)
+                    else:
+                        ok = min(xs) >= x0 and max(xs) <= x1 and min(ys) >= y0 and max(ys) <= y1
+                else:                                     # cote, texte, tabele: dupa dreptunghiul lor
+                    bb = bbox.extents([e])
+                    if not bb.has_data:
+                        continue
+                    a0, b0, a1, b1 = bb.extmin.x, bb.extmin.y, bb.extmax.x, bb.extmax.y
+                    if crossing:
+                        ok = a0 <= x1 and a1 >= x0 and b0 <= y1 and b1 >= y0
+                    else:
+                        ok = a0 >= x0 and a1 <= x1 and b0 >= y0 and b1 <= y1
+            except Exception:
+                continue
+            if ok:
+                out.append(e)
+        return out, crossing
+
+    def erase_box(self, p0, p1):
+        """Sterge tot ce prinde fereastra (se poate anula cu Ctrl+Z)."""
+        ents, crossing = self.box_entities(p0, p1)
+        how = "fereastra cu intersectie" if crossing else "fereastra completa"
+        if not ents:
+            self.set_status(f"Sterge: nimic in {how}. " + MODE_HINT["erase"])
+            return
+        self.sel = [e for e in self.sel if e not in ents]
+        self.replace_entities(ents, [], f"Sterse {len(ents)} obiecte ({how}).  Ctrl+Z = anuleaza")
+
     def on_input(self):
         """Coordonate tastate: x;y  @dx;dy  @L<unghi  L<unghi  numar  d+diametru  C"""
         s = self.cmd.get().strip().replace(" ", "")
@@ -12066,6 +12164,12 @@ class App(tk.Tk):
             else:
                 self.join_box(box[:2], (ev.xdata, ev.ydata))
             self.update_preview()
+        elif box and self.mode.get() == "erase" and ev.button == 1:
+            if ev.x is None or ev.xdata is None or math.hypot(ev.x - box[2], ev.y - box[3]) < 6:
+                self.erase_at(box[0], box[1])             # click simplu = obiectul atins
+            else:
+                self.erase_box(box[:2], (ev.xdata, ev.ydata))
+            self.update_preview()
 
     def on_motion(self, ev):
         if self._pan and ev.x is not None:
@@ -12215,6 +12319,30 @@ class App(tk.Tk):
         elif m == "paral":
             rx, ry = getattr(self, "_raw_cursor", (x, y))
             xs, ys, info = self.paral_preview(rx, ry)
+        elif m == "erase":
+            rx, ry = getattr(self, "_raw_cursor", (x, y))
+            box = getattr(self, "_jbox", None)
+            if box:                                   # fereastra de stergere
+                bx, by = box[0], box[1]
+                xs, ys = [bx, rx, rx, bx, bx], [by, by, ry, ry, by]
+                info = ("sterge ce e cuprins complet (stanga -> dreapta)" if rx >= bx else
+                        "sterge si ce e atins (dreapta -> stanga)")
+            else:
+                e = self.pick_entity(rx, ry)
+                if e is not None:
+                    try:
+                        prims = ([clip_xline(*xline_pd(e), cons_box(self.doc))] if e.dxftype() == "XLINE"
+                                 else ent_prims(e))
+                    except Exception:
+                        prims = []
+                    for P in prims:
+                        if P:
+                            u, v = prim_xy(P)
+                            xs += list(u) + [np.nan]
+                            ys += list(v) + [np.nan]
+                    info = f"click = sterge {e.dxftype()}; sau trageti o fereastra"
+                else:
+                    info = "click pe obiect sau trageti o fereastra"
         elif m == "join":
             rx, ry = getattr(self, "_raw_cursor", (x, y))
             box = getattr(self, "_jbox", None)

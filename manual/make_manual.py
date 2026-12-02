@@ -23,9 +23,14 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.20"
+VERSIUNE = "4.21"
 DATA = "02.12.2026"
 ISTORIC = [
+    ("4.21", "02.12.2026", "Elementele de constructie se vad clar: linie-punct albastra, iar liniile infinite se "
+                           "deseneaza pe toata fereastra (inainte se vedea doar un segment scurt langa punctul "
+                           "lor). Sterge cu fereastra: trageti cu mouse-ul apasat; stanga->dreapta = se sterg "
+                           "obiectele cuprinse complet, dreapta->stanga = si cele atinse (inclusiv liniile infinite). "
+                           "Obiectul de sters se evidentiaza inainte de click. Tutorial nou: Sterge cu fereastra."),
     ("4.20", "02.12.2026", "Postprocesor Fidia (centru vertical), prima faza: tab-ul Postprocesor in stanga (langa "
                            "Baza desene) cu setarile programului, lista operatiilor si programul generat (salvare "
                            ".nc, copiere). Butonul Gaurire G8x: pozitiile se bifeaza din tabelul de gauri (aceeasi "
@@ -614,7 +619,9 @@ def continut():
                       "desen), unghiul (+ = sens trigonometric), Aplica. Originalul se muta."],
            ["Rotire-copiere", "la fel, plus numarul de repetari si pozitiile care NU apar (ex. 2, 5-6). "
                               "Tabelul arata fiecare pozitie; click pe rand = apare / nu apare."],
-           ["Sterge", "click pe obiect."],
+           ["Sterge", "click pe obiect (se evidentiaza inainte de click) sau o fereastra trasa cu mouse-ul apasat: "
+                      "stanga->dreapta = se sterg obiectele cuprinse complet, dreapta->stanga = si cele atinse "
+                      "(inclusiv liniile infinite de constructie). Ctrl+Z = anuleaza."],
            ["Anuleaza", "Ctrl+Z - anuleaza ultima operatie (desen, cote, trim, editare...)."]], [3.3, 13.1])
     BOX("Daca racordarea nu incape, programul spune care este raza maxima posibila in acel colt.", "info")
 
@@ -819,8 +826,8 @@ def continut():
     (330, 380, 80, 40, 25.0, 15.4), (380, 440, 90, 45, 28.0, 17.4), (440, 500, 100, 50, 31.0, 19.5)]  # DIN 6885-1, la fel ca in program
 
     H1("Elemente de constructie si Profil")
-    P("Elementele de constructie sunt linii ajutatoare: linii infinite si cercuri pe stratul CONSTRUCTIE (gri, "
-      "linie-punct). Pe ele se deseneaza (agatarea prinde intersectiile lor), iar butonul Profil face din ele "
+    P("Elementele de constructie sunt linii ajutatoare: linii infinite si cercuri pe stratul CONSTRUCTIE (pe ecran "
+      "albastre, linie-punct; liniile infinite se vad pe toata fereastra, la orice zoom). Pe ele se deseneaza (agatarea prinde intersectiile lor), iar butonul Profil face din ele "
       "conturul piesei, din intersectiile lor.")
     STEPS([f"Selectati elementele (modul Selectare: click = tot conturul, Ctrl+click = un element) si apasati "
            f"{K('Constructie')} (randul 4). Liniile devin <b>infinite</b>, arcele devin cercuri intregi. Din sageata "
