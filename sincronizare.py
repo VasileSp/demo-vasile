@@ -5,6 +5,7 @@ Pasi:
  2. program -> copia de lucru        - acasa: ~/Desktop/DXF_Manager primeste programul si manualul din depozit
  3. desene (desene.db + desene/)     - se impaca intre depozit si copia de lucru:
        s-a schimbat doar intr-o parte -> se copiaza in cealalta;
+       s-a sters doar intr-o parte    -> se sterge si din cealalta (cele sterse din program sunt in desene/_sterse);
        s-a schimbat in ambele        -> ramane varianta din copia de lucru, cealalta se pastreaza
                                         alaturi ca <fisier>.conflict_<data> (nu se pierde nimic)
  4. git add / commit / push          - trimite pe GitHub ce s-a schimbat
@@ -103,6 +104,14 @@ def main():
             hr, hl, last = sha(r), sha(l), state.get(rel)
             if hr == hl:
                 pass
+            elif hl is None and last is not None and hr == last:      # sters pe acest calculator
+                os.remove(r); msgs.append(f"sters si din depozit: {rel}")
+                state.pop(rel, None)
+                continue
+            elif hr is None and last is not None and hl == last:      # sters pe celalalt calculator
+                os.remove(l); msgs.append(f"sters si de pe Desktop (sters pe celalalt calculator): {rel}")
+                state.pop(rel, None)
+                continue
             elif hl is None:
                 copy(r, l); msgs.append(f"desen nou adus: {rel}")
             elif hr is None:
