@@ -39,6 +39,29 @@ from ezdxf.addons.drawing.matplotlib import MatplotlibBackend
 from ezdxf.addons.drawing.config import Configuration, BackgroundPolicy, ColorPolicy
 
 logging.getLogger("ezdxf").setLevel(logging.ERROR)
+
+# Desene R12 (AC1009) nu au LWPOLYLINE: add_lwpolyline face atunci un POLYLINE 2D echivalent
+# (aceleasi varfuri, latimi si bulge) - altfel orice instrument care deseneaza polilinii da
+# "LWPOLYLINE requires DXF R2000".
+from ezdxf.layouts import BaseLayout as _BaseLayout
+_add_lwpolyline_orig = _BaseLayout.add_lwpolyline
+_R12_ATTRIBS = ("layer", "color", "linetype", "thickness", "ltscale")
+
+
+def _add_lwpolyline_any(self, points, format="xyseb", *, close=False, dxfattribs=None):
+    doc = self.doc
+    if doc is None or doc.dxfversion > "AC1009":
+        return _add_lwpolyline_orig(self, points, format, close=close, dxfattribs=dxfattribs)
+    fmt = format.lower()
+    pts = []
+    for p in points:
+        v = dict(zip(fmt, p))
+        pts.append((v.get("x", 0.0), v.get("y", 0.0), v.get("s", 0.0), v.get("e", 0.0), v.get("b", 0.0)))
+    a = {k: v for k, v in dict(dxfattribs or {}).items() if k in _R12_ATTRIBS}
+    return self.add_polyline2d(pts, format="xyseb", close=close, dxfattribs=a)
+
+
+_BaseLayout.add_lwpolyline = _add_lwpolyline_any
 # tastele rapide matplotlib (l, g, s, p, o, ...) ar incurca tastarea coordonatelor
 for _k in list(matplotlib.rcParams):
     if _k.startswith("keymap."):

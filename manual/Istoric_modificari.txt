@@ -1,6 +1,11 @@
 DXF Manager - istoricul modificarilor
 ======================================
-Versiunea curenta: 4.28 (02.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 4.29 (02.12.2026). Cele mai noi modificari sunt primele.
+
+v4.29  -  02.12.2026
+    Desene vechi R12 (AC1009): Dreptunghi, Polilinie, Poligon, Canal, Alezaj+pana, Pocket si
+    celelalte instrumente care fac polilinii dadeau eroarea 'LWPOLYLINE requires DXF R2000'. Acum in
+    desenele R12 se creeaza o polilinie POLYLINE echivalenta (aceleasi varfuri si arce).
 
 v4.28  -  02.12.2026
     Offset: racordarile mai mici decat distanta (ex. R0,02 la -0,15) dispar, laturile vecine se

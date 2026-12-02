@@ -23,9 +23,13 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.28"
+VERSIUNE = "4.29"
 DATA = "02.12.2026"
 ISTORIC = [
+    ("4.29", "02.12.2026", "Desene vechi R12 (AC1009): Dreptunghi, Polilinie, Poligon, Canal, Alezaj+pana, Pocket "
+                           "si celelalte instrumente care fac polilinii dadeau eroarea 'LWPOLYLINE requires DXF "
+                           "R2000'. Acum in desenele R12 se creeaza o polilinie POLYLINE echivalenta (aceleasi "
+                           "varfuri si arce)."),
     ("4.28", "02.12.2026", "Offset: racordarile mai mici decat distanta (ex. R0,02 la -0,15) dispar, laturile "
                            "vecine se intalnesc in colt ascutit (inainte offsetul era refuzat: 'arcul R0.02 ar "
                            "disparea'). Refuzat doar daca dispar toate arcele sau arcul de la capatul unui "
