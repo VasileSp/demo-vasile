@@ -1244,7 +1244,7 @@ def offset_chain(segs, closed, d):
         nl = (-(y2 - y1) / L, (x2 - x1) / L)
         up = nl[1] > 1e-12 or (abs(nl[1]) <= 1e-12 and nl[0] > 0)
         delta = d if up else -d
-    new = []
+    new, collapsed = [], 0
     for g in segs:
         if g["k"] == "L":
             (x1, y1), (x2, y2) = g["s"], g["e"]
@@ -1257,13 +1257,22 @@ def offset_chain(segs, closed, d):
         else:
             R2 = g["R"] - delta if g["ccw"] else g["R"] + delta
             if R2 <= 1e-9:
-                return f"distanta prea mare: arcul R{g['R']:.6g} ar disparea (raza ≤ 0)"
+                # racordarea mai mica decat distanta dispare (ca in orice CAD): vecinii se unesc la
+                # intersectia lor, coltul devine ascutit (ex. R0,02 la offset -0,15)
+                collapsed += 1
+                continue
             c = g["c"]
             f = lambda q: (c[0] + (q[0] - c[0]) * R2 / g["R"], c[1] + (q[1] - c[1]) * R2 / g["R"])
             new.append({"k": "A", "s": f(g["s"]), "e": f(g["e"]), "c": c, "R": R2, "ccw": g["ccw"],
                         "o": g, "V0": g["s"], "V1": g["e"], "t0": _arc_theta(g)})
     if not new:
-        return "conturul nu are elemente"
+        return ("distanta prea mare: toate arcele conturului ar disparea" if collapsed
+                else "conturul nu are elemente")
+    if collapsed and not closed:
+        # la un lant deschis, un arc disparut de la capat nu are vecin de unit
+        if segs[0]["k"] == "A" and new[0]["o"] is not segs[0] or \
+                segs[-1]["k"] == "A" and new[-1]["o"] is not segs[-1]:
+            return "distanta prea mare: arcul de la capatul lantului ar disparea (raza ≤ 0)"
     geo = lambda g: ("l", g["s"], np.subtract(g["e"], g["s"]) / max(math.dist(g["s"], g["e"]), 1e-300)) \
         if g["k"] == "L" else ("c", g["c"], g["R"])
     joins = range(len(new)) if closed else range(len(new) - 1)

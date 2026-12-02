@@ -23,9 +23,13 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.27"
+VERSIUNE = "4.28"
 DATA = "02.12.2026"
 ISTORIC = [
+    ("4.28", "02.12.2026", "Offset: racordarile mai mici decat distanta (ex. R0,02 la -0,15) dispar, laturile "
+                           "vecine se intalnesc in colt ascutit (inainte offsetul era refuzat: 'arcul R0.02 ar "
+                           "disparea'). Refuzat doar daca dispar toate arcele sau arcul de la capatul unui "
+                           "contur deschis."),
     ("4.27", "02.12.2026", "Uneste pe desene importate cu defecte: elementele de lungime zero (arc degenerat) se "
                            "ignora; fiecare capat se lipeste de cel mai apropiat capat liber, deci elementele mai "
                            "scurte decat toleranta (racordari R0,02) nu mai dau ramificatii false; ramificatie = "
@@ -1119,7 +1123,8 @@ def continut():
     P("Offsetul se face pe tot conturul legat de elementul atins. Semnul distantei alege partea: "
       "+ = spre exterior, - = spre interior. La un contur deschis, exteriorul este cel al formei care "
       "s-ar obtine unind capetele (la un L: partea dinafara colturilor). La o singura linie dreapta, "
-      "+ inseamna in sus (linie orizontala) sau la dreapta (linie verticala).")
+      "+ inseamna in sus (linie orizontala) sau la dreapta (linie verticala). O racordare mai mica decat "
+      "distanta (ex. R0,02 la offset -0,15) dispare: laturile vecine se intalnesc, coltul devine ascutit.")
     STEPS([f"{K('Dreptunghi')}: {K('0;0')} {K('100;60')}; racordati cele 4 colturi cu {K('10')}.",
            f"{K('Offset')}: tastati {K('5')} Enter si dati click pe contur. Rezulta conturul exterior "
            "-5;-5 ... 105;65, cu racordari R15.",
@@ -1357,8 +1362,10 @@ def continut():
            ["Nu vad desenul deschis.", "Apasati Incadreaza. Daca fisierul nu are unitati, se considera mm."],
            ["Racordarea spune ca nu e colt.", "In acel punct elementele sunt deja tangente sau in prelungire."],
            ["Raza nu incape.", "Mesajul arata raza maxima; scurtati intai elementele vecine."],
-           ["Offset-ul e refuzat.", "Distanta e prea mare spre interior: o latura sau un arc ar disparea "
-                                    "(ex. racordare R10 cu offset -12). Alegeti o distanta mai mica."],
+           ["Offset-ul e refuzat.", "Distanta e prea mare spre interior: o latura ar disparea, toate "
+                                    "arcele ar disparea sau arcul de la capatul unui contur deschis ar "
+                                    "disparea. Racordarile mici din interiorul conturului dispar singure "
+                                    "(colt ascutit). Alegeti o distanta mai mica."],
            ["Modificarea cotei e refuzata.", "O cota impusa ar fi schimbata - mesajul spune care. Debifati-o sau "
                                              "alegeti alt capat."],
            ["Unghiul nu se poate modifica.", "Coltul este racordat: faceti-l intai ascutit (Racordare R0)."],
