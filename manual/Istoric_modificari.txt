@@ -1,6 +1,11 @@
 DXF Manager - istoricul modificarilor
 ======================================
-Versiunea curenta: 4.25 (02.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 4.26 (02.12.2026). Cele mai noi modificari sunt primele.
+
+v4.26  -  02.12.2026
+    Sterge: fereastra trasa cu mouse-ul ramane fereastra si cand butonul se elibereaza in afara
+    desenului (inainte devenea un simplu click). Tasta Delete sterge obiectele selectate (si cand
+    campul Comanda e gol si are focusul); Ctrl+Z = anuleaza.
 
 v4.25  -  02.12.2026
     Copiere in grila precisa: gabaritul piesei se calculeaza exact (cercurile si arcele dupa

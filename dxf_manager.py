@@ -8194,7 +8194,7 @@ HELP = {
     "erase": "Sterge\nClick pe obiectul de sters (se evidentiaza inainte de click).\n"
              "Fereastra: trageti cu mouse-ul apasat. Stanga->dreapta = se sterg doar obiectele cuprinse complet;\n"
              "dreapta->stanga = si cele atinse de fereastra (inclusiv liniile infinite de constructie).\n"
-             "Ctrl+Z = anuleaza.",
+             "Tasta Delete sterge obiectele selectate. Ctrl+Z = anuleaza.",
     "undo": "Anuleaza (Ctrl+Z)\nAnuleaza ultima operatie (cote, desenare, trim, editare cota…).",
     "cmd": "Linia de comanda\nCoordonate: 10;20   @50;0   @80<30\nValori: raza, distanta, unghi;copii.\n"
            "Accepta calcule: (100-2*7,5)/2   sqrt(2)*10   cos(30)*40.\nPuteti tasta direct pe desen.",
@@ -9274,6 +9274,7 @@ class App(tk.Tk):
         self.status.pack(side="bottom", fill="x")
         self.bind("<Escape>", lambda e: self.cancel_pick())
         self.bind("<Control-z>", lambda e: self.undo_dim())
+        self.bind("<Delete>", self.on_delete_key)
 
     def _forward_key(self, ev):
         """Tastare direct pe desen -> campul de coordonate."""
@@ -9286,6 +9287,25 @@ class App(tk.Tk):
                 self.cmd_entry.delete("sel.first", "sel.last")
             self.cmd_entry.insert("insert", ev.char)
             return "break"
+
+    def on_delete_key(self, ev=None):
+        """Tasta Delete: sterge obiectele selectate pe desen (nu cand se scrie intr-un camp / tabel)."""
+        w = self.focus_get()
+        cmd_empty = w is self.cmd_entry and not self.cmd.get()     # campul Comanda gol: Delete = desenul
+        if not cmd_empty and isinstance(w, (tk.Entry, ttk.Entry, tk.Text, ttk.Treeview, ttk.Combobox,
+                                            tk.Spinbox, ttk.Spinbox)):
+            return None
+        if self.doc is None:
+            return None
+        sel = [e for e in self.sel if e.is_alive]
+        if not sel:
+            self.set_status("Delete: nu e nimic selectat. Selectati obiectele (Selectare) sau folositi Sterge "
+                            "(click pe obiect sau fereastra trasa cu mouse-ul).")
+            return "break"
+        self.sel = []
+        self.replace_entities(sel, [], f"Sterse {len(sel)} obiecte selectate (Delete).  Ctrl+Z = anuleaza")
+        self.draw_selection()
+        return "break"
 
     def set_status(self, t):
         self.status.configure(text=t)
@@ -12277,17 +12297,23 @@ class App(tk.Tk):
                 self.set_status("Tabel: mutati mouse-ul si dati click unde sa ajunga (Esc = renunta)")
             return
         box, self._jbox = getattr(self, "_jbox", None), None
+        end = None
+        if box and ev.button == 1 and ev.x is not None:
+            # eliberat si in afara desenului: punctul se calculeaza din pixeli (fereastra ramane fereastra)
+            end = (ev.xdata, ev.ydata) if ev.xdata is not None else \
+                tuple(self.ax.transData.inverted().transform((ev.x, ev.y)))
+        drag = end is not None and math.hypot(ev.x - box[2], ev.y - box[3]) >= 6
         if box and self.mode.get() == "join" and ev.button == 1:
-            if ev.x is None or ev.xdata is None or math.hypot(ev.x - box[2], ev.y - box[3]) < 6:
+            if not drag:
                 self.join_click(box[0], box[1])           # click simplu
             else:
-                self.join_box(box[:2], (ev.xdata, ev.ydata))
+                self.join_box(box[:2], end)
             self.update_preview()
         elif box and self.mode.get() == "erase" and ev.button == 1:
-            if ev.x is None or ev.xdata is None or math.hypot(ev.x - box[2], ev.y - box[3]) < 6:
+            if not drag:
                 self.erase_at(box[0], box[1])             # click simplu = obiectul atins
             else:
-                self.erase_box(box[:2], (ev.xdata, ev.ydata))
+                self.erase_box(box[:2], end)
             self.update_preview()
 
     def on_motion(self, ev):

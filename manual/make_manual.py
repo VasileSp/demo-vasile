@@ -23,9 +23,12 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.25"
+VERSIUNE = "4.26"
 DATA = "02.12.2026"
 ISTORIC = [
+    ("4.26", "02.12.2026", "Sterge: fereastra trasa cu mouse-ul ramane fereastra si cand butonul se elibereaza in "
+                           "afara desenului (inainte devenea un simplu click). Tasta Delete sterge obiectele "
+                           "selectate (si cand campul Comanda e gol si are focusul); Ctrl+Z = anuleaza."),
     ("4.25", "02.12.2026", "Copiere in grila precisa: gabaritul piesei se calculeaza exact (cercurile si arcele "
                            "dupa punctele de cadran), nu dintr-un poligon aproximativ - inainte o gaura Ø10 avea "
                            "gabaritul 9,9951 x 9,9976 si pasul 'distanta intre piese' iesea 29,9951 in loc de 30. "
@@ -648,7 +651,8 @@ def continut():
                               "Tabelul arata fiecare pozitie; click pe rand = apare / nu apare."],
            ["Sterge", "click pe obiect (se evidentiaza inainte de click) sau o fereastra trasa cu mouse-ul apasat: "
                       "stanga->dreapta = se sterg obiectele cuprinse complet, dreapta->stanga = si cele atinse "
-                      "(inclusiv liniile infinite de constructie). Ctrl+Z = anuleaza."],
+                      "(inclusiv liniile infinite de constructie); fereastra se poate termina si in afara "
+                      "desenului. Tasta Delete sterge obiectele selectate. Ctrl+Z = anuleaza."],
            ["Anuleaza", "Ctrl+Z - anuleaza ultima operatie (desen, cote, trim, editare...)."]], [3.3, 13.1])
     BOX("Daca racordarea nu incape, programul spune care este raza maxima posibila in acel colt.", "info")
 
