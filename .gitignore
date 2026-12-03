@@ -1,0 +1,4 @@
+# Se sincronizeaza doar documentele create de noi (nu documentatia originala a furnizorului)
+/*
+!/.gitignore
+!/Tutorial IMAGO 500/
