@@ -209,7 +209,10 @@ for t in ["1. Corespondența contacte – ieșiri binare (din schemă)",
           "4. Ieșirile binare 2, 8, 3, 9 (4, 10 rezervă)",
           "5. Comparatorul de limită 1 – oprire arzător la consemn + 5 °C",
           "6. Parametrii regulatorului (nivel parametri, cod 0001)",
-          "7. Verificarea în funcționare"]:
+          "7. Verificarea în funcționare",
+          "8. Intrarea sondei PT100 (In 1) + capcana recalibrării",
+          "9. Depanare – probleme reale și soluții",
+          "10. Test pe banc (fără cuptor)"]:
     c.setFont("A", 10.5)
     c.drawString(ML + 12, y, t)
     y -= 16
@@ -505,5 +508,142 @@ callout(ML, y, [
     "9 (Logoscreen) și 15 (IMAGO 500). Manual JUMO: B70.3590 – pag. 16, 35, 46, 53, 56–57.",
 ], w=W - 2 * ML)
 c.showPage()
+
+# ---------------------------------------------------------------- pagina 8
+header("8. Intrarea sondei PT100 (In 1) + recalibrarea")
+y = H - 85
+y = para(ML, y, "Secțiunile 8–10 provin din punerea efectivă în funcțiune a acestui regulator – nu doar din schemă. "
+         "Sunt capcanele reale întâlnite la reglaj.", 10, "AI", color=GREY)
+y -= 8
+y = para(ML, y, "Konfiguration → Analogeingänge → Analogeingang 1", 11, "MB", color=ACC)
+y -= 6
+yb = screen(ML, y, "Analogeingang 1", [
+    ("Fühlerart", "Wid. 3-Leiter"), ("Linearisierung", "Pt100"), ("Offset", "0"),
+    ("Messanfang", "0"), ("Messende", "250"), ("Filter", "0,6 s")], sel=0, w=260)
+callout(ML + 285, y - 6, [
+    "!Sonda B10 (aer recirculat)",
+    "PT100 pe 3 fire:",
+    "• 2 fire roșii = comune",
+    "   (borne 3 și 4)",
+    "• 1 fir alb = singur (borna 2)",
+    "",
+    "!Linearisierung = Pt100",
+    "La temp. camerei, cu ~110 Ω,",
+    "trebuie să arate ~25 °C.",
+], w=200)
+y = yb - 30
+y = para(ML, y, "Analogeingang 1 → Nachkalibrierung   (capcana nr. 1!)", 11, "MB", color=RED)
+y -= 6
+yb = screen(ML, y, "Nachkalibrierung", [("Anfangswert", "0"), ("Endwert", "1")], sel=0, w=260)
+callout(ML + 285, y - 6, [
+    "!O recalibrare greșită aici",
+    "a făcut aparatul să afișeze",
+    "262 °C în loc de 27 °C!",
+    "",
+    "!Anulare: pune Anfangswert",
+    "și Endwert EGALE → aparatul",
+    "le resetează la 0 și 1",
+    "(fără nicio corecție).",
+], w=200)
+y = yb - 26
+y = callout(ML, y, [
+    "!De ce păcălește recalibrarea",
+    "Aplică o corecție cu PANTĂ (afișat = pantă × măsurat + deplasare). Dacă punctele sunt greșite, valoarea",
+    "afișată e complet aiurea, deși sonda e bună. Un Offset normal (în grade, 1:1) NU repară asta – offsetul e",
+    "doar pentru ±1–2 °C la final. Ordinea de verificare: 1) Nachkalibrierung, 2) Linearisierung, 3) Offset.",
+], w=W - 2 * ML)
+c.showPage()
+
+# ---------------------------------------------------------------- pagina 9
+header("9. Depanare – probleme reale și soluții")
+y = H - 85
+y = para(ML, y, "Probleme întâlnite la reglajul acestui regulator, cu cauza și remediul. "
+         "„CRITIC” = cele care fac regulatorul să pară „mort” (nu comandă nimic).", 10)
+y -= 12
+items = [
+    ("Afișează ~262 °C (mult prea mult)",
+     "Nachkalibrierung greșită pe Analogeingang 1.",
+     "Anulează: Anfangswert = Endwert → devin 0 / 1 (pag. 8)."),
+    ("CRITIC – Sollwert urmărește Istwert (merg împreună)",
+     "Programm-Sollwert = Abgeschaltet → regulatorul e cu valoare fixă și urmărește valoarea reală.",
+     "Regler 1 → Eingänge → Programm-Sollwert = Sollw.1 PK1."),
+    ("CRITIC – Nu comandă deloc clapeta arzătorului",
+     "Reglerart = 2PKT (doar on/off), SAU Proportionalbereich (Xp) = 0, SAU Stellgrad Ende / limită max = 0.",
+     "Reglerart = 3Pkt.Schritt; Xp > 0 (ex. 10); Stellgradbegrenzung / Stellgrad Ende = 100."),
+    ("CRITIC – Clapeta SCADE puterea când cuptorul e rece",
+     "Wirksinn = Direkt (răcire) în loc de încălzire.",
+     "Regler 1 → Konfiguration → Wirksinn = Invers."),
+    ("Stellgrad (%) nu se afișează nicăieri",
+     "La 3Pkt.Schritt fără potențiometru de poziție NU există Stellgrad – e normal.",
+     "Urmărește comanda pe Br.+/Br.− sau pe relee (Out2/Out3), nu pe un procent."),
+    ("Nu intră în manual (săgețile schimbă consemnul)",
+     "Verriegelung Hand = Gesperrt (manual blocat).",
+     "Regler 1 → Konfiguration → Verriegelung Hand = Frei."),
+]
+GRN = HexColor("#1A7F45")
+for sym, cau, rem in items:
+    y = para(ML, y, sym, 10, "AB", color=ACC)
+    y = para(ML + 14, y - 1, "Cauză: " + cau, 9.3)
+    y = para(ML + 14, y, "Remediu: " + rem, 9.3, color=GRN)
+    y -= 7
+y -= 2
+callout(ML, y, [
+    "!Aparatul își salvează singur setările",
+    "Configurația, parametrii și programele se scriu în memoria internă (EEPROM) și NU se pierd la oprire.",
+    "Nu-ți trebuie cablu/PC pentru asta – cablul Setup e doar pentru o copie externă. Ieși din meniuri cu",
+    "EXIT scurt ca să se salveze.",
+], w=W - 2 * ML)
+c.showPage()
+
+# ---------------------------------------------------------------- pagina 10
+header("10. Test pe banc (fără cuptor)")
+y = H - 85
+y = para(ML, y, "Verifică regulatorul izolat de cuptor, simulând sonda cu o cutie de rezistențe (decade box) sau un "
+         "potențiometru ~200 Ω pe Analogeingang 1.", 10.5)
+y -= 6
+c.setFont("AB", 10.5)
+c.setFillColor(ACC)
+c.drawString(ML, y, "Montajul sondei simulate (3 fire, ca în aparat)")
+c.setFillColor(black)
+y -= 15
+y = para(ML + 12, y, "• cutia de rezistențe între borna 2 (alb) și borna 3 (roșu)\n"
+         "• un fir-punte între bornele 3 și 4 (cele 2 roșii sunt comune, ~0 Ω între ele)", 9.8)
+y -= 4
+y = para(ML, y, "Valori Pt100 (ce trebuie să afișeze aparatul):", 10, "AB")
+y -= 2
+rows = [
+    ("100,0 Ω", "0 °C"), ("109,7 Ω", "25 °C"), ("119,4 Ω", "50 °C"),
+    ("138,5 Ω", "100 °C"), ("157,3 Ω", "150 °C"), ("175,9 Ω", "200 °C"),
+]
+y = table(ML, y, ["Rezistență pe cutie", "Afișaj așteptat"], rows, [150, 120])
+y -= 18
+c.setFont("AB", 10.5)
+c.setFillColor(ACC)
+c.drawString(ML, y, "Cum vezi comanda arzătorului pe banc")
+c.setFillColor(black)
+y -= 15
+y = para(ML + 12, y,
+         "Pe ecranul cuptorului, în dreapta, apar două indicatoare de poziție a ieșirilor: K1 (sus) și K2 (jos).", 9.8)
+y -= 1
+y = para(ML + 12, y,
+         "• K1 (sus) = „+” (DESCHIDE / Br.+): comută intermitent când Istwert < Sollwert (cere putere).\n"
+         "• K2 (jos) = „−” (ÎNCHIDE / Br.−): comută când temperatura crește / depășește consemnul.", 9.8)
+y -= 3
+y = para(ML + 12, y,
+         "Adevărul sigur: multimetru pe continuitate pe Out2 (2:7–2:8 = Br.+) – pulsează când e rece; "
+         "Out3 (3:5–3:6 = Br.−) – pulsează când e cald.", 9.8)
+y -= 8
+y = callout(ML, y, [
+    "!De ce comută „închide” chiar dacă ești sub consemn",
+    "Regulatorul e PID: componenta derivativă (Vorhaltzeit) reacționează la VITEZA de creștere. Când atingi",
+    "sonda cu mâna, temperatura urcă brusc → derivata comandă scurt „închide” (K2), ca să nu depășească.",
+    "În cuptorul real, unde temperatura crește lent, nu vei vedea această „nervozitate”. E comportament normal.",
+], w=W - 2 * ML)
+y -= 12
+y = para(ML, y, "Pornirea pe banc: fără Easy, nicio intrare binară nu ține „anulare”, deci programul pornește "
+         "direct din tasta Start a IMAGO. În cuptor se pornește din butonul „Automatik Ein” (Easy pornește "
+         "ventilatoarele și dă Start către IMAGO).", 9.5, "AI", color=GREY)
+c.showPage()
+
 c.save()
 print("OK", OUT)
