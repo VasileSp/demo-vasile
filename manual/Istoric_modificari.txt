@@ -1,6 +1,13 @@
 DXF Manager - istoricul modificarilor
 ======================================
-Versiunea curenta: 4.31 (02.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 4.32 (04.12.2026). Cele mai noi modificari sunt primele.
+
+v4.32  -  04.12.2026
+    Tabel gauri editabil: click dreapta pe tabelul din desen deschide fereastra Tabel gauri; A+ / A-
+    maresc / micsoreaza tabelul (si marimea textului tastata); zecimale 0 ... 8; rubricile Ø burghiu
+    si Filet se pot scrie de mana (dublu click, click dreapta, butonul Editeaza), Valori automate =
+    inapoi. Tabelul din desen se actualizeaza imediat; setarile si valorile scrise se pastreaza in
+    desen.
 
 v4.31  -  02.12.2026
     Tabel gauri (si Gaurire): la cercuri concentrice (lamaj, gaura filetata) se ia doar cercul

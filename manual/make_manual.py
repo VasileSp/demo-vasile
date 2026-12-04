@@ -23,9 +23,14 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.31"
-DATA = "02.12.2026"
+VERSIUNE = "4.32"
+DATA = "04.12.2026"
 ISTORIC = [
+    ("4.32", "04.12.2026", "Tabel gauri editabil: click dreapta pe tabelul din desen deschide fereastra Tabel gauri; "
+                           "A+ / A- maresc / micsoreaza tabelul (si marimea textului tastata); zecimale 0 ... 8; "
+                           "rubricile Ø burghiu si Filet se pot scrie de mana (dublu click, click dreapta, butonul "
+                           "Editeaza), Valori automate = inapoi. Tabelul din desen se actualizeaza imediat; "
+                           "setarile si valorile scrise se pastreaza in desen."),
     ("4.31", "02.12.2026", "Tabel gauri (si Gaurire): la cercuri concentrice (lamaj, gaura filetata) se ia doar "
                            "cercul interior - coordonatele si numarul apar o singura data."),
     ("4.30", "02.12.2026", "Filet: gaurile filetate se pun si pe desen - ⌖ Cu mouse-ul (fiecare click = o gaura, cu "
@@ -792,7 +797,7 @@ def continut():
     IMG_("tabel_filet.png", 15, "Placa cu doua gauri M10, o gaura M12 si o gaura simpla Ø10: tabelul din desen.")
     IMG_("tabel_gauri.png", 9, "Tabelul gaurilor pentru placa din exemplul 1.")
     STEPS(["Alegeti originea coordonatelor: originea desenului, un colt al piesei sau un punct ales pe desen.",
-           "Alegeti 6 sau 3 zecimale; optional grupati dupa diametru.",
+           "Alegeti numarul de zecimale (0 ... 8) si marimea textului; optional grupati dupa diametru.",
            f"{K('Numeroteaza + tabel in desen')} pune numerele langa gauri si tabelul in desen (in dreapta "
            "piesei). Tabelul se poate muta oriunde: in modul Selectare, click pe el si trageti cu butonul apasat, "
            "sau click (tabelul urmeaza mouse-ul, se vede punctat) si inca un click unde sa ajunga. Esc = renunta, "
@@ -801,6 +806,15 @@ def continut():
            "Tabelul, numerele de langa gauri si marcajul originii se refac cu ACELEASI setari cu care a fost facut "
            "tabelul (originea, punctul ales, zecimalele, gruparea - se pastreaza in desen, si dupa salvare) si in "
            "acelasi loc (si daca l-ati mutat). Ctrl+Z = tabelul vechi.",
+           f"Editare: {B('click dreapta pe tabelul din desen')} (sau pe numarul de langa o gaura) deschide "
+           f"fereastra Tabel gauri cu randul gaurii selectat. {K('A+')} / {K('A−')} maresc / micsoreaza tot "
+           "tabelul de 1,25 ori (coltul stanga-sus ramane pe loc); marimea se poate si tasta (Enter). Zecimalele "
+           "se schimba din caseta Zecimale. Rubricile Ø burghiu si Filet se pot scrie de mana: dublu click pe "
+           f"celula, click dreapta in lista sau {K('Editeaza Ø burghiu / Filet')} (pentru toate gaurile selectate; "
+           "Filet gol = fara filet in tabel). Se schimba doar textul din tabel, nu si cercurile. "
+           f"{K('Valori automate')} = inapoi la valorile citite din desen. Tabelul din desen se actualizeaza "
+           "imediat, iar valorile scrise, marimea si zecimalele se pastreaza in desen (si la Regenereaza). "
+           "Ctrl+Z = inapoi.",
            f"{K('Sterge tabelul din desen')} scoate tabelul, numerele si marcajul originii (Ctrl+Z = inapoi). "
            f"Daca apasati din nou {K('Numeroteaza + tabel in desen')} cand exista deja un tabel, programul "
            "intreaba: Da = il inlocuieste (in acelasi loc), Nu = mai pune unul.",

@@ -3788,9 +3788,29 @@ class HoleDialog(tk.Toplevel):
                         command=self.refresh).pack(side="left")
         ttk.Label(r2, text="   Zecimale:").pack(side="left")
         self.dec = tk.IntVar(value=6)
-        for v in (6, 3):
-            ttk.Radiobutton(r2, text=str(v), value=v, variable=self.dec,
-                            command=self.refresh).pack(side="left", padx=2)
+        sp = ttk.Spinbox(r2, from_=0, to=8, width=3, textvariable=self.dec, state="readonly",
+                         command=self.on_format)
+        sp.pack(side="left", padx=2)
+        Tooltip(sp, "Numarul de zecimale pentru X, Y si Ø burghiu (0 ... 8).\n"
+                    "Daca tabelul e deja in desen, se actualizeaza imediat.")
+        ttk.Label(r2, text="   Marime text:").pack(side="left")
+        try:
+            h0 = float(app.txt_h.get().replace(",", "."))
+        except (ValueError, AttributeError):
+            h0 = 3.5
+        self.h = tk.StringVar(value=fmt_num(h0, 2).rstrip("0").rstrip(","))
+        he = ttk.Entry(r2, textvariable=self.h, width=6)
+        he.pack(side="left", padx=2)
+        he.bind("<Return>", lambda e: self.on_format())
+        he.bind("<FocusOut>", lambda e: self.on_format(quiet=True))
+        bm = ttk.Button(r2, text="A−", width=3, command=lambda: self.scale_table(1 / 1.25))
+        bm.pack(side="left")
+        bp = ttk.Button(r2, text="A+", width=3, command=lambda: self.scale_table(1.25))
+        bp.pack(side="left", padx=2)
+        Tooltip(bm, "Micsoreaza tabelul (textul si celulele) de 1,25 ori")
+        Tooltip(bp, "Mareste tabelul (textul si celulele) de 1,25 ori")
+        self.ovr = {}       # {(x, y) rotunjit la 4 zecimale: {"d": text, "f": text}} - valori scrise de mana
+        self._ed = None
 
         tf = ttk.Frame(frm)
         tf.pack(fill="both", expand=True)
@@ -3804,6 +3824,19 @@ class HoleDialog(tk.Toplevel):
         self.tree.pack(side="left", fill="both", expand=True)
         ys.pack(side="right", fill="y")
         self.tree.bind("<<TreeviewSelect>>", lambda e: self.highlight())
+        self.tree.bind("<Double-1>", self.on_tree_double)
+        self.tree.bind("<Button-3>", self.on_tree_menu)
+
+        r3 = ttk.Frame(frm)
+        r3.pack(fill="x", pady=(4, 0))
+        self.edit_btn = ttk.Button(r3, text="✎ Editeaza Ø burghiu / Filet", command=self.edit_selected)
+        self.edit_btn.pack(side="left")
+        self.auto_btn = ttk.Button(r3, text="Valori automate", command=self.reset_selected)
+        self.auto_btn.pack(side="left", padx=4)
+        ttk.Label(r3, text="(dublu click / click dreapta pe celula)", foreground="#666").pack(side="left")
+        Tooltip(self.edit_btn, "Schimba textul din rubrica Ø burghiu sau Filet pentru gaurile selectate.\n"
+                               "Se schimba doar textul din tabel; cercurile din desen raman la fel.")
+        Tooltip(self.auto_btn, "Gaurile selectate revin la valorile citite din desen.")
 
         self.summary = ttk.Label(frm, text="", wraplength=520, justify="left")
         self.summary.pack(fill="x", pady=4)
@@ -3861,10 +3894,14 @@ class HoleDialog(tk.Toplevel):
         thr = hole_threads(self.app.doc)                # gaura nefiletata = rubrica Filet goala
         self.thr = {i: thr.get((round(x, 4), round(y, 4)), "") for i, x, y, *_ in self.rows}
         dec = int(self.dec.get())
+        sel = self.tree.selection()
         self.tree.delete(*self.tree.get_children())
         for i, x, y, d, X, Y in self.rows:
-            self.tree.insert("", "end", iid=str(i), values=(i, fmt_num(X, dec), fmt_num(Y, dec), fmt_num(d, dec),
-                                                            self.thr.get(i, "")))
+            self.tree.insert("", "end", iid=str(i), values=(i, fmt_num(X, dec), fmt_num(Y, dec),
+                                                            self.cell(i, "d"), self.cell(i, "f")))
+        keep = [s for s in sel if self.tree.exists(s)]
+        if keep:
+            self.tree.selection_set(keep)
         cnt = {}
         for *_, d, _X, _Y in self.rows:
             k = fmt_num(d, dec)
@@ -3873,10 +3910,153 @@ class HoleDialog(tk.Toplevel):
         for b_ in (getattr(self, "regen_btn", None), getattr(self, "del_btn", None)):
             if b_ is not None:
                 b_.state(["!disabled"] if has else ["disabled"])
-        nth = sum(1 for v in self.thr.values() if v)
+        nth = sum(1 for i in self.thr if self.cell(i, "f"))
         self.summary.configure(text=f"{len(self.rows)} gauri" + (f" ({nth} filetate)" if nth else "") + ".  " +
                                ",  ".join(f"Ø{k} × {v}" for k, v in sorted(cnt.items(), key=lambda kv: -float(kv[0].replace(',', '.'))))
                                + f"\nOrigine: {self.origin_text()}")
+
+    # ---- marime, zecimale, valori scrise de mana
+    def text_h(self):
+        try:
+            h = float(self.h.get().replace(",", "."))
+        except ValueError:
+            return None
+        return h if 0.01 <= h <= 10000 else None
+
+    def _key(self, i):
+        r = next((r for r in self.rows if r[0] == i), None)
+        return None if r is None else (round(r[1], 4), round(r[2], 4))
+
+    def cell(self, i, col):
+        """Textul din rubrica Ø burghiu ('d') sau Filet ('f') al gaurii i: scris de mana sau automat."""
+        o = self.ovr.get(self._key(i), {})
+        if col in o:
+            return o[col]
+        if col == "f":
+            return self.thr.get(i, "")
+        r = next(r for r in self.rows if r[0] == i)
+        return fmt_num(r[3], int(self.dec.get()))
+
+    def set_cell(self, ids, col, text):
+        """Scrie textul in rubrica col a gaurilor ids; textul automat sterge valoarea scrisa de mana."""
+        text = fara_diacritice(text.strip())
+        for i in ids:
+            k = self._key(i)
+            if k is None:
+                continue
+            o = self.ovr.setdefault(k, {})
+            o.pop(col, None)
+            if text != self.cell(i, col):
+                o[col] = text
+            if not o:
+                self.ovr.pop(k, None)
+        self.refresh()
+        self.apply_to_table()
+
+    def reset_selected(self):
+        ids = [int(s) for s in self.tree.selection()]
+        if not ids:
+            self.app.set_status("Tabel gauri: selectati intai randurile (gaurile) din lista")
+            return
+        for i in ids:
+            self.ovr.pop(self._key(i), None)
+        self.refresh()
+        self.apply_to_table()
+
+    def edit_selected(self, col=None):
+        ids = [int(s) for s in self.tree.selection()]
+        if not ids:
+            messagebox.showinfo("Tabel gauri", "Selectati intai randurile (gaurile) din lista.\n"
+                                               "Ctrl / Shift + click = mai multe.", parent=self)
+            return
+        dlg = tk.Toplevel(self)
+        dlg.title("Editeaza tabel gauri")
+        dlg.transient(self)
+        f = ttk.Frame(dlg, padding=10)
+        f.pack(fill="both", expand=True)
+        ttk.Label(f, text=f"Gaurile: {', '.join(map(str, ids[:20]))}" + (" ..." if len(ids) > 20 else "")
+                  ).grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, 6))
+        vs = {}
+        first = None
+        for r, (c, lbl) in enumerate((("d", "Ø burghiu:"), ("f", "Filet:")), 1):
+            vals = {self.cell(i, c) for i in ids}
+            vs[c] = tk.StringVar(value=vals.pop() if len(vals) == 1 else "")
+            ttk.Label(f, text=lbl).grid(row=r, column=0, sticky="w")
+            en = ttk.Entry(f, textvariable=vs[c], width=22)
+            en.grid(row=r, column=1, sticky="w", padx=4, pady=2)
+            if first is None or c == col:
+                first = en
+        mixed = {c: len({self.cell(i, c) for i in ids}) > 1 for c in vs}
+        ttk.Label(f, text="Rubrica lasata goala la valori diferite = neschimbata.\nFilet gol = fara filet in tabel.",
+                  foreground="#666").grid(row=3, column=0, columnspan=2, sticky="w", pady=4)
+
+        def ok(_e=None):
+            for c in ("d", "f"):
+                if mixed[c] and not vs[c].get().strip():
+                    continue
+                self.set_cell(ids, c, vs[c].get())
+            dlg.destroy()
+        b = ttk.Frame(f)
+        b.grid(row=4, column=0, columnspan=2, sticky="e")
+        ttk.Button(b, text="OK", command=ok).pack(side="left")
+        ttk.Button(b, text="Renunta", command=dlg.destroy).pack(side="left", padx=4)
+        dlg.bind("<Return>", ok)
+        dlg.bind("<Escape>", lambda e: dlg.destroy())
+        self.edit_win = dlg
+        first.focus_set()
+        first.select_range(0, "end")
+
+    def on_tree_double(self, ev):
+        iid = self.tree.identify_row(ev.y)
+        if not iid:
+            return
+        col = {"#4": "d", "#5": "f"}.get(self.tree.identify_column(ev.x))
+        if col is None:
+            return
+        if iid not in self.tree.selection():
+            self.tree.selection_set(iid)
+        self.edit_selected(col)
+        return "break"
+
+    def on_tree_menu(self, ev):
+        iid = self.tree.identify_row(ev.y)
+        if iid and iid not in self.tree.selection():
+            self.tree.selection_set(iid)
+        col = {"#4": "d", "#5": "f"}.get(self.tree.identify_column(ev.x))
+        m = tk.Menu(self, tearoff=0)
+        m.add_command(label="Editeaza Ø burghiu…", command=lambda: self.edit_selected("d"))
+        m.add_command(label="Editeaza Filet…", command=lambda: self.edit_selected("f"))
+        m.add_command(label="Sterge filetul din tabel", command=lambda: self.set_cell(
+            [int(s) for s in self.tree.selection()], "f", ""))
+        m.add_separator()
+        m.add_command(label="Valori automate", command=self.reset_selected)
+        m.tk_popup(ev.x_root, ev.y_root)
+
+    def on_format(self, quiet=False):
+        """Zecimalele / marimea textului s-au schimbat: lista si tabelul din desen (daca exista)."""
+        if self.text_h() is None:
+            if not quiet:
+                messagebox.showerror("Tabel gauri", "Marimea textului trebuie sa fie un numar pozitiv.", parent=self)
+            return
+        key = (int(self.dec.get()), self.text_h())
+        if quiet and key == getattr(self, "_fmt_last", key):
+            return
+        self._fmt_last = key
+        self.refresh()
+        self.apply_to_table()
+
+    def scale_table(self, f):
+        h = (self.text_h() or 3.5) * f
+        self.h.set(f"{h:.3f}".rstrip("0").rstrip(".").replace(".", ","))
+        self.on_format()
+
+    def apply_to_table(self):
+        """Refac tabelul din desen pe loc cu setarile din fereastra (Ctrl+Z = anuleaza)."""
+        old = self.table_ents()
+        if not old or not self.rows:
+            return
+        self._fmt_last = (int(self.dec.get()), self.text_h())
+        self.insert_in_drawing(at=self.table_pos(old), replace=old)
 
     def highlight(self):
         ax = self.app.ax
@@ -3940,6 +4120,14 @@ class HoleDialog(tk.Toplevel):
             self.picked = (float(v[2]), float(v[3])) if int(v[1]) == 3 else self.picked
             self.dec.set(int(v[4]))
             self.group.set(bool(v[5]))
+            if len(v) > 6 and not isinstance(v[6], str):       # v4.32: marimea textului
+                self.h.set(f"{float(v[6]):.3f}".rstrip("0").rstrip(".").replace(".", ","))
+            self.ovr = {}
+            for s in v[6:]:                                     # "OVR|d|x|y|text" = valoare scrisa de mana
+                if isinstance(s, str) and s.startswith("OVR|"):
+                    _, c, xs, ys, t = s.split("|", 4)
+                    self.ovr.setdefault((round(float(xs), 4), round(float(ys), 4)), {})[c] = t
+            self._fmt_last = (int(self.dec.get()), self.text_h())
             return True
         except Exception:
             return False
@@ -3992,10 +4180,7 @@ class HoleDialog(tk.Toplevel):
         doc, msp = app.doc, app.doc.modelspace()
         if "TABEL_GAURI" not in doc.layers:
             doc.layers.add("TABEL_GAURI", color=7)
-        try:
-            h = float(app.txt_h.get().replace(",", "."))
-        except ValueError:
-            h = 3.5
+        h = self.text_h() or 3.5
         dec = int(self.dec.get())
         pos_, at = at, {"layer": "TABEL_GAURI"}
         for e in (replace or []):                       # tabelul vechi iese inainte de calculul locului
@@ -4022,7 +4207,12 @@ class HoleDialog(tk.Toplevel):
         txt("X0,Y0", ox + h * 0.4, oy - h * 0.4, TA.TOP_LEFT, h * 0.7)
         # tabel in dreapta piesei
         n_before = len(ents)
+        cells = [(str(i), fmt_num(X, dec), fmt_num(Y, dec), self.cell(i, "d"), self.cell(i, "f"))
+                 for i, _x, _y, d, X, Y in self.rows]
         cw = [5 * h, (6 + dec) * h, (6 + dec) * h, max(9, 4 + dec) * h, 8 * h]
+        for j in (3, 4):                    # textele scrise de mana pot fi mai lungi: celula se lateste
+            longest = max((len(c[j]) for c in cells), default=0)
+            cw[j] = max(cw[j], (longest * 0.8 + 2) * h)
         rh = 2 * h
         x0, ytop = pos_ if pos_ else (ext.extmax.x + 8 * h, ext.extmax.y)
         W = sum(cw)
@@ -4042,14 +4232,16 @@ class HoleDialog(tk.Toplevel):
             doc.appids.new(HOLE_APPID)
         ppx, ppy = self.picked if self.picked else (0.0, 0.0)
         ents[-1].set_xdata(HOLE_APPID, [(1000, "SETARI"), (1070, self.ORIGINS.index(self.origin.get())),
-                                        (1040, ppx), (1040, ppy), (1070, dec), (1070, 1 if self.group.get() else 0)])
+                                        (1040, ppx), (1040, ppy), (1070, dec), (1070, 1 if self.group.get() else 0),
+                                        (1040, h)]
+                            + [(1000, f"OVR|{c}|{k[0]!r}|{k[1]!r}|{t}"[:250])
+                               for k, o in self.ovr.items() for c, t in o.items()])
         xs = [x0 + sum(cw[:j]) + cw[j] / 2 for j in range(len(cw))]
         for j, s in enumerate(("Nr.", "X", "Y", "%%c burghiu", "Filet")):     # %%c = Ø in DXF
             txt(s, xs[j], ytop - 1.5 * rh, TA.MIDDLE_CENTER)
-        for k, (i, _x, _y, d, X, Y) in enumerate(self.rows):
+        for k, row in enumerate(cells):
             y = ytop - (k + 2.5) * rh
-            for j, s in enumerate((str(i), fmt_num(X, dec), fmt_num(Y, dec), fmt_num(d, dec),
-                                   self.thr.get(i, ""))):
+            for j, s in enumerate(row):
                 if s:
                     txt(s, xs[j], y, TA.MIDDLE_CENTER, h * 0.9)
         tag_table(doc, ents[n_before:])
@@ -10121,6 +10313,8 @@ class App(tk.Tk):
             self.after_idle(lambda: self._consume_tc(cx_, cy_))
         m = self.mode.get()
         if ev.button == 3:
+            if not m and ev.xdata is not None and self.hole_table_at(ev.xdata, ev.ydata):
+                return                                                # click dreapta pe tabelul de gauri = editare
             if not m and ev.xdata is not None and not self.sel:      # click dreapta pe un contur = il selecteaza
                 if self.pick_entity(ev.xdata, ev.ydata, types=GEOM_TYPES, filt=is_profile_entity) is not None:
                     self.select_click(ev.xdata, ev.ydata)
@@ -14719,6 +14913,29 @@ class App(tk.Tk):
             self.hole_dialog.lift()
             return
         self.hole_dialog = HoleDialog(self)
+
+    def hole_table_at(self, x, y):
+        """Click dreapta pe tabelul de gauri (sau pe un numar de langa gauri) -> fereastra Tabel gauri pentru
+        editare (marime, zecimale, Ø burghiu, Filet); randul gaurii atinse e selectat. True daca a fost tabelul."""
+        e = self.pick_entity(x, y, px=6, filt=lambda o: o.dxftype() in ("LINE", "TEXT")
+                             and o.dxf.get("layer", "0").upper() == "TABEL_GAURI")
+        if e is None:
+            return False
+        self.open_holes()
+        dlg = self.hole_dialog
+        if dlg is None:
+            return False
+        dlg.load_settings()
+        dlg.refresh()
+        nr = e.dxf.text.strip() if e.dxftype() == "TEXT" else ""
+        if nr.isdigit() and dlg.tree.exists(nr):
+            dlg.tree.selection_set(nr)
+            dlg.tree.see(nr)
+        dlg.lift()
+        dlg.focus_set()
+        self.set_status("Tabel gauri: dublu click pe Ø burghiu / Filet = editare; A− / A+ = marime; Zecimale. "
+                        "Tabelul din desen se actualizeaza imediat (Ctrl+Z = anuleaza).")
+        return True
 
     def open_drill(self):
         """Postprocesor Fidia: fereastra Gaurire G8x (pozitii din tabelul de gauri, ciclu, scula)."""
