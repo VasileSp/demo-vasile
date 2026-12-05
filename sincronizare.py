@@ -10,7 +10,8 @@ Pasi:
                                         alaturi ca <fisier>.conflict_<data> (nu se pierde nimic)
  4. git add / commit / push          - trimite pe GitHub ce s-a schimbat
 
-Automat: dupa fiecare commit (carligul .githooks/post-commit, activat la prima rulare).
+Automat: dupa fiecare commit (carligul .githooks/post-commit, activat la prima rulare) si la inchiderea
+         programului DXF Manager (python sincronizare.py --la-inchidere, in fereastra proprie).
 Folosire:  python sincronizare.py          (sau dublu-click pe Sincronizeaza.bat)
            python sincronizare.py --fara-push   (doar pull + impacare, fara commit/push)
 """
@@ -156,4 +157,17 @@ def main():
 
 
 if __name__ == "__main__":
+    if "--la-inchidere" in sys.argv:            # pornit de DXF Manager la inchidere, in fereastra proprie
+        print("DXF Manager s-a inchis - sincronizare cu GitHub...\n")
+        try:
+            rc = main()
+        except Exception as ex:
+            print("EROARE:", ex)
+            rc = 1
+        if rc:
+            input("\nSincronizarea NU s-a facut. Apasati Enter pentru a inchide fereastra...")
+        else:
+            import time
+            time.sleep(3)
+        sys.exit(rc)
     sys.exit(main())

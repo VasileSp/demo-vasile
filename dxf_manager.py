@@ -17087,6 +17087,7 @@ class App(tk.Tk):
     def on_close(self):
         if self.confirm_discard():
             self.destroy()
+            sync_on_exit()
 
     def destroy(self):
         if getattr(self, "_tc_job", None):
@@ -17184,6 +17185,46 @@ def autotest(report):
     lines.append("TOTAL " + ("OK" if ok else "EROARE"))
     with open(report, "w", encoding="utf-8") as f:
         f.write("\n".join(lines))
+
+
+def sync_script():
+    """sincronizare.py: langa program (depozitul git) sau cel indicat de Sincronizeaza.bat din copia de lucru
+    (~/Desktop/DXF_Manager). None = nu exista (ex. varianta portabila)."""
+    p = os.path.join(BASE, "sincronizare.py")
+    if os.path.isfile(p):
+        return p
+    try:
+        with open(os.path.join(BASE, "Sincronizeaza.bat"), encoding="utf-8", errors="ignore") as f:
+            m = re.search(r'"([^"]*sincronizare\.py)"', f.read())
+        if m and os.path.isfile(m.group(1)):
+            return m.group(1)
+    except OSError:
+        pass
+    return None
+
+
+def sync_on_exit():
+    """La inchiderea programului: sincronizare automata cu GitHub intr-o fereastra separata (programul se inchide
+    imediat; fereastra se inchide singura daca totul e in regula, ramane deschisa la eroare)."""
+    if FROZEN or os.environ.get("DXF_NO_SYNC"):
+        return None
+    script = sync_script()
+    if not script:
+        return None
+    import subprocess
+    py = sys.executable
+    if os.path.basename(py).lower() == "pythonw.exe":
+        py = os.path.join(os.path.dirname(py), "python.exe")
+    args = [py, script, "--la-inchidere"]
+    try:
+        if os.name == "nt":
+            subprocess.Popen(args, cwd=os.path.dirname(script), creationflags=subprocess.CREATE_NEW_CONSOLE)
+        else:
+            subprocess.Popen(args, cwd=os.path.dirname(script), start_new_session=True)
+    except OSError as ex:
+        logging.warning("sincronizare la inchidere: %s", ex)
+        return None
+    return args
 
 
 if __name__ == "__main__":

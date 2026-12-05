@@ -23,9 +23,11 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.38"
+VERSIUNE = "4.39"
 DATA = "05.12.2026"
 ISTORIC = [
+    ("4.39", "05.12.2026", "Sincronizare automata cu GitHub la inchiderea programului (fereastra proprie, se "
+                           "inchide singura; ramane deschisa daca sincronizarea nu reuseste)."),
     ("4.38", "05.12.2026", "Frezare: originea X0 Y0 a piesei se poate alege si cu mouse-ul (butonul Alege pe desen, "
                            "cu agatare); originea este marcata pe desen cu o cruce rosie X0 Y0."),
     ("4.37", "05.12.2026", "Frezare contur exterior cu semifabricat: retrageri optimizate - trecerile se fac cat mai "
@@ -509,6 +511,10 @@ def continut():
            "Se aduc noutatile de pe celalalt calculator, programul se actualizeaza, desenele se impaca si ce "
            "s-a schimbat aici se trimite inapoi. Fereastra arata ce s-a facut.",
            "Inchideti programul DXF Manager inainte de sincronizare, ca baza sa nu fie in lucru."])
+    P(f"{B('Automat la inchidere')}: cand inchideti DXF Manager, sincronizarea porneste singura intr-o fereastra "
+      "separata (programul se inchide imediat). Daca totul e in regula fereastra se inchide dupa cateva "
+      "secunde; daca nu (fara internet, conflict) ramane deschisa cu mesajul - rulati atunci Sincronizeaza.bat "
+      "mai tarziu. La inceputul lucrului pe celalalt calculator rulati Sincronizeaza.bat ca sa aduceti noutatile.")
     BOX("Daca aceeasi baza sau acelasi desen a fost modificat pe ambele calculatoare intre doua sincronizari, "
         "ramane varianta calculatorului pe care rulati sincronizarea, iar cealalta se pastreaza alaturi cu "
         "numele <fisier>.conflict_<data> - nu se pierde nimic. Sincronizati des ca sa evitati asta.", "info")
