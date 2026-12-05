@@ -23,9 +23,13 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.36"
+VERSIUNE = "4.37"
 DATA = "05.12.2026"
 ISTORIC = [
+    ("4.37", "05.12.2026", "Frezare contur exterior cu semifabricat: retrageri optimizate - trecerile se fac cat mai "
+                           "mult pe aceeasi parte, legaturile raman la adancime (inapoi pe trecerea facuta + pas "
+                           "lateral, ocolire prin aer), conturul incepe langa freza; retragere doar la zonele de "
+                           "restrictie."),
     ("4.36", "05.12.2026", "Frezare contur exterior: punctul ales este punctul de INTRARE - freza coboara acolo pe "
                            "fiecare nivel si merge spre contur; degrosarea semifabricatului se face numai in "
                            "limitele lui (fara treceri in aer in jurul piesei)."),
@@ -948,7 +952,13 @@ def continut():
            "treceri paralele cu conturul, la Pas lateral, de la margine spre piesa, toate in sensul avansului, pana "
            "la contur (cu Adaos finisare > 0 se lasa adaosul, iar finisarea conturului se face la sfarsit). "
            "Trecerile se fac numai in limitele semifabricatului: portiunile in care freza nu ar atinge materialul "
-           "se taie din traseu, astfel ca freza nu se plimba in aer in jurul piesei.",
+           "se taie din traseu, astfel ca freza nu se plimba in aer in jurul piesei. "
+           "<b>Retrageri putine</b>: freza lucreaza cat mai mult pe aceeasi parte (toate trecerile unei parti, de la "
+           "margine spre piesa, apoi cealalta parte, apoi conturul), iar intre treceri ramane la adancime: se "
+           "intoarce pe trecerea abia facuta (zona golita) si face pasul lateral, sau ocoleste prin aer, pe langa "
+           "semifabricat; si intre niveluri revine la adancime in punctul de intrare. Urca la Z retragere doar "
+           "pentru zonele de restrictie (sau cand nu exista niciun drum sigur). Numarul de retrageri pe nivel "
+           "apare in fereastra.",
            "<b>Zone de restrictie</b> (doar cu semifabricat, cel mult 4): "
            f"{K('Zona (2 colturi pe desen)')} - dreptunghiul unei prinderi. Cand centrul frezei ar ajunge la mai "
            "putin de o raza de zona, scula urca cu G00 la <b>Z retragere</b> (peste prinderi, cel mult Z siguranta), "

@@ -1,6 +1,11 @@
 DXF Manager - istoricul modificarilor
 ======================================
-Versiunea curenta: 4.36 (05.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 4.37 (05.12.2026). Cele mai noi modificari sunt primele.
+
+v4.37  -  05.12.2026
+    Frezare contur exterior cu semifabricat: retrageri optimizate - trecerile se fac cat mai mult pe
+    aceeasi parte, legaturile raman la adancime (inapoi pe trecerea facuta + pas lateral, ocolire
+    prin aer), conturul incepe langa freza; retragere doar la zonele de restrictie.
 
 v4.36  -  05.12.2026
     Frezare contur exterior: punctul ales este punctul de INTRARE - freza coboara acolo pe fiecare

@@ -3611,6 +3611,16 @@ def split_by_rects(elems, rects):
     return out
 
 
+def split_loop_by_rects(elems, rects):
+    """Ca split_by_rects, pentru un traseu INCHIS: bucata din afara zonelor care trece prin inceputul traseului
+    ramane intreaga. -> lista de bucati in afara zonelor."""
+    parts = split_by_rects(elems, rects)
+    outs = [els for inz, els in parts if not inz]
+    if len(parts) > 1 and not parts[0][0] and not parts[-1][0] and len(outs) > 1:
+        outs = [outs[-1] + outs[0]] + outs[1:-1]
+    return outs
+
+
 def ext_rings(segs, part, d, qs=32):
     """Traseele (inchise) ale centrului la distanta d in jurul piesei, in sensul avansului: exacte (linii + arce)
     cand se poate, altfel din offsetul shapely (exteriorul orar, golurile trigonometric)."""
@@ -3707,6 +3717,110 @@ def clip_path(elems, poly):
     return pieces
 
 
+MILL_LIFT_COST = 100.0       # o retragere (G00 sus, rapid, coborare) "costa" cat 100 mm de avans la adancime
+
+
+def _seg_line(A, B):
+    return {"k": "L", "s": tuple(A), "e": tuple(B)}
+
+
+def mill_order(pieces, S, part, mat, boxes, r, check=True, first_from_S=True, stepover=0.0, ways=()):
+    """Ordinea trecerilor (bucati de traseu, fiecare cu sens fix = sensul avansului) si legaturile dintre ele, cu
+    cat mai putine retrageri: dupa o trecere se continua cu trecerea vecina (aceeasi parte a piesei), o trecere
+    interioara doar dupa cele exterioare de langa ea. Legatura la adancime numai prin zona deja golita sau prin aer
+    (inapoi pe trecerea facuta, direct sau prin punctul de intrare S), la >= r de piesa si fara zone de restrictie;
+    altfel retragere si coborare in S (sau la inceputul trecerii).
+    pieces = [dict(el, k)] (k = indicele inelului, 0 = cel mai exterior).
+    -> [dict(el, lift, at, legs)] in ordinea de lucru."""
+    from shapely.geometry import LineString, Polygon
+    n = len(pieces)
+    if not n:
+        return []
+    for p in pieces:
+        p["ls"] = LineString(mill_sample(p["el"], 0.3))
+        p["sw"] = p["ls"].buffer(r, quad_segs=8)
+    ks = sorted({p["k"] for p in pieces if not p.get("last")})
+    gap = {}
+    for a, b in zip(ks, ks[1:]):
+        gap[b] = a
+    deps = []
+    for p in pieces:
+        kp = gap.get(p["k"])
+        lim = 2.0 * r + 1e-6
+        if p.get("last"):                                # conturul final: dupa toata degrosarea
+            deps.append({j for j, q in enumerate(pieces) if not q.get("last")})
+        else:
+            deps.append({j for j, q in enumerate(pieces) if kp is not None and q["k"] == kp
+                         and q["ls"].distance(p["ls"]) <= lim})
+    cleared = [Polygon()]
+
+    def leg_ok(A, B, chk=True):
+        if math.dist(A, B) < 1e-9:
+            return True
+        L = LineString([A, B])
+        if L.distance(part) < r - MILL_TOL or any(L.intersection(b).length > 1e-6 for b in boxes):
+            return False
+        if chk and check and mat is not None and L.length > 1.5 * stepover + 1e-6:    # pas lateral: permis
+            unc = L.buffer(0.9 * r, quad_segs=8).intersection(mat).difference(cleared[0])
+            if unc.area > 0.05 * r:
+                return False
+        return True
+
+    def route(A, prev, B):
+        """Cea mai scurta legatura la adancime A -> B sau None."""
+        best = None
+        heads = [([], A)]                                # de unde pleaca legatura: din A sau inapoi pe trecerea facuta
+        if prev is not None:
+            heads.append((chain_reverse(prev["el"]), prev["el"][0]["s"]))
+        W = list(ways)                                   # ocolire prin colturile din aer (1 sau 2 colturi)
+        mids = [[], [S]] + [[w] for w in W] + [[w, W[(i_ + k) % len(W)]] for i_, w in enumerate(W) for k in (1, -1)]
+        cands = []
+        for head, P0 in heads:
+            for mid in mids:
+                pts = [P0] + mid + [B]
+                cands.append(head + [_seg_line(pts[j], pts[j + 1]) for j in range(len(pts) - 1)])
+        for legs in cands:
+            legs = [g for g in legs if seg_len(g) > 1e-9]
+            if all(g["k"] == "A" or leg_ok(g["s"], g["e"]) for g in legs):
+                c = sum(seg_len(g) for g in legs)
+                if best is None or c < best[0]:
+                    best = (c, legs)
+        return best
+
+    out, done, pos, prev = [], set(), tuple(S), None
+    remaining = set(range(n))
+    while remaining:
+        avail = [i for i in remaining if deps[i] <= done] or list(remaining)
+        avail.sort(key=lambda i: (math.dist(pos, pieces[i]["el"][0]["s"]), pieces[i]["k"]))
+        best = None
+        for i in avail[:6]:
+            el_i = pieces[i]["loop"](pos) if pieces[i].get("loop") else pieces[i]["el"]
+            B = el_i[0]["s"]
+            if prev is None and first_from_S:
+                rt = (math.dist(S, B), [_seg_line(S, B)]) if leg_ok(S, B, chk=False) else None
+            else:
+                rt = route(pos, prev, B)
+            if rt is not None:
+                cand = (rt[0], pieces[i]["k"], i, False, None, rt[1], el_i)
+            else:
+                at, legs = (S, [_seg_line(S, B)]) if leg_ok(S, B) and math.dist(S, B) > 1e-9 else (B, [])
+                cand = (MILL_LIFT_COST + math.dist(pos, at), pieces[i]["k"], i, True, at, legs, el_i)
+            if best is None or cand[:2] < best[:2]:
+                best = cand
+        _c, _k, i, lift, at, legs, el_i = best
+        p = dict(pieces[i], el=el_i)
+        out.append({"el": el_i, "lift": lift, "at": at, "legs": [g for g in legs if seg_len(g) > 1e-9]})
+        cl = cleared[0].union(p["sw"])
+        for g in legs:                                   # intrarea din S taie si ea material
+            if g["k"] == "L":
+                cl = cl.union(LineString([g["s"], g["e"]]).buffer(r, quad_segs=8))
+        cleared[0] = cl
+        done.add(i)
+        remaining.discard(i)
+        pos, prev = p["el"][-1]["e"], p
+    return out
+
+
 def mill_ext(segs, D, blank, stock, step, start, zones, lead):
     """Contur exterior. start = punctul de INTRARE (acolo coboara freza pe fiecare nivel, apoi merge spre contur);
     None = intrarea tangenta automata. Fara semifabricat: o singura traiectorie pe contur. Cu semifabricat (poligon):
@@ -3741,7 +3855,7 @@ def mill_ext(segs, D, blank, stock, step, start, zones, lead):
     if li is None and start is None:
         warn.append("intrarea tangenta nu incape: se intra direct pe traseu")
     S = tuple(start) if start is not None else (li["s"] if li else fin[0]["s"])
-    seq, ds = [], []
+    rough, ds = [], []
     if blank is not None:
         s_ = min(max(step or r, 0.05 * D), D)
         base = r + stock
@@ -3755,31 +3869,57 @@ def mill_ext(segs, D, blank, stock, step, start, zones, lead):
                 return "prea multe treceri (pasul lateral e prea mic fata de semifabricat)"
         # centrul frezei doar unde freza atinge semifabricatul (nu se plimba in aer)
         E = blank.buffer(0.95 * r, join_style=2)
-        pos = S
-        for d in reversed(ds):                                 # de la margine spre piesa
+        for k, d in enumerate(reversed(ds)):                  # de la margine spre piesa
             for rg in ext_rings(segs, part, d):
                 pcs = clip_path(rg, E)
-                if not pcs:
+                if not zx and len(pcs) == 1 and pcs[0] == list(rg):
+                    # inel intreg: bucla, incepe cel mai aproape de pozitia sculei
+                    rough.append({"el": rg, "k": k, "loop": lambda pos, rg=rg: path_start_at(rg, pos)})
                     continue
-                if len(pcs) == 1 and pcs[0] is not None and len(pcs[0]) == len(rg) and pcs[0] == list(rg):
-                    p = path_start_at(rg, pos)                 # inel intreg: incepe cel mai aproape
-                    seq.append(p)
-                    pos = p[-1]["e"]
-                    continue
-                k = min(range(len(pcs)), key=lambda i: math.dist(pos, pcs[i][0]["s"]))
-                for pc in pcs[k:] + pcs[:k]:
-                    seq.append(pc)
-                    pos = pc[-1]["e"]
+                whole = len(pcs) == 1 and pcs[0] == list(rg)
+                for pc in pcs:
+                    for els in (split_loop_by_rects(pc, zx) if whole else
+                                [e for inz, e in split_by_rects(pc, zx) if not inz]):
+                        rough.append({"el": els, "k": k})
         # verificare: nu ramane material neacoperit
         cover = part.buffer(0)
-        for pc in seq + [fin]:
+        for pc in [p["el"] for p in rough] + [fin]:
             cover = cover.union(LineString(mill_sample(pc, 0.1)).buffer(r))
         left = blank.difference(cover)
         if left.area > 0.2:
             warn.append(f"atentie: raman ~{left.area:.2f} mm² de material neatins (micsorati pasul lateral)")
+    full = ([li] if li else []) + fin + ([lo] if lo else [])
+    fpcs = [{"el": els, "k": len(ds), "last": True} for els in
+            ([full] if not zx else (split_loop_by_rects(full, zx) if not (li or lo) else
+                                    [e for inz, e in split_by_rects(full, zx) if not inz]))]
+    if not zx:
+        rl = r if lead is None else lead
+
+        def loop(pos):
+            """Conturul ca bucla: incepe cel mai aproape de pozitia sculei (cu intrare / iesire tangenta)."""
+            p = path_start_at(fin, pos)
+            a, b = mill_leads(p, rl, r, [wall])
+            if a and LineString([pos, a["s"]]).distance(part) < r - MILL_TOL:
+                a = None                               # direct din pozitia sculei pe contur
+            return ([a] if a else []) + p + ([b] if b else [])
+        fpcs[0]["loop"] = loop
+    mat = blank.difference(part) if blank is not None else None
+    ways = []
+    if blank is not None:                                  # colturile zonei de lucru (in aer, langa semifabricat)
+        bx1, by1, bx2, by2 = blank.buffer(0.95 * r, join_style=2).bounds
+        ways = [(bx1, by1), (bx2, by1), (bx2, by2), (bx1, by2)]
+    if blank is None:
+        steps, fsteps = mill_order(fpcs, S, part, None, boxes, r, check=False, ways=ways), []
+    elif stock <= 1e-9:
+        steps, fsteps = mill_order(rough + fpcs, S, part, mat, boxes, r, stepover=s_, ways=ways), []
+    else:
+        steps = mill_order(rough, S, part, mat, boxes, r, stepover=s_, ways=ways)
+        fsteps = mill_order(fpcs, S, part, None, boxes, r, check=False, ways=ways)
+    seq = [p["el"] for p in rough]
     return {"passes": [{"side": "ext", "path": fin, "li": li, "lo": lo, "d": r}], "rough": None, "warn": warn,
             "seq": seq, "rings": seq if blank is not None else None, "ring_d": list(reversed(ds)), "zones": zx,
-            "part": part, "S": S, "finish_levels": stock <= 1e-9}
+            "part": part, "S": S, "finish_levels": stock <= 1e-9, "steps": steps, "fsteps": fsteps,
+            "lifts": sum(1 for st in steps if st["lift"])}
 
 
 def mill_plan(kind, contours, D, stock=0.0, step=None, lead=None, helix=True, start=None, blank=None,
@@ -3893,9 +4033,9 @@ def nc_points(pts, o, F=None, prev=None):
 
 
 def _mill_ext_blocks(op, s, blk, com, levels):
-    """Contur exterior: pe fiecare nivel freza coboara in punctul de intrare S, merge spre contur prin trecerile
-    de degrosare (doar in semifabricat, de la margine spre piesa), apoi pe contur. In zonele de restrictie scula
-    urca la Z retragere (G00), trece rapid peste ele si coboara dupa."""
+    """Contur exterior: pe fiecare nivel freza coboara in punctul de intrare S, apoi trecerile in ordinea din plan
+    (aceeasi parte cat mai mult, legaturi la adancime prin zona golita); retragere G00 la Z retragere doar unde
+    planul o cere (zone de restrictie / nicio legatura sigura)."""
     from shapely.geometry import LineString, box
     plan, o, ij = op["plan"], op["o"], s.get("ij_incr", False)
     z0, ra, zs = s.get("z0", 0.0), op["ra"], op["zs"]
@@ -3910,74 +4050,84 @@ def _mill_ext_blocks(op, s, blk, com, levels):
         if math.dist(A, B) < 1e-9:
             return True
         L = LineString([A, B])
-        return L.distance(part) >= r - MILL_TOL and not any(L.intersects(b) for b in boxes)
+        return L.distance(part) >= r - MILL_TOL and not any(L.intersection(b).length > 1e-6 for b in boxes)
 
     def lift():
         if st["deep"]:
             blk(f"G00 Z{nc_num(zr)}")
             st["deep"] = False
 
-    def g01(P):
-        if math.dist(st["pos"], P) > 5e-4:
-            blk(f"G01 {X(P)}")
-        st["pos"] = P
+    def plunge(P, zl, zp):
+        lift()
+        blk(f"G00 {X(P)}")
+        if st["first"]:
+            blk(f"G00 Z{nc_num(zs)}")
+            st["first"] = False
+        blk(f"G00 Z{nc_num(zp + ra)}")
+        blk(f"G01 Z{nc_num(zl)} F{FA}")
+        st.update(pos=tuple(P), z=zl, deep=True)
 
-    def go(A, zl, zp):
-        """Pana in A la adancimea zl: direct la adancime daca se poate, altfel prin punctul de intrare S;
-        coborarea se face in S (dupa o zona de restrictie: la iesirea din zona)."""
-        if st["deep"] and not safe(st["pos"], A) and safe(st["pos"], S) and safe(S, A):
-            g01(S)
-        if st["deep"] and safe(st["pos"], A):
-            g01(A)
-            if abs(st["z"] - zl) > 1e-9:
-                blk(f"G01 Z{nc_num(zl)} F{FA}")
-        else:
-            lift()
-            P = A if st.get("zone") or not safe(S, A) else S
-            blk(f"G00 {X(P)}")
-            if st["first"]:
-                blk(f"G00 Z{nc_num(zs)}")
-                st["first"] = False
-            blk(f"G00 Z{nc_num(zp + ra)}")
+    x1, y1, x2, y2 = part.bounds
+    m = r + 1.0
+    corners = [(x1 - m, y1 - m), (x2 + m, y1 - m), (x2 + m, y2 + m), (x1 - m, y2 + m)]
+
+    def back_to_S():
+        """Drumul la adancime (nivelul abia terminat e golit) pana in S: direct sau pe langa piesa prin 1-2
+        colturi ale dreptunghiului din jurul ei. -> lista de puncte sau None."""
+        A = st["pos"]
+        cands = [[S]] + [[c, S] for c in corners] + [[corners[i], corners[(i + k) % 4], S]
+                                                     for i in range(4) for k in (1, 3)]
+        best = None
+        for pts in cands:
+            chain = [A] + pts
+            if all(safe(chain[j], chain[j + 1]) for j in range(len(chain) - 1)):
+                L = sum(math.dist(chain[j], chain[j + 1]) for j in range(len(chain) - 1))
+                if best is None or L < best[0]:
+                    best = (L, pts)
+        return best[1] if best else None
+
+    def enter(zl, zp):
+        """Inceputul nivelului: freza in S la adancimea zl (coborare in S); fara retragere daca se poate."""
+        way = back_to_S() if st["deep"] else None
+        if way is not None:
+            first = True
+            for P in way:
+                if math.dist(st["pos"], P) > 5e-4:
+                    blk(f"G01 {X(P)}" + (f" F{F}" if first else ""))
+                    first = False
+                st["pos"] = tuple(P)
             blk(f"G01 Z{nc_num(zl)} F{FA}")
-            st["pos"] = P
-            g01(A)
-        st.update(pos=A, z=zl, deep=True, zone=False)
+            st.update(pos=tuple(S), z=zl)
+        else:
+            plunge(S, zl, zp)
 
-    def run(elems, zl, zp):
-        for inside, els in split_by_rects(elems, zones):
-            if inside:
-                lift()
-                st["zone"] = True
-                st["pos"] = els[-1]["e"]
-                continue
-            go(els[0]["s"], zl, zp)
-            for b in nc_path(els, o, ij, F):
+    def steps(lst, zl, zp):
+        for k, stp in enumerate(lst):
+            if stp["lift"] or (k == 0 and not stp["legs"] and math.dist(st["pos"], stp["el"][0]["s"]) > 5e-4):
+                plunge(stp["at"] if stp["at"] is not None else stp["el"][0]["s"], zl, zp)
+            for b in nc_path(stp["legs"] + stp["el"], o, ij, F):
                 blk(b)
-            st["pos"] = els[-1]["e"]
+            st["pos"] = stp["el"][-1]["e"]
 
-    ps = plan["passes"][0]
-    fin = ([ps["li"]] if ps["li"] else []) + ps["path"] + ([ps["lo"]] if ps["lo"] else [])
-    seq = plan.get("seq") or []
-    com(f"INTRARE (COBORARE) IN X{nc_num(S[0] - o[0])} Y{nc_num(S[1] - o[1])}")
+    if plan.get("seq"):
+        com(f"INTRARE (COBORARE) IN X{nc_num(S[0] - o[0])} Y{nc_num(S[1] - o[1])}; {len(plan['seq'])} TRECERI "
+            f"DE DEGROSARE, {plan.get('lifts', 0)} RETRAGERI PE NIVEL")
+    else:
+        com(f"INTRARE (COBORARE) IN X{nc_num(S[0] - o[0])} Y{nc_num(S[1] - o[1])}")
     if zones:
         com(f"{len(zones)} ZONE DE RESTRICTIE: PESTE ELE SCULA TRECE LA Z{nc_num(zr)}")
     for q, zl in enumerate(levels):
         zp = z0 if q == 0 else levels[q - 1]
-        com(f"NIVEL {q + 1}: Z{nc_num(zl)}" + (f" - DEGROSARE {len(seq)} TRECERI" if seq else "")
-            + (" + CONTUR" if plan["finish_levels"] else ""))
-        go(S, zl, zp)
-        for pc in seq:
-            run(pc, zl, zp)
-        if plan["finish_levels"]:
-            run(fin, zl, zp)
-    if not plan["finish_levels"]:
+        com(f"NIVEL {q + 1}: Z{nc_num(zl)}")
+        enter(zl, zp)
+        steps(plan["steps"], zl, zp)
+    if plan.get("fsteps"):
         lift()
         com("FINISARE CONTUR")
         for q, zl in enumerate(levels):
             zp = z0 if q == 0 else levels[q - 1]
-            go(S, zl, zp)
-            run(fin, zl, zp)
+            enter(zl, zp)
+            steps(plan["fsteps"], zl, zp)
     lift()
     blk(f"G00 Z{nc_num(zs)}")
 
@@ -6250,6 +6400,9 @@ class MillDialog(tk.Toplevel):
             t.append(f"Semifabricat: {len(p['rings'])} treceri de degrosare paralele cu conturul, numai in limitele "
                      "semifabricatului, de la margine spre piesa" + (f" (adaos de finisare {ro_num(p['stock'])}; finisarea la sfarsit)" if p["stock"] > 1e-9
                                 else " (conturul pe fiecare nivel, dupa degrosare)") + ".")
+            if p.get("steps") is not None:
+                t.append(f"Ordinea trecerilor: cat mai mult pe aceeasi parte; legaturile se fac la adancime prin zona "
+                         f"deja golita (inapoi pe trecerea facuta + pas lateral). Retrageri pe nivel: {p.get('lifts', 0)}.")
             if p["zones"]:
                 t.append(f"{len(p['zones'])} zone de restrictie: in ele scula urca la Z retragere si coboara dupa "
                          "(materialul de sub prinderi ramane).")
