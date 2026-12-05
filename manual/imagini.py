@@ -893,6 +893,44 @@ def main():
           and D.ents("LINE")[0].dxf.start.x == -30)
     a.cancel_pick(); D.tool("")
 
+    # ---------------- Paralel: profil (si cu un mic gol) in interiorul unui dreptunghi
+    al_ = math.asin(15 / 60)
+    T1u_, T1d_ = (100 + 20 * math.sin(al_), 60 + 20 * math.cos(al_)), (100 + 20 * math.sin(al_), 60 - 20 * math.cos(al_))
+    T2u_, T2d_ = (160 + 5 * math.sin(al_), 60 + 5 * math.cos(al_)), (160 + 5 * math.sin(al_), 60 - 5 * math.cos(al_))
+    a1_ = math.degrees(math.atan2(T1u_[1] - 60, T1u_[0] - 100))
+    a2_ = math.degrees(math.atan2(T2u_[1] - 60, T2u_[0] - 160))
+
+    def tear_():
+        D.new(); D.view(40, 260, 0, 120)
+        m_ = a.doc.modelspace()
+        m_.add_arc((100, 60), 20, a1_, 360 - a1_); m_.add_arc((160, 60), 5, -a2_, a2_)
+        m_.add_line(T1u_, T2u_); m_.add_line(T1d_, (T2d_[0] - 0.05, T2d_[1] + 0.05 * math.tan(al_)))   # gol 0,05
+        m_.add_lwpolyline([(60, 20), (240, 20), (240, 100), (60, 100)], close=True)
+        a.collect_geometry(); D.tool("paral")
+        return m_
+
+    def ang_(m_):
+        r_ = [e_ for e_ in m_ if e_.dxftype() == "LWPOLYLINE"][0].get_points("xy")
+        l_ = [e_ for e_ in m_ if e_.dxftype() == "LINE"][0]
+        k_ = [e_ for e_ in m_ if e_.dxftype() == "ARC" and abs(e_.dxf.radius - 20) < 1e-9][0]
+        coh_ = min(math.dist((l_.dxf.start.x, l_.dxf.start.y), (p_.x, p_.y)) for p_ in (k_.start_point, k_.end_point))
+        return (math.degrees(math.atan2(r_[1][1] - r_[0][1], r_[1][0] - r_[0][0])),
+                math.degrees(math.atan2(l_.dxf.end.y - l_.dxf.start.y, l_.dxf.end.x - l_.dxf.start.x)), coh_)
+    mt_ = ((T1u_[0] + T2u_[0]) / 2, (T1u_[1] + T2u_[1]) / 2)
+    m_ = tear_(); D.click(*mt_); D.click(150, 20)
+    ra_, la_, ch_ = ang_(m_)
+    check(f"Paralel: tangenta profilului (cu gol 0,05) -> paralela cu latura dreptunghiului: {la_:.6f}°, "
+          f"dreptunghiul ramane {ra_:.6f}°, profilul ramane legat ({ch_:.1e})",
+          abs(la_) < 1e-6 and abs(ra_) < 1e-9 and ch_ < 1e-6)
+    a.cancel_pick()
+    m_ = tear_(); D.click(150, 20); D.click(*mt_)
+    ra_, la_, ch_ = ang_(m_)
+    check(f"Paralel: latura dreptunghiului -> paralela cu tangenta profilului: {ra_:.6f}° = {la_:.6f}°, "
+          f"profilul ramane pe loc si legat ({ch_:.1e})",
+          abs(ra_ - la_) < 1e-6 and abs(la_ - math.degrees(math.atan2(T2u_[1] - T1u_[1], T2u_[0] - T1u_[0]))) < 1e-9
+          and ch_ < 1e-6)
+    a.cancel_pick(); D.tool("")
+
     # ---------------- Filet pus pe desen: cu mouse-ul si din fereastra
     D.new(); D.view(-15, 115, -15, 75)
     D.tool("rect"); D.typ("0;0"); D.typ("@100;60")

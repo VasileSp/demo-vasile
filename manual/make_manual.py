@@ -23,9 +23,12 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.44"
+VERSIUNE = "4.45"
 DATA = "05.12.2026"
 ISTORIC = [
+    ("4.45", "05.12.2026", "Paralel: un profil aflat in interiorul altui contur (ex. piesa in semifabricat) se "
+                           "roteste intreg chiar daca are mici goluri; invers, latura dreptunghiului se poate face "
+                           "paralela cu o latura a profilului din el - profilul ramane intreg pe loc."),
     ("4.44", "05.12.2026", "Coincidenta: un punct desenat cu Punct in interiorul piesei poate fi punctul de "
                            "prindere - click pe el alege piesa care il cuprinde si o muta cu punctul in tinta "
                            "(ex. in originea 0;0)."),
@@ -693,7 +696,10 @@ def continut():
                        "piesa - ea ramane pe loc). Latura conturului EXTERIOR: se roteste toata piesa (gauri, cote) in "
                        "jurul mijlocului laturii. Latura unui contur INTERIOR (alezaj cu canal de pana, buzunar): se "
                        "roteste doar acel contur, in jurul centrului lui - de ex. canalul de pana se orienteaza dupa "
-                       "o linie inclinata, alezajul ramane pe loc. Unghiul e cel mai mic (cel mult 90°). Esc = "
+                       "o linie inclinata, alezajul ramane pe loc. Profil in interiorul altui contur (ex. piesa desenata in "
+                       "semifabricat, si cu mici goluri): latura lui = se roteste doar profilul; latura conturului "
+                       "din jur + latura profilului ca referinta = se roteste doar conturul din jur, profilul ramane "
+                       "intreg pe loc. Unghiul e cel mai mic (cel mult 90°). Esc = "
                        "renunta, Ctrl+Z = anuleaza."],
            ["Coincidenta", "(randul 1, grupul Pozitionare) muta TOATA piesa: conturul inchis exterior care contine "
                            "elementul atins, plus tot ce e in el (gauri, trasee Pocket, cotele masurate pe piesa). "

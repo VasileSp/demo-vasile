@@ -13775,9 +13775,13 @@ class App(tk.Tk):
         if T is not None:
             return T, None
         loose = co.get("loose", set())
-        if not loose:
-            return None
         e = self.pick_entity(x, y, types=("LINE", "LWPOLYLINE", "POLYLINE"), filt=lambda o: id(o) in loose)
+        if e is None:                         # latura altui profil din piesa (ex. piesa din semifabricat)
+            e = self.pick_entity(x, y, types=("LINE", "LWPOLYLINE", "POLYLINE"),
+                                 filt=lambda o: id(o) in co["ids"] and id(o) != co.get("eid"))
+            sub = self._par_group(e, co["piece"]) if e is not None else None
+            if sub is None or len(sub[0]) >= len(co["piece"]) or any(id(o) == co.get("eid") for o in sub[0]):
+                return None
         if e is None:
             return None
         try:
@@ -13809,8 +13813,43 @@ class App(tk.Tk):
         th = (th + 90.0) % 180.0 - 90.0
         return 0.0 if abs(th) < 1e-10 else th
 
+    def _par_group(self, e, piece):
+        """Profilul legat de e (lantul de elemente unite cap la cap, chiar daca nu e inchis) + ce se afla in
+        el -> (elemente, infasuratoarea lui) sau None daca lantul nu inchide o suprafata (ex. o linie)."""
+        from shapely.geometry import MultiPoint, Point as _ShPt
+        geo = [o for o in piece if o.dxftype() in ("LINE", "ARC", "CIRCLE", "LWPOLYLINE", "POLYLINE")
+               and is_profile_entity(o)]
+        if not any(o is e for o in geo):
+            return None
+        grp = [e] if e.dxftype() == "CIRCLE" else join_group(e, [o for o in geo if o.dxftype() != "CIRCLE"], 0.01)
+        pts = []
+        for o in grp:
+            for P in ent_prims(o):
+                u, v = prim_xy(P, 48)
+                pts += list(zip(u, v))
+        hull = MultiPoint(pts).convex_hull if len(pts) > 2 else None
+        if hull is None or hull.area <= 1e-9:
+            return None
+        b_ = hull.bounds
+        zone = hull.buffer(1e-4 + 2e-3 * math.hypot(b_[2] - b_[0], b_[3] - b_[1]))
+        gid = {id(o) for o in grp}
+        out = list(grp)
+        for o in piece:
+            if id(o) in gid:
+                continue
+            try:
+                q = [(x_, y_) for P in ent_prims(o) for x_, y_ in zip(*prim_xy(P, 24))]
+                if not q and o.dxftype() == "POINT":
+                    q = [(o.dxf.location.x, o.dxf.location.y)]
+            except Exception:
+                q = []
+            if q and all(zone.contains(_ShPt(p)) for p in q):
+                out.append(o)
+        return out, zone
+
     def paral_click(self, x, y):
         from ezdxf.math import Matrix44
+        from shapely.geometry import Point as _Pt
         co = self.co
         if co is None:
             el = self._co_element(x, y, points=False)
@@ -13840,6 +13879,15 @@ class App(tk.Tk):
                 except Exception as ex:
                     self.set_status(f"Paralel: nu am putut determina piesa ({ex})")
                     return
+                sub = self._par_group(e, piece)               # profil (si deschis) aflat in alt contur
+                if sub is not None and len(sub[0]) < len(piece):
+                    piece, hull = sub
+                    ids = {id(o) for o in piece}
+                    dims = [d for d in dims if all(hull.contains(_Pt(q)) for q in dim_meas_points(d) or [])]
+                    arcs = [P for o in piece for P in ent_prims(o) if P[0] == "A"]
+                    center = tuple(max(arcs, key=lambda P: P[2])[1][:2]) if arcs else \
+                        (hull.centroid.x, hull.centroid.y)
+                    xy = []
             loose = self._par_loose(piece) - {id(e)}
             xy_by = []
             for o in piece:
@@ -13850,7 +13898,7 @@ class App(tk.Tk):
                 except Exception:
                     pass
             self.co = {"kind": "par", "src": src, "piece": piece, "dims": dims, "ids": ids, "xy": xy,
-                       "loose": loose, "xy_by": xy_by, "center": center}
+                       "loose": loose, "xy_by": xy_by, "center": center, "eid": id(e)}
             self.set_status((f"Paralel: conturul interior (alezaj / buzunar) cu {len(piece) + len(dims)} elemente se "
                              f"roteste in jurul centrului lui ({center[0]:.4f}; {center[1]:.4f})." if center else
                              f"Paralel: piesa are {len(piece) + len(dims)} elemente.") + " Acum click pe dreapta cu care "
@@ -13873,7 +13921,12 @@ class App(tk.Tk):
         mtx = Matrix44.chain(Matrix44.translate(-M[0], -M[1], 0), Matrix44.z_rotate(math.radians(th)),
                              Matrix44.translate(M[0], M[1], 0))
         self.co = None
-        self.move_entities([o for o in co["piece"] if id(o) != ref_id] + co["dims"], mtx,
+        keep = {ref_id}
+        ref_e = next((o for o in co["piece"] if id(o) == ref_id), None) if ref_id else None
+        sub = self._par_group(ref_e, co["piece"]) if ref_e is not None else None
+        if sub is not None and len(sub[0]) < len(co["piece"]):
+            keep |= {id(o) for o in sub[0]}       # referinta e latura altui profil din piesa: el ramane intreg pe loc
+        self.move_entities([o for o in co["piece"] if id(o) not in keep] + co["dims"], mtx,
                            ("Paralel: conturul interior rotit cu " if co.get("center") else "Paralel: piesa rotita cu ")
                            + f"{th:.6f}° in jurul " + ("centrului lui " if co.get("center") else "mijlocului laturii ")
                            + f"({M[0]:.6f}; {M[1]:.6f}) - latura e acum paralela cu dreapta aleasa")

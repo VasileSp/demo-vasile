@@ -1,6 +1,11 @@
 DXF Manager - istoricul modificarilor
 ======================================
-Versiunea curenta: 4.44 (05.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 4.45 (05.12.2026). Cele mai noi modificari sunt primele.
+
+v4.45  -  05.12.2026
+    Paralel: un profil aflat in interiorul altui contur (ex. piesa in semifabricat) se roteste
+    intreg chiar daca are mici goluri; invers, latura dreptunghiului se poate face paralela cu o
+    latura a profilului din el - profilul ramane intreg pe loc.
 
 v4.44  -  05.12.2026
     Coincidenta: un punct desenat cu Punct in interiorul piesei poate fi punctul de prindere - click
