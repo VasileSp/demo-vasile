@@ -6176,7 +6176,7 @@ class MillDialog(tk.Toplevel):
         self.blank_lbl.pack(fill="x", pady=(2, 0))
         r = ttk.Frame(f)
         r.pack(fill="x", pady=(6, 0))
-        ttk.Label(r, text="Zone de restrictie (max 4, ex. prinderi): acolo scula urca la Z retragere").pack(side="left")
+        ttk.Label(r, text="Zone de restrictie (max 4, ex. prinderi): scula urca la Z retragere; pe desen se trag cu mouse-ul").pack(side="left")
         r = ttk.Frame(f)
         r.pack(fill="x", pady=(2, 0))
         self.zlist = tk.Listbox(r, height=4, width=46, font=("Consolas", 9), exportselection=False)
@@ -6274,57 +6274,93 @@ class MillDialog(tk.Toplevel):
         return (self.kind.get() == "ext" and self.blank_kind.get() == "rect"
                 and self.blank_rect_vals() is not None)
 
+    def zones_shown(self):
+        return self.kind.get() == "ext" and self.blank_kind.get() != "none" and bool(self.zones)
+
     def draw_blank_rect(self):
-        """Dreptunghiul plin al semifabricatului + manerele (colturi si mijlocul laturilor)."""
+        """Pe desen: dreptunghiul plin al semifabricatului si zonele de restrictie (rosu), cu manerele lor
+        (colturi si mijlocul laturilor) - se ajusteaza tragand cu mouse-ul."""
         for a in getattr(self, "_brect_art", []):
             try:
                 a.remove()
             except Exception:
                 pass
         self._brect_art = []
+        ax = self.app.ax
+        rects = []
         if self.rect_shown():
-            ax = self.app.ax
-            a, b, c, d = self.blank_rect_vals()
-            self._brect_art += ax.fill([a, c, c, a], [b, b, d, d], color="#8fb3d9", alpha=0.25, zorder=1e6 - 2)
-            self._brect_art += ax.plot([a, c, c, a, a], [b, b, d, d, b], "-", color="#1f4e79", lw=1.6,
-                                       zorder=1e6 - 1)
+            rects.append((self.blank_rect_vals(), "#8fb3d9", 0.25, "#1f4e79", 1e6 - 2))
+        if self.zones_shown():
+            rects += [(z, "#e03030", 0.18, "#c01818", 1e6 - 1) for z in self.zones]
+        for (a, b, c, d), fc, al, ec, zo in rects:
+            self._brect_art += ax.fill([a, c, c, a], [b, b, d, d], color=fc, alpha=al, zorder=zo)
+            self._brect_art += ax.plot([a, c, c, a, a], [b, b, d, d, b], "-", color=ec, lw=1.6, zorder=zo + 0.5)
             mx, my = (a + c) / 2, (b + d) / 2
             self._brect_art += ax.plot([a, c, c, a, mx, c, mx, a], [b, b, d, d, b, my, d, my], "s", ms=7,
-                                       mfc="white", mec="#1f4e79", mew=1.4, zorder=1e6 + 3)
+                                       mfc="white", mec=ec, mew=1.4, zorder=1e6 + 3)
         try:
             self.app.canvas.draw_idle()
         except Exception:
             pass
 
+    def _rect_of(self, t):
+        return self.blank_rect_vals() if t == "blank" else self.zones[t]
+
     def rect_hit(self, px, py, tol=7.0):
-        """Manerul de sub mouse (coordonate in pixeli): (latura X 'x1'/'x2' sau None, latura Y 'y1'/'y2' sau
-        None); None = mouse-ul nu e pe marginea dreptunghiului."""
-        if not self.winfo_exists() or not self.rect_shown():
+        """Ce se apuca cu mouse-ul in (px, py) pixeli: dict(t = 'blank' sau indicele zonei, hx 'x1'/'x2'/None,
+        hy 'y1'/'y2'/None, move = zona intreaga, p0 = punctul apucat, rc0 = dreptunghiul initial) sau None.
+        Intai zonele (sunt deasupra), apoi marginea semifabricatului."""
+        if not self.winfo_exists():
             return None
-        a, b, c, d = self.blank_rect_vals()
-        (X1, Y1), (X2, Y2) = self.app.ax.transData.transform([(a, b), (c, d)])
-        X1, X2 = min(X1, X2), max(X1, X2)
-        Y1, Y2 = min(Y1, Y2), max(Y1, Y2)
-        inx = X1 - tol <= px <= X2 + tol
-        iny = Y1 - tol <= py <= Y2 + tol
-        hx = ("x1" if abs(px - X1) <= tol else "x2" if abs(px - X2) <= tol else None) if iny else None
-        hy = ("y1" if abs(py - Y1) <= tol else "y2" if abs(py - Y2) <= tol else None) if inx else None
-        return (hx, hy) if hx or hy else None
+        targets = []
+        if self.zones_shown():
+            targets += list(range(len(self.zones) - 1, -1, -1))
+        if self.rect_shown():
+            targets.append("blank")
+        tr = self.app.ax.transData
+        for t in targets:
+            a, b, c, d = self._rect_of(t)
+            (X1, Y1), (X2, Y2) = tr.transform([(a, b), (c, d)])
+            X1, X2 = min(X1, X2), max(X1, X2)
+            Y1, Y2 = min(Y1, Y2), max(Y1, Y2)
+            inx = X1 - tol <= px <= X2 + tol
+            iny = Y1 - tol <= py <= Y2 + tol
+            hx = ("x1" if abs(px - X1) <= tol else "x2" if abs(px - X2) <= tol else None) if iny else None
+            hy = ("y1" if abs(py - Y1) <= tol else "y2" if abs(py - Y2) <= tol else None) if inx else None
+            move = t != "blank" and not (hx or hy) and X1 < px < X2 and Y1 < py < Y2
+            if hx or hy or move:
+                p0 = tuple(round(float(v), 1) for v in tr.inverted().transform((px, py)))
+                return dict(t=t, hx=hx, hy=hy, move=move, p0=p0, rc0=(a, b, c, d))
+        return None
 
     def rect_drag(self, h, x, y):
-        """Muta latura / coltul apucat in (x, y); dreptunghiul ramane de cel putin 1 mm."""
-        rc = list(self.blank_rect_vals())
-        if h[0] == "x1":
-            rc[0] = min(x, rc[2] - 1.0)
-        elif h[0] == "x2":
-            rc[2] = max(x, rc[0] + 1.0)
-        if h[1] == "y1":
-            rc[1] = min(y, rc[3] - 1.0)
-        elif h[1] == "y2":
-            rc[3] = max(y, rc[1] + 1.0)
-        self.set_blank_vals(rc)
+        """Muta latura / coltul apucat in (x, y) sau zona intreaga; dreptunghiul ramane de cel putin 1 mm."""
+        a, b, c, d = h["rc0"] if h["move"] else self._rect_of(h["t"])
+        if h["move"]:
+            dx, dy = round(x - h["p0"][0], 1), round(y - h["p0"][1], 1)      # pas 0,1 mm: cote rotunde
+            rc = [a + dx, b + dy, c + dx, d + dy]
+        else:
+            rc = [a, b, c, d]
+            if h["hx"] == "x1":
+                rc[0] = min(x, rc[2] - 1.0)
+            elif h["hx"] == "x2":
+                rc[2] = max(x, rc[0] + 1.0)
+            if h["hy"] == "y1":
+                rc[1] = min(y, rc[3] - 1.0)
+            elif h["hy"] == "y2":
+                rc[3] = max(y, rc[1] + 1.0)
+        if h["t"] == "blank":
+            self.set_blank_vals(rc)
+            what = "Semifabricat"
+        else:
+            self.zones[h["t"]] = tuple(round(float(v), 6) for v in rc)
+            self.fill_zones()
+            self.zlist.selection_clear(0, "end")
+            self.zlist.selection_set(h["t"])
+            self.draw_blank_rect()
+            what = f"Zona {h['t'] + 1}"
         self.invalidate()
-        self.app.set_status(f"Semifabricat: X {fmt_num(rc[0], 3)} .. {fmt_num(rc[2], 3)}   "
+        self.app.set_status(f"{what}: X {fmt_num(rc[0], 3)} .. {fmt_num(rc[2], 3)}   "
                             f"Y {fmt_num(rc[1], 3)} .. {fmt_num(rc[3], 3)}   "
                             f"({fmt_num(rc[2] - rc[0], 3)} x {fmt_num(rc[3] - rc[1], 3)})")
 
@@ -6401,6 +6437,7 @@ class MillDialog(tk.Toplevel):
         self.zones.append(tuple(rc))
         self.fill_zones()
         self.invalidate()
+        self.draw_blank_rect()
         if self.sel is not None:
             self.compute(quiet=True)
 
@@ -6411,6 +6448,7 @@ class MillDialog(tk.Toplevel):
         del self.zones[s[0]]
         self.fill_zones()
         self.invalidate()
+        self.draw_blank_rect()
 
     def fill_zones(self):
         self.zlist.delete(0, "end")
@@ -6576,9 +6614,6 @@ class MillDialog(tk.Toplevel):
                     self._art += ax.plot(list(xs), list(ys), "--", color="#777", lw=1.0, zorder=1e6)
             except Exception:
                 pass
-            for a, b, c, d in self.zones:
-                self._art += ax.fill([a, c, c, a], [b, b, d, d], color="#e03030", alpha=0.18, zorder=1e6)
-                self._art += ax.plot([a, c, c, a, a], [b, b, d, d, b], "-", color="#e03030", lw=1.2, zorder=1e6)
         if p.get("S") is not None:                              # punctul de intrare (coborare)
             self._art += ax.plot([p["S"][0]], [p["S"][1]], "o", mfc="none", mec="#2a9a2a", ms=12, mew=2,
                                  zorder=1e6 + 2)
@@ -12295,6 +12330,9 @@ class App(tk.Tk):
             h = md.rect_hit(ev.x, ev.y)                       # marginea semifabricatului (Frezare) = tragere
             if h:
                 self._rdrag = (md, h)
+                if h["t"] != "blank":
+                    self.set_status(f"Zona {h['t'] + 1}: " + ("trageti ca s-o mutati" if h["move"] else
+                                                              "trageti marginea / coltul"))
                 return
         if ev.button == 1 and ev.xdata is not None and m in ("join", "erase"):
             self._jbox = (ev.xdata, ev.ydata, ev.x, ev.y)     # click sau inceputul ferestrei de selectie
@@ -14921,7 +14959,8 @@ class App(tk.Tk):
         """Cursorul de redimensionare pe marginile semifabricatului din fereastra Frezare."""
         md = getattr(self, "mill_dialog", None)
         h = md.rect_hit(ev.x, ev.y) if md is not None else None
-        cur = "" if not h else "sizing" if h[0] and h[1] else "sb_h_double_arrow" if h[0] else "sb_v_double_arrow"
+        cur = ("" if not h else "fleur" if h["move"] else "sizing" if h["hx"] and h["hy"] else
+               "sb_h_double_arrow" if h["hx"] else "sb_v_double_arrow")
         if cur != getattr(self, "_rcur", ""):
             self._rcur = cur
             try:

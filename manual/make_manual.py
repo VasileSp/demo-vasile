@@ -23,9 +23,11 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.40"
+VERSIUNE = "4.41"
 DATA = "05.12.2026"
 ISTORIC = [
+    ("4.41", "05.12.2026", "Frezare - zonele de restrictie se ajusteaza cu mouse-ul pe desen: marginile si "
+                           "colturile se trag, din interior se muta zona intreaga."),
     ("4.40", "05.12.2026", "Frezare - semifabricat dreptunghiular: apare pe desen ca dreptunghi plin la 10 mm in "
                            "jurul conturului; marginile si colturile se ajusteaza tragand cu mouse-ul."),
     ("4.39", "05.12.2026", "Sincronizare automata cu GitHub la inchiderea programului (fereastra proprie, se "
@@ -974,7 +976,8 @@ def continut():
            "pentru zonele de restrictie (sau cand nu exista niciun drum sigur). Numarul de retrageri pe nivel "
            "apare in fereastra.",
            "<b>Zone de restrictie</b> (doar cu semifabricat, cel mult 4): "
-           f"{K('Zona (2 colturi pe desen)')} - dreptunghiul unei prinderi. Cand centrul frezei ar ajunge la mai "
+           f"{K('Zona (2 colturi pe desen)')} - dreptunghiul unei prinderi (rosu pe desen; se ajusteaza cu "
+           "mouse-ul: marginile si colturile se trag, iar tras din interior se muta intreaga zona). Cand centrul frezei ar ajunge la mai "
            "putin de o raza de zona, scula urca cu G00 la <b>Z retragere</b> (peste prinderi, cel mult Z siguranta), "
            "trece rapid peste zona si coboara dupa ea; materialul de sub prinderi ramane pentru o a doua prindere. "
            f"{K('Sterge zona')} scoate zona aleasa din lista.",
