@@ -13285,6 +13285,22 @@ class App(tk.Tk):
                 continue
         return None
 
+    def _co_contour_at(self, x, y, excl=()):
+        """Cel mai mic contur inchis care cuprinde punctul (x, y) -> o entitate a lui, sau None."""
+        from shapely.geometry import Polygon, Point
+        from shapely.validation import make_valid
+        geo = [o for o in self.doc.modelspace() if is_profile_entity(o) and o.dxftype() in self.CO_GEO
+               and o.dxf.get("layer", "") not in (POCKET_LAYER, "TROCOIDAL") and self._co_filt(o, excl)]
+        best = None
+        for ch, ring in closed_contours(geo):
+            try:
+                P = make_valid(Polygon(ring))
+            except Exception:
+                continue
+            if P.area > 1e-9 and P.contains(Point(x, y)) and (best is None or P.area < best[0]):
+                best = (P.area, ch[0])
+        return best[1] if best else None
+
     def _co_element(self, x, y, excl=(), points=True):
         """Ce e sub click: ("pt", P, ent) | ("line", (A, B), ent) | ("arc", centru, ent) | None."""
         if points:
@@ -13296,6 +13312,9 @@ class App(tk.Tk):
                     if r:
                         return ("arc", r[1], r[0])
                 e = self.pick_entity(sx, sy, types=self.CO_GEO, filt=lambda o: self._co_filt(o, excl), px=14)
+                if e is not None:
+                    return ("pt", (sx, sy), e)
+                e = self._co_contour_at(sx, sy, excl)          # punct izolat in piesa (ex. desenat cu Punct)
                 if e is not None:
                     return ("pt", (sx, sy), e)
         e = self.pick_entity(x, y, types=self.CO_GEO, filt=lambda o: self._co_filt(o, excl))

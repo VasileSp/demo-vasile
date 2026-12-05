@@ -1,6 +1,10 @@
 DXF Manager - istoricul modificarilor
 ======================================
-Versiunea curenta: 4.43 (05.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 4.44 (05.12.2026). Cele mai noi modificari sunt primele.
+
+v4.44  -  05.12.2026
+    Coincidenta: un punct desenat cu Punct in interiorul piesei poate fi punctul de prindere - click
+    pe el alege piesa care il cuprinde si o muta cu punctul in tinta (ex. in originea 0;0).
 
 v4.43  -  05.12.2026
     Cerc / arc: la trecerea mouse-ului pe langa el apare langa cursor eticheta cu coordonatele

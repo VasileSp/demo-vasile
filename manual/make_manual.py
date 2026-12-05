@@ -23,9 +23,12 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.43"
+VERSIUNE = "4.44"
 DATA = "05.12.2026"
 ISTORIC = [
+    ("4.44", "05.12.2026", "Coincidenta: un punct desenat cu Punct in interiorul piesei poate fi punctul de "
+                           "prindere - click pe el alege piesa care il cuprinde si o muta cu punctul in tinta "
+                           "(ex. in originea 0;0)."),
     ("4.43", "05.12.2026", "Cerc / arc: la trecerea mouse-ului pe langa el apare langa cursor eticheta cu "
                            "coordonatele centrului si diametrul (la arc si raza); apare si in bara de stare."),
     ("4.42", "05.12.2026", "Agatare: in preajma originii 0;0 originea este punctul prioritar (Orig), inaintea "
@@ -695,7 +698,8 @@ def continut():
            ["Coincidenta", "(randul 1, grupul Pozitionare) muta TOATA piesa: conturul inchis exterior care contine "
                            "elementul atins, plus tot ce e in el (gauri, trasee Pocket, cotele masurate pe piesa). "
                            "1) click pe un punct al piesei (capat, intersectie, centru), pe o dreapta sau pe un arc / "
-                           "cerc; 2) PUNCT: click pe punctul tinta sau X;Y + Enter (@dX;dY = relativ); DREAPTA: click "
+                           "cerc - sau pe un punct desenat cu Punct oriunde in interiorul piesei (piesa se muta "
+                           "agatata de el, ex. ca sa ajunga in originea 0;0); 2) PUNCT: click pe punctul tinta sau X;Y + Enter (@dX;dY = relativ); DREAPTA: click "
                            "pe alta dreapta (si pe axe) - piesa se muta perpendicular pana dreptele sunt coliniare; "
                            "daca nu sunt paralele, piesa se roteste intai cu unghiul cel mai mic, in jurul "
                            "mijlocului dreptei; ARC: centrul lui ajunge in punctul ales sau in centrul altui arc / "

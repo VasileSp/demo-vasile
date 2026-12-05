@@ -880,6 +880,19 @@ def main():
     check("Mouse pe cercul arcului, dar in afara arcului / departe: fara eticheta",
           hov_(61.95, 30) is None and hov_(45, 50) is None)
 
+    # ---------------- Coincidenta agatata de un Punct desenat in interiorul piesei
+    D.new(); D.view(-40, 180, -40, 110)
+    D.tool("rect"); D.typ("80;40"); D.typ("@60;40")
+    D.tool("point"); D.typ("95;55")
+    D.tool("line"); D.typ("-30;-30"); D.typ("0;-30"); D.typ("")
+    D.tool("coinc"); D.click(95.2, 55.1); D.click(0.2, 0.1)
+    pp_ = D.ents("POINT")[0].dxf.location
+    rb_ = M.prims_bbox([q_ for e_ in D.ents("LWPOLYLINE") for q_ in M.ent_prims(e_)])
+    check(f"Coincidenta din Punct in piesa: punct {pp_.x:g};{pp_.y:g}, piesa {[round(v_, 6) for v_ in rb_]}",
+          abs(pp_.x) < 1e-9 and abs(pp_.y) < 1e-9 and [round(v_, 6) for v_ in rb_] == [-15, -15, 45, 25]
+          and D.ents("LINE")[0].dxf.start.x == -30)
+    a.cancel_pick(); D.tool("")
+
     # ---------------- Filet pus pe desen: cu mouse-ul si din fereastra
     D.new(); D.view(-15, 115, -15, 75)
     D.tool("rect"); D.typ("0;0"); D.typ("@100;60")
