@@ -1,6 +1,13 @@
 DXF Manager - istoricul modificarilor
 ======================================
-Versiunea curenta: 4.33 (05.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 4.34 (05.12.2026). Cele mai noi modificari sunt primele.
+
+v4.34  -  05.12.2026
+    Postprocesor Fidia - Frezare contur / pocket: contur exterior, contur interior si pocket cu
+    insule. Traseul centrului frezei e calculat cu raza frezei (fara G41 / G42), mereu in sensul
+    avansului (frezare concordanta), cu razele minime posibile (colt concav = raza frezei, colt
+    convex ocolit pe arc). Intrare / iesire tangenta, treceri in Z, degrosare cu adaos + finisare,
+    golire cu elice G23; I J absolute sau incrementale (SWCNC1 IC).
 
 v4.33  -  05.12.2026
     Copiere cu fereastra (sageata ▾ de langa Coincidenta): fereastra trasa cu mouse-ul

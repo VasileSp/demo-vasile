@@ -23,9 +23,15 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.33"
+VERSIUNE = "4.34"
 DATA = "05.12.2026"
 ISTORIC = [
+    ("4.34", "05.12.2026", "Postprocesor Fidia - Frezare contur / pocket: contur exterior, contur interior si "
+                           "pocket cu insule. Traseul centrului frezei e calculat cu raza frezei (fara G41 / G42), "
+                           "mereu in sensul avansului (frezare concordanta), cu razele minime posibile (colt "
+                           "concav = raza frezei, colt convex ocolit pe arc). Intrare / iesire tangenta, treceri "
+                           "in Z, degrosare cu adaos + finisare, golire cu elice G23; I J absolute sau incrementale "
+                           "(SWCNC1 IC)."),
     ("4.33", "05.12.2026", "Copiere cu fereastra (sageata ▾ de langa Coincidenta): fereastra trasa cu mouse-ul "
                            "(stanga->dreapta = cuprinse, dreapta->stanga = si atinse; click = un obiect, T = tot), "
                            "apoi punctul de baza (cu agatare) si punctul tinta: copia se pune astfel incat punctul "
@@ -891,6 +897,50 @@ def continut():
         "Z ciclu peste prinderi si scula din magazie. Vitezele si avansurile sunt orientative.", "warn")
     BOX("Comentariile din program sunt intre paranteze. Daca la masina parametrul SWCNC1 ( este ON, fiecare "
         "comentariu opreste programul pana la START - atunci debifati Comentarii ( ).", "info")
+
+    # ---------------- 7c postprocesor Fidia: frezare
+    H1("Postprocesor Fidia: frezare contur si pocket")
+    P(f"{K('Frezare contur / pocket...')} (tab-ul Postprocesor, langa Gaurire G8x) face trei operatii: "
+      "<b>contur exterior</b>, <b>contur interior</b> si <b>pocket</b> (golire cu insule). Traseul calculat este "
+      "traseul CENTRULUI frezei: raza frezei e luata in calcul din start, deci programul NU are G41 / G42 "
+      "(compensarea razei) - la masina raza sculei din tabela nu conteaza pentru aceste operatii.")
+    TABLE([["Regula", "Cum se aplica"],
+           ["Sensul avansului", "frezare concordanta cu axul M03: freza are mereu materialul in dreapta (ca G41). "
+                                "Conturul exterior se parcurge in sens orar (G02 in jurul colturilor), conturul "
+                                "interior in sens trigonometric, insulele din pocket in sens orar."],
+           ["Raze minime", "colt concav (interior): raza = raza frezei, cea mai mica posibila; colt convex "
+                           "(exterior): freza ocoleste coltul pe un arc cu raza frezei, coltul piesei ramane ascutit. "
+                           "Racordarile din desen mai mici decat raza frezei devin raza frezei."],
+           ["Intrare / iesire", "pe sfert de cerc tangent, pe partea libera, din mijlocul celei mai lungi laturi "
+                                "(ca la ciclurile Fidia de finisare). Raza se micsoreaza singura daca nu incape."],
+           ["Adancime", "impartita in treceri egale, fiecare cel mult Pas in Z. Patrunderea cu avansul FA."],
+           ["Pocket", "golire cu treceri paralele cu peretii, toate in sensul avansului, coborare pe elice G23 in "
+                      "zona cea mai larga; apoi finisarea peretelui si a insulelor la cota exacta."]],
+          [3.2, 13.2])
+    STEPS([f"Apasati {K('Frezare contur / pocket...')}, alegeti operatia (Contur exterior / Contur interior / "
+           f"Pocket) si apoi {K('Alege conturul pe desen')}: click pe o linie, un arc sau un cerc al conturului "
+           "inchis. La contur interior si pocket contururile inchise din interior sunt insule (freza le ocoleste).",
+           "Originea X0 Y0: aceeasi lista ca la Tabel gauri (originea desenului, colt stanga-jos / stanga-sus sau "
+           "punct ales pe desen).",
+           "Freza: tipul (HSS / HSS-Co / Carbura), materialul, numarul T, Ø frezei si numarul de dinti. S, F "
+           "(contur) si FA (patrundere, 30% din F) se calculeaza; se pot schimba.",
+           "Parametrii: adancimea, pasul in Z, adaosul de finisare (contur: o trecere de degrosare cu adaos, apoi "
+           "finisarea; 0 = o singura trecere), pasul lateral al golirii in % din Ø, raza intrarii (gol = raza "
+           "frezei), unghiul elicei (0 = coborare verticala), Z siguranta si R apropiere.",
+           f"{K('Calculeaza si arata traseul')}: traseul apare pe desen - portocaliu finisarea, galben degrosarea "
+           "cu adaos, albastru golirea, verde intrarea / iesirea, sageata arata sensul. Daca freza nu incape "
+           "(zona mai ingusta decat Ø, freza ar taia in piesa sau intr-o insula) apare mesajul NU SE POATE.",
+           f"{K('Adauga operatia in program')}: operatia intra in lista Operatii (Ctr.ext / Ctr.int / Pocket) "
+           "impreuna cu gauririle."])
+    P("Programul (manualul Fidia MDO2491): M06 T, S M03, M08; G00 X Y, G00 Z siguranta, G00 Z0 + R; pe fiecare "
+      "nivel G01 Z.. F(FA), intrarea G03, conturul cu G01 / G02 / G03 X Y I J (arcele mai mari de 180° in doua "
+      "blocuri), iesirea G03; la pocket G23 X Y Z I J P (elice, P = unghiul total) si un cerc la fund. G00 se "
+      "scrie in fiecare bloc rapid (G00 nu e modal la Fidia), toate cotele au punct zecimal.")
+    BOX("I J: implicit cotele ABSOLUTE ale centrului arcului (parametrul SWCNC1 IC = OF). Daca masina are "
+        "IC = ON, bifati <b>I J incrementale</b> in Setari program: I J devin distanta de la inceputul arcului "
+        "la centru.", "info")
+    BOX("Verificati traseul in simulare la masina inainte de prima piesa: originea, Z0, Z siguranta peste prinderi "
+        "si Ø frezei din magazie sa fie acelasi cu cel din fereastra (programul nu foloseste compensarea).", "warn")
 
     # ---------------- 8 roata
     H1("Macro: roata dintata")

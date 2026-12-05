@@ -3072,7 +3072,14 @@ def fidia_program(ops, s):
         com(f"ORIGINE X0 Y0: {s['origin']}")
     com(f"Z0 = SUPRAFATA PIESEI ({nc_num(z0)}); R E " + ("INCREMENTALE (CLFINCR=ON)" if s.get("incr")
                                                         else "ABSOLUTE (CLFINCR=OF)"))
+    if any(op.get("kind") in MILL_KIND for op in ops):
+        com("FREZARE: TRASEUL CENTRULUI FREZEI, FARA G41/G42; I J " + ("INCREMENTALE - SWCNC1 IC=ON"
+                                                                     if s.get("ij_incr") else "ABSOLUTE - SWCNC1 IC=OF"))
     for k, op in enumerate(ops, 1):
+        if op.get("kind") in MILL_KIND:
+            com(f"OP {k}: {MILL_KIND[op['kind']]} - SCULA T{op['T']} FREZA D{nc_num(op['D'])} {op['tool']} - "
+                f"ADANCIME {nc_num(op['depth'])}")
+            continue
         th = f" {op['thr']}" if op["cycle"] == "G84" and op.get("thr") else ""
         com(f"OP {k}: {op['cycle']} {FIDIA_CYCLE[op['cycle']][1]}{th} - SCULA T{op['T']} D{nc_num(op['D'])} "
             f"{op['tool']} - {len(op['pts'])} GAURI: {fmt_positions(p[0] for p in op['pts'])}")
@@ -3080,6 +3087,9 @@ def fidia_program(ops, s):
     blk("G80")
     blk(f"G00 Z{nc_num(zend)}")
     for k, op in enumerate(ops, 1):
+        if op.get("kind") in MILL_KIND:
+            fidia_mill_blocks(k, op, s, blk, com)
+            continue
         if not op["pts"]:
             continue
         cyc = op["cycle"]
@@ -3115,6 +3125,596 @@ def fidia_program(ops, s):
         blk("M05")
     blk("M30")
     return lines
+
+
+
+# ======================================================================= frezare: contur si pocket (Fidia)
+# Traseul CENTRULUI frezei se calculeaza aici (fara G41 / G42): offset cu raza frezei (+ adaos), mereu in
+# SENSUL AVANSULUI (frezare concordanta, axul M03 = orar): freza sta mereu la STANGA materialului, ca la G41 -
+# conturul exterior se parcurge in sens orar (CW), conturul interior in sens trigonometric (CCW).
+# Colt convex: arc de raza = raza frezei in jurul coltului (piesa ramane cu coltul ascutit, drumul cel mai scurt);
+# colt concav: intersectia traseelor (piesa primeste raza cea mai mica posibila = raza frezei).
+# Programul respecta manualul Fidia MDO2491 v6.1.0: G17 Q1 in bloc separat (2.1.4.8), G00 doar in blocurile
+# rapide (G00MODAL = OF, 2.1.4.1), G01 / G02 X Y I J / G03 X Y I J cu centrul I J absolut (SWCNC1 IC = OF) sau
+# incremental fata de inceputul arcului (IC = ON) (2.1.4.3, 2.3.14), intrare elicoidala G23 X Y Z I J P
+# (2.1.4.10), cote cu punct zecimal (2.1.1.4), F intreg mm/min.
+MILL_KINDS = [("ext", "Contur exterior"), ("int", "Contur interior"), ("pocket", "Pocket (golire cu insule)")]
+MILL_KIND = dict(MILL_KINDS)
+MILL_VC = [(30, 38, 160), (20, 26, 110), (14, 18, 80), (24, 30, 120), (100, 130, 450), (50, 60, 220)]
+MILL_TOL = 0.002                       # toleranta verificarii "freza nu taie in piesa" [mm]
+MILL_SHORT = {"ext": "Ctr.ext", "int": "Ctr.int", "pocket": "Pocket"}
+MILL_INFO = ("Alegeti operatia, apoi conturul pe desen. Traseul calculat apare pe desen: portocaliu = finisare, "
+             "galben = degrosare cu adaos, albastru = golire, verde = intrare / iesire tangenta; sageata = sensul.\n"
+             "Programul contine traseul CENTRULUI frezei (fara G41 / G42), in sensul avansului (frezare "
+             "concordanta, axul M03), cu G01 / G02 / G03 si intrare elicoidala G23 la pocket, dupa manualul Fidia.")
+
+
+def _seg_rev(g):
+    g2 = dict(g, s=g["e"], e=g["s"])
+    if g["k"] == "A":
+        g2["ccw"] = not g["ccw"]
+    return g2
+
+
+def chain_reverse(segs):
+    return [_seg_rev(g) for g in reversed(segs)]
+
+
+def circle_segs(c, R):
+    """Cerc -> doua semicercuri CCW (lant inchis)."""
+    c = (float(c[0]), float(c[1]))
+    a, b = (c[0] + R, c[1]), (c[0] - R, c[1])
+    return [{"k": "A", "s": a, "e": b, "c": c, "R": R, "ccw": True},
+            {"k": "A", "s": b, "e": a, "c": c, "R": R, "ccw": True}]
+
+
+def seg_dir(g, at_end):
+    """Directia de mers (vector unitar) la inceputul / sfarsitul elementului."""
+    if g["k"] == "L":
+        v = np.subtract(g["e"], g["s"])
+    else:
+        r = np.subtract(g["e"] if at_end else g["s"], g["c"])
+        v = np.array((-r[1], r[0])) if g["ccw"] else np.array((r[1], -r[0]))
+    n = float(np.hypot(v[0], v[1]))
+    return v / n if n > 0 else np.array((1.0, 0.0))
+
+
+def seg_len(g):
+    if g["k"] == "L":
+        return math.dist(g["s"], g["e"])
+    return g["R"] * (_arc_theta(g) if math.dist(g["s"], g["e"]) > 1e-12 else 0.0)
+
+
+def mill_sample(segs, step=0.05):
+    """Punctele unui traseu (arcele impartite fin) - pentru verificari si desen."""
+    pts = []
+    for g in segs:
+        if not pts or math.dist(pts[-1], g["s"]) > 1e-12:
+            pts.append(tuple(g["s"]))
+        if g["k"] == "A":
+            th = _arc_theta(g) if math.dist(g["s"], g["e"]) > 1e-12 else 0.0
+            n = max(2, min(720, int(math.ceil(th * g["R"] / step)), int(math.ceil(th / math.radians(2)))))
+            a = math.atan2(g["s"][1] - g["c"][1], g["s"][0] - g["c"][0])
+            sg = 1 if g["ccw"] else -1
+            for k in range(1, n):
+                t = a + sg * th * k / n
+                pts.append((g["c"][0] + g["R"] * math.cos(t), g["c"][1] + g["R"] * math.sin(t)))
+        pts.append(tuple(g["e"]))
+    return pts
+
+
+def _mill_geo(g):
+    if g["k"] == "L":
+        v = np.subtract(g["e"], g["s"])
+        return ("l", g["s"], v / max(float(np.hypot(*v)), 1e-300))
+    return ("c", g["c"], g["R"])
+
+
+def _mill_join(items, d):
+    """Leaga elementele decalate: colt convex = arc de raza d in jurul varfului, colt concav = intersectie.
+    -> (traseu, indicii elementelor care s-au intors / au disparut)."""
+    n = len(items)
+    cur = [dict(it) for it in items]
+    corner = {}
+    for i in range(n):
+        a, b = cur[i], cur[(i + 1) % n]
+        if math.dist(a["e"], b["s"]) < 1e-9:
+            b["s"] = a["e"]
+            continue
+        ta, tb = seg_dir(a, True), seg_dir(b, False)
+        cr = float(ta[0] * tb[1] - ta[1] * tb[0])
+        dt = float(np.dot(ta, tb))
+        V = a["o"]["e"]
+        around = abs(math.dist(a["e"], V) - d) < 1e-6 and abs(math.dist(b["s"], V) - d) < 1e-6
+        if (cr < -1e-9 or (abs(cr) <= 1e-9 and dt < 0)) and around:
+            # colt convex (spre dreapta, freza pe stanga): ocolire pe arc de raza d, sens orar
+            corner[i] = {"k": "A", "s": a["e"], "e": b["s"], "c": tuple(map(float, V)), "R": d, "ccw": False}
+            continue
+        if abs(cr) <= 1e-9 and dt > 0:
+            corner[i] = {"k": "L", "s": a["e"], "e": b["s"]}   # aproape tangente: legatura scurta
+            continue
+        xs = _xsect(_mill_geo(a), _mill_geo(b))
+        if not xs:
+            return None, {i, (i + 1) % n}
+        ref = ((a["e"][0] + b["s"][0]) / 2, (a["e"][1] + b["s"][1]) / 2)
+        X = min(xs, key=lambda q: math.dist(q, ref))
+        a["e"] = b["s"] = (float(X[0]), float(X[1]))
+    bad = set()
+    for i, g in enumerate(cur):
+        if g["k"] == "L":
+            v, vo = np.subtract(g["e"], g["s"]), np.subtract(g["o"]["e"], g["o"]["s"])
+            if float(np.hypot(*v)) < 1e-9 or float(np.dot(v, vo)) <= 0:
+                bad.add(i)
+        else:
+            if math.dist(g["s"], g["e"]) < 1e-9:
+                if g["t0"] < 2 * math.pi - 1e-6:
+                    bad.add(i)
+            elif _arc_theta(g) > g["t0"] + 1e-7:
+                bad.add(i)
+    path = []
+    for i, g in enumerate(cur):
+        path.append(g)
+        if i in corner:
+            path.append(corner[i])
+    return path, bad
+
+
+def mill_offset(segs, side, d, obstacles=None):
+    """Traseul centrului frezei pentru conturul inchis segs: side 'ext' (freza in afara, sens orar) sau
+    'int' (in interior, sens trigonometric); d = raza frezei + adaos.  -> lista de elemente sau mesaj."""
+    from shapely.geometry import Polygon, LineString
+    if d <= 0:
+        return "raza frezei trebuie sa fie > 0"
+    if (chain_area(segs) > 0) != (side == "int"):
+        segs = chain_reverse(segs)
+    items = []
+    for g in segs:
+        if g["k"] == "L":
+            (x1, y1), (x2, y2) = g["s"], g["e"]
+            L = math.hypot(x2 - x1, y2 - y1)
+            if L < 1e-9:
+                continue
+            n = (-(y2 - y1) / L * d, (x2 - x1) / L * d)
+            items.append({"k": "L", "s": (x1 + n[0], y1 + n[1]), "e": (x2 + n[0], y2 + n[1]), "o": g})
+        else:
+            R2 = g["R"] - d if g["ccw"] else g["R"] + d
+            if R2 <= 1e-7:
+                continue            # racordare concava mai mica decat raza frezei: ramane raza frezei
+            c, R = g["c"], g["R"]
+            f = lambda q, c=c, R=R, R2=R2: (c[0] + (q[0] - c[0]) * R2 / R, c[1] + (q[1] - c[1]) * R2 / R)
+            items.append({"k": "A", "s": f(g["s"]), "e": f(g["e"]), "c": tuple(c), "R": R2, "ccw": g["ccw"],
+                          "o": g, "t0": _arc_theta(g)})
+    path = None
+    for _it in range(len(items) + 3):
+        if not items:
+            return "scula prea mare: conturul dispare (latimea zonei e mai mica decat diametrul frezei)"
+        path, bad = _mill_join(items, d)
+        if not bad:
+            break
+        items = [it for i, it in enumerate(items) if i not in bad]
+    else:
+        return "nu s-a putut calcula traseul (contur prea complicat pentru diametrul ales)"
+    if path is None:
+        return "nu s-a putut calcula traseul (elemente fara intersectie)"
+    pts = mill_sample(path)
+    P = Polygon(pts)
+    if not P.is_valid or abs(P.area) < 1e-9:
+        return ("traseul se autointersecteaza: freza e prea mare pentru unele zone inguste ale conturului "
+                "(alegeti o freza mai mica)")
+    part = LineString(mill_sample(segs + segs[:1]))
+    obs = [part] + list(obstacles or [])
+    gap = min(LineString(pts).distance(o) for o in obs)
+    if gap < d - MILL_TOL:
+        return (f"freza ar taia in piesa (distanta minima {gap:.4f} < {d:.4f}): zone mai inguste decat "
+                "diametrul frezei")
+    return [{k: v for k, v in g.items() if k in ("k", "s", "e", "c", "R", "ccw")} for g in path]
+
+
+def mill_start(path):
+    """Traseul inchis rotit sa inceapa la mijlocul celei mai lungi linii (sau al celui mai lung arc),
+    ca la ciclurile Fidia (apropiere la jumatatea laturii lungi)."""
+    lines = [i for i, g in enumerate(path) if g["k"] == "L" and seg_len(g) > 1e-6]
+    cand = lines or [i for i, g in enumerate(path) if seg_len(g) > 1e-6]
+    if not cand:
+        return path
+    i = max(cand, key=lambda j: seg_len(path[j]))
+    g = path[i]
+    if g["k"] == "L":
+        m = ((g["s"][0] + g["e"][0]) / 2, (g["s"][1] + g["e"][1]) / 2)
+    else:
+        a = math.atan2(g["s"][1] - g["c"][1], g["s"][0] - g["c"][0])
+        t = a + (1 if g["ccw"] else -1) * _arc_theta(g) / 2
+        m = (g["c"][0] + g["R"] * math.cos(t), g["c"][1] + g["R"] * math.sin(t))
+    g1, g2 = dict(g, e=m), dict(g, s=m)
+    return [g2] + path[i + 1:] + path[:i] + [g1]
+
+
+def mill_leads(path, rl, d, obstacles):
+    """Intrare / iesire pe sfert de cerc tangent (ca DA = 0 la ciclurile Fidia), pe partea libera (stanga).
+    Raza se micsoreaza daca nu incape. -> (intrare, iesire) sau (None, None)."""
+    from shapely.geometry import LineString
+    P = path[0]["s"]
+    t = seg_dir(path[0], False)
+    nl = np.array((-t[1], t[0]))
+    rr = rl
+    while rr >= max(0.05, 0.02 * d):
+        Cl = np.array(P) + nl * rr
+        S, E = tuple(map(float, Cl - t * rr)), tuple(map(float, Cl + t * rr))
+        li = {"k": "A", "s": S, "e": tuple(P), "c": tuple(map(float, Cl)), "R": rr, "ccw": True}
+        lo = {"k": "A", "s": tuple(P), "e": E, "c": tuple(map(float, Cl)), "R": rr, "ccw": True}
+        back = {"k": "L", "s": E, "e": S}                 # la urmatoarea trecere in Z: inapoi la intrare
+        ls = LineString(mill_sample([li, lo, back]))
+        if all(ls.distance(o) >= d - MILL_TOL for o in obstacles):
+            return li, lo
+        rr /= 2
+    return None, None
+
+
+def mill_levels(z0, depth, vs):
+    """Cotele Z ale trecerilor: adancimea impartita in pasi egali <= vs."""
+    if depth <= 0:
+        return []
+    n = max(1, int(math.ceil(depth / vs - 1e-9))) if vs > 0 else 1
+    return [z0 - depth * k / n for k in range(1, n + 1)]
+
+
+def mill_cut_data(tool, mat, D, z=2, smax=None):
+    """Turatia S si avansurile F (contur) / FA (patrundere) orientative pentru frezare."""
+    ti = TOOL_TYPES.index(tool) if tool in TOOL_TYPES else 0
+    mi = PIECE_MATERIALS.index(mat) if mat in PIECE_MATERIALS else 0
+    D = max(float(D), 0.5)
+    vc = MILL_VC[mi][ti]
+    fz = (0.006 + 0.0035 * D) * FEED_K[mi] * (1.0 if ti == 2 else 0.7)
+    fz = min(0.2, max(0.005, round(fz / 0.001) * 0.001))
+    S = 1000 * vc / (math.pi * D)
+    if smax:
+        S = min(S, smax)
+    S = int(round(S / 10) * 10) if S > 500 else max(int(round(S)), 1)
+    F = max(int(round(S * fz * max(int(z), 1))), 1)
+    return dict(S=S, F=F, FA=max(int(round(F * 0.3)), 1), vc=vc, fz=fz,
+                text=f"Vc {vc} m/min, fz {fz:g} mm/dinte x {int(z)} dinti")
+
+
+def exact_contours(ents):
+    """Contururile inchise ca lanturi EXACTE (linii + arce): [(entitati, segs, inel_puncte)]."""
+    out = []
+    for ch, ring in closed_contours(ents):
+        segs = None
+        if len(ch) == 1 and ch[0].dxftype() == "CIRCLE":
+            e = ch[0]
+            segs = circle_segs((e.dxf.center.x, e.dxf.center.y), e.dxf.radius)
+        else:
+            try:
+                prims = [P for o in ch for P in ent_prims(o)]
+            except Exception:
+                prims = []
+            for P in prims:
+                if P[0] == "A" and P[5] and circle_ring(P[1], P[2]) == ring:
+                    segs = circle_segs(P[1][:2], P[2])
+            rest = [P for P in prims if not (P[0] == "A" and P[5])]
+            if segs is None and rest:
+                res = order_segments(rest)
+                if res and res[1]:
+                    segs = res[0]
+        if segs is None:                                   # rezerva: poligonul inelului
+            segs = [{"k": "L", "s": ring[k], "e": ring[(k + 1) % len(ring)]} for k in range(len(ring))]
+        out.append((ch, segs, ring))
+    return out
+
+
+def pocket_climb(region, D, step, stock, qs=32):
+    """Golire (degrosare) cu treceri paralele cu conturul, TOATE in sensul avansului (zona golita pe stanga):
+    inelele exterioare CCW, cele din jurul insulelor CW. Nivelurile (si pasul micsorat daca e nevoie) vin
+    din pocket_paths. Trecerea spre alt inel: legatura dreapta dus-intors, in zona permisa centrului frezei.
+    -> dict(paths, helix, ...) sau mesaj."""
+    from shapely.geometry import LineString, Point, Polygon
+    from shapely.geometry.polygon import orient
+    from shapely.ops import nearest_points
+    res = pocket_paths(region, D, step, stock, True, qs)
+    if isinstance(res, str):
+        return res
+    C, dists, r = res["C"], res["dists"], D / 2
+    rings = []
+    for lv, d_ in enumerate(dists):
+        Ck = C if d_ == 0 else C.buffer(-d_, quad_segs=qs)
+        if Ck.is_empty:
+            continue
+        Ck = _separate(Ck, POCKET_MIN_GAP / 2, qs, opening=d_ > 0)
+        for p in getattr(Ck, "geoms", [Ck]):
+            if p.is_empty or p.geom_type != "Polygon":
+                continue
+            p = orient(p, 1.0)
+            for ring in [p.exterior] + list(p.interiors):
+                co = list(ring.coords)
+                if len(co) >= 4:
+                    R_ = _ring_rec(co, lv)
+                    if R_["L"] >= 8 * POCKET_MIN_GAP:
+                        rings.append(R_)
+    if not rings:
+        return "nu s-a putut genera traiectoria"
+    gaps = [dists[q + 1] - dists[q] for q in range(len(dists) - 1)] or [step]
+    gmax = max(gaps)
+    n = len(rings)
+    adj = [[] for _ in range(n)]
+    for i in range(n):
+        for j in range(i + 1, n):
+            if abs(rings[i]["lv"] - rings[j]["lv"]) == 1:
+                g_ = gaps[min(rings[i]["lv"], rings[j]["lv"])] * 1.08 + 1e-6
+                if rings[i]["ls"].distance(rings[j]["ls"]) <= g_:
+                    adj[i].append(j)
+                    adj[j].append(i)
+    Cok = C.buffer(1e-6)
+    link_ok = lambda p, q: math.dist(p, q) < 1e-9 or Cok.contains(LineString([p, q]))
+    visited = [False] * n
+
+    def visit(i, s0):
+        R = rings[i]
+        L = R["L"]
+        visited[i] = True
+        kids = [c for c in adj[i] if not visited[c]]
+        for c in kids:
+            visited[c] = True
+        exc = []
+        for c in kids:
+            Q = rings[c]
+            pA, _pB = nearest_points(R["ls"], Q["ls"])
+            ok = None
+            for sa in [R["ls"].project(pA)] + [L * t / 32 for t in range(32)]:
+                A = _ring_at(R, sa)[0]
+                B = nearest_points(Point(A), Q["ls"])[1]
+                B = (B.x, B.y)
+                if math.dist(A, B) <= gmax * 1.6 + 1e-6 and link_ok(A, B):
+                    ok = ((sa - s0) % L, A, B)
+                    break
+            if ok is None:
+                visited[c] = False                    # se incearca din alt inel sau ca drum separat
+                continue
+            exc.append((ok, c))
+        exc.sort(key=lambda t: t[0][0])
+        out, u_prev = [], 0.0
+        for (u, A, B), c in exc:
+            out += _ring_walk(R, s0 + u_prev, u - u_prev, 1)
+            out += visit(c, rings[c]["ls"].project(Point(B)))
+            out.append(A)                             # inapoi pe aceeasi legatura
+            u_prev = u
+        out += _ring_walk(R, s0 + u_prev, L - u_prev, 1)
+        return out
+
+    root = max(range(n), key=lambda i: (rings[i]["lv"], -rings[i]["L"]))
+    # intrare elicoidala in zona cea mai adanca (centrul = punctul cel mai departat de margini)
+    helix = None
+    try:
+        from shapely.ops import polylabel
+        zone = Polygon(rings[root]["pts"])
+        cen = polylabel(zone, tolerance=max(0.01, 0.01 * D)) if zone.is_valid and zone.area > 1e-9 \
+            else zone.representative_point()
+        room = C.boundary.distance(cen) if C.contains(cen) else 0.0
+        rh = min(0.5 * r, 0.9 * room)
+        if rh >= 0.15 * r:
+            H = (cen.x + rh, cen.y)
+            s0 = rings[root]["ls"].project(Point(H))
+            if link_ok(H, _ring_at(rings[root], s0)[0]):
+                helix = ((cen.x, cen.y), rh)
+    except Exception:
+        helix = None
+    if helix is None:
+        s0 = 0.0
+    paths = [visit(root, s0)]
+    while not all(visited):                            # inele neconectabile: drumuri separate (retragere)
+        i = max((j for j in range(n) if not visited[j]), key=lambda j: rings[j]["lv"])
+        paths.append(visit(i, 0.0))
+
+    def clean(p):
+        q = [p[0]]
+        for x in p[1:]:
+            if math.dist(x, q[-1]) > 1e-6:
+                q.append(x)
+        return q
+    paths = [clean([(float(x), float(y)) for x, y in p]) for p in paths]
+    # programul mai scurt: punctele aproape coliniare (abatere < 1 micron) se elimina
+    paths = [list(LineString(p).simplify(0.001, preserve_topology=False).coords) if len(p) > 2 else p
+             for p in paths]
+    return {"paths": paths, "helix": helix, "step_used": res.get("step_used", step), "cleared": res["cleared"],
+            "levels": len(dists), "C": C}
+
+
+def mill_plan(kind, contours, D, stock=0.0, step=None, lead=None, helix=True):
+    """Toate traseele unei operatii de frezare (fara Z): contours = [(segs, rol)] cu rol 'outer' / 'island'.
+    kind: 'ext' / 'int' (un singur contur) sau 'pocket' (exterior + insule).
+    -> dict(passes=[{kind, path, li, lo}], rough=..., info) sau mesaj."""
+    from shapely.geometry import LineString, Polygon
+    r = D / 2.0
+    if D <= 0:
+        return "diametrul frezei trebuie sa fie > 0"
+    lead = r if lead is None else lead
+    bounds = [LineString(mill_sample(s + s[:1])) for s, _role in contours]
+    out = {"passes": [], "rough": None, "warn": []}
+
+    def contour_pass(segs, side, d, obst):
+        p = mill_offset(segs, side, d, obst)
+        if isinstance(p, str):
+            return p
+        p = mill_start(p)
+        li, lo = mill_leads(p, lead, d, [LineString(mill_sample(segs + segs[:1]))] + list(obst))
+        if li is None:
+            out["warn"].append("intrarea tangenta nu incape: se intra direct pe traseu")
+        return {"side": side, "path": p, "li": li, "lo": lo, "d": d}
+
+    if kind in ("ext", "int"):
+        segs = contours[0][0]
+        obst = bounds[1:] if kind == "int" else []        # insulele din interior: freza nu le atinge
+        if stock > 1e-9:
+            ps = contour_pass(segs, kind, r + stock, obst)
+            if isinstance(ps, str):
+                return ps
+            ps["rough"] = True
+            out["passes"].append(ps)
+        ps = contour_pass(segs, kind, r, obst)
+        if isinstance(ps, str):
+            return ps
+        out["passes"].append(ps)
+        return out
+    # pocket: degrosare in sensul avansului (cu adaos) + finisare exacta pe pereti si insule
+    outer = [s for s, role in contours if role == "outer"][0]
+    isl = [s for s, role in contours if role == "island"]
+    region = pocket_region(segs_ring(outer), [segs_ring(s) for s in isl])
+    rough = pocket_climb(region, D, step or 0.5 * D, max(stock, 0.0))
+    if isinstance(rough, str):
+        return rough
+    out["rough"] = rough
+    for segs, side in [(outer, "int")] + [(s, "ext") for s in isl]:
+        others = [b for b, (s2, _r) in zip(bounds, contours) if s2 is not segs]
+        ps = contour_pass(segs, side, r, others)
+        if isinstance(ps, str):
+            return ("finisarea peretelui exterior" if side == "int" else "finisarea unei insule") + ": " + ps
+        out["passes"].append(ps)
+    return out
+
+
+def _nc_arc(g, o, ij_incr):
+    """Bloc G02 / G03 X Y I J (I J absolute sau incrementale fata de inceputul arcului)."""
+    cx, cy = (g["c"][0] - g["s"][0], g["c"][1] - g["s"][1]) if ij_incr else (g["c"][0] - o[0], g["c"][1] - o[1])
+    return (f"{'G03' if g['ccw'] else 'G02'} X{nc_num(g['e'][0] - o[0])} Y{nc_num(g['e'][1] - o[1])} "
+            f"I{nc_num(cx)} J{nc_num(cy)}")
+
+
+def nc_path(elems, o, ij_incr, F=None):
+    """Elementele traseului -> blocuri G01 / G02 / G03 (arcele de peste 180° se impart in doua)."""
+    out = []
+    first = True
+    for g in elems:
+        fs = f" F{F}" if first and F else ""
+        if g["k"] == "L":
+            if math.dist(g["s"], g["e"]) < 5e-4:
+                continue
+            out.append(f"G01 X{nc_num(g['e'][0] - o[0])} Y{nc_num(g['e'][1] - o[1])}{fs}")
+            first = False
+            continue
+        th = _arc_theta(g) if math.dist(g["s"], g["e"]) > 1e-9 else 2 * math.pi
+        if g["R"] * th < 5e-4:
+            continue
+        if th * g["R"] < 0.002 or g["R"] < 0.0015:     # arc minuscul: linie
+            out.append(f"G01 X{nc_num(g['e'][0] - o[0])} Y{nc_num(g['e'][1] - o[1])}{fs}")
+            first = False
+            continue
+        parts = [g]
+        if th > math.pi + 1e-9:                         # cerc intreg / arc mare: doua blocuri
+            a = math.atan2(g["s"][1] - g["c"][1], g["s"][0] - g["c"][0]) + (1 if g["ccw"] else -1) * th / 2
+            m = (g["c"][0] + g["R"] * math.cos(a), g["c"][1] + g["R"] * math.sin(a))
+            parts = [dict(g, e=m), dict(g, s=m)]
+        for q in parts:
+            out.append(_nc_arc(q, o, ij_incr) + fs)
+            fs, first = "", False
+    return out
+
+
+def nc_points(pts, o, F=None, prev=None):
+    """Polilinie (degrosare pocket) -> blocuri G01 (punctele identice dupa rotunjire se sar);
+    prev = pozitia curenta a sculei (nu se mai scrie)."""
+    out = []
+    last = (nc_num(prev[0] - o[0]), nc_num(prev[1] - o[1])) if prev else None
+    for k, (x, y) in enumerate(pts):
+        X, Y = nc_num(x - o[0]), nc_num(y - o[1])
+        if (X, Y) == last:
+            continue
+        out.append(f"G01 X{X} Y{Y}" + (f" F{F}" if F and not out else ""))
+        last = (X, Y)
+    return out
+
+
+def fidia_mill_blocks(k, op, s, blk, com):
+    """Blocurile unei operatii de frezare (contur exterior / interior, pocket) pentru Fidia."""
+    o, ij = op["o"], s.get("ij_incr", False)
+    z0, ra, zs = s.get("z0", 0.0), op["ra"], op["zs"]
+    F, FA = op["F"], op["FA"]
+    levels = mill_levels(z0, op["depth"], op["vs"])
+    plan = op["plan"]
+    X = lambda p: f"X{nc_num(p[0] - o[0])} Y{nc_num(p[1] - o[1])}"
+    zsafe = z0 + ra
+    com(f"OP {k}: {MILL_KIND[op['kind']].upper()} - FREZA D{nc_num(op['D'])} {op['tool']} Z{op['z']} - ADANCIME "
+        f"{nc_num(op['depth'])} IN {len(levels)} TRECERI - SENSUL AVANSULUI, FARA COMPENSARE (TRASEUL CENTRULUI)")
+    blk(f"M06 T{op['T']}")
+    blk(f"S{op['S']} M03")
+    if s.get("coolant", True):
+        blk("M08")
+
+    def leads(ps):
+        return ([ps["li"]] if ps["li"] else []), ([ps["lo"]] if ps["lo"] else [])
+
+    def entry(ps):
+        return ps["li"]["s"] if ps["li"] else ps["path"][0]["s"]
+
+    if op["kind"] in ("ext", "int"):
+        for ps in plan["passes"]:
+            if ps.get("rough"):
+                com(f"DEGROSARE CU ADAOS {nc_num(ps['d'] - op['D'] / 2)}")
+            elif len(plan["passes"]) > 1:
+                com("FINISARE")
+            li, lo = leads(ps)
+            S = entry(ps)
+            blk(f"G00 {X(S)}")
+            blk(f"G00 Z{nc_num(zs)}")
+            blk(f"G00 Z{nc_num(zsafe)}")
+            for q, zl in enumerate(levels):
+                blk(f"G01 Z{nc_num(zl)} F{FA}")
+                for b in nc_path(li + ps["path"] + lo, o, ij, F):
+                    blk(b)
+                if q < len(levels) - 1 and lo:
+                    blk(f"G01 {X(S)}")                 # pe partea libera, inapoi la intrare
+            blk(f"G00 Z{nc_num(zs)}")
+    else:
+        rough = plan["rough"]
+        zp = z0
+        for q, zl in enumerate(levels):
+            com(f"NIVEL {q + 1}: Z{nc_num(zl)} - DEGROSARE")
+            for pi, pts in enumerate(rough["paths"]):
+                if pi == 0 and rough["helix"]:
+                    (cx, cy), rh = rough["helix"]
+                    H = (cx + rh, cy)
+                    blk(f"G00 {X(H)}")
+                    if q == 0:
+                        blk(f"G00 Z{nc_num(zs)}")
+                    blk(f"G00 Z{nc_num(zp + ra)}")
+                    dz = zp + ra - zl
+                    pitch = min(2 * math.pi * rh * math.tan(math.radians(op.get("ramp", 3.0))), op["vs"])
+                    turns = max(1, int(math.ceil(dz / max(pitch, 1e-3) - 1e-9)))
+                    I, J = (cx - H[0], cy - H[1]) if ij else (cx - o[0], cy - o[1])
+                    blk(f"G23 {X(H)} Z{nc_num(zl)} I{nc_num(I)} J{nc_num(J)} P{nc_num(360 * turns)} F{FA}")
+                    circ = circle_segs((cx, cy), rh)          # o rotatie la fund: fundul plan
+                    for b in nc_path(circ, o, ij, F):
+                        blk(b)
+                    for b in nc_points([H] + pts, o, prev=H):
+                        blk(b)
+                else:
+                    if q == 0 and pi == 0:                 # intai X Y sus, apoi coborarea
+                        blk(f"G00 {X(pts[0])}")
+                        blk(f"G00 Z{nc_num(zs)}")
+                        blk(f"G00 Z{nc_num(zsafe)}")
+                    else:
+                        blk(f"G00 Z{nc_num(zsafe)}")
+                        blk(f"G00 {X(pts[0])}")
+                        blk(f"G00 Z{nc_num(zp + ra)}")
+                    blk(f"G01 Z{nc_num(zl)} F{FA}")
+                    first = nc_points(pts, o, F)
+                    for b in first:
+                        blk(b)
+            com(f"NIVEL {q + 1}: FINISARE PERETI" + (" SI INSULE" if len(plan["passes"]) > 1 else ""))
+            for ps in plan["passes"]:
+                li, lo = leads(ps)
+                S = entry(ps)
+                blk(f"G00 Z{nc_num(zsafe)}")
+                blk(f"G00 {X(S)}")
+                # rapid pana langa nivel doar daca intrarea e in zona golita (raza intrarii > adaosul ramas)
+                if ps["li"] and ps["li"]["R"] >= op.get("stock_r", 0.003) + 0.01:
+                    blk(f"G00 Z{nc_num(zl + ra)}")
+                blk(f"G01 Z{nc_num(zl)} F{FA}")
+                for b in nc_path(li + ps["path"] + lo, o, ij, F):
+                    blk(b)
+            blk(f"G00 Z{nc_num(zsafe)}")
+            zp = zl
+        blk(f"G00 Z{nc_num(zs)}")
+    blk("M09")
+    blk("M05")
 
 
 # ======================================================================= elemente de constructie + profil
@@ -4542,7 +5142,7 @@ class DrillDialog(tk.Toplevel):
 
     def in_ops(self, nr):
         return ",".join(str(k) for k, op in enumerate(self.app.post_ops, 1)
-                        if op.get("doc_id") == id(self.app.doc) and nr in {p[0] for p in op["pts"]})
+                        if op.get("doc_id") == id(self.app.doc) and nr in {p[0] for p in op.get("pts", ())})
 
     def fill_tree(self):
         self.tree.delete(*self.tree.get_children())
@@ -4768,6 +5368,391 @@ class DrillDialog(tk.Toplevel):
         self.destroy()
 
 
+class MillDialog(tk.Toplevel):
+    """Postprocesor Fidia - Frezare: contur exterior / interior si pocket cu insule. Traseul CENTRULUI frezei
+    se calculeaza aici (fara G41 / G42), mereu in sensul avansului (frezare concordanta, M03), cu razele cele
+    mai mici posibile pentru freza; operatia se adauga in programul din tab-ul Postprocesor."""
+
+    def __init__(self, app):
+        super().__init__(app)
+        self.app = app
+        self.title("Frezare contur / pocket - Fidia (traseul centrului, fara compensare)")
+        self.transient(app)
+        self.geometry("760x700")
+        self.minsize(700, 620)
+        self.sel = None                   # (contur, insule) ales pe desen
+        self.plan = None                  # traseele calculate pentru parametrii curenti
+        self._art = []
+        post = app.post_tab
+        st = hole_table_settings(app.doc) or {}
+        hd = app.hole_dialog
+        if hd is not None:
+            self.picked = hd.picked
+            oi = HOLE_ORIGINS.index(hd.origin.get())
+        else:
+            self.picked, oi = st.get("picked"), st.get("origin", 0)
+        if oi == 3 and not self.picked:
+            oi = 0
+        frm = ttk.Frame(self, padding=8)
+        frm.pack(fill="both", expand=True)
+
+        f1 = ttk.LabelFrame(frm, text="1. Operatia si conturul", padding=6)
+        f1.pack(fill="x")
+        self.kind = tk.StringVar(value="ext")
+        r = ttk.Frame(f1)
+        r.pack(fill="x")
+        for k, t in MILL_KINDS:
+            ttk.Radiobutton(r, text=t, value=k, variable=self.kind).pack(side="left", padx=(0, 12))
+        r = ttk.Frame(f1)
+        r.pack(fill="x", pady=(4, 0))
+        b = ttk.Button(r, text="🖱 Alege conturul pe desen", command=self.pick, style="ToolBold.TButton")
+        b.pack(side="left")
+        Tooltip(b, "Click pe o linie / un arc / un cerc al conturului inchis.\nLa pocket si la conturul interior "
+                   "contururile inchise din interior (primul nivel) sunt insule: freza le ocoleste.")
+        self.sel_lbl = ttk.Label(r, text="Niciun contur ales.", foreground="#555")
+        self.sel_lbl.pack(side="left", padx=8)
+        r = ttk.Frame(f1)
+        r.pack(fill="x", pady=(4, 0))
+        ttk.Label(r, text="Origine X0 Y0:").pack(side="left")
+        self.origin = tk.StringVar(value=HOLE_ORIGINS[oi])
+        cb = ttk.Combobox(r, textvariable=self.origin, values=HOLE_ORIGINS, state="readonly", width=26)
+        cb.pack(side="left", padx=4)
+        cb.bind("<<ComboboxSelected>>", lambda e: self.on_origin())
+        self.orig_lbl = ttk.Label(r, text="", foreground="#555")
+        self.orig_lbl.pack(side="left", padx=6)
+
+        f3 = ttk.LabelFrame(frm, text="2. Freza", padding=6)
+        f3.pack(fill="x", pady=(6, 0))
+        self.tool = tk.StringVar(value=TOOL_TYPES[2])
+        self.mat = tk.StringVar(value=post.mat.get())
+        self.v = {k: tk.StringVar(value=val) for k, val in
+                  (("T", "1"), ("D", "10"), ("z", "3"), ("depth", "5"), ("vs", "2"), ("stock", "0,2"),
+                   ("hs", "50"), ("lead", ""), ("ramp", "3"), ("zs", post.v["zs"].get()), ("ra", "2"),
+                   ("S", ""), ("F", ""), ("FA", ""))}
+        g = ttk.Frame(f3)
+        g.pack(fill="x")
+        ttk.Label(g, text="Tip:").grid(row=0, column=0, sticky="w")
+        rr = ttk.Frame(g)
+        rr.grid(row=0, column=1, columnspan=5, sticky="w")
+        for t_ in TOOL_TYPES:
+            ttk.Radiobutton(rr, text=t_, value=t_, variable=self.tool).pack(side="left", padx=4)
+        ttk.Label(g, text="Material piesa:").grid(row=1, column=0, sticky="w", pady=2)
+        ttk.Combobox(g, textvariable=self.mat, values=PIECE_MATERIALS, state="readonly", width=22).grid(
+            row=1, column=1, columnspan=3, sticky="w", padx=4)
+        for c, (key, lbl, tip) in enumerate((("T", "Scula nr. T:", "Numarul sculei din magazie (M06 T..)."),
+                                             ("D", "Ø freza:", "Diametrul frezei cilindro-frontale. Traseul tine "
+                                                               "cont de el (raza frezei), fara G41 / G42."),
+                                             ("z", "Dinti:", "Numarul de dinti (pentru avans)."))):
+            ttk.Label(g, text=lbl).grid(row=2, column=2 * c, sticky="w" if c == 0 else "e", pady=2)
+            en = ttk.Entry(g, textvariable=self.v[key], width=8)
+            en.grid(row=2, column=2 * c + 1, sticky="w", padx=4)
+            Tooltip(en, tip)
+
+        f4 = ttk.LabelFrame(frm, text="3. Parametri (mm; Z0 = suprafata piesei din tab-ul Postprocesor)", padding=6)
+        f4.pack(fill="x", pady=(6, 0))
+        g = ttk.Frame(f4)
+        g.pack(fill="x")
+        self.ents = {}
+        for k, (key, lbl, tip) in enumerate((
+                ("depth", "Adancime (de la Z0):", "Adancimea frezarii. Fundul = Z0 - adancime."),
+                ("vs", "Pas in Z (max):", "Adancimea maxima a unei treceri; adancimea se imparte in pasi egali."),
+                ("stock", "Adaos finisare:", "Contur: o trecere de degrosare la raza + adaos, apoi finisarea.\n"
+                                              "Pocket: golirea lasa adaosul pe pereti si insule, finisarea il ia.\n"
+                                              "0 = o singura trecere (contur)."),
+                ("hs", "Pas lateral [% Ø]:", "Pocket: distanta intre trecerile de golire, in % din diametrul "
+                                             "frezei (se micsoreaza automat ca sa nu ramana material)."),
+                ("lead", "Raza intrare:", "Intrare / iesire tangenta pe sfert de cerc, pe partea libera "
+                                          "(ca la ciclurile Fidia). Gol = raza frezei. Se micsoreaza daca nu incape."),
+                ("ramp", "Unghi elice [°]:", "Pocket: coborarea in material pe elice G23 cu acest unghi "
+                                             "(0 = coborare verticala cu avansul FA)."),
+                ("zs", "Z siguranta:", "Cota Z la care se fac deplasarile rapide intre operatii (peste prinderi)."),
+                ("ra", "R apropiere:", "Pana la Z0 + R (sau R deasupra nivelului golit) scula coboara rapid."),
+                ("S", "S [rot/min]:", "Calculata din viteza de aschiere; se poate schimba."),
+                ("F", "F contur [mm/min]:", "Avansul de frezare (din avansul pe dinte)."),
+                ("FA", "FA patrundere:", "Avansul in Z (coborare / elice), implicit 30% din F."))):
+            row, col = k % 6, (k // 6) * 2
+            ttk.Label(g, text=lbl).grid(row=row, column=col, sticky="w", pady=2, padx=(0 if col == 0 else 18, 0))
+            en = ttk.Entry(g, textvariable=self.v[key], width=9)
+            en.grid(row=row, column=col + 1, sticky="w", padx=4)
+            Tooltip(en, tip)
+            self.ents[key] = en
+        r = ttk.Frame(f4)
+        r.pack(fill="x", pady=(4, 0))
+        ttk.Button(r, text="↻ Recalculeaza S, F", command=self.recalc).pack(side="left")
+        self.cinfo = ttk.Label(r, text="", foreground="#1f4e79")
+        self.cinfo.pack(side="left", padx=8)
+
+        f5 = ttk.LabelFrame(frm, text="4. Traseul", padding=6)
+        f5.pack(fill="both", expand=True, pady=(6, 0))
+        r = ttk.Frame(f5)
+        r.pack(fill="x")
+        ttk.Button(r, text="▶ Calculeaza si arata traseul", command=self.compute).pack(side="left")
+        self.info = tk.Label(f5, text=MILL_INFO, justify="left", anchor="nw", wraplength=700, background="#f6f8fb",
+                             relief="groove", padx=8, pady=5, font=("Segoe UI", 9))
+        self.info.pack(fill="both", expand=True, pady=(6, 0))
+
+        b = ttk.Frame(frm)
+        b.pack(fill="x", pady=(8, 0))
+        ttk.Button(b, text="➕ Adauga operatia in program", command=self.apply, style="ToolBold.TButton").pack(side="left")
+        self.msg = ttk.Label(b, text="", foreground="#2a7a2a")
+        self.msg.pack(side="left", padx=10)
+        ttk.Button(b, text="Inchide", command=self.close).pack(side="right")
+        self.protocol("WM_DELETE_WINDOW", self.close)
+        self.bind("<Escape>", lambda e: self.close())
+        for var in (self.tool, self.mat, self.v["D"], self.v["z"]):
+            var.trace_add("write", lambda *a: self.recalc(quiet=True))
+        for key in ("D", "stock", "hs", "lead", "ramp"):
+            self.v[key].trace_add("write", lambda *a: self.invalidate())
+        self.kind.trace_add("write", lambda *a: self.invalidate())
+        self.on_origin(ask=False)
+        self.recalc(quiet=True)
+
+    # ---- origine
+    def on_origin(self, ask=True):
+        idx = HOLE_ORIGINS.index(self.origin.get())
+        if idx == 3 and (ask or self.picked is None):
+            self.app.set_status("Frezare: click pe desen pentru originea X0 Y0 (agatare activa)")
+            self.app.pick_origin_cb = self.set_picked
+            self.app.focus_set()
+            if self.picked is None:
+                return
+        self.o = hole_origin(self.app.doc, idx, self.picked)
+        self.orig_lbl.configure(text=f"(X={fmt_num(self.o[0], 3)}, Y={fmt_num(self.o[1], 3)})")
+
+    def set_picked(self, x, y):
+        self.picked = (x, y)
+        self.on_origin(ask=False)
+        self.lift()
+
+    def origin_text(self):
+        return f"{self.origin.get()} (X={fmt_num(self.o[0], 3)}, Y={fmt_num(self.o[1], 3)})"
+
+    # ---- contur
+    def pick(self):
+        self.app.set_status("Frezare: click pe conturul inchis (linie, arc sau cerc)")
+        self.app.pick_origin_cb = self.picked_at
+        self.app.focus_set()
+
+    def picked_at(self, x, y):
+        r = self.contour_at(x, y)
+        if isinstance(r, str):
+            self.app.set_status("Frezare: " + r)
+            self.sel_lbl.configure(text=r, foreground="#b00")
+        else:
+            self.sel = r
+            n = len(r[1])
+            self.sel_lbl.configure(text=f"Contur ales ({len(r[0][0])} elemente)" + (f", {n} insule" if n else ""),
+                                   foreground="#2a7a2a")
+            self.app.set_status("Frezare: contur ales. Calculati traseul.")
+            self.invalidate()
+            self.compute(quiet=True)
+        self.lift()
+
+    def contour_at(self, x, y):
+        """Conturul inchis atins + insulele de pe primul nivel din interiorul lui."""
+        try:
+            from shapely.geometry import Polygon
+            from shapely.validation import make_valid
+        except ImportError:
+            return "lipseste biblioteca 'shapely' (pip install shapely)"
+        app = self.app
+        skip = (POCKET_LAYER, "TROCOIDAL")
+        filt = lambda o: is_profile_entity(o) and o.dxf.get("layer", "") not in skip
+        e = app.pick_entity(x, y, types=("LINE", "ARC", "CIRCLE", "LWPOLYLINE", "POLYLINE"), filt=filt)
+        if e is None:
+            return "nu e niciun contur langa punctul ales"
+        ents = [o for o in app.doc.modelspace() if filt(o)
+                and o.dxftype() in ("LINE", "ARC", "CIRCLE", "LWPOLYLINE", "POLYLINE")]
+        conts = exact_contours(ents)
+        mine = [i for i, c in enumerate(conts) if any(o is e for o in c[0])]
+        if not mine:
+            return "conturul atins nu este inchis (sau are ramificatii) - inchideti-l intai"
+        polys = [make_valid(Polygon(c[2])) for c in conts]
+        oi = max(mine, key=lambda i: polys[i].area)
+        P0 = polys[oi]
+        isl = [i for i, P in enumerate(polys) if i != oi and P.area < P0.area
+               and P0.contains(P.representative_point()) and P0.buffer(1e-6).contains(P)]
+        top = [i for i in isl if not any(j != i and polys[j].area > polys[i].area
+                                         and polys[j].contains(polys[i].representative_point()) for j in isl)]
+        return conts[oi], [conts[i] for i in top]
+
+    # ---- scula
+    def recalc(self, quiet=False):
+        try:
+            D = calc(self.v["D"].get())
+            z = int(calc(self.v["z"].get()))
+            smax = calc(self.app.post_tab.v["smax"].get())
+        except Exception:
+            self.cinfo.configure(text="")
+            if not quiet:
+                messagebox.showerror("Frezare", "Completati Ø frezei si numarul de dinti.", parent=self)
+            return
+        if D <= 0:
+            return
+        c = mill_cut_data(self.tool.get(), self.mat.get(), D, z, smax)
+        for k in ("S", "F", "FA"):
+            self.v[k].set(str(c[k]))
+        self.cinfo.configure(text=f"{c['text']}  ->  S{c['S']}  F{c['F']}  FA{c['FA']}")
+
+    def num(self, key, name, pos=True, zero_ok=False, empty=None):
+        t = self.v[key].get().strip()
+        if not t and empty is not None:
+            return empty
+        try:
+            x = calc(t)
+        except Exception:
+            raise ValueError(f"{name}: valoare gresita „{t}”")
+        if pos and (x < 0 or (x == 0 and not zero_ok)):
+            raise ValueError(f"{name} trebuie sa fie mai mare ca 0.")
+        return x
+
+    # ---- traseu
+    def invalidate(self):
+        self.plan = None
+        self.clear_preview()
+
+    def compute(self, quiet=False):
+        """Calculeaza traseele (fara Z) pentru conturul ales si parametrii actuali; le arata pe desen."""
+        self.clear_preview()
+        self.plan = None
+        try:
+            if self.sel is None:
+                raise ValueError("Alegeti intai conturul pe desen.")
+            D = self.num("D", "Ø freza")
+            stock = self.num("stock", "Adaosul", zero_ok=True)
+            hs = self.num("hs", "Pasul lateral")
+            lead = self.num("lead", "Raza intrarii", empty=-1.0)
+        except ValueError as ex:
+            if not quiet:
+                messagebox.showerror("Frezare", str(ex), parent=self)
+            return None
+        kind = self.kind.get()
+        (_ents, segs, _ring), islands = self.sel
+        contours = [(segs, "outer")] + ([(s, "island") for _e, s, _r in islands] if kind != "ext" else [])
+        self.config(cursor="watch")
+        self.update_idletasks()
+        try:
+            plan = mill_plan(kind, contours, D, stock, min(hs, 100.0) / 100.0 * D,
+                             None if lead < 0 else lead)
+        except Exception as ex:                       # geometrie neasteptata: mesaj, nu cadere
+            plan = f"eroare la calcul: {ex}"
+        finally:
+            self.config(cursor="")
+        if isinstance(plan, str):
+            self.info.configure(text="NU SE POATE: " + plan, foreground="#b00")
+            return None
+        self.plan = dict(plan, kind=kind, D=D, stock=stock)
+        self.draw_preview()
+        self.info.configure(text=self.describe(), foreground="black")
+        return self.plan
+
+    def describe(self):
+        p, r = self.plan, self.plan["D"] / 2
+        try:
+            lv = len(mill_levels(0.0, self.num("depth", "Adancimea"), self.num("vs", "Pasul in Z")))
+        except ValueError:
+            lv = 0
+        t = [f"{MILL_KIND[p['kind']]}: traseul centrului frezei Ø{ro_num(p['D'])}, in sensul avansului "
+             f"(frezare concordanta, M03): " + ("sens orar in jurul piesei." if p["kind"] == "ext" else
+                                               "sens trigonometric pe peretele interior, orar in jurul insulelor.")]
+        t.append(f"Colturi concave: raza minima = raza frezei R{ro_num(r)}; colturi convexe: ocolite pe arc R{ro_num(r)} "
+                 "(coltul piesei ramane ascutit). Fara G41 / G42.")
+        if p["rough"]:
+            rp = p["rough"]
+            t.append(f"Golire: {len(rp['paths'])} drum(uri), pas lateral {ro_num(rp['step_used'])} mm, "
+                     + (f"intrare pe elice G23 R{ro_num(rp['helix'][1])}." if rp["helix"]
+                        else "coborare verticala (nu incape elicea)."))
+        nf = sum(1 for ps in p["passes"] if not ps.get("rough"))
+        t.append(f"Treceri pe contur: {len(p['passes'])} ({nf} de finisare)" + (f", {lv} niveluri in Z." if lv else "."))
+        t += sorted(set(p["warn"]))
+        return "\n".join(t)
+
+    def clear_preview(self):
+        for a in self._art:
+            try:
+                a.remove()
+            except Exception:
+                pass
+        self._art = []
+        try:
+            self.app.canvas.draw_idle()
+        except Exception:
+            pass
+
+    def draw_preview(self):
+        ax = self.app.ax
+        p = self.plan
+        if p["rough"]:
+            for pts in p["rough"]["paths"]:
+                self._art += ax.plot([q[0] for q in pts], [q[1] for q in pts], "-", color="#7aa6d6", lw=0.8,
+                                     zorder=1e6)
+        for ps in p["passes"]:
+            ls = [x for x in (ps["li"], ps["lo"]) if x]
+            for el, col, lw in ((ps["path"], "#e06000" if not ps.get("rough") else "#d0a000", 1.6), (ls, "#2a9a2a", 1.2)):
+                if el:
+                    q = mill_sample(el, 0.2)
+                    self._art += ax.plot([a[0] for a in q], [a[1] for a in q], "-", color=col, lw=lw, zorder=1e6 + 1)
+            g = ps["path"][0]                                   # sageata = sensul de mers
+            t = seg_dir(g, False)
+            L = max(1.0, 0.6 * p["D"])
+            self._art.append(ax.annotate("", xy=(g["s"][0] + t[0] * L, g["s"][1] + t[1] * L), xytext=g["s"],
+                                         arrowprops=dict(arrowstyle="-|>", color="#e06000", lw=1.6), zorder=1e6 + 2))
+        self.app.canvas.draw_idle()
+
+    # ---- operatia
+    def make_op(self):
+        if self.plan is None and self.compute() is None:
+            raise ValueError("Traseul nu s-a putut calcula (vezi mesajul din fereastra).")
+        try:
+            T = int(self.v["T"].get().strip())
+            assert T >= 0
+        except Exception:
+            raise ValueError("Numarul sculei T trebuie sa fie un numar intreg (ex. 1).")
+        depth = self.num("depth", "Adancimea")
+        vs = self.num("vs", "Pasul in Z")
+        zs = self.num("zs", "Z siguranta", pos=False)
+        ra = self.num("ra", "R apropiere", zero_ok=True)
+        ramp = self.num("ramp", "Unghiul elicei", zero_ok=True)
+        S = int(round(self.num("S", "Turatia S")))
+        F = int(round(self.num("F", "Avansul F")))
+        FA = int(round(self.num("FA", "Avansul FA")))
+        z = int(self.num("z", "Numarul de dinti"))
+        z0 = self.app.post_tab.z0()
+        if zs <= z0 + ra:
+            raise ValueError(f"Z siguranta ({fmt_num(zs, 3)}) trebuie sa fie deasupra lui Z0 + R ({fmt_num(z0 + ra, 3)}).")
+        p = self.plan
+        plan = dict(p)
+        if p["rough"] is not None and ramp <= 0:
+            plan["rough"] = dict(p["rough"], helix=None)
+        return dict(kind=p["kind"], tool=self.tool.get(), mat=self.mat.get(), T=T, D=p["D"], z=z, depth=depth,
+                    vs=vs, zs=zs, ra=ra, ramp=ramp, S=S, F=F, FA=FA, plan=plan, stock_r=p["stock"],
+                    o=tuple(self.o), origin=self.origin_text(), doc_id=id(self.app.doc),
+                    piece=self.app.post_tab.piece())
+
+    def apply(self):
+        try:
+            op = self.make_op()
+        except ValueError as ex:
+            messagebox.showerror("Frezare", str(ex), parent=self)
+            return None
+        app = self.app
+        app.post_ops.append(op)
+        app.post_tab.refresh()
+        k = len(app.post_ops)
+        txt = (f"Operatia {k} adaugata: {MILL_KIND[op['kind']]}, T{op['T']} Ø{ro_num(op['D'])} {op['tool']}, "
+               f"adancime {ro_num(op['depth'])}.")
+        self.msg.configure(text=txt)
+        app.set_status(txt + " Programul e in tab-ul Postprocesor (stanga).")
+        return op
+
+    def close(self):
+        self.clear_preview()
+        if self.app.pick_origin_cb in (self.picked_at, self.set_picked):
+            self.app.pick_origin_cb = None
+        self.app.mill_dialog = None
+        self.destroy()
+
+
 class PostTab(ttk.Frame):
     """Tab-ul Postprocesor (in stanga, langa Baza desene): setarile programului, lista operatiilor si
     programul generat pentru Fidia (centru vertical)."""
@@ -4784,6 +5769,7 @@ class PostTab(ttk.Frame):
         self.mat = tk.StringVar(value=PIECE_MATERIALS[0])
         self.coolant, self.comments = tk.BooleanVar(value=True), tk.BooleanVar(value=True)
         self.incr, self.nnum = tk.BooleanVar(value=False), tk.BooleanVar(value=True)
+        self.ij_incr = tk.BooleanVar(value=False)
         ttk.Label(sf, text="Nume program:").grid(row=0, column=0, sticky="w")
         e = ttk.Entry(sf, textvariable=self.v["name"], width=16)
         e.grid(row=0, column=1, sticky="w", padx=3)
@@ -4807,7 +5793,10 @@ class PostTab(ttk.Frame):
                                "SWCNC1 ( este ON, fiecare comentariu opreste programul pana la START."),
                               ("Numerotare N", self.nnum, "Blocuri numerotate N10, N20, ..."),
                               ("R/E incrementale", self.incr, "Bifati doar daca masina are CLFINCR = ON (R = distanta "
-                               "de la Z ciclu, E = adancimea de la R). Implicit (OF) R si E sunt cote absolute.")):
+                               "de la Z ciclu, E = adancimea de la R). Implicit (OF) R si E sunt cote absolute."),
+                              ("I J incrementale", self.ij_incr, "Frezare (G02 / G03 / G23): bifati doar daca masina are "
+                               "SWCNC1 IC = ON (centrul I J fata de inceputul arcului). Implicit (OF) I J sunt "
+                               "cotele absolute ale centrului.")):
             c = ttk.Checkbutton(cf, text=txt, variable=var)
             c.pack(side="left", padx=(0, 8))
             Tooltip(c, tip)
@@ -4819,6 +5808,9 @@ class PostTab(ttk.Frame):
         b = ttk.Button(bb, text="⌀ Gaurire G8x…", command=app.open_drill, style="ToolBold.TButton")
         b.pack(side="left")
         Tooltip(b, HELP.get("drill", ""))
+        b = ttk.Button(bb, text="▭ Frezare contur / pocket…", command=app.open_mill, style="ToolBold.TButton")
+        b.pack(side="left", padx=(4, 0))
+        Tooltip(b, HELP.get("mill", ""))
         tf = ttk.Frame(of)
         tf.pack(fill="x", pady=(4, 0))
         cols = (("k", "Nr.", 34), ("c", "Ciclu", 52), ("t", "Scula", 150), ("p", "Gauri", 110), ("s", "S", 52),
@@ -4853,7 +5845,7 @@ class PostTab(ttk.Frame):
         ttk.Button(bb, text="💾 Salveaza programul…", command=self.save).pack(side="left")
         ttk.Button(bb, text="📋 Copiaza", command=self.copy).pack(side="left", padx=4)
         self.lines = []
-        for var in list(self.v.values()) + [self.coolant, self.comments, self.incr, self.nnum]:
+        for var in list(self.v.values()) + [self.coolant, self.comments, self.incr, self.nnum, self.ij_incr]:
             var.trace_add("write", lambda *a: self.refresh_program())
         self.refresh()
 
@@ -4893,7 +5885,7 @@ class PostTab(ttk.Frame):
                    origin=" / ".join(sorted(o for o in origins if o)) + (" - ATENTIE: ORIGINI DIFERITE"
                                                                        if len(origins) > 1 else ""),
                    coolant=self.coolant.get(), comments=self.comments.get(), incr=self.incr.get(),
-                   nnum=self.nnum.get())
+                   nnum=self.nnum.get(), ij_incr=self.ij_incr.get())
         zs_low = [k for k, op in enumerate(self.app.post_ops, 1) if op["zs"] > out["zend"]]
         if zs_low:
             raise ValueError(f"Z final ({fmt_num(out['zend'], 3)}) e sub Z ciclu la operatiile {fmt_positions(zs_low)}.")
@@ -4903,6 +5895,11 @@ class PostTab(ttk.Frame):
     def refresh(self):
         self.ops.delete(*self.ops.get_children())
         for k, op in enumerate(self.app.post_ops, 1):
+            if op.get("kind") in MILL_KIND:
+                self.ops.insert("", "end", iid=str(k), values=(
+                    k, MILL_SHORT[op["kind"]], f"T{op['T']} Ø{ro_num(op['D'])} {op['tool']}",
+                    f"adanc. {ro_num(op['depth'])}", op["S"], op["F"]))
+                continue
             th = f" {op['thr']}" if op["cycle"] == "G84" else ""
             self.ops.insert("", "end", iid=str(k), values=(
                 k, op["cycle"], f"T{op['T']} Ø{ro_num(op['D'])}{th} {op['tool']}",
@@ -4913,7 +5910,8 @@ class PostTab(ttk.Frame):
         if not self.app.post_ops:
             self.lines = []
             txt = "(Niciun program inca.)\n\nApasati Gaurire G8x, bifati pozitiile din tabelul de gauri,\n" \
-                  "alegeti ciclul si scula, apoi Adauga operatia in program."
+                  "alegeti ciclul si scula, apoi Adauga operatia in program.\n\nSau Frezare contur / pocket: " \
+                  "alegeti conturul pe desen,\nfreza si adancimea, apoi Adauga operatia in program."
         else:
             try:
                 self.lines = fidia_program(self.app.post_ops, self.settings())
@@ -8488,6 +9486,10 @@ HELP = {
     "drill": "Gaurire G8x (postprocesor Fidia)\n1. Bifati pozitiile din tabelul de gauri.\n2. Alegeti ciclul: G82 "
              "gaurire, G83 gaurire adanca, G84 tarodare, G85 / G86 alezare.\n3. Alegeti scula: HSS, HSS-Co sau "
              "Carbura (turatia si avansul se calculeaza).\nOperatia intra in programul din tab-ul Postprocesor.",
+    "mill": "Frezare contur / pocket (postprocesor Fidia)\nContur exterior, contur interior sau pocket cu insule: "
+            "traseul CENTRULUI frezei se calculeaza din start cu raza frezei (fara G41 / G42), mereu in sensul "
+            "avansului (frezare concordanta), cu razele minime posibile.\n1. Alegeti operatia si conturul pe desen."
+            "\n2. Freza (Ø, dinti, tip), adancimea si pasul in Z.\n3. Calculati traseul, apoi Adauga in program.",
     "coords": "Desenare prin coordonate\nFereastra cu campuri pentru punct, linie (libera / orizontala / "
               "verticala), cerc, arc, dreptunghi. Campurile accepta calcule (ex. 100-2*7,5).",
     "gear": "Roata dintata (macro)\nGenereaza profilul evolventic centrat in origine, cu alezaj si pana "
@@ -9393,6 +10395,7 @@ class App(tk.Tk):
         self.pick_origin_cb = None
         self.hole_dialog = None
         self.drill_dialog = None                     # postprocesor: fereastra Gaurire G8x
+        self.mill_dialog = None                      # postprocesor: fereastra Frezare contur / pocket
         self.post_ops = []                           # postprocesor: operatiile programului CNC
 
         self.mode = tk.StringVar(value="")
@@ -9827,6 +10830,8 @@ class App(tk.Tk):
         """Alt desen: fereastra Gaurire (pozitiile desenului vechi) se inchide; antetul programului se reface."""
         if self.drill_dialog is not None and self.drill_dialog.winfo_exists():
             self.drill_dialog.close()
+        if self.mill_dialog is not None and self.mill_dialog.winfo_exists():
+            self.mill_dialog.close()
         self.post_tab.refresh_program()
 
     def save_as(self):
@@ -15170,6 +16175,17 @@ class App(tk.Tk):
             return
         self.drill_dialog = DrillDialog(self)
 
+    def open_mill(self):
+        """Postprocesor Fidia: fereastra Frezare contur exterior / interior / pocket (traseul centrului frezei)."""
+        if self.doc is None:
+            messagebox.showinfo("Frezare", "Deschideti intai un desen cu contururi inchise.")
+            return
+        self.left_nb.select(self.post_tab)
+        if self.mill_dialog is not None and self.mill_dialog.winfo_exists():
+            self.mill_dialog.lift()
+            return
+        self.mill_dialog = MillDialog(self)
+
     def post_new_program(self):
         """Program nou in postprocesor, fara intrebare (tutoriale)."""
         self.post_ops.clear()
@@ -15317,6 +16333,18 @@ def autotest(report):
     chk("desen nou", draw)
     chk("poligon (shapely)", lambda: round(profile_props(list(app.doc.modelspace()))["area_net"], 6))
     chk("pocket / regiune (shapely)", lambda: len(region_profile.__code__.co_varnames) > 0)
+
+    def mill():
+        rect = [{"k": "L", "s": a, "e": b} for a, b in zip([(0, 0), (100, 0), (100, 60), (0, 60)],
+                                                           [(100, 0), (100, 60), (0, 60), (0, 0)])]
+        plan = mill_plan("pocket", [(rect, "outer"), (circle_segs((30, 30), 5), "island")], 8, 0.2, 4)
+        if isinstance(plan, str):
+            raise ValueError(plan)
+        op = dict(kind="pocket", o=(0, 0), ra=2, zs=25, F=800, FA=240, depth=4, vs=2, plan=plan, D=8,
+                  tool="Carbura", z=3, T=1, S=4000, ramp=3, stock_r=0.2)
+        n = len(fidia_program([op], dict(name="T", z0=0, zend=100)))
+        return f"pocket D8, {n} linii"
+    chk("frezare contur / pocket (Fidia)", mill)
     chk("filet / tolerante", lambda: (thread_data(*thread_parse("M10"))["drill"], iso_fit("H7", 25)))
     chk("cota", lambda: (app.doc.modelspace().add_linear_dim(base=(50, -10), p1=(0, 0), p2=(100, 0),
                                                              dimstyle="EZDXF", override=app.dim_override())
