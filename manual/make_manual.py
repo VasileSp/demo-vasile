@@ -23,9 +23,11 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.39"
+VERSIUNE = "4.40"
 DATA = "05.12.2026"
 ISTORIC = [
+    ("4.40", "05.12.2026", "Frezare - semifabricat dreptunghiular: apare pe desen ca dreptunghi plin la 10 mm in "
+                           "jurul conturului; marginile si colturile se ajusteaza tragand cu mouse-ul."),
     ("4.39", "05.12.2026", "Sincronizare automata cu GitHub la inchiderea programului (fereastra proprie, se "
                            "inchide singura; ramane deschisa daca sincronizarea nu reuseste)."),
     ("4.38", "05.12.2026", "Frezare: originea X0 Y0 a piesei se poate alege si cu mouse-ul (butonul Alege pe desen, "
@@ -956,8 +958,11 @@ def continut():
            "taia in piesa, freza trece prin punctul de intrare sau urca si coboara din nou tot acolo. "
            f"{K('Automat')} = intrare tangenta la mijlocul laturii celei mai lungi. "
            "<b>Semifabricat</b>: Fara = conturul se prelucreaza cu o singura traiectorie (pe fiecare nivel Z); "
-           "Dreptunghi (X min, Y min, X max, Y max in cotele desenului, implicit conturul + 5 mm, sau 2 colturi pe "
-           "desen) sau Contur din desen (click pe conturul inchis al semifabricatului) = adaosul se curata cu "
+           "Dreptunghi (apare pe desen ca un dreptunghi plin, implicit la 10 mm in jurul conturului; trageti cu "
+           "mouse-ul marginile sau colturile lui - manerele patrate - ca sa-l ajustati: cursorul isi schimba forma "
+           "pe margine, agatarea si grila functioneaza, cotele X min, Y min, X max, Y max se actualizeaza si "
+           "traseul se recalculeaza la eliberare; cotele se pot scrie si de mana sau cu 2 colturi pe desen) sau "
+           "Contur din desen (click pe conturul inchis al semifabricatului) = adaosul se curata cu "
            "treceri paralele cu conturul, la Pas lateral, de la margine spre piesa, toate in sensul avansului, pana "
            "la contur (cu Adaos finisare > 0 se lasa adaosul, iar finisarea conturului se face la sfarsit). "
            "Trecerile se fac numai in limitele semifabricatului: portiunile in care freza nu ar atinge materialul "

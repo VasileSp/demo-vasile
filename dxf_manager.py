@@ -6086,6 +6086,8 @@ class MillDialog(tk.Toplevel):
             self.sel_lbl.configure(text=r, foreground="#b00")
         else:
             self.sel = r
+            if self._rect_auto or self.blank_rect_vals() is None:
+                self.default_blank_rect()                     # semifabricatul implicit urmeaza conturul
             n = len(r[1])
             self.sel_lbl.configure(text=f"Contur ales ({len(r[0][0])} elemente)" + (f", {n} insule" if n else ""),
                                    foreground="#2a7a2a")
@@ -6146,9 +6148,10 @@ class MillDialog(tk.Toplevel):
         ttk.Label(r, text="Semifabricat:").pack(side="left")
         self.blank_kind = tk.StringVar(value="none")
         for v, t, tip in (("none", "Fara", "Conturul se prelucreaza cu o singura traiectorie (pe fiecare nivel Z)."),
-                          ("rect", "Dreptunghi", "Semifabricat dreptunghiular (cotele din desen): adaosul dintre "
-                                                 "semifabricat si contur se curata cu treceri paralele cu conturul, "
-                                                 "de la margine spre piesa."),
+                          ("rect", "Dreptunghi", "Semifabricat dreptunghiular (cotele din desen): apare pe desen la "
+                                                 "10 mm in jurul conturului; marginile si colturile se trag cu "
+                                                 "mouse-ul. Adaosul dintre semifabricat si contur se curata cu "
+                                                 "treceri paralele cu conturul, de la margine spre piesa."),
                           ("cont", "Contur din desen", "Semifabricatul = un contur inchis desenat (click pe el).")):
             rb = ttk.Radiobutton(r, text=t, value=v, variable=self.blank_kind, command=self.on_blank_kind)
             rb.pack(side="left", padx=(6, 0))
@@ -6162,7 +6165,7 @@ class MillDialog(tk.Toplevel):
             e = ttk.Entry(r, textvariable=self.bv[k], width=8)
             e.pack(side="left", padx=2)
             self.blank_ents.append(e)
-            self.bv[k].trace_add("write", lambda *a: self.invalidate())
+            self.bv[k].trace_add("write", lambda *a: self.on_bv_change())
         b = ttk.Button(r, text="2 colturi pe desen", command=lambda: self.pick_rect(self.set_blank_rect, "Semifabricat"))
         b.pack(side="left", padx=(8, 0))
         self.blank_ents.append(b)
@@ -6209,6 +6212,8 @@ class MillDialog(tk.Toplevel):
         self._set_state(self.ext_frame, self.kind.get() == "ext")
         if self.kind.get() == "ext":
             self.on_blank_kind(redraw=False)
+        else:
+            self.draw_blank_rect()
 
     def on_blank_kind(self, redraw=True):
         k = self.blank_kind.get()
@@ -6217,15 +6222,115 @@ class MillDialog(tk.Toplevel):
         self._set_state(self.blank_cont_btn, k == "cont")
         for w in self.zbtns + [self.zlist]:
             self._set_state(w, k != "none")
-        if k == "rect" and not self.bv["x1"].get().strip() and self.sel is not None:
-            from shapely.geometry import Polygon
-            x1, y1, x2, y2 = Polygon(self.sel[0][2]).bounds          # implicit: conturul + 5 mm
-            for key, val in zip(("x1", "y1", "x2", "y2"), (x1 - 5, y1 - 5, x2 + 5, y2 + 5)):
-                self.bv[key].set(ro_num(val))
+        if k == "rect" and self.sel is not None and (self._rect_auto or self.blank_rect_vals() is None):
+            self.default_blank_rect()
         if k == "cont" and self.blank_cont is None:
             self.pick_blank_cont()
         if redraw:
             self.invalidate()
+            if self.sel is not None and (k != "cont" or self.blank_cont is not None):
+                self.compute(quiet=True)
+        self.draw_blank_rect()
+        if k == "rect" and self.blank_rect_vals() is not None:
+            self.app.set_status("Frezare: semifabricatul dreptunghiular e pe desen - trageti marginile sau "
+                                "colturile cu mouse-ul ca sa-l ajustati")
+
+    # ---- semifabricatul dreptunghiular pe desen (ajustabil cu mouse-ul)
+    BLANK_MARGIN = 10.0
+    _rect_auto = True              # dreptunghiul urmeaza conturul ales pana cand utilizatorul il schimba
+    _rect_quiet = False
+
+    def blank_rect_vals(self):
+        try:
+            x1, y1, x2, y2 = (calc(self.bv[key].get()) for key in ("x1", "y1", "x2", "y2"))
+        except Exception:
+            return None
+        return (x1, y1, x2, y2) if x2 > x1 and y2 > y1 else None
+
+    def set_blank_vals(self, rc, auto=False):
+        self._rect_quiet = True
+        try:
+            for key, val in zip(("x1", "y1", "x2", "y2"), rc):
+                self.bv[key].set(ro_num(val))
+        finally:
+            self._rect_quiet = False
+        self._rect_auto = auto
+        self.draw_blank_rect()
+
+    def default_blank_rect(self):
+        """Implicit: gabaritul conturului ales + 10 mm pe fiecare parte."""
+        from shapely.geometry import Polygon
+        x1, y1, x2, y2 = Polygon(self.sel[0][2]).bounds
+        m = self.BLANK_MARGIN
+        self.set_blank_vals((x1 - m, y1 - m, x2 + m, y2 + m), auto=True)
+
+    def on_bv_change(self):
+        self.invalidate()
+        if not self._rect_quiet:
+            self._rect_auto = False
+            self.draw_blank_rect()
+
+    def rect_shown(self):
+        return (self.kind.get() == "ext" and self.blank_kind.get() == "rect"
+                and self.blank_rect_vals() is not None)
+
+    def draw_blank_rect(self):
+        """Dreptunghiul plin al semifabricatului + manerele (colturi si mijlocul laturilor)."""
+        for a in getattr(self, "_brect_art", []):
+            try:
+                a.remove()
+            except Exception:
+                pass
+        self._brect_art = []
+        if self.rect_shown():
+            ax = self.app.ax
+            a, b, c, d = self.blank_rect_vals()
+            self._brect_art += ax.fill([a, c, c, a], [b, b, d, d], color="#8fb3d9", alpha=0.25, zorder=1e6 - 2)
+            self._brect_art += ax.plot([a, c, c, a, a], [b, b, d, d, b], "-", color="#1f4e79", lw=1.6,
+                                       zorder=1e6 - 1)
+            mx, my = (a + c) / 2, (b + d) / 2
+            self._brect_art += ax.plot([a, c, c, a, mx, c, mx, a], [b, b, d, d, b, my, d, my], "s", ms=7,
+                                       mfc="white", mec="#1f4e79", mew=1.4, zorder=1e6 + 3)
+        try:
+            self.app.canvas.draw_idle()
+        except Exception:
+            pass
+
+    def rect_hit(self, px, py, tol=7.0):
+        """Manerul de sub mouse (coordonate in pixeli): (latura X 'x1'/'x2' sau None, latura Y 'y1'/'y2' sau
+        None); None = mouse-ul nu e pe marginea dreptunghiului."""
+        if not self.winfo_exists() or not self.rect_shown():
+            return None
+        a, b, c, d = self.blank_rect_vals()
+        (X1, Y1), (X2, Y2) = self.app.ax.transData.transform([(a, b), (c, d)])
+        X1, X2 = min(X1, X2), max(X1, X2)
+        Y1, Y2 = min(Y1, Y2), max(Y1, Y2)
+        inx = X1 - tol <= px <= X2 + tol
+        iny = Y1 - tol <= py <= Y2 + tol
+        hx = ("x1" if abs(px - X1) <= tol else "x2" if abs(px - X2) <= tol else None) if iny else None
+        hy = ("y1" if abs(py - Y1) <= tol else "y2" if abs(py - Y2) <= tol else None) if inx else None
+        return (hx, hy) if hx or hy else None
+
+    def rect_drag(self, h, x, y):
+        """Muta latura / coltul apucat in (x, y); dreptunghiul ramane de cel putin 1 mm."""
+        rc = list(self.blank_rect_vals())
+        if h[0] == "x1":
+            rc[0] = min(x, rc[2] - 1.0)
+        elif h[0] == "x2":
+            rc[2] = max(x, rc[0] + 1.0)
+        if h[1] == "y1":
+            rc[1] = min(y, rc[3] - 1.0)
+        elif h[1] == "y2":
+            rc[3] = max(y, rc[1] + 1.0)
+        self.set_blank_vals(rc)
+        self.invalidate()
+        self.app.set_status(f"Semifabricat: X {fmt_num(rc[0], 3)} .. {fmt_num(rc[2], 3)}   "
+                            f"Y {fmt_num(rc[1], 3)} .. {fmt_num(rc[3], 3)}   "
+                            f"({fmt_num(rc[2] - rc[0], 3)} x {fmt_num(rc[3] - rc[1], 3)})")
+
+    def rect_drop(self):
+        if self.sel is not None:
+            self.compute(quiet=True)
 
     def _mark(self, cb):
         cb._mill = True
@@ -6261,8 +6366,8 @@ class MillDialog(tk.Toplevel):
         self.app.focus_set()
 
     def set_blank_rect(self, rc):
-        for key, val in zip(("x1", "y1", "x2", "y2"), rc):
-            self.bv[key].set(ro_num(val))
+        self.set_blank_vals(rc)
+        self.invalidate()
         if self.sel is not None:
             self.compute(quiet=True)
 
@@ -6463,7 +6568,7 @@ class MillDialog(tk.Toplevel):
         for rg in p.get("rings") or []:
             q = mill_sample(rg, 0.3)
             self._art += ax.plot([a[0] for a in q], [a[1] for a in q], "-", color="#7aa6d6", lw=0.8, zorder=1e6)
-        if p.get("rings") is not None:
+        if p.get("rings") is not None and self.blank_kind.get() != "rect":   # dreptunghiul: draw_blank_rect
             try:
                 bl = self.get_blank()
                 for ring in [bl.exterior] + list(bl.interiors):
@@ -6545,7 +6650,7 @@ class MillDialog(tk.Toplevel):
 
     def close(self):
         self.clear_preview()
-        for a in getattr(self, "_orig_art", []):
+        for a in getattr(self, "_orig_art", []) + getattr(self, "_brect_art", []):
             try:
                 a.remove()
             except Exception:
@@ -12185,6 +12290,12 @@ class App(tk.Tk):
             self.set_status(f"Punct ales: X={x:.6f}  Y={y:.6f}")
             cb(x, y)
             return
+        md = getattr(self, "mill_dialog", None)
+        if ev.button == 1 and ev.xdata is not None and md is not None:
+            h = md.rect_hit(ev.x, ev.y)                       # marginea semifabricatului (Frezare) = tragere
+            if h:
+                self._rdrag = (md, h)
+                return
         if ev.button == 1 and ev.xdata is not None and m in ("join", "erase"):
             self._jbox = (ev.xdata, ev.ydata, ev.x, ev.y)     # click sau inceputul ferestrei de selectie
             return
@@ -14697,6 +14808,12 @@ class App(tk.Tk):
 
     def on_release(self, ev):
         self._pan = None
+        rd = getattr(self, "_rdrag", None)
+        if rd and ev.button == 1:
+            self._rdrag = None
+            if rd[0].winfo_exists():
+                rd[0].rect_drop()
+            return
         td = getattr(self, "_tdrag", None)
         if td and not td["carry"] and ev.button == 1:
             if ev.x is not None and ev.xdata is not None and math.hypot(ev.x - td["px"][0], ev.y - td["px"][1]) >= 5:
@@ -14756,6 +14873,17 @@ class App(tk.Tk):
             return
         if ev.inaxes != self.ax or ev.xdata is None or self.doc is None:
             return
+        rd = getattr(self, "_rdrag", None)
+        if rd:                                                # tragerea semifabricatului (Frezare)
+            if not rd[0].winfo_exists():
+                self._rdrag = None
+                return
+            x, y, sn = self.snap_point(ev.xdata, ev.ydata)
+            if not sn:
+                x, y = round(x, 1), round(y, 1)
+            rd[0].rect_drag(rd[1], x, y)
+            return
+        self._rect_cursor(ev)
         if getattr(self, "_tdrag", None):
             self.table_preview(ev.xdata, ev.ydata)
             return
@@ -14788,6 +14916,18 @@ class App(tk.Tk):
             self._snap_lbl.set_text(kind if kind else "Grila")
         self.update_preview(draw=False)
         self.canvas.draw_idle()
+
+    def _rect_cursor(self, ev):
+        """Cursorul de redimensionare pe marginile semifabricatului din fereastra Frezare."""
+        md = getattr(self, "mill_dialog", None)
+        h = md.rect_hit(ev.x, ev.y) if md is not None else None
+        cur = "" if not h else "sizing" if h[0] and h[1] else "sb_h_double_arrow" if h[0] else "sb_v_double_arrow"
+        if cur != getattr(self, "_rcur", ""):
+            self._rcur = cur
+            try:
+                self.canvas.get_tk_widget().configure(cursor=cur)
+            except Exception:
+                pass
 
     def _ensure_overlay(self):
         if self._marker is None:

@@ -1,6 +1,10 @@
 DXF Manager - istoricul modificarilor
 ======================================
-Versiunea curenta: 4.39 (05.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 4.40 (05.12.2026). Cele mai noi modificari sunt primele.
+
+v4.40  -  05.12.2026
+    Frezare - semifabricat dreptunghiular: apare pe desen ca dreptunghi plin la 10 mm in jurul
+    conturului; marginile si colturile se ajusteaza tragand cu mouse-ul.
 
 v4.39  -  05.12.2026
     Sincronizare automata cu GitHub la inchiderea programului (fereastra proprie, se inchide
