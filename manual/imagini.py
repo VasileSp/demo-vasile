@@ -843,6 +843,25 @@ def main():
           f"{h_['corners']:.6f}" == "27.712813" and f"{h_['a']:.6f}" == "13.856406" and f"{h_['A']:.6f}" == "498.830633"
           and f"{o_['a']:.6f}" == "38.268343" and f"{o_['flats']:.6f}" == "92.387953" and f"{o_['A']:.6f}" == "7071.067812")
 
+    # ---------------- Agatare: originea 0;0 prioritara in preajma ei
+    D.new(); D.view(-20, 80, -20, 50)
+    D.tool("line"); D.typ("0,4;0,3"); D.typ("50;0"); D.typ("")
+    D.tool("line"); D.typ("-10;0,2"); D.typ("10;0,2"); D.typ("")
+    a.snap.set(True); a.collect_geometry()
+    t_ = a.px_tol(12)
+    so_ = a.snap_point(0.45, 0.3); k_ = a._snap_kind
+    check(f"Agatare: langa origine (capat 0,4;0,3 mai aproape de cursor) castiga originea -> {so_[:2]} {k_}",
+          so_[:2] == (0.0, 0.0) and so_[2] is True and k_ == "Orig")
+    sf_ = a.snap_point(50.2, 0.1); kf_ = a._snap_kind
+    check(f"Agatare: departe de origine regulile raman (capat 50;0, tol {t_:.3f}) -> {sf_[:2]} {kf_}",
+          sf_[:2] == (50.0, 0.0) and kf_ == "End")
+    so2_ = a.snap_point(t_ * 1.5, t_ * 1.5)
+    check(f"Agatare: mai departe de toleranta fata de origine nu se agata originea -> {so2_[:2]}",
+          so2_[:2] != (0.0, 0.0))
+    a.snap.set(False)
+    check("Agatare: cu agatarea oprita originea nu se impune", a.snap_point(0.3, 0.2)[2] is not True)
+    a.snap.set(True)
+
     # ---------------- Filet pus pe desen: cu mouse-ul si din fereastra
     D.new(); D.view(-15, 115, -15, 75)
     D.tool("rect"); D.typ("0;0"); D.typ("@100;60")
@@ -1218,7 +1237,9 @@ def main():
     res = {k: hover(*p_) for k, p_ in (("Cen", (0.3, 0.2)), ("Qua", (-20.2, 0.3)), ("End", (-0.2, -20.3)),
                                        ("Mid", ((T[0] + tl.dxf.end.x) / 2 + 0.2, (T[1] + tl.dxf.end.y) / 2 - 0.1)),
                                        ("Tan", (T[0] + 0.3, T[1] + 0.2)))}
-    check(f"Etichete agatare {res}", all(k == v for k, v in res.items() if k != "End") and res["End"] == "Qua")
+    check(f"Etichete agatare {res} (centrul in 0;0 = originea, prioritara)",
+          all(k == v for k, v in res.items() if k not in ("End", "Cen")) and res["End"] == "Qua"
+          and res["Cen"] == "Orig")
     a.update()
     D.screen_fig(os.path.join(IMG, "agatare_tan.png"), dpi=80)
     a._tc.clear(); a._draw_tc()

@@ -23,9 +23,11 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.41"
+VERSIUNE = "4.42"
 DATA = "05.12.2026"
 ISTORIC = [
+    ("4.42", "05.12.2026", "Agatare: in preajma originii 0;0 originea este punctul prioritar (Orig), inaintea "
+                           "capetelor, intersectiilor si centrelor din apropiere."),
     ("4.41", "05.12.2026", "Frezare - zonele de restrictie se ajusteaza cu mouse-ul pe desen: marginile si "
                            "colturile se trag, din interior se muta zona intreaga."),
     ("4.40", "05.12.2026", "Frezare - semifabricat dreptunghiular: apare pe desen ca dreptunghi plin la 10 mm in "
@@ -564,6 +566,9 @@ def continut():
            ["Tan", "punct de tangenta (linie-cerc, cerc-cerc)", "cerc"],
            ["Grila", "nod al grilei", "patrat"]], [2.2, 10.8, 3.4])
     P("Daca in acelasi loc sunt mai multe tipuri, se afiseaza cel mai important: Tan, Int, End, Mid, Cen, Qua.")
+    P(f"{B('Originea 0;0 (Orig)')}: cand cursorul este in preajma originii (aceeasi distanta de agatare, "
+      "~12 pixeli), cursorul se agata de origine, chiar daca un capat, o intersectie sau un centru este mai "
+      "aproape de cursor. Marcaj: patrat plin (P). Departe de origine regulile raman cele de mai sus.")
     P(f"{B('Centrul temporar')}: cand cursorul atinge un cerc sau un arc, in centrul lui apare o cruce "
       "portocalie care ramane 15 secunde. Va arata unde este centrul si va puteti agata de el (Cen). "
       "Daca il folositi (click pe el), dispare; daca nu, se sterge singur dupa 15 secunde. "

@@ -433,10 +433,10 @@ def arc_arc(A, B):
 
 
 # ------------------------------------------------------------ tipuri de puncte de agatare
-SNAP_PRIO = {"Tan": 7, "Int": 6, "End": 5, "Mid": 4, "Cen": 3, "Qua": 2, "Nod": 1}
-SNAP_NAME = {"Tan": "tangenta", "Int": "intersectie", "End": "capat", "Mid": "mijloc", "Cen": "centru",
+SNAP_PRIO = {"Orig": 8, "Tan": 7, "Int": 6, "End": 5, "Mid": 4, "Cen": 3, "Qua": 2, "Nod": 1}
+SNAP_NAME = {"Orig": "originea 0;0", "Tan": "tangenta", "Int": "intersectie", "End": "capat", "Mid": "mijloc", "Cen": "centru",
              "Qua": "cadran", "Nod": "punct"}
-SNAP_MARK = {"Tan": "o", "Int": "x", "End": "s", "Mid": "^", "Cen": "o", "Qua": "D", "Nod": "s"}
+SNAP_MARK = {"Orig": "P", "Tan": "o", "Int": "x", "End": "s", "Mid": "^", "Cen": "o", "Qua": "D", "Nod": "s"}
 
 
 def _is_tangent(P, Q, X, tol=1e-6):
@@ -12170,8 +12170,11 @@ class App(tk.Tk):
         return px * abs(xl[1] - xl[0]) / max(bb.width, 1)
 
     def snap_point(self, x, y):
-        """Agatare: intai punctele desenului (True), apoi nodurile grilei ("grid")."""
+        """Agatare: originea 0;0 (prioritara in preajma ei), punctele desenului (True), apoi grila ("grid")."""
         tol = self.px_tol(12)
+        if self.snap.get() and math.hypot(x, y) <= tol:
+            self._snap_kind = "Orig"                      # in preajma originii castiga originea
+            return 0.0, 0.0, True
         if self.snap.get() and len(self.snap_pts):
             d = np.hypot(self.snap_pts[:, 0] - x, self.snap_pts[:, 1] - y)
             i = int(np.argmin(d))
@@ -12573,7 +12576,7 @@ class App(tk.Tk):
         """Linia (sau latura dreapta) atinsa la click, folosita ca axa de oglindire; None daca click-ul
         e pe un punct caracteristic (capat, intersectie, centru, cadran) sau nu e pe o linie."""
         sx, sy, snapped = self.snap_point(x, y)
-        if snapped is True and getattr(self, "_snap_kind", None) in ("End", "Int", "Cen", "Qua", "Nod"):
+        if snapped is True and getattr(self, "_snap_kind", None) in ("End", "Int", "Cen", "Qua", "Nod", "Orig"):
             return None
         return self.pick_line_prim(x, y, px=8)
 
@@ -13259,7 +13262,7 @@ class App(tk.Tk):
         self.set_status(msg + (f" ({bad} elemente nu s-au putut muta)" if bad else "") + "  (Ctrl+Z = anuleaza)")
 
     # ---- coincidenta: muta toata piesa (punct -> punct, dreapta -> coliniara, arc -> centru)
-    CO_PTS = ("End", "Int", "Nod", "Mid", "Qua", "Cen")
+    CO_PTS = ("End", "Int", "Nod", "Mid", "Qua", "Cen", "Orig")
     CO_GEO = ("LINE", "ARC", "CIRCLE", "LWPOLYLINE", "POLYLINE")
 
     def _co_filt(self, o, excl=()):
@@ -13284,7 +13287,7 @@ class App(tk.Tk):
         if points:
             sx, sy, sn = self.snap_point(x, y)
             k = getattr(self, "_snap_kind", None)
-            if sn is True and k in ("End", "Int", "Nod", "Cen"):      # mijlocul / cadranul = dreapta / arcul
+            if sn is True and k in ("End", "Int", "Nod", "Cen", "Orig"):      # mijlocul / cadranul = dreapta / arcul
                 if k == "Cen":
                     r = self._co_center_ent((sx, sy), excl)
                     if r:

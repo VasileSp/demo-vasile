@@ -1,6 +1,10 @@
 DXF Manager - istoricul modificarilor
 ======================================
-Versiunea curenta: 4.41 (05.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 4.42 (05.12.2026). Cele mai noi modificari sunt primele.
+
+v4.42  -  05.12.2026
+    Agatare: in preajma originii 0;0 originea este punctul prioritar (Orig), inaintea capetelor,
+    intersectiilor si centrelor din apropiere.
 
 v4.41  -  05.12.2026
     Frezare - zonele de restrictie se ajusteaza cu mouse-ul pe desen: marginile si colturile se
