@@ -862,6 +862,24 @@ def main():
     check("Agatare: cu agatarea oprita originea nu se impune", a.snap_point(0.3, 0.2)[2] is not True)
     a.snap.set(True)
 
+    # ---------------- Proprietatile cercului / arcului la trecerea mouse-ului
+    D.new(); D.view(-10, 110, -10, 60)
+    D.tool("circle"); D.typ("20;30"); D.typ("d10")
+    a.doc.modelspace().add_arc((70, 30), 8, 0, 90); a.collect_geometry()
+    D.tool("")
+
+    def hov_(x_, y_):
+        px_, py_ = a.ax.transData.transform((x_, y_))
+        a.canvas.callbacks.process("motion_notify_event", MouseEvent("motion_notify_event", a.canvas, px_, py_))
+        a.update()
+        return a._prop_lbl.get_text() if a._prop_lbl.get_visible() else None
+    hc_ = hov_(25.05, 30)
+    check(f"Mouse langa cerc: {hc_!r}", hc_ == "Cerc   Centru X = 20  Y = 30\nØ 10" and "Ø 10" in a.status.cget("text"))
+    ha_ = hov_(70 + 8 * math.cos(0.7), 30 + 8 * math.sin(0.7))
+    check(f"Mouse langa arc: {ha_!r}", ha_ == "Arc   Centru X = 70  Y = 30\nØ 16   (R 8)")
+    check("Mouse pe cercul arcului, dar in afara arcului / departe: fara eticheta",
+          hov_(61.95, 30) is None and hov_(45, 50) is None)
+
     # ---------------- Filet pus pe desen: cu mouse-ul si din fereastra
     D.new(); D.view(-15, 115, -15, 75)
     D.tool("rect"); D.typ("0;0"); D.typ("@100;60")

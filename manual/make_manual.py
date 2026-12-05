@@ -23,9 +23,11 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.42"
+VERSIUNE = "4.43"
 DATA = "05.12.2026"
 ISTORIC = [
+    ("4.43", "05.12.2026", "Cerc / arc: la trecerea mouse-ului pe langa el apare langa cursor eticheta cu "
+                           "coordonatele centrului si diametrul (la arc si raza); apare si in bara de stare."),
     ("4.42", "05.12.2026", "Agatare: in preajma originii 0;0 originea este punctul prioritar (Orig), inaintea "
                            "capetelor, intersectiilor si centrelor din apropiere."),
     ("4.41", "05.12.2026", "Frezare - zonele de restrictie se ajusteaza cu mouse-ul pe desen: marginile si "
@@ -569,6 +571,10 @@ def continut():
     P(f"{B('Originea 0;0 (Orig)')}: cand cursorul este in preajma originii (aceeasi distanta de agatare, "
       "~12 pixeli), cursorul se agata de origine, chiar daca un capat, o intersectie sau un centru este mai "
       "aproape de cursor. Marcaj: patrat plin (P). Departe de origine regulile raman cele de mai sus.")
+    P(f"{B('Proprietatile cercului / arcului')}: cand treceti cu mouse-ul pe langa un cerc sau un arc (si arcele "
+      "din polilinii), langa cursor apare o eticheta albastra cu coordonatele centrului si diametrul, ex. "
+      f"{K('Cerc  Centru X = 20  Y = 30  Ø 10')}; la arc se adauga si raza. Eticheta apare doar pe portiunea "
+      "desenata a arcului, in orice instrument; fara instrument ales valorile apar si in bara de stare.")
     P(f"{B('Centrul temporar')}: cand cursorul atinge un cerc sau un arc, in centrul lui apare o cruce "
       "portocalie care ramane 15 secunde. Va arata unde este centrul si va puteti agata de el (Cen). "
       "Daca il folositi (click pe el), dispare; daca nu, se sterge singur dupa 15 secunde. "

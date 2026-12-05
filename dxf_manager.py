@@ -12012,6 +12012,9 @@ class App(tk.Tk):
         for cx, cy, r in circles:
             uniq.setdefault((round(cx, 4), round(cy, 4), round(r, 4)), (cx, cy, r))
         self.circles = list(uniq.values())
+        arcs = [p for p in prims if p[0] == "A"]            # cercuri / arce reale (pentru proprietati la mouse)
+        self.hover_arcs = arcs
+        self._ha = np.array([(p[1][0], p[1][1], p[2]) for p in arcs], dtype=float) if arcs else np.zeros((0, 3))
 
     @staticmethod
     def _poly_geom(verts, closed, pts, circles):
@@ -14103,6 +14106,47 @@ class App(tk.Tk):
         if draw:
             self.canvas.draw_idle()
 
+    def hover_arc(self, x, y, px=8):
+        """Cercul / arcul (real, nu cercul intreg al unui arc) aflat sub mouse: primitiva ("A", ...) sau None."""
+        ha = getattr(self, "_ha", None)
+        if ha is None or not len(ha):
+            return None
+        err = np.abs(np.hypot(ha[:, 0] - x, ha[:, 1] - y) - ha[:, 2])
+        tol = self.px_tol(px)
+        for i in np.argsort(err)[:20]:
+            if err[i] > tol:
+                break
+            p = self.hover_arcs[int(i)]
+            if p[5]:
+                return p
+            a = math.degrees(math.atan2(y - p[1][1], x - p[1][0])) % 360
+            if (a - p[3]) % 360 <= (p[4] - p[3]) % 360 + 1e-9:
+                return p
+        return None
+
+    def hover_props(self, x, y):
+        """Eticheta cu proprietatile cercului / arcului de sub mouse (centrul si diametrul)."""
+        lbl = getattr(self, "_prop_lbl", None)
+        if lbl is None:
+            return None
+        p = self.hover_arc(x, y)
+        if p is None:
+            if lbl.get_visible():
+                lbl.set_visible(False)
+            return None
+        dec = int(self.decimals.get())
+        def f(v):                                         # zecimalele programului, fara zerourile de la coada
+            t = fmt_num(v + 0.0, dec)
+            t = t.rstrip("0").rstrip(",") if "," in t else t
+            return "0" if t in ("-0", "") else t
+        c, r = p[1], p[2]
+        txt = (f"{'Cerc' if p[5] else 'Arc'}   Centru X = {f(c[0])}  Y = {f(c[1])}\n"
+               f"Ø {f(2 * r)}" + ("" if p[5] else f"   (R {f(r)})"))
+        lbl.xy = (x, y)
+        lbl.set_text(txt)
+        lbl.set_visible(True)
+        return txt
+
     def nearest_circle(self, x, y, px=15):
         if not self.circles:
             return None
@@ -14930,9 +14974,15 @@ class App(tk.Tk):
             return
         if self.snap.get():
             self._touch_circle(ev.xdata, ev.ydata)
+        self._ensure_overlay()
+        was_ = self._prop_lbl.get_visible()
+        pr_ = self.hover_props(ev.xdata, ev.ydata)
         m = self.mode.get()
         if not m:
-            self.set_status(f"X = {ev.xdata:.6f}   Y = {ev.ydata:.6f}")
+            self.set_status(f"X = {ev.xdata:.6f}   Y = {ev.ydata:.6f}"
+                            + (f"   |   {pr_.replace(chr(10), '   ')}" if pr_ else ""))
+            if pr_ or was_:
+                self.canvas.draw_idle()
             return
         if m in ("diam", "rad", "angle", "erase", "trim", "offset", "fillet", "chamfer", "circ2t", "circ3t",
                  "extend", "extend2", "pocket", "troc", "join", "bisect") or \
@@ -14980,6 +15030,10 @@ class App(tk.Tk):
                                               bbox=dict(boxstyle="round,pad=0.15", fc="#f4fff0", ec="#00a000",
                                                         lw=0.8), visible=False)
             (self._preview,) = self.ax.plot([], [], "--", color="#0070ff", lw=1, zorder=1e6)
+            self._prop_lbl = self.ax.annotate("", (0, 0), xytext=(14, -14), textcoords="offset points",
+                                              va="top", fontsize=9, color="#0b3d91", zorder=1e6 + 4,
+                                              bbox=dict(boxstyle="round,pad=0.3", fc="#eef4ff", ec="#5b7fc7",
+                                                        lw=0.8), visible=False)
 
     def update_preview(self, draw=True):
         """Forma provizorie (linie elastica) pentru instrumentul curent."""

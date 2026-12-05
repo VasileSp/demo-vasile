@@ -1,6 +1,10 @@
 DXF Manager - istoricul modificarilor
 ======================================
-Versiunea curenta: 4.42 (05.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 4.43 (05.12.2026). Cele mai noi modificari sunt primele.
+
+v4.43  -  05.12.2026
+    Cerc / arc: la trecerea mouse-ului pe langa el apare langa cursor eticheta cu coordonatele
+    centrului si diametrul (la arc si raza); apare si in bara de stare.
 
 v4.42  -  05.12.2026
     Agatare: in preajma originii 0;0 originea este punctul prioritar (Orig), inaintea capetelor,
