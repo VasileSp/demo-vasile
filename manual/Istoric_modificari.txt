@@ -1,6 +1,12 @@
 DXF Manager - istoricul modificarilor
 ======================================
-Versiunea curenta: 4.32 (04.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 4.33 (05.12.2026). Cele mai noi modificari sunt primele.
+
+v4.33  -  05.12.2026
+    Copiere cu fereastra (sageata ▾ de langa Coincidenta): fereastra trasa cu mouse-ul
+    (stanga->dreapta = cuprinse, dreapta->stanga = si atinse; click = un obiect, T = tot), apoi
+    punctul de baza (cu agatare) si punctul tinta: copia se pune astfel incat punctul de baza ajunge
+    in punctul tinta. Mai multe tinte = mai multe copii; X;Y, @dX;dY, @dX;dY*N. Tutorial nou.
 
 v4.32  -  04.12.2026
     Tabel gauri editabil: click dreapta pe tabelul din desen deschide fereastra Tabel gauri; A+ / A-

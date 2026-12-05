@@ -23,9 +23,14 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.32"
-DATA = "04.12.2026"
+VERSIUNE = "4.33"
+DATA = "05.12.2026"
 ISTORIC = [
+    ("4.33", "05.12.2026", "Copiere cu fereastra (sageata ▾ de langa Coincidenta): fereastra trasa cu mouse-ul "
+                           "(stanga->dreapta = cuprinse, dreapta->stanga = si atinse; click = un obiect, T = tot), "
+                           "apoi punctul de baza (cu agatare) si punctul tinta: copia se pune astfel incat punctul "
+                           "de baza ajunge in punctul tinta. Mai multe tinte = mai multe copii; X;Y, @dX;dY, "
+                           "@dX;dY*N. Tutorial nou."),
     ("4.32", "04.12.2026", "Tabel gauri editabil: click dreapta pe tabelul din desen deschide fereastra Tabel gauri; "
                            "A+ / A- maresc / micsoreaza tabelul (si marimea textului tastata); zecimale 0 ... 8; "
                            "rubricile Ø burghiu si Filet se pot scrie de mana (dublu click, click dreapta, butonul "
@@ -671,6 +676,17 @@ def continut():
                              "punctului de baza); click pe un rand = apare / nu apare; pe desen copiile se vad "
                              "punctat, cu numarul pozitiei. Pozitia 0 = originalul (omisa = originalul dispare). "
                              "Pas negativ = spre stanga / in jos. Un singur Ctrl+Z anuleaza toata grila."],
+           ["Copiere cu fereastra", "(sageata ▾ de langa Coincidenta -> Copiere cu fereastra; butonul arata apoi "
+                                    "⬚ Copiere) 1) trageti o fereastra in jurul obiectelor de copiat: stanga->dreapta "
+                                    "= doar ce e cuprins complet, dreapta->stanga = si ce e atins (click simplu = un "
+                                    "singur obiect, T + Enter = tot desenul); obiectele alese se evidentiaza. "
+                                    "2) click pe PUNCTUL DE BAZA (agatare pe capat, centru, intersectie, mijloc...) "
+                                    "sau X;Y + Enter. 3) click pe PUNCTUL TINTA: se pune o copie a obiectelor astfel "
+                                    "incat punctul de baza ajunge exact in punctul tinta; copia se vede punctat "
+                                    "inainte de click. Fiecare click pe alta tinta = inca o copie; X;Y, @dX;dY "
+                                    "(fata de ultima copie) sau @dX;dY*N = N copii la pas egal. Se copiaza tot ce "
+                                    "prinde fereastra: contur, gauri, cote, texte, elemente de constructie. Esc / "
+                                    "Enter gol = gata; Ctrl+Z anuleaza ultima copie."],
            ["Rotire", "click pe obiecte (T = toate), Enter; in fereastra: centrul X;Y (sau butonul Centrul pe "
                       "desen), unghiul (+ = sens trigonometric), Aplica. Originalul se muta."],
            ["Rotire-copiere", "la fel, plus numarul de repetari si pozitiile care NU apar (ex. 2, 5-6). "
@@ -1238,6 +1254,14 @@ def continut():
            f"Tastati {K('@150;0*3')} Enter: inca 3 copii la pas de 150 (gaurile in 330, 480, 630). "
            f"{K('@0;-100')} Enter = o copie sub ultima. Click-urile pe puncte din desen pun si ele copii.",
            f"{K('Esc')} = gata. Ctrl+Z anuleaza ultima copie (sau tot grupul *3)."])
+    H2("Exemplul 2k2 - Copiere cu fereastra (punct de baza -> punct tinta)")
+    STEPS([f"{K('Nou')}. Placa {K('Dreptunghi')} {K('0;0')} {K('@100;60')}, gaura {K('Cerc')} {K('30;30')} {K('5')}.",
+           f"Sageata {K('▾')} de langa {K('Coincidenta')} → {K('Copiere cu fereastra')}. Trageti cu mouse-ul apasat "
+           "o fereastra de la stanga-jos la dreapta-sus in jurul placii: placa si gaura se evidentiaza.",
+           "Click pe coltul 0;0 al placii (agatare End) = punctul de baza.",
+           "Click pe 120;0 (sau tastati 120;0 Enter) = punctul tinta: copia are coltul in 120;0, gaura in 150;30.",
+           f"Tastati {K('@120;0*2')} Enter: inca 2 copii la pas de 120 (gaurile in 270;30 si 390;30). "
+           f"{K('Esc')} = gata, Ctrl+Z anuleaza ultima copie."])
     H2("Exemplul 2l - Copiere in grila (cu tabel)")
     STEPS([f"{K('Nou')}. Placa {K('Dreptunghi')} {K('0;0')} {K('@100;60')}, gaura {K('Cerc')} {K('30;30')} {K('5')}.",
            f"Sageata {K('▾')} de langa {K('Coincidenta')} → {K('Copiere grila')}. Click in interiorul placii, in "

@@ -8528,6 +8528,13 @@ HELP = {
                 "Click in interiorul unei piese (contur inchis) sau pe conturul oricarui profil: se alege toata\n"
                 "piesa (gauri, cote) si punctul de baza. In fereastra: coloane, randuri, pas sau distanta intre\n"
                 "piese, unghiul grilei si tabelul pozitiilor (click pe rand = apare / nu apare).",
+    "wincopy": "Copiere cu fereastra (sageata ▾ de langa Coincidenta)\n"
+               "1) trageti o fereastra in jurul obiectelor de copiat (stanga->dreapta = doar ce e cuprins complet,\n"
+               "   dreapta->stanga = si ce e atins; click simplu = un singur obiect; T + Enter = tot desenul);\n"
+               "2) click pe PUNCTUL DE BAZA (agatare: capat, centru, intersectie, mijloc...);\n"
+               "3) click pe PUNCTUL TINTA: copia se pune astfel incat punctul de baza sa ajunga in punctul tinta.\n"
+               "Fiecare click pe alta tinta pune inca o copie; X;Y, @dX;dY (fata de ultima copie) sau\n"
+               "@dX;dY*N = N copii la pas egal. Esc / Enter gol = gata, Ctrl+Z = anuleaza ultima copie.",
     "coinc": "Coincidenta (muta toata piesa; sageata ▾ -> Copiere = copii ale piesei, de mai multe ori)\n"
              "1) click pe un PUNCT al profilului (capat, intersectie...), pe o DREAPTA sau pe un ARC / cerc;\n"
              "2) PUNCT: click pe punctul tinta (sau X;Y + Enter) - piesa se muta acolo;\n"
@@ -8655,6 +8662,8 @@ MODE_HINT = {
     "slot": "Canal alungit drept: centrul primului capat",
     "bisect": "Bisectoare: click pe prima linie, langa latura unghiului",
     "coinc": "Coincidenta: click pe un punct, o dreapta sau un arc al piesei de mutat (▾ = Copiere)",
+    "wincopy": "Copiere cu fereastra: trageti o fereastra in jurul obiectelor de copiat (click = un obiect, "
+               "T + Enter = tot), apoi punctul de baza si punctul tinta",
     "gridcopy": "Copiere grila: click in INTERIORUL piesei sau pe conturul ei = piesa + punctul de baza "
                 "(capat / centru agatat sau punctul liber); in fereastra: coloane, randuri, pas, tabelul pozitiilor",
     "paral": "Paralel: click pe latura dreapta a piesei care trebuie sa devina paralela, apoi pe dreapta de referinta",
@@ -8728,7 +8737,8 @@ EDIT_ROW = [("Trim", "trim"), ("Prelungire", "extend"), ("Prelungire la intersec
             ("Rotire", "rotate"), ("Rotire-copiere", "rotcopy"), ("Translatie", "move"), ("Coincidenta", "coinc"), ("Sterge", "erase")]
 DRAW_TOOLS = DRAW_ROW + EDIT_ROW
 PICK_TOOLS = ("consprof", "paral", "erase", "trim", "offset", "tangent", "fillet", "chamfer", "mirror", "rotate", "rotcopy", "move",
-              "circ2t", "circ3t", "extend", "extend2", "pocket", "troc", "join", "bisect", "coinc", "gridcopy")
+              "circ2t", "circ3t", "extend", "extend2", "pocket", "troc", "join", "bisect", "coinc", "gridcopy",
+              "wincopy")
 CIRCLE_KINDS = [("◯ Cerc", "circle", "Centru + raza / diametru"),
                 ("◯ Cerc 2T+R", "circ2t", "Tangent la 2 linii + raza"),
                 ("◯ Cerc 3T", "circ3t", "Tangent la 3 linii")]
@@ -8990,6 +9000,19 @@ TUTORIALS = [
        [("set", "grid_dialog", "gap", True), ("set", "grid_dialog", "nc", "3"), ("set", "grid_dialog", "nr", "2"), ("set", "grid_dialog", "px", "10"),
         ("set", "grid_dialog", "py", "20"), ("apply", "grid_dialog")])],
      "Click pe un rand din tabel = pozitia nu apare. Pas negativ = spre stanga / in jos. Ctrl+Z anuleaza grila."),
+    ("Modificare", "Copiere cu fereastra (punct de baza -> punct tinta)", (-40, 560, -140, 230), [("call", "set_win_copy")],
+     "Sageata ▾ de langa Coincidenta -> Copiere cu fereastra: obiectele prinse in fereastra se copiaza astfel incat "
+     "punctul de baza ales sa ajunga in punctul tinta.",
+     [("O placa 0;0 @100;60 cu o gaura R5 in 30;30.",
+       [("tool", "rect"), ("typ", "0;0"), ("typ", "@100;60"), ("tool", "circle"), ("typ", "30;30"), ("typ", "5")]),
+      ("▾ -> Copiere cu fereastra, trageti o fereastra in jurul placii (stanga -> dreapta).",
+       [("call", "set_win_copy"), ("drag", -10, -10, 110, 70)]),
+      ("Click pe coltul 0;0 al placii = punctul de baza, apoi click pe 120;0 = punctul tinta: coltul copiei "
+       "ajunge in 120;0 (copia e intre 120 si 220).",
+       [("click", 0, 0), ("click", 120, 0)]),
+      ("@120;0*2 + Enter: inca 2 copii la pas de 120 (fata de ultima copie). Esc = gata.", [("typ", "@120;0*2")])],
+     "Click simplu in loc de fereastra = un singur obiect. Fereastra dreapta -> stanga prinde si ce e doar atins. "
+     "Ctrl+Z anuleaza ultima copie."),
     ("Cotare", "Cote orizontale si verticale", (-30, 130, -40, 70), [("tool", "horiz")],
      "Cota intre doua puncte; al treilea click da pozitia liniei de cota.",
      [("Dreptunghi 0;0  @100;50.", [("tool", "rect"), ("typ", "0;0"), ("typ", "@100;50")]),
@@ -9393,6 +9416,7 @@ class App(tk.Tk):
         self.fcorner = None
         self.offset_sel = None
         self.co = None                               # coincidenta: piesa aleasa si elementul ei
+        self.wc = None                               # copiere cu fereastra: obiecte, punct de baza, ultima tinta
         self.co_copy = False                         # coincidenta: True = copiere (de mai multe ori)
         self.grid_dialog = None                      # copiere in grila: fereastra deschisa
         self.thread_place = None                     # filet pus pe desen: {"kind": "click"/"box", "dlg": ThreadDialog}
@@ -10354,6 +10378,13 @@ class App(tk.Tk):
             return
         if ev.button == 1 and ev.xdata is not None and m in ("join", "erase"):
             self._jbox = (ev.xdata, ev.ydata, ev.x, ev.y)     # click sau inceputul ferestrei de selectie
+            return
+        if ev.button == 1 and ev.xdata is not None and m == "wincopy":
+            if self.wc is None:
+                self._jbox = (ev.xdata, ev.ydata, ev.x, ev.y)     # fereastra obiectelor de copiat
+            else:
+                x, y, _ = self.snap_point(ev.xdata, ev.ydata)
+                self.wincopy_click(x, y)
             return
         if ev.button == 1 and ev.xdata is not None and getattr(self, "_tdrag", None):
             td = self._tdrag
@@ -11479,6 +11510,8 @@ class App(tk.Tk):
         mnu.add_command(label="⧉ Copiere - copiaza piesa de mai multe ori (Esc = gata)",
                         command=lambda: self.set_coinc_copy(True))
         mnu.add_command(label="⊞ Copiere grila - randuri x coloane, cu tabel", command=self.set_grid_copy)
+        mnu.add_command(label="⬚ Copiere cu fereastra - punct de baza -> punct tinta (Esc = gata)",
+                        command=self.set_win_copy)
         mnu.tk_popup(w.winfo_rootx(), w.winfo_rooty() + w.winfo_height())
 
     def set_coinc_copy(self, on):
@@ -11491,6 +11524,146 @@ class App(tk.Tk):
         self.coinc_btn.configure(text="⊞ Grila", value="gridcopy")
         self.mode.set("gridcopy")
         self.on_mode()
+
+    # ---- copiere cu fereastra: fereastra -> punct de baza -> puncte tinta (fiecare = o copie, Esc = gata)
+    def set_win_copy(self):
+        self.coinc_btn.configure(text="⬚ Copiere", value="wincopy")
+        self.mode.set("wincopy")
+        self.on_mode()
+
+    def wincopy_select(self, ents, how):
+        """Obiectele de copiat (din fereastra / click) -> se cere punctul de baza."""
+        ents = [e for e in ents if e.is_alive]
+        if not ents:
+            self.set_status(f"Copiere cu fereastra: nimic in {how}.  " + MODE_HINT["wincopy"])
+            return
+        self.wc = {"ents": ents, "base": None, "last": None, "n": 0, "px": None, "py": None}
+        self.sel = list(ents)
+        self.draw_selection()
+        self.set_status(f"Copiere cu fereastra: {len(ents)} obiecte ({how}). Click pe PUNCTUL DE BAZA "
+                        "(agatare: capat, centru, intersectie...) sau X;Y + Enter.  Esc = renunta")
+
+    def _wc_outline(self):
+        """Conturul obiectelor de copiat (pentru previzualizarea copiei care urmeaza mouse-ul)."""
+        xs, ys = [], []
+        box = cons_box(self.doc)
+        for e in self.wc["ents"]:
+            try:
+                if e.dxftype() in INF_TYPES:
+                    P_ = inf_prim(e, box)
+                    prims = [P_] if P_ else []
+                else:
+                    prims = ent_prims(e) if e.dxftype() in GEOM_TYPES else []
+                if prims:
+                    for P in prims:
+                        u, v = prim_xy(P, 36)
+                        xs += list(u) + [np.nan]
+                        ys += list(v) + [np.nan]
+                else:
+                    bb = bbox.extents([e])
+                    if bb.has_data:
+                        a0, b0, a1, b1 = bb.extmin.x, bb.extmin.y, bb.extmax.x, bb.extmax.y
+                        xs += [a0, a1, a1, a0, a0, np.nan]
+                        ys += [b0, b0, b1, b1, b0, np.nan]
+            except Exception:
+                continue
+            if len(xs) > 200000:                          # desen foarte mare: doar linia elastica
+                return None, None
+        return np.array(xs, float), np.array(ys, float)
+
+    def wincopy_click(self, x, y):
+        wc = self.wc
+        if wc is None:
+            return
+        if wc["base"] is None:
+            wc["base"] = wc["last"] = (x, y)
+            wc["px"], wc["py"] = self._wc_outline()
+            self.set_status(f"Copiere cu fereastra: punct de baza ({x:.6f}; {y:.6f}). Click pe PUNCTUL TINTA "
+                            "(sau X;Y, @dX;dY, @dX;dY*N + Enter).  Esc = renunta")
+            return
+        self.wincopy_to((x, y))
+
+    def wincopy_to(self, T, nrep=1):
+        """Pune nrep copii: punctul de baza ajunge in T (si mai departe la pas egal, daca nrep > 1)."""
+        from ezdxf.math import Matrix44
+        wc = self.wc
+        (bx, by), (lx, ly) = wc["base"], wc["last"]
+        ddx, ddy = T[0] - lx, T[1] - ly
+        if abs(ddx) < 1e-12 and abs(ddy) < 1e-12 and (lx, ly) == (bx, by):
+            self.set_status("Copiere cu fereastra: punctul tinta e chiar punctul de baza (copia ar fi peste original)")
+            return
+        mtxs = [Matrix44.translate(lx - bx + k * ddx, ly - by + k * ddy, 0) for k in range(1, nrep + 1)]
+        msp = self.doc.modelspace()
+        added, bad = [], 0
+        for mtx in mtxs:
+            for e in wc["ents"]:
+                if not e.is_alive:
+                    continue
+                try:
+                    c = e.copy()
+                    msp.add_entity(c)
+                    c.transform(mtx)
+                    if c.dxftype() != "DIMENSION":
+                        clean_entity(c)
+                    added.append(c)
+                except Exception:
+                    bad += 1
+        if not added:
+            self.set_status("Copiere cu fereastra: obiectele nu s-au putut copia")
+            return
+        self.added_dims.append(("replace", [], added))
+        wc["last"] = (lx + nrep * ddx, ly + nrep * ddy)
+        wc["n"] += nrep
+        self.modified = True
+        self.collect_geometry()
+        self.render(keep_view=True)
+        self.draw_selection()
+        self.update_info()
+        tx, ty = wc["last"]
+        self.set_status((f"Copiere cu fereastra: copie pusa, punctul de baza in ({tx:.6f}; {ty:.6f})" if nrep == 1 else
+                         f"Copiere cu fereastra: {nrep} copii la pas dX = {ddx:.6f}, dY = {ddy:.6f}")
+                        + (f" ({bad} elemente nu s-au putut copia)" if bad else "")
+                        + (f"; {wc['n']} copii in total" if wc["n"] != 1 else "")
+                        + ". Click pe alta tinta, @dX;dY (fata de ultima copie), "
+                          "Esc = gata, Ctrl+Z = anuleaza ultima")
+
+    def wincopy_input(self, s):
+        """Linia de comanda in modul Copiere cu fereastra."""
+        wc = self.wc
+        if wc is None:
+            if s.upper() == "T":
+                self.wincopy_select(list(self.doc.modelspace()), "tot desenul")
+            else:
+                self.set_status("Copiere cu fereastra: trageti intai o fereastra (T + Enter = tot desenul)")
+            return
+        if s == "":
+            self.cancel_pick()
+            return
+        try:
+            rel = s.startswith("@")
+            body = s[1:] if rel else s
+            nrep = 1
+            if "*" in body:
+                body, nn = body.rsplit("*", 1)
+                nrep = int(calc(nn))
+                if nrep < 1 or nrep > 1000 or not rel or wc["base"] is None:
+                    raise ValueError
+            parts = body.split(";") if ";" in body else body.split(",")
+            if len(parts) != 2:
+                raise ValueError
+            T = (calc(parts[0]), calc(parts[1]))
+            if rel:
+                if wc["base"] is None:
+                    raise ValueError
+                T = (wc["last"][0] + T[0], wc["last"][1] + T[1])
+        except (ValueError, ZeroDivisionError):
+            self.set_status(f"Copiere cu fereastra: punct invalid „{s}” (X;Y" +
+                            (", @dX;dY sau @dX;dY*N = N copii)" if wc["base"] is not None else ")"))
+            return
+        if wc["base"] is None:
+            self.wincopy_click(*T)
+        else:
+            self.wincopy_to(T, nrep)
 
     # ---- copiere in grila
     def grid_pick(self, x, y):
@@ -12505,6 +12678,9 @@ class App(tk.Tk):
         m = self.mode.get()
         if self.doc is None:
             return
+        if m == "wincopy":
+            self.wincopy_input(s)
+            return
         if m not in DRAW_MODES and m not in DIM_LINEAR:
             self.set_status("Alegeti intai un instrument de desenare sau de cotare")
             return
@@ -12750,6 +12926,14 @@ class App(tk.Tk):
             else:
                 self.erase_box(box[:2], end)
             self.update_preview()
+        elif box and self.mode.get() == "wincopy" and ev.button == 1:
+            if not drag:
+                e = self.pick_entity(box[0], box[1])      # click simplu = obiectul atins
+                self.wincopy_select([e] if e is not None else [], "obiectul atins")
+            else:
+                ents, crossing = self.box_entities(box[:2], end)
+                self.wincopy_select(ents, "fereastra cu intersectie" if crossing else "fereastra completa")
+            self.update_preview()
 
     def on_motion(self, ev):
         if self._pan and ev.x is not None:
@@ -12920,6 +13104,26 @@ class App(tk.Tk):
         elif m == "paral":
             rx, ry = getattr(self, "_raw_cursor", (x, y))
             xs, ys, info = self.paral_preview(rx, ry)
+        elif m == "wincopy":
+            rx, ry = getattr(self, "_raw_cursor", (x, y))
+            box, wc = getattr(self, "_jbox", None), self.wc
+            if box and wc is None:
+                bx, by = box[0], box[1]
+                xs, ys = [bx, rx, rx, bx, bx], [by, by, ry, ry, by]
+                info = ("copiaza ce e cuprins complet (stanga -> dreapta)" if rx >= bx else
+                        "copiaza si ce e atins (dreapta -> stanga)")
+            elif wc is None:
+                info = "trageti o fereastra in jurul obiectelor de copiat (click = un obiect, T + Enter = tot)"
+            elif wc["base"] is None:
+                info = f"{len(wc['ents'])} obiecte: click pe punctul de baza"
+            else:
+                (bx, by), (lx, ly) = wc["base"], wc["last"]
+                if wc["px"] is not None:
+                    xs = list(wc["px"] + (x - bx)) + [np.nan, lx, x]
+                    ys = list(wc["py"] + (y - by)) + [np.nan, ly, y]
+                else:
+                    xs, ys = [lx, x], [ly, y]
+                info = f"tinta: dX = {x - lx:.{dec}f}  dY = {y - ly:.{dec}f}  (Esc = gata)"
         elif m == "erase":
             rx, ry = getattr(self, "_raw_cursor", (x, y))
             box = getattr(self, "_jbox", None)
@@ -13105,6 +13309,7 @@ class App(tk.Tk):
         self._jbox = None
         self.bis = None
         self.co = None
+        self.wc = None
         if getattr(self, "grid_dialog", None) is not None:
             try:
                 self.grid_dialog.close()
@@ -13141,6 +13346,19 @@ class App(tk.Tk):
         self.thread_place = None
         self.bis = None
         self.co = None
+        if self.wc is not None and self.wc.get("n"):
+            n_ = self.wc["n"]
+            self.wc = None
+            self.picks, self.xphase = [], "select"
+            if self.sel:
+                self.clear_selection()
+            if self._preview is not None:
+                self._preview.set_data([], [])
+                self.canvas.draw_idle()
+            self.set_status(f"Copiere cu fereastra: gata, {n_} copii puse.  " + MODE_HINT["wincopy"])
+            return
+        self.wc = None
+        self._jbox = None
         self._tdrag = None
         self.picks = []
         self.fcorner = None
