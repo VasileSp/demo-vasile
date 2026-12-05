@@ -1,0 +1,12 @@
+#!/bin/sh
+# Dupa fiecare commit: sincronizare automata cu GitHub (pull + impacare desene + push).
+# DXF_SYNC opreste repetarea cand commit-ul vine chiar din sincronizare.py.
+[ -n "$DXF_SYNC" ] && exit 0
+cd "$(git rev-parse --show-toplevel)" || exit 0
+for PY in python py python3; do
+  if command -v "$PY" >/dev/null 2>&1; then
+    DXF_SYNC=1 "$PY" sincronizare.py || echo "ATENTIE: sincronizarea cu GitHub a esuat - rulati Sincronizeaza.bat"
+    exit 0
+  fi
+done
+echo "ATENTIE: Python nu a fost gasit - sincronizarea automata nu a rulat"

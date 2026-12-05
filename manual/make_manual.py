@@ -23,9 +23,11 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.37"
+VERSIUNE = "4.38"
 DATA = "05.12.2026"
 ISTORIC = [
+    ("4.38", "05.12.2026", "Frezare: originea X0 Y0 a piesei se poate alege si cu mouse-ul (butonul Alege pe desen, "
+                           "cu agatare); originea este marcata pe desen cu o cruce rosie X0 Y0."),
     ("4.37", "05.12.2026", "Frezare contur exterior cu semifabricat: retrageri optimizate - trecerile se fac cat mai "
                            "mult pe aceeasi parte, legaturile raman la adancime (inapoi pe trecerea facuta + pas "
                            "lateral, ocolire prin aer), conturul incepe langa freza; retragere doar la zonele de "
@@ -933,7 +935,8 @@ def continut():
            f"Pocket) si apoi {K('Alege conturul pe desen')}: click pe o linie, un arc sau un cerc al conturului "
            "inchis. La contur interior si pocket contururile inchise din interior sunt insule (freza le ocoleste).",
            "Originea X0 Y0: aceeasi lista ca la Tabel gauri (originea desenului, colt stanga-jos / stanga-sus sau "
-           "punct ales pe desen).",
+           f"punct ales pe desen). Cu {K('Alege pe desen')} originea se alege cu mouse-ul: click pe desen (agatarea "
+           "prinde colturi, centre, mijloace); originea aleasa apare pe desen ca o cruce rosie X0 Y0.",
            "Freza: tipul (HSS / HSS-Co / Carbura), materialul, numarul T, Ø frezei si numarul de dinti. S, F "
            "(contur) si FA (patrundere, 30% din F) se calculeaza; se pot schimba.",
            "Parametrii: adancimea, pasul in Z, adaosul de finisare (contur interior: o trecere de degrosare cu "

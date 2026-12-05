@@ -10,6 +10,7 @@ Pasi:
                                         alaturi ca <fisier>.conflict_<data> (nu se pierde nimic)
  4. git add / commit / push          - trimite pe GitHub ce s-a schimbat
 
+Automat: dupa fiecare commit (carligul .githooks/post-commit, activat la prima rulare).
 Folosire:  python sincronizare.py          (sau dublu-click pe Sincronizeaza.bat)
            python sincronizare.py --fara-push   (doar pull + impacare, fara commit/push)
 """
@@ -32,7 +33,8 @@ DATA_DIRS = ["desene"]
 
 
 def git(*args, check=True):
-    r = subprocess.run(["git", *args], cwd=REPO, capture_output=True, text=True)
+    env = dict(os.environ, DXF_SYNC="1")             # commit-ul facut aici nu mai porneste carligul post-commit
+    r = subprocess.run(["git", *args], cwd=REPO, capture_output=True, text=True, env=env)
     if check and r.returncode != 0:
         raise RuntimeError(f"git {' '.join(args)} a esuat:\n{r.stdout}{r.stderr}")
     return r
@@ -69,6 +71,10 @@ def copy(src, dst):
 def main():
     push = "--fara-push" not in sys.argv
     msgs = []
+    # sincronizare automata: dupa fiecare commit carligul .githooks/post-commit ruleaza acest program
+    if os.path.isdir(os.path.join(REPO, ".githooks")) and             git("config", "core.hooksPath", check=False).stdout.strip() != ".githooks":
+        git("config", "core.hooksPath", ".githooks", check=False)
+        msgs.append("sincronizare automata activata (dupa fiecare commit)")
     have_live = os.path.isdir(LIVE) and os.path.normcase(os.path.abspath(LIVE)) != os.path.normcase(REPO)
 
     # 1) pull

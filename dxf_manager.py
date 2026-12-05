@@ -5935,6 +5935,10 @@ class MillDialog(tk.Toplevel):
         cb = ttk.Combobox(r, textvariable=self.origin, values=HOLE_ORIGINS, state="readonly", width=26)
         cb.pack(side="left", padx=4)
         cb.bind("<<ComboboxSelected>>", lambda e: self.on_origin())
+        b = ttk.Button(r, text="🖱 Alege pe desen", command=self.pick_origin)
+        b.pack(side="left", padx=(2, 0))
+        Tooltip(b, "Click pe desen = originea X0 Y0 a programului (agatare activa: colturi, capete, centre).\n"
+                   "Originea apare pe desen cu o cruce rosie.")
         self.orig_lbl = ttk.Label(r, text="", foreground="#555")
         self.orig_lbl.pack(side="left", padx=6)
 
@@ -6032,18 +6036,39 @@ class MillDialog(tk.Toplevel):
     def on_origin(self, ask=True):
         idx = HOLE_ORIGINS.index(self.origin.get())
         if idx == 3 and (ask or self.picked is None):
-            self.app.set_status("Frezare: click pe desen pentru originea X0 Y0 (agatare activa)")
-            self.app.pick_origin_cb = self.set_picked
-            self.app.focus_set()
+            self.pick_origin()
             if self.picked is None:
                 return
         self.o = hole_origin(self.app.doc, idx, self.picked)
         self.orig_lbl.configure(text=f"(X={fmt_num(self.o[0], 3)}, Y={fmt_num(self.o[1], 3)})")
+        self.draw_origin()
+
+    def pick_origin(self):
+        self.app.set_status("Frezare: click pe desen pentru originea X0 Y0 (agatare activa)")
+        self.app.pick_origin_cb = self.set_picked
+        self.app.focus_set()
 
     def set_picked(self, x, y):
         self.picked = (x, y)
+        self.origin.set(HOLE_ORIGINS[3])
         self.on_origin(ask=False)
+        self.app.set_status(f"Frezare: originea X0 Y0 = X{fmt_num(x, 3)} Y{fmt_num(y, 3)} (desen)")
         self.lift()
+
+    def draw_origin(self):
+        """Crucea rosie X0 Y0 pe desen (cat timp fereastra e deschisa)."""
+        for a in getattr(self, "_orig_art", []):
+            try:
+                a.remove()
+            except Exception:
+                pass
+        ax = self.app.ax
+        x, y = self.o
+        self._orig_art = ax.plot([x], [y], "+", color="#d00000", ms=18, mew=2, zorder=1e6 + 3)
+        self._orig_art += ax.plot([x], [y], "o", mfc="none", mec="#d00000", ms=9, mew=1.5, zorder=1e6 + 3)
+        self._orig_art.append(ax.annotate("X0 Y0", (x, y), xytext=(8, 8), textcoords="offset points",
+                                          color="#d00000", fontsize=9, fontweight="bold", zorder=1e6 + 3))
+        self.app.canvas.draw_idle()
 
     def origin_text(self):
         return f"{self.origin.get()} (X={fmt_num(self.o[0], 3)}, Y={fmt_num(self.o[1], 3)})"
@@ -6520,6 +6545,11 @@ class MillDialog(tk.Toplevel):
 
     def close(self):
         self.clear_preview()
+        for a in getattr(self, "_orig_art", []):
+            try:
+                a.remove()
+            except Exception:
+                pass
         cb = self.app.pick_origin_cb
         if cb in (self.picked_at, self.set_picked) or getattr(cb, "_mill", False):
             self.app.pick_origin_cb = None
