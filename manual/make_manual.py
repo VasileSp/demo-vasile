@@ -23,9 +23,14 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.34"
+VERSIUNE = "4.35"
 DATA = "05.12.2026"
 ISTORIC = [
+    ("4.35", "05.12.2026", "Frezare - contur exterior: punct de pornire ales pe desen; semifabricat (fara / "
+                           "dreptunghi / contur din desen): fara semifabricat conturul se face cu o singura "
+                           "traiectorie, cu semifabricat adaosul se curata cu treceri paralele cu conturul, de la "
+                           "margine spre piesa; pana la 4 zone de restrictie dreptunghiulare (prinderi) in care "
+                           "scula urca la Z retragere."),
     ("4.34", "05.12.2026", "Postprocesor Fidia - Frezare contur / pocket: contur exterior, contur interior si "
                            "pocket cu insule. Traseul centrului frezei e calculat cu raza frezei (fara G41 / G42), "
                            "mereu in sensul avansului (frezare concordanta), cu razele minime posibile (colt "
@@ -924,11 +929,26 @@ def continut():
            "punct ales pe desen).",
            "Freza: tipul (HSS / HSS-Co / Carbura), materialul, numarul T, Ø frezei si numarul de dinti. S, F "
            "(contur) si FA (patrundere, 30% din F) se calculeaza; se pot schimba.",
-           "Parametrii: adancimea, pasul in Z, adaosul de finisare (contur: o trecere de degrosare cu adaos, apoi "
-           "finisarea; 0 = o singura trecere), pasul lateral al golirii in % din Ø, raza intrarii (gol = raza "
+           "Parametrii: adancimea, pasul in Z, adaosul de finisare (contur interior: o trecere de degrosare cu "
+           "adaos, apoi finisarea, 0 = o singura trecere; contur exterior: doar cu semifabricat), pasul lateral al "
+           "golirii / trecerilor in % din Ø, raza intrarii (gol = raza "
            "frezei), unghiul elicei (0 = coborare verticala), Z siguranta si R apropiere.",
+           "<b>Contur exterior</b> (cadrul 4 al ferestrei): "
+           f"{K('Punct de pornire pe desen')} - click langa contur, traseul incepe in punctul lui cel mai apropiat "
+           f"(acolo e si intrarea tangenta); {K('Automat')} = mijlocul laturii celei mai lungi. "
+           "<b>Semifabricat</b>: Fara = conturul se prelucreaza cu o singura traiectorie (pe fiecare nivel Z); "
+           "Dreptunghi (X min, Y min, X max, Y max in cotele desenului, implicit conturul + 5 mm, sau 2 colturi pe "
+           "desen) sau Contur din desen (click pe conturul inchis al semifabricatului) = adaosul se curata cu "
+           "treceri paralele cu conturul, la Pas lateral, de la margine spre piesa, toate in sensul avansului, pana "
+           "la contur (cu Adaos finisare > 0 se lasa adaosul, iar finisarea conturului se face la sfarsit).",
+           "<b>Zone de restrictie</b> (doar cu semifabricat, cel mult 4): "
+           f"{K('Zona (2 colturi pe desen)')} - dreptunghiul unei prinderi. Cand centrul frezei ar ajunge la mai "
+           "putin de o raza de zona, scula urca cu G00 la <b>Z retragere</b> (peste prinderi, cel mult Z siguranta), "
+           "trece rapid peste zona si coboara dupa ea; materialul de sub prinderi ramane pentru o a doua prindere. "
+           f"{K('Sterge zona')} scoate zona aleasa din lista.",
            f"{K('Calculeaza si arata traseul')}: traseul apare pe desen - portocaliu finisarea, galben degrosarea "
-           "cu adaos, albastru golirea, verde intrarea / iesirea, sageata arata sensul. Daca freza nu incape "
+           "cu adaos, albastru golirea / trecerile prin semifabricat, gri punctat semifabricatul, rosu zonele de "
+           "restrictie, verde intrarea / iesirea, sageata arata sensul. Daca freza nu incape "
            "(zona mai ingusta decat Ø, freza ar taia in piesa sau intr-o insula) apare mesajul NU SE POATE.",
            f"{K('Adauga operatia in program')}: operatia intra in lista Operatii (Ctr.ext / Ctr.int / Pocket) "
            "impreuna cu gauririle."])

@@ -1,6 +1,12 @@
 DXF Manager - istoricul modificarilor
 ======================================
-Versiunea curenta: 4.34 (05.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 4.35 (05.12.2026). Cele mai noi modificari sunt primele.
+
+v4.35  -  05.12.2026
+    Frezare - contur exterior: punct de pornire ales pe desen; semifabricat (fara / dreptunghi /
+    contur din desen): fara semifabricat conturul se face cu o singura traiectorie, cu semifabricat
+    adaosul se curata cu treceri paralele cu conturul, de la margine spre piesa; pana la 4 zone de
+    restrictie dreptunghiulare (prinderi) in care scula urca la Z retragere.
 
 v4.34  -  05.12.2026
     Postprocesor Fidia - Frezare contur / pocket: contur exterior, contur interior si pocket cu

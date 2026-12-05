@@ -3518,9 +3518,170 @@ def pocket_climb(region, D, step, stock, qs=32):
             "levels": len(dists), "C": C}
 
 
-def mill_plan(kind, contours, D, stock=0.0, step=None, lead=None, helix=True):
+def _elem_th(g):
+    return _arc_theta(g) if math.dist(g["s"], g["e"]) > 1e-12 else 2 * math.pi
+
+
+def elem_point(g, t):
+    """Punctul elementului la fractiunea t (0 = inceput, 1 = sfarsit)."""
+    if g["k"] == "L":
+        return (g["s"][0] + (g["e"][0] - g["s"][0]) * t, g["s"][1] + (g["e"][1] - g["s"][1]) * t)
+    a = math.atan2(g["s"][1] - g["c"][1], g["s"][0] - g["c"][0]) + (1 if g["ccw"] else -1) * _elem_th(g) * t
+    return (g["c"][0] + g["R"] * math.cos(a), g["c"][1] + g["R"] * math.sin(a))
+
+
+def _arc_t(g, phi):
+    """Fractiunea t a unghiului phi pe arc (None daca phi nu e pe arc)."""
+    a0 = math.atan2(g["s"][1] - g["c"][1], g["s"][0] - g["c"][0])
+    th = _elem_th(g)
+    u = ((phi - a0) * (1 if g["ccw"] else -1)) % (2 * math.pi)
+    return u / th if u <= th + 1e-12 else None
+
+
+def elem_nearest(g, p):
+    """(distanta, t) - punctul elementului cel mai apropiat de p."""
+    if g["k"] == "L":
+        v = np.subtract(g["e"], g["s"])
+        L2 = float(np.dot(v, v))
+        t = 0.0 if L2 < 1e-24 else min(1.0, max(0.0, float(np.dot(np.subtract(p, g["s"]), v)) / L2))
+        return math.dist(p, elem_point(g, t)), t
+    t = _arc_t(g, math.atan2(p[1] - g["c"][1], p[0] - g["c"][0]))
+    if t is not None:
+        return abs(math.dist(p, g["c"]) - g["R"]), min(1.0, t)
+    d0, d1 = math.dist(p, g["s"]), math.dist(p, g["e"])
+    return (d0, 0.0) if d0 <= d1 else (d1, 1.0)
+
+
+def elem_split(g, ts):
+    ts = sorted(t for t in ts if 1e-9 < t < 1 - 1e-9)
+    pts = [tuple(g["s"])] + [elem_point(g, t) for t in ts] + [tuple(g["e"])]
+    return [dict(g, s=pts[i], e=pts[i + 1]) for i in range(len(pts) - 1)]
+
+
+def path_start_at(path, p):
+    """Traseul inchis rotit sa inceapa in punctul lui cel mai apropiat de p (elementul se imparte acolo)."""
+    i, (_d, t) = min(((i, elem_nearest(g, p)) for i, g in enumerate(path)), key=lambda it: it[1][0])
+    if t < 1e-9:
+        return path[i:] + path[:i]
+    if t > 1 - 1e-9:
+        return path[i + 1:] + path[:i + 1]
+    g1, g2 = elem_split(path[i], [t])
+    return [g2] + path[i + 1:] + path[:i] + [g1]
+
+
+def _elem_rect_ts(g, rc):
+    """Fractiunile t in care elementul taie marginile dreptunghiului rc = (x1, y1, x2, y2)."""
+    x1, y1, x2, y2 = rc
+    out = []
+    for axis, val, lo, hi in ((0, x1, y1, y2), (0, x2, y1, y2), (1, y1, x1, x2), (1, y2, x1, x2)):
+        if g["k"] == "L":
+            a, b = g["s"][axis], g["e"][axis]
+            if abs(b - a) < 1e-15:
+                continue
+            ts = [(val - a) / (b - a)]
+        else:
+            u = (val - g["c"][axis]) / g["R"]
+            if abs(u) > 1:
+                continue
+            u = max(-1.0, min(1.0, u))
+            phis = (math.acos(u), -math.acos(u)) if axis == 0 else (math.asin(u), math.pi - math.asin(u))
+            ts = [t for t in (_arc_t(g, ph) for ph in phis) if t is not None]
+        for t in ts:
+            if 0 < t < 1:
+                q = elem_point(g, t)[1 - axis]
+                if lo - 1e-9 <= q <= hi + 1e-9:
+                    out.append(t)
+    return out
+
+
+def split_by_rects(elems, rects):
+    """Traseul impartit in bucati in afara / in interiorul dreptunghiurilor: [(in_zona, elemente)]."""
+    if not rects:
+        return [(False, list(elems))]
+    inside = lambda q: any(a + 1e-7 < q[0] < c - 1e-7 and b + 1e-7 < q[1] < d - 1e-7 for a, b, c, d in rects)
+    out = []
+    for g in elems:
+        ts = [t for rc in rects for t in _elem_rect_ts(g, rc)]
+        for sub in elem_split(g, ts):
+            f = inside(elem_point(sub, 0.5))
+            if out and out[-1][0] == f:
+                out[-1][1].append(sub)
+            else:
+                out.append((f, [sub]))
+    return out
+
+
+def ext_rings(segs, part, d, qs=32):
+    """Traseele (inchise) ale centrului la distanta d in jurul piesei, in sensul avansului: exacte (linii + arce)
+    cand se poate, altfel din offsetul shapely (exteriorul orar, golurile trigonometric)."""
+    from shapely.geometry.polygon import orient
+    p = mill_offset(segs, "ext", d, [])
+    if isinstance(p, list):
+        return [p]
+    out = []
+    Q = part.buffer(d, quad_segs=qs)
+    for poly in getattr(Q, "geoms", [Q]):
+        if poly.is_empty or poly.geom_type != "Polygon":
+            continue
+        poly = orient(poly, -1.0)
+        for ring in [poly.exterior] + list(poly.interiors):
+            co = [tuple(map(float, c)) for c in ring.coords]
+            el = [{"k": "L", "s": co[i], "e": co[i + 1]} for i in range(len(co) - 1) if math.dist(co[i], co[i + 1]) > 1e-9]
+            if len(el) >= 3:
+                out.append(el)
+    return out
+
+
+def mill_ext_stock(segs, D, blank, stock, step, start, zones, lead):
+    """Contur exterior cu semifabricat: inele paralele cu conturul, de la margine spre piesa (toate in sensul
+    avansului), pana la conturul cerut (+ adaos), apoi finisarea. zones = dreptunghiuri (x1, y1, x2, y2) in care
+    scula nu are voie la adancime (prinderi): pe acolo se ridica la Z retragere.
+    -> dict(rings, passes, zones, part, finish_levels) sau mesaj."""
+    from shapely.geometry import LineString, Polygon, box
+    r = D / 2.0
+    part = Polygon(mill_sample(segs)).buffer(0)
+    if blank is None or blank.is_empty or blank.difference(part).area < 1e-6:
+        return "semifabricatul nu are material in afara conturului"
+    zx = [(min(a, c) - r, min(b, d) - r, max(a, c) + r, max(b, d) + r) for a, b, c, d in zones]
+    fin = mill_offset(segs, "ext", r, [])
+    if isinstance(fin, str):
+        return fin
+    fin = path_start_at(fin, start) if start else mill_start(fin)
+    S0 = fin[0]["s"]
+    wall = LineString(mill_sample(segs + segs[:1]))
+    li, lo = mill_leads(fin, r if lead is None else lead, r, [wall])
+    warn = []
+    if li is not None and zx and any(LineString(mill_sample([li, lo])).intersects(box(*z)) for z in zx):
+        li = lo = None
+    if li is None:
+        warn.append("intrarea tangenta nu incape: se intra direct pe traseu")
+    s_ = min(max(step or r, 0.05 * D), D)
+    stock = max(stock, 0.0)
+    base = r + stock
+    ds = [base] if stock > 1e-9 else []
+    cov = base + r
+    while blank.difference(part.buffer(cov - 1e-4, quad_segs=64)).area > 1e-6:
+        d = (ds[-1] if ds else r) + s_
+        ds.append(d)
+        cov = d + r
+        if len(ds) > 2000:
+            return "prea multe treceri (pasul lateral e prea mic fata de semifabricat)"
+    rings = []
+    for d in reversed(ds):                                   # de la margine spre piesa
+        for rg in ext_rings(segs, part, d):
+            rings.append(path_start_at(rg, S0))
+    return {"passes": [{"side": "ext", "path": fin, "li": li, "lo": lo, "d": r}], "rough": None, "warn": warn,
+            "rings": rings, "ring_d": list(reversed(ds)), "zones": zx, "part": part,
+            "finish_levels": stock <= 1e-9}
+
+
+def mill_plan(kind, contours, D, stock=0.0, step=None, lead=None, helix=True, start=None, blank=None,
+              zones=()):
     """Toate traseele unei operatii de frezare (fara Z): contours = [(segs, rol)] cu rol 'outer' / 'island'.
     kind: 'ext' / 'int' (un singur contur) sau 'pocket' (exterior + insule).
+    Contur exterior: start = punctul de pornire ales (None = mijlocul laturii celei mai lungi); fara semifabricat
+    (blank None) o singura traiectorie; cu semifabricat (poligon shapely) adaosul se curata pana la contur, cu
+    zonele de restrictie zones = [(x1, y1, x2, y2)].
     -> dict(passes=[{kind, path, li, lo}], rough=..., info) sau mesaj."""
     from shapely.geometry import LineString, Polygon
     r = D / 2.0
@@ -3534,13 +3695,22 @@ def mill_plan(kind, contours, D, stock=0.0, step=None, lead=None, helix=True):
         p = mill_offset(segs, side, d, obst)
         if isinstance(p, str):
             return p
-        p = mill_start(p)
+        p = path_start_at(p, start) if start and side == "ext" else mill_start(p)
         li, lo = mill_leads(p, lead, d, [LineString(mill_sample(segs + segs[:1]))] + list(obst))
         if li is None:
             out["warn"].append("intrarea tangenta nu incape: se intra direct pe traseu")
         return {"side": side, "path": p, "li": li, "lo": lo, "d": d}
 
-    if kind in ("ext", "int"):
+    if kind == "ext":
+        segs = contours[0][0]
+        if blank is not None:
+            return mill_ext_stock(segs, D, blank, stock, step, start, list(zones or ()), lead)
+        ps = contour_pass(segs, "ext", r, [])             # fara semifabricat: o singura traiectorie
+        if isinstance(ps, str):
+            return ps
+        out["passes"].append(ps)
+        return out
+    if kind == "int":
         segs = contours[0][0]
         obst = bounds[1:] if kind == "int" else []        # insulele din interior: freza nu le atinge
         if stock > 1e-9:
@@ -3622,6 +3792,78 @@ def nc_points(pts, o, F=None, prev=None):
     return out
 
 
+def _mill_ext_stock_blocks(op, s, blk, com, levels):
+    """Contur exterior cu semifabricat: pe fiecare nivel inelele de degrosare (de la margine spre piesa), apoi
+    conturul; in zonele de restrictie scula urca la Z retragere (G00), trece rapid peste ele si coboara dupa."""
+    from shapely.geometry import LineString, box
+    plan, o, ij = op["plan"], op["o"], s.get("ij_incr", False)
+    z0, ra, zs = s.get("z0", 0.0), op["ra"], op["zs"]
+    zr = op.get("zr", zs)
+    F, FA, r = op["F"], op["FA"], op["D"] / 2.0
+    X = lambda p: f"X{nc_num(p[0] - o[0])} Y{nc_num(p[1] - o[1])}"
+    zones, part = plan["zones"], plan["part"]
+    boxes = [box(*z) for z in zones]
+    st = {"pos": None, "z": None, "deep": False, "first": True}
+
+    def safe(A, B):
+        if math.dist(A, B) < 1e-9:
+            return True
+        L = LineString([A, B])
+        return L.distance(part) >= r - MILL_TOL and not any(L.intersects(b) for b in boxes)
+
+    def lift():
+        if st["deep"]:
+            blk(f"G00 Z{nc_num(zr)}")
+            st["deep"] = False
+
+    def go(A, zl, zp):
+        if st["deep"] and safe(st["pos"], A):
+            if math.dist(st["pos"], A) > 5e-4:
+                blk(f"G01 {X(A)}")
+            if abs(st["z"] - zl) > 1e-9:
+                blk(f"G01 Z{nc_num(zl)} F{FA}")
+        else:
+            lift()
+            blk(f"G00 {X(A)}")
+            if st["first"]:
+                blk(f"G00 Z{nc_num(zs)}")
+                st["first"] = False
+            blk(f"G00 Z{nc_num(zp + ra)}")
+            blk(f"G01 Z{nc_num(zl)} F{FA}")
+        st.update(pos=A, z=zl, deep=True)
+
+    def run(elems, zl, zp):
+        for inside, els in split_by_rects(elems, zones):
+            if inside:
+                lift()
+                st["pos"] = els[-1]["e"]
+                continue
+            go(els[0]["s"], zl, zp)
+            for b in nc_path(els, o, ij, F):
+                blk(b)
+            st["pos"] = els[-1]["e"]
+
+    ps = plan["passes"][0]
+    fin = ([ps["li"]] if ps["li"] else []) + ps["path"] + ([ps["lo"]] if ps["lo"] else [])
+    if zones:
+        com(f"{len(zones)} ZONE DE RESTRICTIE: PESTE ELE SCULA TRECE LA Z{nc_num(zr)}")
+    for q, zl in enumerate(levels):
+        zp = z0 if q == 0 else levels[q - 1]
+        com(f"NIVEL {q + 1}: Z{nc_num(zl)} - DEGROSARE {len(plan['rings'])} TRECERI"
+            + (" + CONTUR" if plan["finish_levels"] else ""))
+        for rg in plan["rings"]:
+            run(rg, zl, zp)
+        if plan["finish_levels"]:
+            run(fin, zl, zp)
+    if not plan["finish_levels"]:
+        lift()
+        com("FINISARE CONTUR")
+        for q, zl in enumerate(levels):
+            run(fin, zl, z0 if q == 0 else levels[q - 1])
+    lift()
+    blk(f"G00 Z{nc_num(zs)}")
+
+
 def fidia_mill_blocks(k, op, s, blk, com):
     """Blocurile unei operatii de frezare (contur exterior / interior, pocket) pentru Fidia."""
     o, ij = op["o"], s.get("ij_incr", False)
@@ -3644,7 +3886,9 @@ def fidia_mill_blocks(k, op, s, blk, com):
     def entry(ps):
         return ps["li"]["s"] if ps["li"] else ps["path"][0]["s"]
 
-    if op["kind"] in ("ext", "int"):
+    if plan.get("rings") is not None:
+        _mill_ext_stock_blocks(op, s, blk, com, levels)
+    elif op["kind"] in ("ext", "int"):
         for ps in plan["passes"]:
             if ps.get("rough"):
                 com(f"DEGROSARE CU ADAOS {nc_num(ps['d'] - op['D'] / 2)}")
@@ -5378,8 +5622,8 @@ class MillDialog(tk.Toplevel):
         self.app = app
         self.title("Frezare contur / pocket - Fidia (traseul centrului, fara compensare)")
         self.transient(app)
-        self.geometry("760x700")
-        self.minsize(700, 620)
+        self.geometry("1240x720")
+        self.minsize(1100, 640)
         self.sel = None                   # (contur, insule) ales pe desen
         self.plan = None                  # traseele calculate pentru parametrii curenti
         self._art = []
@@ -5395,8 +5639,13 @@ class MillDialog(tk.Toplevel):
             oi = 0
         frm = ttk.Frame(self, padding=8)
         frm.pack(fill="both", expand=True)
+        body = ttk.Frame(frm)
+        body.pack(fill="both", expand=True)
+        left, right = ttk.Frame(body), ttk.Frame(body)
+        left.pack(side="left", fill="y")
+        right.pack(side="left", fill="both", expand=True, padx=(8, 0))
 
-        f1 = ttk.LabelFrame(frm, text="1. Operatia si conturul", padding=6)
+        f1 = ttk.LabelFrame(left, text="1. Operatia si conturul", padding=6)
         f1.pack(fill="x")
         self.kind = tk.StringVar(value="ext")
         r = ttk.Frame(f1)
@@ -5421,13 +5670,13 @@ class MillDialog(tk.Toplevel):
         self.orig_lbl = ttk.Label(r, text="", foreground="#555")
         self.orig_lbl.pack(side="left", padx=6)
 
-        f3 = ttk.LabelFrame(frm, text="2. Freza", padding=6)
+        f3 = ttk.LabelFrame(left, text="2. Freza", padding=6)
         f3.pack(fill="x", pady=(6, 0))
         self.tool = tk.StringVar(value=TOOL_TYPES[2])
         self.mat = tk.StringVar(value=post.mat.get())
         self.v = {k: tk.StringVar(value=val) for k, val in
                   (("T", "1"), ("D", "10"), ("z", "3"), ("depth", "5"), ("vs", "2"), ("stock", "0,2"),
-                   ("hs", "50"), ("lead", ""), ("ramp", "3"), ("zs", post.v["zs"].get()), ("ra", "2"),
+                   ("hs", "50"), ("lead", ""), ("ramp", "3"), ("zs", post.v["zs"].get()), ("ra", "2"), ("zr", post.v["zs"].get()),
                    ("S", ""), ("F", ""), ("FA", ""))}
         g = ttk.Frame(f3)
         g.pack(fill="x")
@@ -5448,7 +5697,7 @@ class MillDialog(tk.Toplevel):
             en.grid(row=2, column=2 * c + 1, sticky="w", padx=4)
             Tooltip(en, tip)
 
-        f4 = ttk.LabelFrame(frm, text="3. Parametri (mm; Z0 = suprafata piesei din tab-ul Postprocesor)", padding=6)
+        f4 = ttk.LabelFrame(left, text="3. Parametri (mm; Z0 = suprafata piesei din tab-ul Postprocesor)", padding=6)
         f4.pack(fill="x", pady=(6, 0))
         g = ttk.Frame(f4)
         g.pack(fill="x")
@@ -5456,10 +5705,12 @@ class MillDialog(tk.Toplevel):
         for k, (key, lbl, tip) in enumerate((
                 ("depth", "Adancime (de la Z0):", "Adancimea frezarii. Fundul = Z0 - adancime."),
                 ("vs", "Pas in Z (max):", "Adancimea maxima a unei treceri; adancimea se imparte in pasi egali."),
-                ("stock", "Adaos finisare:", "Contur: o trecere de degrosare la raza + adaos, apoi finisarea.\n"
+                ("stock", "Adaos finisare:", "Contur interior / exterior cu semifabricat: degrosarea lasa adaosul, "
+                                              "apoi finisarea pe contur.\nContur exterior fara semifabricat: ignorat "
+                                              "(o singura traiectorie).\n"
                                               "Pocket: golirea lasa adaosul pe pereti si insule, finisarea il ia.\n"
                                               "0 = o singura trecere (contur)."),
-                ("hs", "Pas lateral [% Ø]:", "Pocket: distanta intre trecerile de golire, in % din diametrul "
+                ("hs", "Pas lateral [% Ø]:", "Pocket si contur exterior cu semifabricat: distanta intre treceri, in % din diametrul "
                                              "frezei (se micsoreaza automat ca sa nu ramana material)."),
                 ("lead", "Raza intrare:", "Intrare / iesire tangenta pe sfert de cerc, pe partea libera "
                                           "(ca la ciclurile Fidia). Gol = raza frezei. Se micsoreaza daca nu incape."),
@@ -5482,12 +5733,13 @@ class MillDialog(tk.Toplevel):
         self.cinfo = ttk.Label(r, text="", foreground="#1f4e79")
         self.cinfo.pack(side="left", padx=8)
 
-        f5 = ttk.LabelFrame(frm, text="4. Traseul", padding=6)
+        self.build_ext(right)
+        f5 = ttk.LabelFrame(right, text="5. Traseul", padding=6)
         f5.pack(fill="both", expand=True, pady=(6, 0))
         r = ttk.Frame(f5)
         r.pack(fill="x")
         ttk.Button(r, text="▶ Calculeaza si arata traseul", command=self.compute).pack(side="left")
-        self.info = tk.Label(f5, text=MILL_INFO, justify="left", anchor="nw", wraplength=700, background="#f6f8fb",
+        self.info = tk.Label(f5, text=MILL_INFO, justify="left", anchor="nw", wraplength=560, background="#f6f8fb",
                              relief="groove", padx=8, pady=5, font=("Segoe UI", 9))
         self.info.pack(fill="both", expand=True, pady=(6, 0))
 
@@ -5503,9 +5755,10 @@ class MillDialog(tk.Toplevel):
             var.trace_add("write", lambda *a: self.recalc(quiet=True))
         for key in ("D", "stock", "hs", "lead", "ramp"):
             self.v[key].trace_add("write", lambda *a: self.invalidate())
-        self.kind.trace_add("write", lambda *a: self.invalidate())
+        self.kind.trace_add("write", lambda *a: self.on_kind())
         self.on_origin(ask=False)
         self.recalc(quiet=True)
+        self.on_kind()
 
     # ---- origine
     def on_origin(self, ask=True):
@@ -5576,6 +5829,214 @@ class MillDialog(tk.Toplevel):
                                          and polys[j].contains(polys[i].representative_point()) for j in isl)]
         return conts[oi], [conts[i] for i in top]
 
+    # ---- contur exterior: punct de pornire, semifabricat, zone de restrictie
+    def build_ext(self, parent):
+        self.start_pt = None
+        self.blank_cont = None                       # poligonul semifabricatului ales pe desen
+        self.zones = []                              # dreptunghiuri (x1, y1, x2, y2) in coordonatele desenului
+        f = ttk.LabelFrame(parent, text="4. Contur exterior: pornire, semifabricat, zone de restrictie", padding=6)
+        f.pack(fill="x")
+        self.ext_frame = f
+        r = ttk.Frame(f)
+        r.pack(fill="x")
+        b = ttk.Button(r, text="🖱 Punct de pornire pe desen", command=self.pick_start)
+        b.pack(side="left")
+        Tooltip(b, "Click langa contur: traseul incepe in punctul lui cel mai apropiat (acolo e si intrarea "
+                   "tangenta). Fara punct ales: mijlocul laturii celei mai lungi.")
+        ttk.Button(r, text="Automat", command=self.auto_start).pack(side="left", padx=4)
+        self.start_lbl = ttk.Label(r, text="pornire automata", foreground="#555")
+        self.start_lbl.pack(side="left", padx=6)
+        r = ttk.Frame(f)
+        r.pack(fill="x", pady=(6, 0))
+        ttk.Label(r, text="Semifabricat:").pack(side="left")
+        self.blank_kind = tk.StringVar(value="none")
+        for v, t, tip in (("none", "Fara", "Conturul se prelucreaza cu o singura traiectorie (pe fiecare nivel Z)."),
+                          ("rect", "Dreptunghi", "Semifabricat dreptunghiular (cotele din desen): adaosul dintre "
+                                                 "semifabricat si contur se curata cu treceri paralele cu conturul, "
+                                                 "de la margine spre piesa."),
+                          ("cont", "Contur din desen", "Semifabricatul = un contur inchis desenat (click pe el).")):
+            rb = ttk.Radiobutton(r, text=t, value=v, variable=self.blank_kind, command=self.on_blank_kind)
+            rb.pack(side="left", padx=(6, 0))
+            Tooltip(rb, tip)
+        r = ttk.Frame(f)
+        r.pack(fill="x", pady=(4, 0))
+        self.bv = {k: tk.StringVar() for k in ("x1", "y1", "x2", "y2")}
+        self.blank_ents = []
+        for k, t in (("x1", "X min"), ("y1", "Y min"), ("x2", "X max"), ("y2", "Y max")):
+            ttk.Label(r, text=t + ":").pack(side="left", padx=(4, 0))
+            e = ttk.Entry(r, textvariable=self.bv[k], width=8)
+            e.pack(side="left", padx=2)
+            self.blank_ents.append(e)
+            self.bv[k].trace_add("write", lambda *a: self.invalidate())
+        b = ttk.Button(r, text="2 colturi pe desen", command=lambda: self.pick_rect(self.set_blank_rect, "Semifabricat"))
+        b.pack(side="left", padx=(8, 0))
+        self.blank_ents.append(b)
+        self.blank_cont_btn = ttk.Button(r, text="Alege conturul", command=self.pick_blank_cont)
+        self.blank_cont_btn.pack(side="left", padx=4)
+        self.blank_lbl = ttk.Label(f, text="Cotele sunt cele din desen (nu fata de originea programului).",
+                                   foreground="#555")
+        self.blank_lbl.pack(fill="x", pady=(2, 0))
+        r = ttk.Frame(f)
+        r.pack(fill="x", pady=(6, 0))
+        ttk.Label(r, text="Zone de restrictie (max 4, ex. prinderi): acolo scula urca la Z retragere").pack(side="left")
+        r = ttk.Frame(f)
+        r.pack(fill="x", pady=(2, 0))
+        self.zlist = tk.Listbox(r, height=4, width=46, font=("Consolas", 9), exportselection=False)
+        self.zlist.pack(side="left")
+        bb = ttk.Frame(r)
+        bb.pack(side="left", padx=6, anchor="n")
+        self.zbtns = [ttk.Button(bb, text="➕ Zona (2 colturi pe desen)", command=self.add_zone),
+                      ttk.Button(bb, text="🗑 Sterge zona", command=self.del_zone)]
+        for b in self.zbtns:
+            b.pack(fill="x", pady=1)
+        rz = ttk.Frame(bb)
+        rz.pack(fill="x", pady=(4, 0))
+        ttk.Label(rz, text="Z retragere:").pack(side="left")
+        self.zr_ent = ttk.Entry(rz, textvariable=self.v["zr"], width=8)
+        self.zr_ent.pack(side="left", padx=4)
+        Tooltip(self.zr_ent, "Cota Z (absoluta) la care scula trece peste zonele de restrictie: peste prinderi, "
+                             "cel mult Z siguranta.")
+        self.zbtns.append(self.zr_ent)
+
+    def _set_state(self, w, on):
+        try:
+            w.state(["!disabled"] if on else ["disabled"])
+        except Exception:
+            try:
+                w.configure(state="normal" if on else "disabled")
+            except Exception:
+                pass
+        for ch in w.winfo_children():
+            self._set_state(ch, on)
+
+    def on_kind(self):
+        self.invalidate()
+        self._set_state(self.ext_frame, self.kind.get() == "ext")
+        if self.kind.get() == "ext":
+            self.on_blank_kind(redraw=False)
+
+    def on_blank_kind(self, redraw=True):
+        k = self.blank_kind.get()
+        for e in self.blank_ents:
+            self._set_state(e, k == "rect")
+        self._set_state(self.blank_cont_btn, k == "cont")
+        for w in self.zbtns + [self.zlist]:
+            self._set_state(w, k != "none")
+        if k == "rect" and not self.bv["x1"].get().strip() and self.sel is not None:
+            from shapely.geometry import Polygon
+            x1, y1, x2, y2 = Polygon(self.sel[0][2]).bounds          # implicit: conturul + 5 mm
+            for key, val in zip(("x1", "y1", "x2", "y2"), (x1 - 5, y1 - 5, x2 + 5, y2 + 5)):
+                self.bv[key].set(ro_num(val))
+        if k == "cont" and self.blank_cont is None:
+            self.pick_blank_cont()
+        if redraw:
+            self.invalidate()
+
+    def _mark(self, cb):
+        cb._mill = True
+        return cb
+
+    def pick_start(self):
+        self.app.set_status("Frezare: click langa contur pentru punctul de pornire (agatare activa)")
+        self.app.pick_origin_cb = self._mark(lambda x, y: self.set_start((x, y)))
+        self.app.focus_set()
+
+    def set_start(self, p):
+        self.start_pt = p
+        self.start_lbl.configure(text="pornire automata" if p is None else
+                                 f"langa X={fmt_num(p[0], 3)} Y={fmt_num(p[1], 3)}")
+        self.invalidate()
+        if p is not None and self.sel is not None:
+            self.compute(quiet=True)
+        self.lift()
+
+    def auto_start(self):
+        self.set_start(None)
+
+    def pick_rect(self, done, what):
+        """Doua click-uri pe desen = colturile unui dreptunghi."""
+        def c1(x, y):
+            def c2(x2, y2):
+                done((min(x, x2), min(y, y2), max(x, x2), max(y, y2)))
+                self.lift()
+            self.app.pick_origin_cb = self._mark(c2)
+            self.app.set_status(f"{what}: al doilea colt")
+        self.app.pick_origin_cb = self._mark(c1)
+        self.app.set_status(f"{what}: primul colt (agatare activa)")
+        self.app.focus_set()
+
+    def set_blank_rect(self, rc):
+        for key, val in zip(("x1", "y1", "x2", "y2"), rc):
+            self.bv[key].set(ro_num(val))
+        if self.sel is not None:
+            self.compute(quiet=True)
+
+    def pick_blank_cont(self):
+        def done(x, y):
+            r = self.contour_at(x, y)
+            if isinstance(r, str):
+                self.blank_lbl.configure(text="Semifabricat: " + r, foreground="#b00")
+            else:
+                from shapely.geometry import Polygon
+                self.blank_cont = Polygon(r[0][2]).buffer(0)
+                self.blank_lbl.configure(text=f"Semifabricat: conturul ales ({len(r[0][0])} elemente).",
+                                         foreground="#2a7a2a")
+                self.invalidate()
+                if self.sel is not None:
+                    self.compute(quiet=True)
+            self.lift()
+        self.app.pick_origin_cb = self._mark(done)
+        self.app.set_status("Frezare: click pe conturul semifabricatului")
+        self.app.focus_set()
+
+    def add_zone(self):
+        if len(self.zones) >= 4:
+            messagebox.showinfo("Frezare", "Se pot defini cel mult 4 zone de restrictie.", parent=self)
+            return
+        self.pick_rect(self.set_zone, f"Zona de restrictie {len(self.zones) + 1}")
+
+    def set_zone(self, rc):
+        if len(self.zones) >= 4:
+            return
+        self.zones.append(tuple(rc))
+        self.fill_zones()
+        self.invalidate()
+        if self.sel is not None:
+            self.compute(quiet=True)
+
+    def del_zone(self):
+        s = self.zlist.curselection()
+        if not s:
+            return
+        del self.zones[s[0]]
+        self.fill_zones()
+        self.invalidate()
+
+    def fill_zones(self):
+        self.zlist.delete(0, "end")
+        for k, (a, b, c, d) in enumerate(self.zones, 1):
+            self.zlist.insert("end", f"{k}: X {fmt_num(a, 2)}..{fmt_num(c, 2)}  Y {fmt_num(b, 2)}..{fmt_num(d, 2)}")
+
+    def get_blank(self):
+        """Semifabricatul (poligon shapely) sau None; ValueError cu mesaj."""
+        if self.kind.get() != "ext":
+            return None
+        k = self.blank_kind.get()
+        if k == "none":
+            return None
+        if k == "cont":
+            if self.blank_cont is None:
+                raise ValueError("Alegeti conturul semifabricatului pe desen.")
+            return self.blank_cont
+        from shapely.geometry import box
+        try:
+            x1, y1, x2, y2 = (calc(self.bv[key].get()) for key in ("x1", "y1", "x2", "y2"))
+        except Exception:
+            raise ValueError("Semifabricat: completati X min, Y min, X max, Y max.")
+        if x2 - x1 <= 0 or y2 - y1 <= 0:
+            raise ValueError("Semifabricat: X max / Y max trebuie sa fie mai mari decat X min / Y min.")
+        return box(x1, y1, x2, y2)
+
     # ---- scula
     def recalc(self, quiet=False):
         try:
@@ -5622,6 +6083,7 @@ class MillDialog(tk.Toplevel):
             stock = self.num("stock", "Adaosul", zero_ok=True)
             hs = self.num("hs", "Pasul lateral")
             lead = self.num("lead", "Raza intrarii", empty=-1.0)
+            blank = self.get_blank()
         except ValueError as ex:
             if not quiet:
                 messagebox.showerror("Frezare", str(ex), parent=self)
@@ -5632,8 +6094,10 @@ class MillDialog(tk.Toplevel):
         self.config(cursor="watch")
         self.update_idletasks()
         try:
+            ext = kind == "ext"
             plan = mill_plan(kind, contours, D, stock, min(hs, 100.0) / 100.0 * D,
-                             None if lead < 0 else lead)
+                             None if lead < 0 else lead, start=self.start_pt if ext else None,
+                             blank=blank, zones=self.zones if ext and blank is not None else ())
         except Exception as ex:                       # geometrie neasteptata: mesaj, nu cadere
             plan = f"eroare la calcul: {ex}"
         finally:
@@ -5662,6 +6126,15 @@ class MillDialog(tk.Toplevel):
             t.append(f"Golire: {len(rp['paths'])} drum(uri), pas lateral {ro_num(rp['step_used'])} mm, "
                      + (f"intrare pe elice G23 R{ro_num(rp['helix'][1])}." if rp["helix"]
                         else "coborare verticala (nu incape elicea)."))
+        if p.get("rings") is not None:
+            t.append(f"Semifabricat: {len(p['rings'])} treceri de degrosare paralele cu conturul, de la margine spre "
+                     "piesa" + (f" (adaos de finisare {ro_num(p['stock'])}; finisarea la sfarsit)" if p["stock"] > 1e-9
+                                else " (conturul pe fiecare nivel, dupa degrosare)") + ".")
+            if p["zones"]:
+                t.append(f"{len(p['zones'])} zone de restrictie: in ele scula urca la Z retragere si coboara dupa "
+                         "(materialul de sub prinderi ramane).")
+        elif p["kind"] == "ext":
+            t.append("Fara semifabricat: o singura traiectorie pe contur.")
         nf = sum(1 for ps in p["passes"] if not ps.get("rough"))
         t.append(f"Treceri pe contur: {len(p['passes'])} ({nf} de finisare)" + (f", {lv} niveluri in Z." if lv else "."))
         t += sorted(set(p["warn"]))
@@ -5686,6 +6159,23 @@ class MillDialog(tk.Toplevel):
             for pts in p["rough"]["paths"]:
                 self._art += ax.plot([q[0] for q in pts], [q[1] for q in pts], "-", color="#7aa6d6", lw=0.8,
                                      zorder=1e6)
+        for rg in p.get("rings") or []:
+            q = mill_sample(rg, 0.3)
+            self._art += ax.plot([a[0] for a in q], [a[1] for a in q], "-", color="#7aa6d6", lw=0.8, zorder=1e6)
+        if p.get("rings") is not None:
+            try:
+                bl = self.get_blank()
+                for ring in [bl.exterior] + list(bl.interiors):
+                    xs, ys = ring.xy
+                    self._art += ax.plot(list(xs), list(ys), "--", color="#777", lw=1.0, zorder=1e6)
+            except Exception:
+                pass
+            for a, b, c, d in self.zones:
+                self._art += ax.fill([a, c, c, a], [b, b, d, d], color="#e03030", alpha=0.18, zorder=1e6)
+                self._art += ax.plot([a, c, c, a, a], [b, b, d, d, b], "-", color="#e03030", lw=1.2, zorder=1e6)
+        if self.start_pt is not None and p["kind"] == "ext":
+            self._art += ax.plot([self.start_pt[0]], [self.start_pt[1]], "x", color="#2a9a2a", ms=10, mew=2,
+                                 zorder=1e6 + 2)
         for ps in p["passes"]:
             ls = [x for x in (ps["li"], ps["lo"]) if x]
             for el, col, lw in ((ps["path"], "#e06000" if not ps.get("rough") else "#d0a000", 1.6), (ls, "#2a9a2a", 1.2)):
@@ -5721,11 +6211,17 @@ class MillDialog(tk.Toplevel):
         if zs <= z0 + ra:
             raise ValueError(f"Z siguranta ({fmt_num(zs, 3)}) trebuie sa fie deasupra lui Z0 + R ({fmt_num(z0 + ra, 3)}).")
         p = self.plan
+        zr = zs
+        if p.get("zones"):
+            zr = self.num("zr", "Z retragere", pos=False)
+            if not z0 + ra < zr <= zs:
+                raise ValueError(f"Z retragere ({fmt_num(zr, 3)}) trebuie sa fie peste Z0 + R ({fmt_num(z0 + ra, 3)}) "
+                                 f"si cel mult Z siguranta ({fmt_num(zs, 3)}).")
         plan = dict(p)
         if p["rough"] is not None and ramp <= 0:
             plan["rough"] = dict(p["rough"], helix=None)
         return dict(kind=p["kind"], tool=self.tool.get(), mat=self.mat.get(), T=T, D=p["D"], z=z, depth=depth,
-                    vs=vs, zs=zs, ra=ra, ramp=ramp, S=S, F=F, FA=FA, plan=plan, stock_r=p["stock"],
+                    vs=vs, zs=zs, zr=zr, ra=ra, ramp=ramp, S=S, F=F, FA=FA, plan=plan, stock_r=p["stock"],
                     o=tuple(self.o), origin=self.origin_text(), doc_id=id(self.app.doc),
                     piece=self.app.post_tab.piece())
 
@@ -5747,7 +6243,8 @@ class MillDialog(tk.Toplevel):
 
     def close(self):
         self.clear_preview()
-        if self.app.pick_origin_cb in (self.picked_at, self.set_picked):
+        cb = self.app.pick_origin_cb
+        if cb in (self.picked_at, self.set_picked) or getattr(cb, "_mill", False):
             self.app.pick_origin_cb = None
         self.app.mill_dialog = None
         self.destroy()
