@@ -23,9 +23,12 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.35"
+VERSIUNE = "4.36"
 DATA = "05.12.2026"
 ISTORIC = [
+    ("4.36", "05.12.2026", "Frezare contur exterior: punctul ales este punctul de INTRARE - freza coboara acolo pe "
+                           "fiecare nivel si merge spre contur; degrosarea semifabricatului se face numai in "
+                           "limitele lui (fara treceri in aer in jurul piesei)."),
     ("4.35", "05.12.2026", "Frezare - contur exterior: punct de pornire ales pe desen; semifabricat (fara / "
                            "dreptunghi / contur din desen): fara semifabricat conturul se face cu o singura "
                            "traiectorie, cu semifabricat adaosul se curata cu treceri paralele cu conturul, de la "
@@ -934,13 +937,18 @@ def continut():
            "golirii / trecerilor in % din Ø, raza intrarii (gol = raza "
            "frezei), unghiul elicei (0 = coborare verticala), Z siguranta si R apropiere.",
            "<b>Contur exterior</b> (cadrul 4 al ferestrei): "
-           f"{K('Punct de pornire pe desen')} - click langa contur, traseul incepe in punctul lui cel mai apropiat "
-           f"(acolo e si intrarea tangenta); {K('Automat')} = mijlocul laturii celei mai lungi. "
+           f"{K('Punct de intrare pe desen')} - click in afara piesei (la cel putin raza frezei de ea): pe fiecare "
+           "nivel Z freza coboara exact in acest punct (cercul verde de pe desen) si merge de acolo spre contur; "
+           "traseul pe contur incepe in punctul lui cel mai apropiat de intrare. Daca o legatura la adancime ar "
+           "taia in piesa, freza trece prin punctul de intrare sau urca si coboara din nou tot acolo. "
+           f"{K('Automat')} = intrare tangenta la mijlocul laturii celei mai lungi. "
            "<b>Semifabricat</b>: Fara = conturul se prelucreaza cu o singura traiectorie (pe fiecare nivel Z); "
            "Dreptunghi (X min, Y min, X max, Y max in cotele desenului, implicit conturul + 5 mm, sau 2 colturi pe "
            "desen) sau Contur din desen (click pe conturul inchis al semifabricatului) = adaosul se curata cu "
            "treceri paralele cu conturul, la Pas lateral, de la margine spre piesa, toate in sensul avansului, pana "
-           "la contur (cu Adaos finisare > 0 se lasa adaosul, iar finisarea conturului se face la sfarsit).",
+           "la contur (cu Adaos finisare > 0 se lasa adaosul, iar finisarea conturului se face la sfarsit). "
+           "Trecerile se fac numai in limitele semifabricatului: portiunile in care freza nu ar atinge materialul "
+           "se taie din traseu, astfel ca freza nu se plimba in aer in jurul piesei.",
            "<b>Zone de restrictie</b> (doar cu semifabricat, cel mult 4): "
            f"{K('Zona (2 colturi pe desen)')} - dreptunghiul unei prinderi. Cand centrul frezei ar ajunge la mai "
            "putin de o raza de zona, scula urca cu G00 la <b>Z retragere</b> (peste prinderi, cel mult Z siguranta), "

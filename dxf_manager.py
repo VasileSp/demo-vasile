@@ -3632,47 +3632,154 @@ def ext_rings(segs, part, d, qs=32):
     return out
 
 
-def mill_ext_stock(segs, D, blank, stock, step, start, zones, lead):
-    """Contur exterior cu semifabricat: inele paralele cu conturul, de la margine spre piesa (toate in sensul
-    avansului), pana la conturul cerut (+ adaos), apoi finisarea. zones = dreptunghiuri (x1, y1, x2, y2) in care
-    scula nu are voie la adancime (prinderi): pe acolo se ridica la Z retragere.
-    -> dict(rings, passes, zones, part, finish_levels) sau mesaj."""
-    from shapely.geometry import LineString, Polygon, box
+def _elem_seg_ts(g, a, b):
+    """Fractiunile t in care elementul taie segmentul a-b."""
+    out = []
+    ax_, ay_ = a
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    if g["k"] == "L":
+        (x1, y1), (x2, y2) = g["s"], g["e"]
+        ex, ey = x2 - x1, y2 - y1
+        den = ex * dy - ey * dx
+        if abs(den) < 1e-15:
+            return out
+        t = ((ax_ - x1) * dy - (ay_ - y1) * dx) / den
+        u = ((ax_ - x1) * ey - (ay_ - y1) * ex) / den
+        if 0 < t < 1 and -1e-12 <= u <= 1 + 1e-12:
+            out.append(t)
+        return out
+    cx, cy, R = g["c"][0], g["c"][1], g["R"]
+    fx, fy = ax_ - cx, ay_ - cy
+    A = dx * dx + dy * dy
+    if A < 1e-24:
+        return out
+    B = 2 * (fx * dx + fy * dy)
+    C = fx * fx + fy * fy - R * R
+    disc = B * B - 4 * A * C
+    if disc < 0:
+        return out
+    sq = math.sqrt(disc)
+    for u in ((-B - sq) / (2 * A), (-B + sq) / (2 * A)):
+        if -1e-12 <= u <= 1 + 1e-12:
+            t = _arc_t(g, math.atan2(fy + u * dy, fx + u * dx))
+            if t is not None and 0 < t < 1:
+                out.append(t)
+    return out
+
+
+def clip_path(elems, poly):
+    """Bucatile traseului inchis care sunt in interiorul poligonului (in ordinea traseului; bucata care trece
+    prin inceputul traseului se lipeste). -> [[elemente]] ; [elems] daca tot traseul e inauntru."""
+    from shapely.geometry import Point
+    from shapely.prepared import prep
+    P = prep(poly)
+    edges = []
+    for ring in [poly.exterior] + list(poly.interiors):
+        co = list(ring.coords)
+        edges += [(co[i], co[i + 1]) for i in range(len(co) - 1)]
+    subs = []
+    for g in elems:
+        if g["k"] == "L":
+            xs, ys = (g["s"][0], g["e"][0]), (g["s"][1], g["e"][1])
+            bb = (min(xs), min(ys), max(xs), max(ys))
+        else:
+            bb = (g["c"][0] - g["R"], g["c"][1] - g["R"], g["c"][0] + g["R"], g["c"][1] + g["R"])
+        ts = []
+        for a, b in edges:
+            if max(a[0], b[0]) < bb[0] or min(a[0], b[0]) > bb[2] or max(a[1], b[1]) < bb[1] or min(a[1], b[1]) > bb[3]:
+                continue
+            ts += _elem_seg_ts(g, a, b)
+        for sub in elem_split(g, ts):
+            subs.append((P.contains(Point(elem_point(sub, 0.5))), sub))
+    if all(f for f, _ in subs):
+        return [list(elems)]
+    pieces, cur = [], None
+    for f, sub in subs:
+        if f:
+            if cur is None:
+                cur = []
+                pieces.append(cur)
+            cur.append(sub)
+        else:
+            cur = None
+    if len(pieces) > 1 and subs[0][0] and subs[-1][0]:
+        pieces[0] = pieces.pop() + pieces[0]
+    return pieces
+
+
+def mill_ext(segs, D, blank, stock, step, start, zones, lead):
+    """Contur exterior. start = punctul de INTRARE (acolo coboara freza pe fiecare nivel, apoi merge spre contur);
+    None = intrarea tangenta automata. Fara semifabricat: o singura traiectorie pe contur. Cu semifabricat (poligon):
+    treceri paralele cu conturul, de la margine spre piesa, doar in limitele semifabricatului (freza nu se plimba
+    in aer in afara lui), apoi conturul. zones = dreptunghiuri (x1, y1, x2, y2) cu prinderi: acolo scula urca la
+    Z retragere. -> dict(seq, passes, S, zones, part, finish_levels) sau mesaj."""
+    from shapely.geometry import LineString, Polygon, Point, box
     r = D / 2.0
     part = Polygon(mill_sample(segs)).buffer(0)
-    if blank is None or blank.is_empty or blank.difference(part).area < 1e-6:
+    stock = max(stock, 0.0) if blank is not None else 0.0
+    zx = [(min(a, c) - r, min(b, d) - r, max(a, c) + r, max(b, d) + r) for a, b, c, d in (zones if blank is not None else ())]
+    boxes = [box(*z) for z in zx]
+    if start is not None:
+        if part.distance(Point(start)) < r + stock - MILL_TOL:
+            return (f"punctul de intrare e prea aproape de piesa: freza Ø{ro_num(D)} ar taia in contur "
+                    f"(trebuie la cel putin {ro_num(r + stock)} mm de piesa)")
+        if any(b.contains(Point(start)) for b in boxes):
+            return "punctul de intrare e intr-o zona de restrictie"
+    if blank is not None and (blank.is_empty or blank.difference(part).area < 1e-6):
         return "semifabricatul nu are material in afara conturului"
-    zx = [(min(a, c) - r, min(b, d) - r, max(a, c) + r, max(b, d) + r) for a, b, c, d in zones]
     fin = mill_offset(segs, "ext", r, [])
     if isinstance(fin, str):
         return fin
     fin = path_start_at(fin, start) if start else mill_start(fin)
-    S0 = fin[0]["s"]
     wall = LineString(mill_sample(segs + segs[:1]))
     li, lo = mill_leads(fin, r if lead is None else lead, r, [wall])
     warn = []
-    if li is not None and zx and any(LineString(mill_sample([li, lo])).intersects(box(*z)) for z in zx):
+    if li is not None and boxes and any(LineString(mill_sample([li, lo])).intersects(b) for b in boxes):
         li = lo = None
-    if li is None:
+    if li is not None and start is not None and LineString([start, li["s"]]).distance(part) < r - MILL_TOL:
+        li = None                                   # din punctul ales direct pe contur (cel mai scurt drum)
+    if li is None and start is None:
         warn.append("intrarea tangenta nu incape: se intra direct pe traseu")
-    s_ = min(max(step or r, 0.05 * D), D)
-    stock = max(stock, 0.0)
-    base = r + stock
-    ds = [base] if stock > 1e-9 else []
-    cov = base + r
-    while blank.difference(part.buffer(cov - 1e-4, quad_segs=64)).area > 1e-6:
-        d = (ds[-1] if ds else r) + s_
-        ds.append(d)
-        cov = d + r
-        if len(ds) > 2000:
-            return "prea multe treceri (pasul lateral e prea mic fata de semifabricat)"
-    rings = []
-    for d in reversed(ds):                                   # de la margine spre piesa
-        for rg in ext_rings(segs, part, d):
-            rings.append(path_start_at(rg, S0))
+    S = tuple(start) if start is not None else (li["s"] if li else fin[0]["s"])
+    seq, ds = [], []
+    if blank is not None:
+        s_ = min(max(step or r, 0.05 * D), D)
+        base = r + stock
+        ds = [base] if stock > 1e-9 else []
+        cov = base + r
+        while blank.difference(part.buffer(cov - 1e-4, quad_segs=64)).area > 1e-6:
+            d = (ds[-1] if ds else r) + s_
+            ds.append(d)
+            cov = d + r
+            if len(ds) > 2000:
+                return "prea multe treceri (pasul lateral e prea mic fata de semifabricat)"
+        # centrul frezei doar unde freza atinge semifabricatul (nu se plimba in aer)
+        E = blank.buffer(0.95 * r, join_style=2)
+        pos = S
+        for d in reversed(ds):                                 # de la margine spre piesa
+            for rg in ext_rings(segs, part, d):
+                pcs = clip_path(rg, E)
+                if not pcs:
+                    continue
+                if len(pcs) == 1 and pcs[0] is not None and len(pcs[0]) == len(rg) and pcs[0] == list(rg):
+                    p = path_start_at(rg, pos)                 # inel intreg: incepe cel mai aproape
+                    seq.append(p)
+                    pos = p[-1]["e"]
+                    continue
+                k = min(range(len(pcs)), key=lambda i: math.dist(pos, pcs[i][0]["s"]))
+                for pc in pcs[k:] + pcs[:k]:
+                    seq.append(pc)
+                    pos = pc[-1]["e"]
+        # verificare: nu ramane material neacoperit
+        cover = part.buffer(0)
+        for pc in seq + [fin]:
+            cover = cover.union(LineString(mill_sample(pc, 0.1)).buffer(r))
+        left = blank.difference(cover)
+        if left.area > 0.2:
+            warn.append(f"atentie: raman ~{left.area:.2f} mm² de material neatins (micsorati pasul lateral)")
     return {"passes": [{"side": "ext", "path": fin, "li": li, "lo": lo, "d": r}], "rough": None, "warn": warn,
-            "rings": rings, "ring_d": list(reversed(ds)), "zones": zx, "part": part,
-            "finish_levels": stock <= 1e-9}
+            "seq": seq, "rings": seq if blank is not None else None, "ring_d": list(reversed(ds)), "zones": zx,
+            "part": part, "S": S, "finish_levels": stock <= 1e-9}
 
 
 def mill_plan(kind, contours, D, stock=0.0, step=None, lead=None, helix=True, start=None, blank=None,
@@ -3702,14 +3809,7 @@ def mill_plan(kind, contours, D, stock=0.0, step=None, lead=None, helix=True, st
         return {"side": side, "path": p, "li": li, "lo": lo, "d": d}
 
     if kind == "ext":
-        segs = contours[0][0]
-        if blank is not None:
-            return mill_ext_stock(segs, D, blank, stock, step, start, list(zones or ()), lead)
-        ps = contour_pass(segs, "ext", r, [])             # fara semifabricat: o singura traiectorie
-        if isinstance(ps, str):
-            return ps
-        out["passes"].append(ps)
-        return out
+        return mill_ext(contours[0][0], D, blank, stock, step, start, list(zones or ()), lead)
     if kind == "int":
         segs = contours[0][0]
         obst = bounds[1:] if kind == "int" else []        # insulele din interior: freza nu le atinge
@@ -3792,16 +3892,17 @@ def nc_points(pts, o, F=None, prev=None):
     return out
 
 
-def _mill_ext_stock_blocks(op, s, blk, com, levels):
-    """Contur exterior cu semifabricat: pe fiecare nivel inelele de degrosare (de la margine spre piesa), apoi
-    conturul; in zonele de restrictie scula urca la Z retragere (G00), trece rapid peste ele si coboara dupa."""
+def _mill_ext_blocks(op, s, blk, com, levels):
+    """Contur exterior: pe fiecare nivel freza coboara in punctul de intrare S, merge spre contur prin trecerile
+    de degrosare (doar in semifabricat, de la margine spre piesa), apoi pe contur. In zonele de restrictie scula
+    urca la Z retragere (G00), trece rapid peste ele si coboara dupa."""
     from shapely.geometry import LineString, box
     plan, o, ij = op["plan"], op["o"], s.get("ij_incr", False)
     z0, ra, zs = s.get("z0", 0.0), op["ra"], op["zs"]
     zr = op.get("zr", zs)
     F, FA, r = op["F"], op["FA"], op["D"] / 2.0
     X = lambda p: f"X{nc_num(p[0] - o[0])} Y{nc_num(p[1] - o[1])}"
-    zones, part = plan["zones"], plan["part"]
+    zones, part, S = plan["zones"], plan["part"], plan["S"]
     boxes = [box(*z) for z in zones]
     st = {"pos": None, "z": None, "deep": False, "first": True}
 
@@ -3816,26 +3917,38 @@ def _mill_ext_stock_blocks(op, s, blk, com, levels):
             blk(f"G00 Z{nc_num(zr)}")
             st["deep"] = False
 
+    def g01(P):
+        if math.dist(st["pos"], P) > 5e-4:
+            blk(f"G01 {X(P)}")
+        st["pos"] = P
+
     def go(A, zl, zp):
+        """Pana in A la adancimea zl: direct la adancime daca se poate, altfel prin punctul de intrare S;
+        coborarea se face in S (dupa o zona de restrictie: la iesirea din zona)."""
+        if st["deep"] and not safe(st["pos"], A) and safe(st["pos"], S) and safe(S, A):
+            g01(S)
         if st["deep"] and safe(st["pos"], A):
-            if math.dist(st["pos"], A) > 5e-4:
-                blk(f"G01 {X(A)}")
+            g01(A)
             if abs(st["z"] - zl) > 1e-9:
                 blk(f"G01 Z{nc_num(zl)} F{FA}")
         else:
             lift()
-            blk(f"G00 {X(A)}")
+            P = A if st.get("zone") or not safe(S, A) else S
+            blk(f"G00 {X(P)}")
             if st["first"]:
                 blk(f"G00 Z{nc_num(zs)}")
                 st["first"] = False
             blk(f"G00 Z{nc_num(zp + ra)}")
             blk(f"G01 Z{nc_num(zl)} F{FA}")
-        st.update(pos=A, z=zl, deep=True)
+            st["pos"] = P
+            g01(A)
+        st.update(pos=A, z=zl, deep=True, zone=False)
 
     def run(elems, zl, zp):
         for inside, els in split_by_rects(elems, zones):
             if inside:
                 lift()
+                st["zone"] = True
                 st["pos"] = els[-1]["e"]
                 continue
             go(els[0]["s"], zl, zp)
@@ -3845,21 +3958,26 @@ def _mill_ext_stock_blocks(op, s, blk, com, levels):
 
     ps = plan["passes"][0]
     fin = ([ps["li"]] if ps["li"] else []) + ps["path"] + ([ps["lo"]] if ps["lo"] else [])
+    seq = plan.get("seq") or []
+    com(f"INTRARE (COBORARE) IN X{nc_num(S[0] - o[0])} Y{nc_num(S[1] - o[1])}")
     if zones:
         com(f"{len(zones)} ZONE DE RESTRICTIE: PESTE ELE SCULA TRECE LA Z{nc_num(zr)}")
     for q, zl in enumerate(levels):
         zp = z0 if q == 0 else levels[q - 1]
-        com(f"NIVEL {q + 1}: Z{nc_num(zl)} - DEGROSARE {len(plan['rings'])} TRECERI"
+        com(f"NIVEL {q + 1}: Z{nc_num(zl)}" + (f" - DEGROSARE {len(seq)} TRECERI" if seq else "")
             + (" + CONTUR" if plan["finish_levels"] else ""))
-        for rg in plan["rings"]:
-            run(rg, zl, zp)
+        go(S, zl, zp)
+        for pc in seq:
+            run(pc, zl, zp)
         if plan["finish_levels"]:
             run(fin, zl, zp)
     if not plan["finish_levels"]:
         lift()
         com("FINISARE CONTUR")
         for q, zl in enumerate(levels):
-            run(fin, zl, z0 if q == 0 else levels[q - 1])
+            zp = z0 if q == 0 else levels[q - 1]
+            go(S, zl, zp)
+            run(fin, zl, zp)
     lift()
     blk(f"G00 Z{nc_num(zs)}")
 
@@ -3886,8 +4004,8 @@ def fidia_mill_blocks(k, op, s, blk, com):
     def entry(ps):
         return ps["li"]["s"] if ps["li"] else ps["path"][0]["s"]
 
-    if plan.get("rings") is not None:
-        _mill_ext_stock_blocks(op, s, blk, com, levels)
+    if op["kind"] == "ext" and "S" in plan:
+        _mill_ext_blocks(op, s, blk, com, levels)
     elif op["kind"] in ("ext", "int"):
         for ps in plan["passes"]:
             if ps.get("rough"):
@@ -5839,12 +5957,14 @@ class MillDialog(tk.Toplevel):
         self.ext_frame = f
         r = ttk.Frame(f)
         r.pack(fill="x")
-        b = ttk.Button(r, text="🖱 Punct de pornire pe desen", command=self.pick_start)
+        b = ttk.Button(r, text="🖱 Punct de intrare pe desen", command=self.pick_start)
         b.pack(side="left")
-        Tooltip(b, "Click langa contur: traseul incepe in punctul lui cel mai apropiat (acolo e si intrarea "
-                   "tangenta). Fara punct ales: mijlocul laturii celei mai lungi.")
+        Tooltip(b, "Click pe desen in afara piesei: pe fiecare nivel freza coboara exact in acest punct si "
+                   "merge de acolo spre contur (cu semifabricat: prin trecerile de degrosare). Punctul trebuie "
+                   "sa fie la cel putin raza frezei de piesa. Automat: intrare tangenta la mijlocul laturii celei "
+                   "mai lungi.")
         ttk.Button(r, text="Automat", command=self.auto_start).pack(side="left", padx=4)
-        self.start_lbl = ttk.Label(r, text="pornire automata", foreground="#555")
+        self.start_lbl = ttk.Label(r, text="intrare automata", foreground="#555")
         self.start_lbl.pack(side="left", padx=6)
         r = ttk.Frame(f)
         r.pack(fill="x", pady=(6, 0))
@@ -5937,14 +6057,14 @@ class MillDialog(tk.Toplevel):
         return cb
 
     def pick_start(self):
-        self.app.set_status("Frezare: click langa contur pentru punctul de pornire (agatare activa)")
+        self.app.set_status("Frezare: click pe punctul in care coboara freza (in afara piesei; agatare activa)")
         self.app.pick_origin_cb = self._mark(lambda x, y: self.set_start((x, y)))
         self.app.focus_set()
 
     def set_start(self, p):
         self.start_pt = p
-        self.start_lbl.configure(text="pornire automata" if p is None else
-                                 f"langa X={fmt_num(p[0], 3)} Y={fmt_num(p[1], 3)}")
+        self.start_lbl.configure(text="intrare automata" if p is None else
+                                 f"intrare X={fmt_num(p[0], 3)} Y={fmt_num(p[1], 3)} (desen)")
         self.invalidate()
         if p is not None and self.sel is not None:
             self.compute(quiet=True)
@@ -6127,14 +6247,17 @@ class MillDialog(tk.Toplevel):
                      + (f"intrare pe elice G23 R{ro_num(rp['helix'][1])}." if rp["helix"]
                         else "coborare verticala (nu incape elicea)."))
         if p.get("rings") is not None:
-            t.append(f"Semifabricat: {len(p['rings'])} treceri de degrosare paralele cu conturul, de la margine spre "
-                     "piesa" + (f" (adaos de finisare {ro_num(p['stock'])}; finisarea la sfarsit)" if p["stock"] > 1e-9
+            t.append(f"Semifabricat: {len(p['rings'])} treceri de degrosare paralele cu conturul, numai in limitele "
+                     "semifabricatului, de la margine spre piesa" + (f" (adaos de finisare {ro_num(p['stock'])}; finisarea la sfarsit)" if p["stock"] > 1e-9
                                 else " (conturul pe fiecare nivel, dupa degrosare)") + ".")
             if p["zones"]:
                 t.append(f"{len(p['zones'])} zone de restrictie: in ele scula urca la Z retragere si coboara dupa "
                          "(materialul de sub prinderi ramane).")
         elif p["kind"] == "ext":
             t.append("Fara semifabricat: o singura traiectorie pe contur.")
+        if p["kind"] == "ext" and p.get("S") is not None:
+            t.append(f"Intrare: freza coboara in X={fmt_num(p['S'][0], 3)} Y={fmt_num(p['S'][1], 3)} (cercul verde) "
+                     "pe fiecare nivel si merge de acolo spre contur.")
         nf = sum(1 for ps in p["passes"] if not ps.get("rough"))
         t.append(f"Treceri pe contur: {len(p['passes'])} ({nf} de finisare)" + (f", {lv} niveluri in Z." if lv else "."))
         t += sorted(set(p["warn"]))
@@ -6173,9 +6296,10 @@ class MillDialog(tk.Toplevel):
             for a, b, c, d in self.zones:
                 self._art += ax.fill([a, c, c, a], [b, b, d, d], color="#e03030", alpha=0.18, zorder=1e6)
                 self._art += ax.plot([a, c, c, a, a], [b, b, d, d, b], "-", color="#e03030", lw=1.2, zorder=1e6)
-        if self.start_pt is not None and p["kind"] == "ext":
-            self._art += ax.plot([self.start_pt[0]], [self.start_pt[1]], "x", color="#2a9a2a", ms=10, mew=2,
+        if p.get("S") is not None:                              # punctul de intrare (coborare)
+            self._art += ax.plot([p["S"][0]], [p["S"][1]], "o", mfc="none", mec="#2a9a2a", ms=12, mew=2,
                                  zorder=1e6 + 2)
+            self._art += ax.plot([p["S"][0]], [p["S"][1]], "+", color="#2a9a2a", ms=12, mew=2, zorder=1e6 + 2)
         for ps in p["passes"]:
             ls = [x for x in (ps["li"], ps["lo"]) if x]
             for el, col, lw in ((ps["path"], "#e06000" if not ps.get("rough") else "#d0a000", 1.6), (ls, "#2a9a2a", 1.2)):
