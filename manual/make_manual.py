@@ -562,6 +562,9 @@ def continut():
            "Repara = bifeaza / debifeaza.",
            f"{K('Curata problemele bifate')}: programul repara tot ce e bifat, verifica din nou desenul si scrie "
            "ce a facut. Raman in lista doar problemele care trebuie corectate de mana."])
+    IMG_("verificare_dxf.png", 13, "Fereastra Verificare DXF: lista problemelor unui DXF importat; problema aleasa "
+                                  "(golul de 0,005 mm) este explicata sub lista.")
+    IMG_("verificare_dxf_desen.png", 13, "Problema aleasa pe desen: elementele cu rosu, capetele cu cercuri albastre.")
     TABLE([["Problema", "Ce face curatarea"],
            ["Blocuri (INSERT)", "Blocul se descompune in elementele lui (si blocurile din interior), la pozitia, "
                                 "scara si rotatia lui."],
