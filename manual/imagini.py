@@ -1628,6 +1628,34 @@ def main():
     check(f"Butoanele Baza desene / Postprocesor: ascunde ({hid_}), Postprocesor ({cur_}), Baza desene "
           f"({a.panel_current()})", hid_ is None and cur_ == "post" and a.panel_current() == "db")
 
+    # ---------------- Verificare / Curatare DXF (DXF importat cu probleme)
+    D.new(); D.view(-45, 125, -20, 80)
+    a.demo_bad_dxf(); a.update()
+    n0_ = len(a.doc.modelspace())
+    r_ = M.dxf_check(a.doc)
+    check(f"Verificare DXF: gaseste blocul, Z / extrudarea, dublura, suprapunerea si golul de 0,005 "
+          f"({sorted(r_)})", {"blocks", "flat", "dup", "overlap", "gaps"} <= set(r_)
+          and r_["flat"]["n"] == 2 and r_["gaps"]["n"] == 1)
+    a.open_dxf_check(); dd_ = a.dxf_dialog; a.update()
+    dd_.tree.selection_set("gaps"); a.update()
+    dd_.geometry("760x560+40+60"); a.update()
+    D.grab(dd_, os.path.join(IMG, "verificare_dxf.png"))
+    D.grab(a.canvas.get_tk_widget(), os.path.join(IMG, "verificare_dxf_desen.png"))
+    a.open_dxf_clean(); a.update()
+    dd_.apply(); a.update()
+    ms_ = a.doc.modelspace()
+    arc_ = [e for e in ms_ if e.dxftype() == "ARC"][0]
+    c_ = arc_.dxf.center
+    check(f"Curatare DXF: raman doar capetele libere ({sorted(dd_.res)}); arcul inversat -> centru "
+          f"({c_.x:g}; {c_.y:g}), {arc_.dxf.start_angle:g}..{arc_.dxf.end_angle:g} grade",
+          set(dd_.res) <= {"open"} and abs(c_.x - 30) < 1e-9 and abs(c_.y - 45) < 1e-9
+          and abs(arc_.dxf.start_angle - 90) < 1e-9 and abs(arc_.dxf.end_angle - 180) < 1e-9
+          and not [e for e in ms_ if e.dxftype() == "INSERT"])
+    a.undo_dim(); a.update()
+    check(f"Curatare DXF: Ctrl+Z readuce desenul ({len(a.doc.modelspace())} = {n0_} elemente)",
+          len(a.doc.modelspace()) == n0_)
+    dd_.close(); a.modified = False
+
     # ---------------- Tutoriale (F1): fiecare demonstratie trebuie sa produca desenul
     a.modified = False
     a.open_tutorials(); td = a.tut_dialog

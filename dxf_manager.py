@@ -4699,6 +4699,652 @@ def order_pdf(path, info, items):
     doc.build(story)
 
 
+# ============================================================ verificare / curatare DXF importat
+DXF_CHECKS = [   # cheie, titlu, se repara, bifat implicit, de ce e o problema, ce face curatarea
+    ("blocks", "Blocuri (INSERT)", True, True,
+     "Geometria din blocuri nu se poate edita, cota sau exporta ca profil.",
+     "Blocurile se descompun in elementele lor (si blocurile din blocuri)."),
+    ("flat", "Elemente 3D: Z diferit de 0 sau extrudare inversata", True, True,
+     "Elementele au cota Z sau sunt desenate 'cu fata in jos' (extrudare -Z): arcele apar oglindite in unele "
+     "programe si la masina, iar capetele nu se mai leaga.",
+     "Elementele se aduc in planul XY (Z = 0, extrudare +Z); forma vazuta de sus ramane aceeasi."),
+    ("tilted", "Elemente in plan inclinat", False, False,
+     "Elementul nu este in planul XY; nu se poate aduce in XY fara sa i se schimbe forma.",
+     ""),
+    ("zero", "Elemente de lungime zero", True, True,
+     "Linii cu capetele in acelasi punct, cercuri / arce de raza 0, polilinii fara lungime: incurca unirea "
+     "contururilor si programele CNC.",
+     "Se sterg."),
+    ("dup", "Elemente duplicate (unul peste altul)", True, True,
+     "Acelasi element desenat de doua ori (sau o linie peste latura unei polilinii): freza / laserul trece de "
+     "doua ori, contururile nu se inchid corect.",
+     "Se sterge dublura (polilinia ramane)."),
+    ("overlap", "Linii / arce suprapuse partial", True, True,
+     "Linii coliniare (sau arce cu acelasi centru si raza) care se acopera partial.",
+     "Elementele suprapuse se reunesc intr-unul singur."),
+    ("pvert", "Varfuri dublate in polilinii", True, True,
+     "Polilinia are doua varfuri consecutive in acelasi punct (latura de lungime zero).",
+     "Varfurile dublate se elimina."),
+    ("noise", "Zgomot numeric in coordonate", True, True,
+     "Coordonate de tipul 49,9999999 in loc de 50 (erori de rotunjire ale programului care a scris fisierul).",
+     "Valorile aflate la mai putin de 0,0000005 mm de o valoare cu 2 zecimale se rotunjesc (49,9999999 -> 50)."),
+    ("gaps", "Goluri mici intre capete", True, True,
+     "Contururi care par inchise, dar intre doua capete ramane un gol foarte mic: nu se pot face offset, "
+     "pocket, frezare de contur sau export de profil inchis.",
+     "Capetele se unesc (capatul liniei / poliliniei se muta in celalalt capat; intre doua arce se pune o "
+     "linie scurta)."),
+    ("open", "Capete libere (contururi deschise)", False, False,
+     "Capete care nu se leaga de nimic (golul e mai mare decat golul maxim ales). Contururile deschise nu se "
+     "pot freza ca piesa inchisa.",
+     ""),
+    ("short", "Elemente foarte scurte (sub 0,01 mm)", False, False,
+     "Bucati de linie / arc aproape de zero: de obicei resturi de la conversii.",
+     ""),
+    ("spline", "Curbe SPLINE / ELIPSA", True, False,
+     "Multe masini (si cicluri CNC) nu accepta spline sau elipse.",
+     "Se transforma in polilinie din segmente scurte (abatere maxima 0,001 mm)."),
+    ("other", "Elemente neacceptate (hasura, solid, imagine, 3D ...)", True, False,
+     "Nu sunt geometrie de profil; la export si la masina deranjeaza.",
+     "Se sterg."),
+    ("layers", "Elemente pe straturi oprite / inghetate", False, False,
+     "Nu se vad pe ecran, dar exista in fisier si ajung la masina.",
+     ""),
+    ("units", "Unitati de masura diferite de mm", False, False,
+     "Fisierul declara alte unitati decat mm (de ex. inch): dimensiunile pot fi de 25,4 ori mai mici.",
+     ""),
+]
+DXF_CHECK = {k[0]: k for k in DXF_CHECKS}
+DXF_GAP = 0.01            # golul maxim implicit intre capete care se unesc [mm]
+DXF_SHORT = 0.01          # elementele mai scurte sunt raportate [mm]
+_DXF_TOL = 1e-6           # lungime zero [mm]
+_DXF_OK_TYPES = set(GEOM_TYPES) | {"DIMENSION", "TEXT", "MTEXT", "POINT", "INSERT", "XLINE", "RAY", "LEADER",
+                                   "MLEADER", "ATTDEF", "ATTRIB", "VIEWPORT"}
+_UNITS = {1: "inch", 2: "picior", 3: "mila", 5: "cm", 6: "m", 7: "km", 8: "microinch", 9: "mil", 10: "yard",
+          11: "angstrom", 12: "nanometru", 13: "micron", 14: "dm"}
+
+
+def create_item(doc, P, a):
+    """Primitiva ('L'/'A'), ('POLY', tip, puncte xyb, inchis) sau ('XL'/'RAY', punct, directie)
+    -> entitate noua in modelspace-ul desenului doc."""
+    msp = doc.modelspace()
+    if P[0] == "XL":
+        return msp.add_xline(P[1], P[2], dxfattribs=a)
+    if P[0] == "RAY":
+        return msp.add_ray(P[1], P[2], dxfattribs=a)
+    if P[0] == "POLY":
+        _, typ, pts, closed = P
+        if typ == "LWPOLYLINE" and doc.dxfversion > "AC1009":
+            return msp.add_lwpolyline(pts, format="xyb", close=closed, dxfattribs=a)
+        return msp.add_polyline2d(pts, format="xyb", close=closed, dxfattribs=a)
+    return add_prim(msp, P, a)
+
+
+_PC = {}   # cache primitive pentru verificare: id(entitate) -> (entitate, primitive)
+
+
+def _fast_prims(e):
+    """Ca ent_prims, dar rapid la LWPOLYLINE (direct din varfuri) si memorat pe durata unei verificari."""
+    c = _PC.get(id(e))
+    if c is not None and c[0] is e:
+        return c[1]
+    if e.dxftype() == "LWPOLYLINE":
+        from ezdxf.math import bulge_to_arc
+        v = np.asarray(e.lwpoints.values, dtype=float).reshape(-1, 5)
+        pts = [(x, y, b) for x, y, b in v[:, (0, 1, 4)].tolist()]
+        n = len(pts)
+        out = []
+        for i in range(n if e.closed else n - 1):
+            x1, y1, b = pts[i]
+            x2, y2, _ = pts[(i + 1) % n]
+            if abs(b) < 1e-12:
+                out.append(("L", (x1, y1), (x2, y2)))
+            elif math.hypot(x2 - x1, y2 - y1) > 1e-12:
+                cc, a1, a2, r = bulge_to_arc((x1, y1), (x2, y2), b)
+                out.append(("A", (cc[0], cc[1]), r, math.degrees(a1) % 360, math.degrees(a2) % 360, False))
+            else:
+                out.append(("L", (x1, y1), (x2, y2)))
+    else:
+        out = ent_prims(e)
+    _PC[id(e)] = (e, out)
+    return out
+
+
+def _prim_len(P):
+    if P[0] == "L":
+        return math.dist(P[1], P[2])
+    return P[2] * math.radians(_span(P))
+
+
+def _ext_kind(e):
+    """'ok' (extrudare +Z), 'flip' (-Z) sau 'tilt' (plan inclinat)."""
+    ex = e.dxf.get("extrusion", (0, 0, 1))
+    if abs(ex[0]) > 1e-9 or abs(ex[1]) > 1e-9:
+        return "tilt"
+    return "flip" if ex[2] < 0 else "ok"
+
+
+def wcs_prims(e):
+    """Primitivele entitatii in coordonatele lumii (XY), tinand cont de extrudare si de Z.
+    None daca elementul e intr-un plan inclinat."""
+    t = e.dxftype()
+    if t == "LINE":
+        s, n = e.dxf.start, e.dxf.end
+        return [("L", (s.x, s.y), (n.x, n.y))]
+    if t in ("ARC", "CIRCLE"):
+        k = _ext_kind(e)
+        if k == "tilt":
+            return None
+        c = e.ocs().to_wcs(e.dxf.center)
+        r = e.dxf.radius
+        if t == "CIRCLE":
+            return [("A", (c.x, c.y), r, 0.0, 360.0, True)]
+        a1, a2 = e.dxf.start_angle % 360, e.dxf.end_angle % 360
+        if k == "flip":
+            a1, a2 = (180 - a2) % 360, (180 - a1) % 360
+        return [("A", (c.x, c.y), r, a1, a2, False)]
+    if t == "LWPOLYLINE" or (t == "POLYLINE" and e.is_2d_polyline):
+        if _ext_kind(e) == "tilt":
+            return None
+        out = []
+        for v in e.virtual_entities():
+            p = wcs_prims(v)
+            if p is None:
+                return None
+            out += p
+        return out
+    if t == "POLYLINE" and e.is_3d_polyline:
+        zs = {round(v.dxf.location.z, 6) for v in e.vertices}
+        if len(zs) > 1:
+            return None
+        pts = [(v.dxf.location.x, v.dxf.location.y) for v in e.vertices]
+        if e.is_closed and len(pts) > 2:
+            pts.append(pts[0])
+        return [("L", pts[i], pts[i + 1]) for i in range(len(pts) - 1)]
+    return ent_prims(e)
+
+
+def _flat_state(e):
+    """'ok', 'flat' (se poate aduce in XY) sau 'tilt' (plan inclinat)."""
+    t = e.dxftype()
+    try:
+        if t == "LINE":
+            return "flat" if abs(e.dxf.start.z) > 1e-9 or abs(e.dxf.end.z) > 1e-9 else "ok"
+        if t in ("ARC", "CIRCLE"):
+            k = _ext_kind(e)
+            if k == "tilt":
+                return "tilt"
+            return "flat" if k == "flip" or abs(e.dxf.center.z) > 1e-9 else "ok"
+        if t == "LWPOLYLINE":
+            k = _ext_kind(e)
+            if k == "tilt":
+                return "tilt"
+            return "flat" if k == "flip" or abs(e.dxf.get("elevation", 0.0)) > 1e-9 else "ok"
+        if t == "POLYLINE":
+            if e.is_3d_polyline:
+                zs = [v.dxf.location.z for v in e.vertices]
+                if max(zs, default=0) - min(zs, default=0) > 1e-9:
+                    return "tilt"
+                return "flat"
+            if not e.is_2d_polyline:
+                return "ok"
+            k = _ext_kind(e)
+            if k == "tilt":
+                return "tilt"
+            return "flat" if k == "flip" or abs(e.dxf.get("elevation", (0, 0, 0))[2]) > 1e-9 else "ok"
+    except Exception:
+        pass
+    return "ok"
+
+
+def _items_for(e, prims, typ=None):
+    """Elemente noi (pentru create_item) cu primitivele date si atributele lui e."""
+    at = ent_attribs(e)
+    t = typ or e.dxftype()
+    if t in ("LWPOLYLINE", "POLYLINE"):
+        return chain_items(prims_to_chains(prims), t, at)
+    return [(P, at) for P in prims]
+
+
+def _pkey(P, nd=4):
+    k = 10.0 ** nd
+    q = lambda v: int(math.floor(float(v) * k + 0.5))
+    if P[0] == "L":
+        a, b = (q(P[1][0]), q(P[1][1])), (q(P[2][0]), q(P[2][1]))
+        return ("L",) + tuple(sorted((a, b)))
+    if P[5]:
+        return ("C", q(P[1][0]), q(P[1][1]), q(P[2]))
+    return ("A", q(P[1][0]), q(P[1][1]), q(P[2]), int(math.floor(P[3] % 360 * 1000 + 0.5)),
+            int(math.floor(P[4] % 360 * 1000 + 0.5)))
+
+
+def _noisy(v):
+    """Valoare aflata foarte aproape (dar nu exact) de o valoare cu 2 zecimale: 49,9999999 / 50,0000002."""
+    d = abs(v - round(v, 2))
+    return 1e-9 < d <= 5e-7
+
+
+def _ent_values(e):
+    t = e.dxftype()
+    vals = []
+    for p in ent_points(e):
+        vals += [p[0], p[1]]
+    if t in ("ARC", "CIRCLE"):
+        vals.append(e.dxf.radius)
+    return vals
+
+
+def _end_list(ents):
+    """Capetele elementelor deschise: [(punct, entitate, 's' / 'e')]."""
+    out = []
+    for e in ents:
+        t = e.dxftype()
+        try:
+            if t == "LINE":
+                out += [((e.dxf.start.x, e.dxf.start.y), e, "s"), ((e.dxf.end.x, e.dxf.end.y), e, "e")]
+            elif t == "ARC":
+                P = _fast_prims(e)[0]
+                out += [(_pt_at(P, P[3]), e, "s"), (_pt_at(P, P[4]), e, "e")]
+            elif t in ("LWPOLYLINE", "POLYLINE") and not e.is_closed:
+                pts = ([(x, y) for x, y in e.get_points("xy")] if t == "LWPOLYLINE"
+                       else [(v.dxf.location.x, v.dxf.location.y) for v in e.vertices])
+                if len(pts) >= 2 and math.dist(pts[0], pts[-1]) > 1e-4:
+                    out += [(pts[0], e, "s"), (pts[-1], e, "e")]
+        except Exception:
+            pass
+    return out
+
+
+def _free_ends(ents, gap):
+    """(perechi de capete libere apropiate <= gap, capete libere ramase)."""
+    ends = _end_list(ents)
+    from collections import defaultdict
+    grid = defaultdict(list)
+    cell = max(gap, 1e-3)
+    for i, (p, _, _) in enumerate(ends):
+        grid[(int(math.floor(p[0] / cell)), int(math.floor(p[1] / cell)))].append(i)
+
+    def near(i, d):
+        p = ends[i][0]
+        gx, gy = int(math.floor(p[0] / cell)), int(math.floor(p[1] / cell))
+        k = int(math.ceil(d / cell))
+        for dx in range(-k, k + 1):
+            for dy in range(-k, k + 1):
+                for j in grid.get((gx + dx, gy + dy), ()):
+                    if j != i and math.dist(p, ends[j][0]) <= d:
+                        yield j
+    # capete legate (alt capat in acelasi punct) sau care ating un element (ex. T)
+    free = [i for i in range(len(ends)) if not any(True for _ in near(i, 1e-4))]
+    fset = set(free)
+    pairs, used = [], set()
+    cand = []
+    for i in free:
+        for j in near(i, gap):
+            if j in fset and i < j:
+                cand.append((math.dist(ends[i][0], ends[j][0]), i, j))
+    for d, i, j in sorted(cand):
+        if i in used or j in used:
+            continue
+        used |= {i, j}
+        pairs.append((ends[i], ends[j]))
+    rest = [ends[i] for i in free if i not in used]
+    return pairs, rest
+
+
+def _overlap_groups(ents):
+    """Grupuri de linii / arce (entitati LINE / ARC) care se suprapun partial."""
+    lines = [e for e in ents if e.dxftype() == "LINE"]
+    arcs = [e for e in ents if e.dxftype() == "ARC"]
+    parent = {id(e): e for e in lines + arcs}
+    link = {id(e): id(e) for e in lines + arcs}
+
+    def find(a):
+        while link[a] != a:
+            link[a] = link[link[a]]
+            a = link[a]
+        return a
+
+    def union(a, b):
+        link[find(id(a))] = find(id(b))
+    from collections import defaultdict
+    buck = defaultdict(list)
+    for e in lines:
+        a, b = (e.dxf.start.x, e.dxf.start.y), (e.dxf.end.x, e.dxf.end.y)
+        L = math.dist(a, b)
+        if L <= _DXF_TOL:
+            continue
+        ang = math.degrees(math.atan2(b[1] - a[1], b[0] - a[0])) % 180
+        if ang > 180 - 1e-7:
+            ang = 0.0
+        u = (math.cos(math.radians(ang)), math.sin(math.radians(ang)))
+        off = -a[0] * u[1] + a[1] * u[0]
+        t0, t1 = sorted((a[0] * u[0] + a[1] * u[1], b[0] * u[0] + b[1] * u[1]))
+        buck[(round(ang, 5), round(off, 4))].append((t0, t1, e))
+    for items in buck.values():
+        items.sort(key=lambda r: r[0])
+        for i, (a0, a1, e) in enumerate(items):
+            for b0, b1, f in items[i + 1:]:
+                if b0 >= a1 - 1e-6:
+                    break
+                if min(a1, b1) - max(a0, b0) > 1e-6:
+                    union(e, f)
+    abuck = defaultdict(list)
+    for e in arcs:
+        P = _fast_prims(e)[0]
+        abuck[(_key(P[1], 4), round(P[2], 4))].append((P, e))
+    for items in abuck.values():
+        for i, (P, e) in enumerate(items):
+            for Q, f in items[i + 1:]:
+                def inside(X, Y):
+                    sp = _span(X)
+                    eps = min(1e-3, sp / 4)
+                    return any(on_arc(Y, a) and eps < (a - Y[3]) % 360 < _span(Y) - eps
+                               for a in (X[3] + eps, X[3] + sp / 2, X[4] - eps))
+                if inside(P, Q) or inside(Q, P):
+                    union(e, f)
+    groups = defaultdict(list)
+    for k in link:
+        groups[find(k)].append(parent[k])
+    return [g for g in groups.values() if len(g) > 1]
+
+
+def _dup_ents(ents):
+    """Entitatile care dubleaza alte entitati (aceeasi geometrie)."""
+    keys = []
+    for e in ents:
+        try:
+            ks = [_pkey(P) for P in _fast_prims(e) if _prim_len(P) > _DXF_TOL]
+        except Exception:
+            ks = []
+        keys.append(ks)
+    owner = {}
+    for i, ks in enumerate(keys):
+        for k in ks:
+            owner.setdefault(k, []).append(i)
+    multi_seen = {}
+    dups = []
+    for i, (e, ks) in enumerate(zip(ents, keys)):
+        if not ks:
+            continue
+        if len(ks) == 1:
+            others = [j for j in owner[ks[0]] if j != i]
+            if any(len(keys[j]) > 1 or j < i for j in others):
+                dups.append(e)
+        else:
+            fk = frozenset(ks)
+            if fk in multi_seen:
+                dups.append(e)
+            else:
+                multi_seen[fk] = i
+    return dups
+
+
+def dxf_check(doc, gap=DXF_GAP):
+    """Problemele desenului: {cheie: dict(n, ents, pts, info)} doar pentru problemele gasite."""
+    _PC.clear()
+    msp = doc.modelspace()
+    allents = list(msp)
+    prof = [e for e in allents if e.dxftype() in GEOM_TYPES and is_profile_entity(e)]
+    res = {}
+
+    def put(k, ents=(), pts=(), info=""):
+        ents, pts = list(ents), list(pts)
+        if ents or pts or info:
+            res[k] = dict(n=len(ents) or len(pts) or 1, ents=ents, pts=pts, info=info)
+    put("blocks", [e for e in allents if e.dxftype() == "INSERT"])
+    st = [(e, _flat_state(e)) for e in prof]
+    put("flat", [e for e, s in st if s == "flat"])
+    put("tilted", [e for e, s in st if s == "tilt"])
+    ok2d = [e for e, s in st if s == "ok"]
+    zero, short, pv = [], [], []
+    for e in ok2d:
+        t = e.dxftype()
+        if t in ("SPLINE", "ELLIPSE"):
+            continue
+        try:
+            pr = _fast_prims(e)
+        except Exception:
+            continue
+        lens = [_prim_len(P) for P in pr]
+        if not pr or max(lens) <= _DXF_TOL or (t in ("ARC", "CIRCLE") and e.dxf.radius <= _DXF_TOL):
+            zero.append(e)
+            continue
+        if t in ("LWPOLYLINE", "POLYLINE") and min(lens) <= _DXF_TOL:
+            pv.append(e)
+        if any(_DXF_TOL < L < DXF_SHORT for L in lens):
+            short.append(e)
+    put("zero", zero)
+    zs = set(map(id, zero))
+    good = [e for e in ok2d if id(e) not in zs]
+    put("pvert", pv)
+    dups = _dup_ents(good)
+    put("dup", dups)
+    ds = set(map(id, dups))
+    good = [e for e in good if id(e) not in ds]
+    ov = _overlap_groups(good)
+    put("overlap", [e for g in ov for e in g])
+    put("noise", [e for e in good if any(_noisy(v) for v in _ent_values(e))])
+    pairs, rest = _free_ends(good, gap)
+    put("gaps", {id(x[1]): x[1] for pr in pairs for x in pr}.values(),
+        [((a[0][0] + b[0][0]) / 2, (a[0][1] + b[0][1]) / 2) for a, b in pairs])
+    if "gaps" in res:
+        res["gaps"]["n"] = len(pairs)
+        res["gaps"]["info"] = f"{len(pairs)} goluri <= {fmt_num(gap, 3)} mm"
+    put("open", {id(x[1]): x[1] for x in rest}.values(), [x[0] for x in rest])
+    if "open" in res:
+        res["open"]["n"] = len(rest)
+        res["open"]["info"] = f"{len(rest)} capete libere"
+    put("short", short)
+    put("spline", [e for e in prof if e.dxftype() in ("SPLINE", "ELLIPSE")])
+    put("other", [e for e in allents if e.dxftype() not in _DXF_OK_TYPES])
+    off = set()
+    for lay in doc.layers:
+        try:
+            if lay.is_off() or lay.is_frozen():
+                off.add(lay.dxf.name.upper())
+        except Exception:
+            pass
+    put("layers", [e for e in allents if e.dxf.get("layer", "0").upper() in off])
+    u = doc.header.get("$INSUNITS", 0)
+    if u not in (0, 4):
+        put("units", info=f"$INSUNITS = {u} ({_UNITS.get(u, 'necunoscut')})")
+    for k, v in res.items():
+        if not v["info"]:
+            v["info"] = f"{v['n']} elemente" if v["ents"] else ""
+    return res
+
+
+class _DxfEdit:
+    """Inregistreaza schimbarile curatarii ca o singura operatie anulabila (Ctrl+Z)."""
+
+    def __init__(self, doc):
+        self.doc, self.msp = doc, doc.modelspace()
+        self.removed, self.added = [], []
+
+    def drop(self, e):
+        self.msp.unlink_entity(e)
+        if any(a is e for a in self.added):
+            self.added = [a for a in self.added if a is not e]
+            e.destroy()
+        else:
+            self.removed.append(e)
+
+    def new(self, e):
+        self.added.append(e)
+        return e
+
+    def replace(self, e, items):
+        out = [self.new(create_item(self.doc, P, a)) for P, a in items]
+        self.drop(e)
+        return out
+
+    def copy(self, e):
+        c = e.copy()
+        self.msp.add_entity(c)
+        self.new(c)
+        self.drop(e)
+        return c
+
+
+def _explode(E, e, depth=0):
+    n = 0
+    for v in e.virtual_entities():
+        if v.dxftype() in ("ATTDEF",):
+            continue
+        E.msp.add_entity(v)
+        E.new(v)
+        n += 1
+        if v.dxftype() == "INSERT" and depth < 20:
+            n += _explode(E, v, depth + 1) - 1
+    E.drop(e)
+    return n
+
+
+def _dxf_move_end(E, e, which, X, done):
+    """Muta capatul 's' / 'e' al liniei sau poliliniei e in X (lucreaza pe o copie, o singura data)."""
+    c = done.get(id(e))
+    if c is None:
+        c = E.copy(e)
+        done[id(e)] = c
+    t = c.dxftype()
+    if t == "LINE":
+        if which == "s":
+            c.dxf.start = (X[0], X[1], 0.0)
+        else:
+            c.dxf.end = (X[0], X[1], 0.0)
+    elif t == "LWPOLYLINE":
+        pts = list(c.get_points("xyseb"))
+        i = 0 if which == "s" else len(pts) - 1
+        pts[i] = (X[0], X[1], *pts[i][2:])
+        c.set_points(pts, format="xyseb")
+    elif t == "POLYLINE":
+        vs = list(c.vertices)
+        v = vs[0] if which == "s" else vs[-1]
+        v.dxf.location = (X[0], X[1], v.dxf.location.z)
+    return c
+
+
+def _close_poly(E, e, done):
+    """Polilinie deschisa cu capetele apropiate -> inchisa (ultimul varf dispare)."""
+    c = done.get(id(e))
+    if c is None:
+        c = E.copy(e)
+        done[id(e)] = c
+    if c.dxftype() == "LWPOLYLINE":
+        pts = list(c.get_points("xyseb"))[:-1]
+        c.set_points(pts, format="xyseb")
+        c.closed = True
+    else:
+        c.delete_vertices(len(c) - 1, 1)
+        c.close(True)
+    return c
+
+
+def dxf_clean(doc, keys, gap=DXF_GAP):
+    """Repara problemele alese (chei din DXF_CHECKS). -> (removed, added, raport [(cheie, text)])."""
+    E = _DxfEdit(doc)
+    rep = []
+    keys = set(keys)
+
+    def cur(k):
+        return dxf_check(doc, gap).get(k)
+    if "blocks" in keys:
+        n0, nn = 0, 0
+        for _ in range(5):
+            ins = [e for e in E.msp if e.dxftype() == "INSERT"]
+            if not ins:
+                break
+            for e in ins:
+                nn += _explode(E, e)
+                n0 += 1
+        if n0:
+            rep.append(("blocks", f"{n0} blocuri descompuse ({nn} elemente)"))
+    if "flat" in keys and cur("flat"):
+        n = 0
+        for e in cur("flat")["ents"]:
+            pr = wcs_prims(e)
+            if pr is None:
+                continue
+            typ = "LWPOLYLINE" if e.dxftype() == "POLYLINE" and e.is_3d_polyline else None
+            if typ is None and e.dxftype() == "LWPOLYLINE":
+                typ = "LWPOLYLINE"
+            E.replace(e, _items_for(e, [P for P in pr if _prim_len(P) > _DXF_TOL] or pr, typ))
+            n += 1
+        rep.append(("flat", f"{n} elemente aduse in planul XY"))
+    if "zero" in keys and cur("zero"):
+        z = cur("zero")["ents"]
+        for e in z:
+            E.drop(e)
+        rep.append(("zero", f"{len(z)} elemente de lungime zero sterse"))
+    if "pvert" in keys and cur("pvert"):
+        z = cur("pvert")["ents"]
+        for e in z:
+            pr = [P for P in ent_prims(e) if _prim_len(P) > _DXF_TOL]
+            E.replace(e, _items_for(e, pr))
+        rep.append(("pvert", f"{len(z)} polilinii fara varfuri dublate"))
+    if "dup" in keys and cur("dup"):
+        z = cur("dup")["ents"]
+        for e in z:
+            E.drop(e)
+        rep.append(("dup", f"{len(z)} dubluri sterse"))
+    if "overlap" in keys:
+        prof = [e for e in E.msp if e.dxftype() in ("LINE", "ARC") and is_profile_entity(e)]
+        groups = _overlap_groups(prof)
+        nb = 0
+        for g in groups:
+            prims = [P for e in g for P in ent_prims(e)]
+            new, _rm = clean_overlaps(prims)
+            at = ent_attribs(g[0])
+            for P in new:
+                E.new(create_item(doc, P, at))
+            for e in g:
+                E.drop(e)
+            nb += len(g) - len(new)
+        if groups:
+            rep.append(("overlap", f"{sum(len(g) for g in groups)} elemente suprapuse reunite ({nb} eliminate)"))
+    if "noise" in keys and cur("noise"):
+        z = cur("noise")["ents"]
+        snap = lambda v: round(v, 2) + 0.0 if _noisy(v) else v
+        for e in z:
+            c = E.copy(e)
+            map_entity(c, lambda p: (snap(p[0]), snap(p[1])))
+            if c.dxftype() in ("ARC", "CIRCLE"):
+                c.dxf.radius = snap(c.dxf.radius)
+        rep.append(("noise", f"{len(z)} elemente cu coordonatele rotunjite"))
+    if "spline" in keys and cur("spline"):
+        from ezdxf import path as ezpath
+        z = cur("spline")["ents"]
+        for e in z:
+            pts = [(v.x, v.y) for v in ezpath.make_path(e).flattening(0.001)]
+            closed = len(pts) > 2 and math.dist(pts[0], pts[-1]) <= 1e-6
+            if closed:
+                pts = pts[:-1]
+            E.new(create_item(doc, ("POLY", "LWPOLYLINE", [(x, y, 0.0) for x, y in pts], closed), ent_attribs(e)))
+            E.drop(e)
+        rep.append(("spline", f"{len(z)} curbe transformate in polilinii"))
+    if "other" in keys and cur("other"):
+        z = cur("other")["ents"]
+        for e in z:
+            E.drop(e)
+        rep.append(("other", f"{len(z)} elemente neacceptate sterse"))
+    if "gaps" in keys:
+        prof = [e for e in E.msp if e.dxftype() in GEOM_TYPES and is_profile_entity(e) and _flat_state(e) == "ok"]
+        pairs, _rest = _free_ends(prof, gap)
+        done, n = {}, 0
+        for (pa, ea, wa), (pb, eb, wb) in pairs:
+            if ea is eb and ea.dxftype() in ("LWPOLYLINE", "POLYLINE"):
+                _close_poly(E, ea, done)
+            elif ea.dxftype() != "ARC":
+                _dxf_move_end(E, ea, wa, pb, done)
+            elif eb.dxftype() != "ARC":
+                _dxf_move_end(E, eb, wb, pa, done)
+            else:
+                E.new(create_item(doc, ("L", pa, pb), ent_attribs(ea)))
+            n += 1
+        if n:
+            rep.append(("gaps", f"{n} goluri inchise"))
+    return E.removed, E.added, rep
+
+
 # ============================================================ dialoguri
 class RecordDialog(tk.Toplevel):
     def __init__(self, master, db, title, rec=None, exclude_id=None):
@@ -8069,6 +8715,227 @@ class CoordDialog(tk.Toplevel):
                            foreground="#0a5")
 
 
+class DxfCheckDialog(tk.Toplevel):
+    """Verificare DXF (lista problemelor, aratate pe desen) si Curatare DXF (repararea problemelor bifate)."""
+
+    def __init__(self, app, clean=False):
+        super().__init__(app)
+        self.app, self.clean = app, clean
+        self.transient(app)
+        self.geometry("760x560")
+        self.res, self._art, self.report = {}, [], []
+        self.fix = {k for k, _t, can, dflt, *_ in DXF_CHECKS if can and dflt}
+        f = ttk.Frame(self, padding=8)
+        f.pack(fill="both", expand=True)
+        top = ttk.Frame(f)
+        top.pack(fill="x")
+        ttk.Label(top, text="Gol maxim intre capete care se unesc [mm]:").pack(side="left")
+        self.gap = tk.StringVar(value=ro_num(DXF_GAP, 4))
+        ge = ttk.Entry(top, textvariable=self.gap, width=8)
+        ge.pack(side="left", padx=4)
+        ge.bind("<Return>", lambda e: self.refresh())
+        ttk.Button(top, text="Verifica din nou", command=self.refresh).pack(side="left", padx=6)
+        self.head = ttk.Label(f, text="", font=("Segoe UI", 10, "bold"), padding=(0, 6))
+        self.head.pack(anchor="w")
+        cols = ("rep", "n", "info")
+        self.tree = ttk.Treeview(f, columns=cols, height=12, selectmode="browse")
+        self.tree.heading("#0", text="Problema")
+        self.tree.heading("rep", text="Repara")
+        self.tree.heading("n", text="Nr.")
+        self.tree.heading("info", text="Detalii")
+        self.tree.column("#0", width=330)
+        self.tree.column("rep", width=60, anchor="center")
+        self.tree.column("n", width=50, anchor="e")
+        self.tree.column("info", width=270)
+        self.tree.pack(fill="both", expand=True)
+        self.tree.bind("<<TreeviewSelect>>", lambda e: self.show_sel())
+        self.tree.bind("<Button-1>", self.on_click, add="+")
+        self.expl = tk.Text(f, height=6, wrap="word", font=("Segoe UI", 9), relief="solid", bd=1, background="#f6f8fb")
+        self.expl.pack(fill="x", pady=(6, 0))
+        bf = ttk.Frame(f)
+        bf.pack(fill="x", pady=(8, 0))
+        self.b_show = ttk.Button(bf, text="Arata pe desen", command=self.zoom_sel)
+        self.b_show.pack(side="left")
+        self.b_clean = ttk.Button(bf, text="Curata problemele bifate", command=self.apply)
+        self.b_clean.pack(side="left", padx=6)
+        ttk.Button(bf, text="Inchide", command=self.close).pack(side="right")
+        self.protocol("WM_DELETE_WINDOW", self.close)
+        self.set_mode(clean)
+        self.refresh()
+
+    def set_mode(self, clean):
+        self.clean = clean
+        self.title("Curatare DXF" if clean else "Verificare DXF")
+        self.b_clean.configure(text="Curata problemele bifate" if clean else "Curatare DXF ...")
+
+    def gap_value(self):
+        try:
+            g = calc(self.gap.get())
+            if g < 0 or g > 10:
+                raise ValueError
+            return g
+        except Exception:
+            messagebox.showerror("Verificare DXF", "Golul maxim trebuie sa fie un numar intre 0 si 10 mm.", parent=self)
+            return None
+
+    def refresh(self):
+        g = self.gap_value()
+        if g is None or self.app.doc is None:
+            return
+        self.config(cursor="watch")
+        self.update_idletasks()
+        try:
+            self.res = dxf_check(self.app.doc, g)
+        finally:
+            self.config(cursor="")
+        self.fill()
+
+    def fill(self):
+        self.tree.delete(*self.tree.get_children())
+        for k, title, can, *_ in DXF_CHECKS:
+            if k not in self.res:
+                continue
+            r = self.res[k]
+            mark = ("☑" if k in self.fix else "☐") if can else "-"
+            self.tree.insert("", "end", iid=k, text=title, values=(mark, r["n"], r["info"]))
+        if self.res:
+            fixable = sum(1 for k in self.res if DXF_CHECK[k][2])
+            self.head.configure(text=f"{len(self.res)} tipuri de probleme gasite ({fixable} se pot repara automat)",
+                                foreground="#b00000")
+        else:
+            self.head.configure(text="Nu am gasit probleme: desenul este curat.", foreground="#1a7a1a")
+        rep = "".join(f"✔ {t}\n" for _k, t in self.report)
+        self.expl.configure(state="normal")
+        self.expl.delete("1.0", "end")
+        if rep:
+            self.expl.insert("end", "Curatare facuta (Ctrl+Z = anuleaza):\n" + rep)
+        elif self.res:
+            self.expl.insert("end", "Alegeti o problema din lista: explicatia apare aici, iar elementele ei se "
+                                    "coloreaza pe desen. " + ("Click in coloana Repara = bifeaza / debifeaza."
+                                                             if self.clean else ""))
+        self.expl.configure(state="disabled")
+        self.clear_marks()
+
+    def on_click(self, ev):
+        if not self.clean or self.tree.identify_column(ev.x) != "#1":
+            return
+        k = self.tree.identify_row(ev.y)
+        if not k or not DXF_CHECK[k][2]:
+            return
+        self.fix ^= {k}
+        self.tree.set(k, "rep", "☑" if k in self.fix else "☐")
+
+    def show_sel(self):
+        s = self.tree.selection()
+        if not s:
+            return
+        k = s[0]
+        _k, title, can, _d, why, how = DXF_CHECK[k]
+        self.expl.configure(state="normal")
+        self.expl.delete("1.0", "end")
+        self.expl.insert("end", f"{title}: {self.res[k]['info']}\n{why}\n")
+        self.expl.insert("end", ("Curatarea: " + how) if can else "Nu se repara automat - verificati / corectati de mana.")
+        self.expl.configure(state="disabled")
+        self.mark(k)
+
+    def clear_marks(self):
+        for a in self._art:
+            try:
+                a.remove()
+            except Exception:
+                pass
+        self._art = []
+        try:
+            self.app.canvas.draw_idle()
+        except Exception:
+            pass
+
+    def _ent_xy(self, e):
+        try:
+            pr = profile_prims([e]) if e.dxftype() in GEOM_TYPES else []
+            if pr:
+                return [prim_xy(P) for P in pr]
+            from ezdxf import bbox
+            b = bbox.extents([e])
+            if b.has_data:
+                (x0, y0), (x1, y1) = (b.extmin.x, b.extmin.y), (b.extmax.x, b.extmax.y)
+                return [([x0, x1, x1, x0, x0], [y0, y0, y1, y1, y0])]
+        except Exception:
+            pass
+        return []
+
+    def mark(self, k):
+        self.clear_marks()
+        r = self.res.get(k)
+        if not r:
+            return
+        ax = self.app.ax
+        for e in r["ents"][:3000]:
+            for u, v in self._ent_xy(e):
+                (ln,) = ax.plot(u, v, color="#e00000", lw=3, alpha=0.7, zorder=1e6)
+                self._art.append(ln)
+        if r["pts"]:
+            (p,) = ax.plot([q[0] for q in r["pts"]], [q[1] for q in r["pts"]], "o", ms=14, mfc="none",
+                           mec="#0050ff", mew=2.2, zorder=1e6 + 1)
+            self._art.append(p)
+        self.app.canvas.draw_idle()
+
+    def zoom_sel(self):
+        s = self.tree.selection()
+        if not s or s[0] not in self.res:
+            return
+        r = self.res[s[0]]
+        xs, ys = [p[0] for p in r["pts"]], [p[1] for p in r["pts"]]
+        for e in ([] if xs else r["ents"][:3000]):            # cu puncte (goluri, capete): zoom pe puncte
+            for u, v in self._ent_xy(e):
+                xs += list(u)
+                ys += list(v)
+        if not xs:
+            return
+        x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
+        m = max(x1 - x0, y1 - y0, 2.0) * 0.15 + 1.0
+        ax = self.app.ax
+        ax.set_xlim(x0 - m, x1 + m)
+        ax.set_ylim(y0 - m, y1 + m)
+        self.app.update_grid()
+        self.app.canvas.draw_idle()
+
+    def apply(self):
+        if not self.clean:
+            self.set_mode(True)
+            self.fill()
+            return
+        g = self.gap_value()
+        if g is None or self.app.doc is None:
+            return
+        keys = [k for k in self.fix if k in self.res]
+        if not keys:
+            messagebox.showinfo("Curatare DXF", "Nu e bifata nicio problema care se poate repara.", parent=self)
+            return
+        app = self.app
+        self.clear_marks()
+        self.config(cursor="watch")
+        self.update_idletasks()
+        try:
+            removed, added, self.report = dxf_clean(app.doc, keys, g)
+        finally:
+            self.config(cursor="")
+        if removed or added:
+            app.added_dims.append(("replace", removed, added))
+            app.modified = True
+            app.collect_geometry()
+            app.render(keep_view=True)
+            app.update_info()
+        app.set_status("Curatare DXF: " + "; ".join(t for _k, t in self.report) + ".  Ctrl+Z = anuleaza")
+        self.res = dxf_check(app.doc, g)
+        self.fill()
+
+    def close(self):
+        self.clear_marks()
+        self.app.dxf_dialog = None
+        self.destroy()
+
+
 class ExportProfileDialog(tk.Toplevel):
     """Export DXF curat pentru masina (electroeroziune, laser, CNC): doar geometria profilului."""
 
@@ -10391,6 +11258,12 @@ class Tooltip:
 
 
 HELP = {
+    "dxfcheck": "Verificare DXF\nCauta problemele desenului (de obicei la DXF-uri importate): blocuri, elemente 3D "
+                "sau cu extrudare inversata, dubluri, suprapuneri, lungimi zero, goluri mici intre capete, contururi "
+                "deschise, spline, hasuri, straturi oprite, unitati. Problema aleasa se coloreaza pe desen.",
+    "dxfclean": "Curatare DXF\nRepara automat problemele bifate (descompune blocurile, aduce elementele in XY, "
+                "sterge dublurile si elementele de lungime zero, reuneste suprapunerile, inchide golurile mici ...). "
+                "O singura operatie: Ctrl+Z o anuleaza.",
     "open": "Deschide un fisier DXF\nAfiseaza desenul; cotele si modificarile se pot salva apoi in baza.",
     "new": "Desen nou\nFoaie goala, in milimetri, cu originea 0,0 marcata.",
     "save": "Salveaza\nSalveaza modificarile desenului deschis din baza (daca nu e in baza, il adauga).",
@@ -11122,6 +11995,19 @@ TUTORIALS = [
         ("set", "drill_dialog", "depth", "18"), ("apply", "drill_dialog")])],
      "Salveaza programul... scrie fisierul .nc (implicit in folderul export). Bifa R/E incrementale numai daca "
      "masina are parametrul CLFINCR = ON."),
+    ("Fisier", "Verificare si curatare DXF", (-20, 130, -20, 80), [("call", "open_dxf_check")],
+     "DXF-urile primite din alte programe au adesea probleme ascunse: blocuri, elemente 3D sau 'cu fata in jos', "
+     "linii dublate, goluri foarte mici intre capete. Verificare DXF le arata, Curatare DXF le repara.",
+     [("Un desen 'importat' cu probleme: dreptunghi cu un gol de 0,005 mm si o latura dublata, linii suprapuse, "
+       "o linie la Z = 3, un arc cu extrudare inversata si un bloc.", [("call", "demo_bad_dxf")]),
+      ("Verificare DXF (deasupra desenului, dreapta): lista problemelor; click pe o problema = se coloreaza pe "
+       "desen.", [("call", "open_dxf_check")]),
+      ("Curatare DXF: problemele care se pot repara sunt bifate (click in coloana Repara = bifeaza / debifeaza).",
+       [("call", "open_dxf_clean")]),
+      ("Curata problemele bifate: raman doar cele care nu se repara automat (capete libere).",
+       [("apply", "dxf_dialog")])],
+     "Toata curatarea este o singura operatie: Ctrl+Z o anuleaza. Golul maxim (implicit 0,01 mm) se poate "
+     "schimba in fereastra."),
 ]
 
 
@@ -11667,6 +12553,11 @@ class App(tk.Tk):
             b_.pack(side="left", padx=(4, 0), pady=2)
             self._tips.append(Tooltip(b_, tip_))
             self.panel_btns[key_] = b_
+        for txt_, cmd_, key_ in (("🔍 Verificare DXF", self.open_dxf_check, "dxfcheck"),
+                                 ("✔ Curatare DXF", self.open_dxf_clean, "dxfclean")):
+            b_ = ttk.Button(hdr, text=txt_, style="Tool.TButton", cursor="hand2", takefocus=False, command=cmd_)
+            b_.pack(side="right", padx=(0, 4), pady=2)
+            self._tips.append(Tooltip(b_, HELP[key_]))
         self.left_nb.bind("<<NotebookTabChanged>>", lambda e: self._panel_btn_style(), add="+")
         self._panel_btn_style()
         self.info = ttk.Label(hdr, text="Niciun desen deschis", font=("Segoe UI", 10, "bold"), padding=4)
@@ -11814,6 +12705,8 @@ class App(tk.Tk):
         if self.mill_dialog is not None and self.mill_dialog.winfo_exists():
             self.mill_dialog.close()
         self.post_tab.refresh_program()
+        if getattr(self, "dxf_dialog", None) is not None and self.dxf_dialog.winfo_exists():
+            self.dxf_dialog.close()
 
     def save_as(self):
         if not self.doc:
@@ -12921,17 +13814,7 @@ class App(tk.Tk):
     def _create_item(self, P, a):
         """Primitiva ('L'/'A'), ('POLY', tip, puncte xyb, inchis) sau ('XL'/'RAY', punct, directie)
         -> entitate noua in modelspace."""
-        msp = self.doc.modelspace()
-        if P[0] == "XL":
-            return msp.add_xline(P[1], P[2], dxfattribs=a)
-        if P[0] == "RAY":
-            return msp.add_ray(P[1], P[2], dxfattribs=a)
-        if P[0] == "POLY":
-            _, typ, pts, closed = P
-            if typ == "LWPOLYLINE" and self.doc.dxfversion > "AC1009":
-                return msp.add_lwpolyline(pts, format="xyb", close=closed, dxfattribs=a)
-            return msp.add_polyline2d(pts, format="xyb", close=closed, dxfattribs=a)
-        return add_prim(msp, P, a)
+        return create_item(self.doc, P, a)
 
     def _rebuild(self, e, prims):
         """Entitati noi pentru e cu primitivele modificate (poliliniile raman polilinii)."""
@@ -17453,6 +18336,42 @@ class App(tk.Tk):
             self.tut_dialog.lift()
             return
         self.tut_dialog = TutorialDialog(self)
+
+    def open_dxf_check(self, clean=False):
+        """Verificare DXF (clean=False) sau Curatare DXF (clean=True) pentru desenul deschis."""
+        if self.doc is None:
+            messagebox.showinfo("Verificare DXF", "Deschideti intai un desen.")
+            return
+        d = getattr(self, "dxf_dialog", None)
+        if d is not None and d.winfo_exists():
+            d.set_mode(clean)
+            d.report = []
+            d.refresh()
+            d.lift()
+            return
+        self.dxf_dialog = DxfCheckDialog(self, clean)
+
+    def demo_bad_dxf(self):
+        """Desen demonstrativ cu probleme tipice de DXF importat (tutorial / verificari)."""
+        if self.doc is None:
+            self.new_drawing()
+        msp = self.doc.modelspace()
+        for a, b in (((0, 0), (100, 0)), ((100, 0), (100, 60)), ((100, 60), (0, 60)), ((0, 60), (0, 0.005)),
+                     ((100, 0), (0, 0)), ((20, 30), (50, 30)), ((40, 30), (70, 30))):
+            msp.add_line(a, b)
+        msp.add_line((10, 10, 3), (30, 10, 3))
+        msp.add_arc((-30, 45), 8, 0, 90, dxfattribs={"extrusion": (0, 0, -1)})
+        if "DEMO_BLOC" not in self.doc.blocks:
+            blk = self.doc.blocks.new("DEMO_BLOC")
+            blk.add_circle((0, 0), 4)
+        msp.add_blockref("DEMO_BLOC", (80, 45))
+        self.modified = True
+        self.collect_geometry()
+        self.render(keep_view=True)
+        self.update_info()
+
+    def open_dxf_clean(self):
+        self.open_dxf_check(clean=True)
 
     def open_holes(self):
         if self.doc is None:

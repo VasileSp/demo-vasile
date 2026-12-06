@@ -7,8 +7,9 @@ Iesire: Prezentare_DXF_Manager.pptx (aici, in repo -> se sincronizeaza pe GitHub
         + copie in Desktop\\DXF_Manager (langa program si manual).
 
 Se actualizeaza singura la fiecare versiune:
-  - VERSIUNE, DATA si ISTORIC sunt citite din manual/make_manual.py;
-  - numarul de tutoriale si de linii de cod din dxf_manager.py;
+  - VERSIUNE si DATA sunt citite din manual/make_manual.py;
+  - numarul de tutoriale, de verificari DXF si de linii de cod din dxf_manager.py;
+  - prezinta doar ce face programul (fara istoricul modificarilor);
   - capturile de ecran sunt cele din manual/img (refacute cu: cd manual && python make_manual.py --imagini).
 Dupa o modificare a programului: actualizati manualul, apoi rulati din nou acest script.
 Nu editati .pptx de mana - se rescrie la fiecare rulare.
@@ -57,22 +58,24 @@ def citeste_manual():
     val = {}
     for n in ast.parse(src).body:
         if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name):
-            if n.targets[0].id in ("VERSIUNE", "DATA", "ISTORIC"):
+            if n.targets[0].id in ("VERSIUNE", "DATA"):
                 val[n.targets[0].id] = ast.literal_eval(n.value)
-    return val["VERSIUNE"], val["DATA"], val["ISTORIC"]
+    return val["VERSIUNE"], val["DATA"]
 
 
 def citeste_program():
     src = open(os.path.join(REPO, "dxf_manager.py"), encoding="utf-8").read()
-    tut = 0
+    tut, chk = 0, []
     for n in ast.parse(src).body:
         if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "TUTORIALS" for t in n.targets):
             tut = len(n.value.elts)
-    return tut, len(src.splitlines())
+        if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "DXF_CHECKS" for t in n.targets):
+            chk = ast.literal_eval(n.value)
+    return tut, chk, len(src.splitlines())
 
 
-VER, DATA, ISTORIC = citeste_manual()
-N_TUT, N_LINII = citeste_program()
+VER, DATA = citeste_manual()
+N_TUT, DXF_CHECKS, N_LINII = citeste_program()
 
 
 def img(name):
@@ -422,7 +425,46 @@ items(s, 6.3, 1.8, 6.5, [
     ("Sincronizare", "baza si desenele merg pe GitHub, intre calculatoare"),
 ], size=17, gap=0.82)
 
-# ================================================================ 13. postprocesor - gaurire
+# ================================================================ 13. verificare / curatare DXF
+s = new_slide(trans="push")
+header(s, "DXF importat", "Verificare DXF si Curatare DXF")
+rep_ = [c for c in DXF_CHECKS if c[2]]
+sem_ = [c for c in DXF_CHECKS if not c[2]]
+b1 = rect(s, 0.6, 1.65, 3.6, 1.35, fill=NAVY, shape=MSO_SHAPE.ROUNDED_RECTANGLE, radius=0.12,
+          text=[[("Verificare DXF", {"size": 22, "bold": True})],
+                [(f"{len(DXF_CHECKS)} verificari, aratate pe desen", {"size": 14, "bold": False})]])
+ar = rect(s, 4.35, 2.05, 0.9, 0.55, fill=BLUE, shape=MSO_SHAPE.RIGHT_ARROW)
+b2 = rect(s, 5.4, 1.65, 3.6, 1.35, fill=ORANGE, shape=MSO_SHAPE.ROUNDED_RECTANGLE, radius=0.12, color=NAVY,
+          text=[[("Curatare DXF", {"size": 22, "bold": True})],
+                [(f"{len(rep_)} probleme reparate automat", {"size": 14, "bold": False})]])
+b3 = rect(s, 9.4, 1.65, 3.35, 1.35, fill=WHITE, line=LINE, shape=MSO_SHAPE.ROUNDED_RECTANGLE, radius=0.12,
+          color=NAVY, text=[[("Ctrl+Z", {"size": 22, "bold": True})],
+                             [("toata curatarea = o singura operatie", {"size": 13, "bold": False})]])
+A.add(s, b1, "zoom", trig="after", dur=500)
+A.add(s, ar, "wipe", trig="after", dur=400, dir="l")
+A.add(s, b2, "zoom", trig="after", dur=500)
+A.add(s, b3, "fade", trig="after", dur=500)
+lst = rect(s, 0.6, 3.3, 8.4, 2.0, fill=WHITE, line=LINE, shape=MSO_SHAPE.ROUNDED_RECTANGLE, radius=0.04)
+A.add(s, lst, "fade", trig="after", dur=400)
+half = (len(rep_) + 1) // 2
+for j, grp in enumerate((rep_[:half], rep_[half:])):
+    t = txt(s, 0.8 + j * 4.15, 3.45, 4.0, 3.3,
+            [[("✔ ", {"color": ORANGE, "bold": True}), (c[1].split(" (")[0].split(":")[0], {})] for c in grp],
+            size=13, color=DARK, after=5)
+    A.add(s, t, "rise", trig="after" if j == 0 else "with", dur=600)
+t = txt(s, 9.4, 3.3, 3.35, 3.55,
+        [[("Doar semnalate:", {"bold": True, "color": NAVY})]] +
+        [[("• " + c[1].split(" (")[0], {})] for c in sem_] +
+        [[("Gol maxim intre capete: implicit 0,01 mm", {"italic": True, "color": GRAY})]],
+        size=13, color=DARK, after=5)
+A.add(s, t, "fade", trig="after", dur=600)
+items(s, 0.7, 5.6, 8.3, [
+    ("Verificare", "click pe o problema = elementele ei se coloreaza pe desen"),
+    ("Curatare", "bifati ce se repara, apoi Curata problemele bifate"),
+], size=15, gap=0.55)
+note(s, "Butoanele sunt deasupra desenului, in dreapta. Click pe o problema = se coloreaza pe desen.")
+
+# ================================================================ 14. postprocesor - gaurire
 s = new_slide(trans="push")
 header(s, "Postprocesor CNC", "Program de gaurire din tabelul de gauri")
 p1, _ = pic(s, img("postprocesor_tab"), 0.6, 1.6, 4.9, 5.1)
@@ -455,7 +497,7 @@ header(s, "Ajutor", "Tutoriale animate si manual PDF")
 p, _ = pic(s, img("tutoriale"), 0.6, 1.6, 7.4, 4.6)
 A.add(s, p, "fade", trig="after", dur=600)
 stats = [(str(N_TUT), "tutoriale cu demonstratie pe desen"),
-         (str(len(ISTORIC)), "versiuni descrise in istoric"),
+         (str(len(DXF_CHECKS)), "verificari pentru DXF-urile importate"),
          (f"{N_LINII:,}".replace(",", "."), "linii de program Python")]
 for i, (big, small) in enumerate(stats):
     y = 1.6 + i * 1.55
@@ -469,7 +511,7 @@ A.add(s, c, "fade", trig="with", dur=500)
 # ================================================================ 16. sincronizare
 s = new_slide(trans="fade")
 header(s, "Doua calculatoare, aceleasi date", "Sincronizare prin GitHub")
-boxes = [("PC birou", "proiectare|modificari program"), ("GitHub", "ramura dxf-manager|istoric complet"),
+boxes = [("PC birou", "proiectare|modificari program"), ("GitHub", "ramura dxf-manager|copie de siguranta"),
          ("PC fabrica", "versiune portabila|fara instalare")]
 shp = []
 for i, (tt, dd) in enumerate(boxes):
@@ -493,37 +535,6 @@ items(s, 1.0, 4.4, 11.5, [
     ("Ce se sincronizeaza", "programul, baza de desene, desenele, manualul PDF si aceasta prezentare"),
     ("Versiune portabila", "DXF_Manager.exe cu datele in folderul date\\ - merge pe orice PC cu Windows"),
 ], size=16, gap=0.68)
-
-# ================================================================ 17. noutati (din ISTORIC)
-s = new_slide(trans="push")
-header(s, "Istoric", "Ultimele modificari")
-
-
-def scurt(t, n=150):
-    t = t.replace("▾", "").replace("  ", " ")
-    if len(t) <= n:
-        return t
-    cut = t[:n]
-    for sep in (". ", "; ", ", "):
-        j = cut.rfind(sep)
-        if j > 60:
-            return cut[:j + 1].rstrip(",;") if sep != ". " else cut[:j + 1]
-    return cut.rsplit(" ", 1)[0] + " ..."
-
-
-ult = ISTORIC[:6]
-line = rect(s, 1.55, 1.75, 0.05, 0.85 * len(ult) - 0.2, fill=LINE)
-A.add(s, line, "wipe", trig="after", dur=600, dir="t")
-for i, (v, d, t) in enumerate(ult):
-    y = 1.65 + i * 0.85
-    chip = rect(s, 0.6, y, 1.95, 0.45, fill=ORANGE if i == 0 else NAVY, shape=MSO_SHAPE.ROUNDED_RECTANGLE, radius=0.5,
-                text=f"v{v}", size=15, color=WHITE)
-    dt = txt(s, 2.75, y - 0.02, 1.4, 0.45, d, size=13, color=GRAY, anchor=MSO_ANCHOR.MIDDLE)
-    tx = txt(s, 4.1, y - 0.05, 8.7, 0.8, scurt(t), size=13, color=DARK)
-    A.add(s, chip, "fly", trig="after", dur=400, dir="l")
-    A.add(s, dt, "fade", trig="with", dur=400)
-    A.add(s, tx, "fade", trig="with", dur=500)
-note(s, "Slide generat automat din ISTORIC (manual/make_manual.py) - se actualizeaza la fiecare versiune.")
 
 # ================================================================ 18. final
 s = new_slide(dark=True, trans="fade", dur=1000)

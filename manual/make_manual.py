@@ -23,9 +23,13 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.46"
+VERSIUNE = "4.47"
 DATA = "06.12.2026"
 ISTORIC = [
+    ("4.47", "06.12.2026", "Verificare DXF si Curatare DXF (butoane deasupra desenului, dreapta): lista problemelor "
+                           "unui DXF importat (blocuri, Z / extrudare inversata, dubluri, suprapuneri, goluri mici, "
+                           "zgomot numeric, SPLINE etc.), aratate pe desen, si repararea celor bifate intr-o singura "
+                           "operatie (Ctrl+Z). Tutorial nou."),
     ("4.46", "06.12.2026", "Linie: la trecerea mouse-ului apar capetele (inceput, sfarsit), unghiul fata de OX si "
                            "lungimea. Perpendicular (sageata ▾ de langa Paralel): linia aleasa se roteste in jurul "
                            "intersectiei cu alta dreapta pana devine perpendiculara pe ea. Butoanele Baza desene si "
@@ -419,9 +423,7 @@ def continut():
            ["desene.db", "Baza de date (codurile, denumirile etc.). Nu o stergeti."],
            ["desene\\", "Copiile DXF ale desenelor din baza (numite dupa cod, ex. PL-001.dxf)."],
            ["export\\", "PDF-urile exportate si notele de comanda (cate un subfolder cu data si ora)."],
-           ["Manual_DXF_Manager.pdf", "Acest manual."],
-           ["Istoric_modificari.txt", "Istoricul tuturor modificarilor programului: versiunea, data si ce s-a "
-                                      "schimbat (cele mai noi sus)."]], [5, 11.4])
+           ["Manual_DXF_Manager.pdf", "Acest manual."]], [5, 11.4])
     BOX("Copiati periodic tot folderul DXF_Manager pe un stick sau in alt loc - asa aveti copie a bazei "
         "si a tuturor desenelor.", "tip")
     H2("Varianta portabila (fara Python)")
@@ -433,7 +435,7 @@ def continut():
            ["biblioteci\\", "Python si toate bibliotecile programului - nu se sterge si nu se muta nimic din el."],
            ["date\\desene.db, date\\desene\\", "Baza de desene si DXF-urile ei."],
            ["export\\", "PDF-urile si notele de comanda exportate."],
-           ["manual\\", "Acest manual (si butonul Manual din program) + Istoric_modificari.txt."],
+           ["manual\\", "Acest manual (si butonul Manual din program)."],
            ["exemple\\", "Un desen de proba (exemplu_flansa.dxf)."],
            ["CITESTE.txt", "Explicatia folderului."]], [5, 11.4])
     BOX("Varianta portabila are baza ei de desene (date\\) si NU se sincronizeaza cu GitHub. Pentru copie de "
@@ -454,7 +456,7 @@ def continut():
                         "si Cote, Constructie si Profil, inaltimea textului cotelor, zecimale."],
            ["Stanga", "Panoul cu doua taburi: Baza desene (cautarea in baza, lista desenelor, butoanele Export "
                       "PDF si Nota de comanda) si Postprocesor (programul CNC Fidia). Panoul se ascunde / apare "
-                      "cu butoanele Baza desene si Postprocesor de deasupra desenului."],
+                      "cu butoanele Baza desene si Postprocesor de deasupra desenului. Tot deasupra desenului, in dreapta: Verificare DXF si Curatare DXF."],
            ["Dreapta", "Desenul. Originea 0,0 este marcata cu simbolul de punct zero de la masinile unelte "
                        "(cerc cu doua cadrane negre) si sagetile axelor X si Y (doar pe ecran)."],
            ["Jos", "Bara de stare: va spune mereu ce urmeaza sa faceti si arata coordonatele cursorului."]],
@@ -545,6 +547,49 @@ def continut():
         "numele <fisier>.conflict_<data> - nu se pierde nimic. Sincronizati des ca sa evitati asta.", "info")
 
     # ---------------- 3 vizualizare
+    H1("Verificare si curatare DXF")
+    P("DXF-urile primite din alte programe (AutoCAD, programe de masini, desene vechi) au adesea probleme "
+      "care nu se vad pe ecran, dar strica exportul pentru masina, trim-ul sau unirea segmentelor: blocuri, "
+      "elemente desenate la alta cota Z sau 'cu fata in jos', linii dublate, goluri de cateva miimi intre capete. "
+      f"Deasupra desenului, in dreapta, sunt doua butoane: {K('🔍 Verificare DXF')} si {K('✔ Curatare DXF')}.")
+    STEPS([f"{K('Verificare DXF')} deschide fereastra cu lista problemelor gasite in desenul deschis: tipul "
+           "problemei, cate elemente are si detalii. Desenul nu se schimba.",
+           "Click pe o problema: sub lista apare explicatia (ce inseamna si cum se repara), iar elementele ei se "
+           "coloreaza cu rosu pe desen; punctele (capete libere, goluri) sunt incercuite cu albastru.",
+           f"{K('Arata pe desen')} face zoom pe problema aleasa.",
+           f"{K('Curatare DXF')} (butonul de deasupra desenului sau cel din fereastra) trece fereastra in modul "
+           "curatare: in coloana Repara, problemele care se pot repara automat sunt bifate. Click in coloana "
+           "Repara = bifeaza / debifeaza.",
+           f"{K('Curata problemele bifate')}: programul repara tot ce e bifat, verifica din nou desenul si scrie "
+           "ce a facut. Raman in lista doar problemele care trebuie corectate de mana."])
+    TABLE([["Problema", "Ce face curatarea"],
+           ["Blocuri (INSERT)", "Blocul se descompune in elementele lui (si blocurile din interior), la pozitia, "
+                                "scara si rotatia lui."],
+           ["Elemente la Z diferit de 0 / extrudare inversata", "Elementele se aduc in planul XY (Z = 0). Arcele si "
+                                "cercurile 'cu fata in jos' (extrudare -Z) se rescriu normal, in acelasi loc."],
+           ["Elemente inclinate fata de planul XY", "Doar se semnaleaza (nu se pot aduce in plan fara a le "
+                                "deforma)."],
+           ["Elemente de lungime zero (linii, cercuri / arce de raza 0)", "Se sterg."],
+           ["Varfuri dublate in polilinii", "Varfurile dublate se elimina."],
+           ["Elemente duplicate", "Se sterge dublura (daca o linie e peste latura unei polilinii, polilinia "
+                                  "ramane)."],
+           ["Linii / arce suprapuse partial", "Liniile pe aceeasi dreapta (sau arcele cu acelasi centru si raza) "
+                                              "care se acopera se reunesc intr-un singur element."],
+           ["Zgomot numeric (ex. 49,9999999)", "Valorile aflate la mai putin de 0,0000005 mm de o valoare cu 2 "
+                                               "zecimale se rotunjesc (49,9999999 -> 50)."],
+           ["Goluri mici intre capete", "Capetele mai apropiate decat golul maxim se unesc: capatul liniei / "
+                                        "poliliniei se muta in celalalt capat; intre doua arce se pune o linie "
+                                        "scurta."],
+           ["Curbe SPLINE / ELIPSA *", "Se transforma in polilinie din segmente scurte (abatere maxima "
+                                       "0,001 mm)."],
+           ["Elemente neacceptate (hasura, solid, imagine, 3D) *", "Se sterg."],
+           ["Capete libere, elemente foarte scurte, straturi oprite / inghetate, unitati diferite de mm",
+            "Doar se semnaleaza: verificati si corectati de mana."]],
+          [5.6, 10.8])
+    BOX("Golul maxim (implicit 0,01 mm) se scrie sus in fereastra; dupa schimbare apasati Verifica din nou. "
+        "Problemele marcate cu * nu sunt bifate implicit: bifati-le daca doriti. "
+        "Toata curatarea este o singura operatie: Ctrl+Z (Anuleaza) readuce desenul exact cum era.", "tip")
+
     H1("Vizualizare si selectie")
     TABLE([["Actiune", "Cum"],
            ["Zoom", "Rotita mouse-ului (zoom in jurul cursorului)."],
