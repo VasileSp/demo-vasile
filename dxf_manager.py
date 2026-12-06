@@ -10465,6 +10465,11 @@ HELP = {
             "dar NU intra in Export profil DXF, Pocket, Offset si nu taie la Trim. Debifat = axele se sterg.",
     "dimshow": "Cote\nBifat = cotele se vad; debifat = cotele se ascund pe ecran (raman in desen si in PDF).\n"
                "Cand alegeti un instrument de cotare, cotele reapar automat.",
+    "perp": "Perpendicular (sageata ▾ de langa Paralel)\n"
+            "1) click pe LINIA de rotit (sau selectati-o intai cu Selectare si alegeti Perpendicular);\n"
+            "2) click pe dreapta fata de care sa devina perpendiculara (linie, latura, axa, linie de constructie).\n"
+            "Linia se roteste cu unghiul cel mai mic in jurul punctului de intersectie al celor doua drepte\n"
+            "(si al prelungirilor lor) - punctul de intersectie ramane pe loc.",
     "paral": "Paralel (roteste toata piesa)\n"
              "1) click pe o latura DREAPTA a piesei;\n"
              "2) click pe dreapta de referinta (linie, latura altei piese, axa, linie de constructie).\n"
@@ -10613,6 +10618,8 @@ MODE_HINT = {
     "gridcopy": "Copiere grila: click in INTERIORUL piesei sau pe conturul ei = piesa + punctul de baza "
                 "(capat / centru agatat sau punctul liber); in fereastra: coloane, randuri, pas, tabelul pozitiilor",
     "paral": "Paralel: click pe latura dreapta a piesei care trebuie sa devina paralela, apoi pe dreapta de referinta",
+    "perp": "Perpendicular: click pe LINIA de rotit (sau selectati-o inainte), apoi pe dreapta fata de care sa fie "
+            "perpendiculara - linia se roteste in jurul punctului de intersectie",
     "slotarc": "Canal pe cerc: centrul cercului axei",
     "erase": "Sterge: click pe obiect sau trageti o fereastra (stanga->dreapta = cuprinse complet, "
              "dreapta->stanga = si cele atinse)",
@@ -10682,7 +10689,7 @@ EDIT_ROW = [("Trim", "trim"), ("Prelungire", "extend"), ("Prelungire la intersec
             ("Chamfer (tesire)", "chamfer"), ("Oglindire", "mirror"),
             ("Rotire", "rotate"), ("Rotire-copiere", "rotcopy"), ("Translatie", "move"), ("Coincidenta", "coinc"), ("Sterge", "erase")]
 DRAW_TOOLS = DRAW_ROW + EDIT_ROW
-PICK_TOOLS = ("consprof", "paral", "erase", "trim", "offset", "tangent", "fillet", "chamfer", "mirror", "rotate", "rotcopy", "move",
+PICK_TOOLS = ("consprof", "paral", "perp", "erase", "trim", "offset", "tangent", "fillet", "chamfer", "mirror", "rotate", "rotcopy", "move",
               "circ2t", "circ3t", "extend", "extend2", "pocket", "troc", "join", "bisect", "coinc", "gridcopy",
               "wincopy")
 CIRCLE_KINDS = [("◯ Cerc", "circle", "Centru + raza / diametru"),
@@ -10911,6 +10918,18 @@ TUTORIALS = [
        [("click", 120, -25)])],
      "Se poate alege ca referinta si o latura a altei piese, o axa (caseta Axe) sau o linie de constructie. "
      "Rotirea este cea mai mica posibila (cel mult 90°)."),
+    ("Modificare", "Perpendicular (roteste o linie)", (-20, 140, -40, 80), [("call", "perp_on")],
+     "O linie se roteste in jurul punctului in care intersecteaza alta dreapta, pana devine perpendiculara pe ea.",
+     [("O linie orizontala 0;0 - 100;0 si o linie inclinata 30;-10 - 60;40 care o taie in 36;0.",
+       [("tool", "line"), ("typ", "0;0"), ("typ", "100;0"), ("typ", ""), ("typ", "30;-10"), ("typ", "60;40"),
+        ("typ", "")]),
+      ("Sageata ▾ de langa Paralel -> Perpendicular; click pe linia inclinata (linia de rotit)...",
+       [("call", "perp_on"), ("click", 45, 15)]),
+      ("...apoi pe linia orizontala: linia inclinata devine verticala, tot prin 36;0.",
+       [("click", 80, 0)])],
+     "Linia se poate selecta si inainte (Selectare, Ctrl+click), apoi Perpendicular. Daca dreptele nu se "
+     "ating, se ia intersectia prelungirilor lor. Mouse-ul langa o linie arata capetele, unghiul fata de OX "
+     "si lungimea."),
     ("Modificare", "Coincidenta (muta toata piesa)", (-40, 290, -70, 140), [("tool", "coinc")],
      "Muta o piesa intreaga (contur + gauri + cote) astfel incat un punct, o dreapta sau centrul unui arc "
      "al ei sa coincida cu un punct / o dreapta / un centru din desen.",
@@ -11363,6 +11382,7 @@ class App(tk.Tk):
         self.fcorner = None
         self.offset_sel = None
         self.co = None                               # coincidenta: piesa aleasa si elementul ei
+        self.pp = None                               # perpendicular: linia aleasa
         self.wc = None                               # copiere cu fereastra: obiecte, punct de baza, ultima tinta
         self.co_copy = False                         # coincidenta: True = copiere (de mai multe ori)
         self.grid_dialog = None                      # copiere in grila: fereastra deschisa
@@ -11446,7 +11466,7 @@ class App(tk.Tk):
         g = group(r1, "Macro")
         action(g, "⌨ Coordonate", self.open_coords, "coords")
         action(g, "⚙ Roata", self.open_gear, "gear")
-        action(g, "⌀ Alezaj+pana", self.open_key, "key")
+        action(g, "Alezaj+pana", self.open_key, "key")
         action(g, "⊕ Tabel gauri", self.open_holes, "holes")
         g = group(r1, "Pozitionare")
         self.coinc_btn = tool(g, "⊜ Coincidenta", "coinc")
@@ -11454,7 +11474,11 @@ class App(tk.Tk):
         mb.pack(side="left", padx=(0, 2), pady=2)
         mb.configure(command=lambda w=mb: self.coinc_menu(w))
         self._tips.append(Tooltip(mb, "Coincidenta: muta piesa sau o COPIAZA de mai multe ori"))
-        tool(g, "∥ Paralel", "paral")
+        self.paral_btn = tool(g, "∥ Paralel", "paral")
+        mb = ttk.Button(g, text="▾", width=2, style="Tool.TButton", cursor="hand2", takefocus=False)
+        mb.pack(side="left", padx=(0, 2), pady=2)
+        mb.configure(command=lambda w=mb: self.paral_menu(w))
+        self._tips.append(Tooltip(mb, "Paralel / Perpendicular"))
 
         hline()
         r2 = tk.Frame(bar, background="#eef1f5", padx=6, pady=2)
@@ -11579,6 +11603,7 @@ class App(tk.Tk):
         hline()
         pw = ttk.PanedWindow(self, orient="horizontal")
         pw.pack(fill="both", expand=True)
+        self.pw = pw
 
         # ---- stanga: taburile Baza desene / Postprocesor
         self.left_nb = ttk.Notebook(pw)
@@ -11632,8 +11657,20 @@ class App(tk.Tk):
         # ---- dreapta: vizualizare
         right = ttk.Frame(pw)
         pw.add(right, weight=1)
-        self.info = ttk.Label(right, text="Niciun desen deschis", font=("Segoe UI", 10, "bold"), padding=4)
-        self.info.pack(anchor="w")
+        hdr = ttk.Frame(right)
+        hdr.pack(fill="x")
+        self.panel_btns = {}
+        for key_, txt_, tip_ in (("db", "🗄 Baza desene", "Arata / ascunde panoul Baza desene (din stanga)"),
+                                 ("post", "⚙ Postprocesor", "Arata / ascunde panoul Postprocesor (din stanga)")):
+            b_ = ttk.Button(hdr, text=txt_, style="Tool.TButton", cursor="hand2", takefocus=False,
+                            command=lambda k_=key_: self.toggle_panel(k_))
+            b_.pack(side="left", padx=(4, 0), pady=2)
+            self._tips.append(Tooltip(b_, tip_))
+            self.panel_btns[key_] = b_
+        self.left_nb.bind("<<NotebookTabChanged>>", lambda e: self._panel_btn_style(), add="+")
+        self._panel_btn_style()
+        self.info = ttk.Label(hdr, text="Niciun desen deschis", font=("Segoe UI", 10, "bold"), padding=4)
+        self.info.pack(side="left", anchor="w")
         self.fig = Figure(facecolor="white")
         self.ax = self.fig.add_axes([0, 0, 1, 1])
         self.ax.axis("off")
@@ -12015,6 +12052,10 @@ class App(tk.Tk):
         arcs = [p for p in prims if p[0] == "A"]            # cercuri / arce reale (pentru proprietati la mouse)
         self.hover_arcs = arcs
         self._ha = np.array([(p[1][0], p[1][1], p[2]) for p in arcs], dtype=float) if arcs else np.zeros((0, 3))
+        lines = [p for p in prims if p[0] == "L" and math.dist(p[1][:2], p[2][:2]) > 1e-9]
+        self.hover_lines = lines
+        self._hl = np.array([(p[1][0], p[1][1], p[2][0], p[2][1]) for p in lines], dtype=float) if lines \
+            else np.zeros((0, 4))
 
     @staticmethod
     def _poly_geom(verts, closed, pts, circles):
@@ -12404,6 +12445,9 @@ class App(tk.Tk):
             return
         if m == "paral":
             self.paral_click(ev.xdata, ev.ydata)
+            return
+        if m == "perp":
+            self.perp_click(ev.xdata, ev.ydata)
             return
         if m in ("extend", "extend2"):
             self.extend_click(ev.xdata, ev.ydata)
@@ -13487,6 +13531,109 @@ class App(tk.Tk):
     def coinc_copy_on(self):
         self.set_coinc_copy(True)
 
+    def paral_menu(self, w):
+        mnu = tk.Menu(self, tearoff=0)
+        mnu.add_command(label="∥ Paralel - roteste piesa ca o latura sa fie paralela cu o dreapta",
+                        command=lambda: self.set_paral_kind("paral"))
+        mnu.add_command(label="⊥ Perpendicular - roteste linia aleasa in jurul intersectiei",
+                        command=lambda: self.set_paral_kind("perp"))
+        mnu.tk_popup(w.winfo_rootx(), w.winfo_rooty() + w.winfo_height())
+
+    def set_paral_kind(self, kind):
+        """Butonul din grupul Pozitionare devine Paralel sau Perpendicular (meniul ▾)."""
+        self.paral_btn.configure(text="⊥ Perpendicular" if kind == "perp" else "∥ Paralel", value=kind)
+        self.mode.set(kind)
+        self.on_mode()
+
+    def perp_on(self):
+        self.set_paral_kind("perp")
+
+    # ---- perpendicular: linia aleasa se roteste in jurul intersectiei cu cealalta dreapta
+    def perp_pick(self, e):
+        A, B = (e.dxf.start.x, e.dxf.start.y), (e.dxf.end.x, e.dxf.end.y)
+        self.pp = {"e": e, "seg": (A, B)}
+        self.sel = [e]
+        self.draw_selection()
+        self.set_status("Perpendicular: linia aleasa (" + f"{A[0]:.4f}; {A[1]:.4f} -> {B[0]:.4f}; {B[1]:.4f}"
+                        + "). Acum click pe dreapta fata de care sa fie perpendiculara (linie, latura, axa, "
+                          "linie de constructie).  Esc = renunta")
+
+    @staticmethod
+    def perp_plan(S, T):
+        """Rotirea liniei S ca sa fie perpendiculara pe dreapta T, in jurul intersectiei lor ->
+        (unghi in grade, punctul de intersectie) sau None daca sunt paralele."""
+        (a, b), (c, d) = S, T
+        r = (b[0] - a[0], b[1] - a[1])
+        s_ = (d[0] - c[0], d[1] - c[1])
+        den = r[0] * s_[1] - r[1] * s_[0]
+        if abs(den) <= 1e-12 * math.hypot(*r) * math.hypot(*s_):
+            return None
+        t = ((c[0] - a[0]) * s_[1] - (c[1] - a[1]) * s_[0]) / den
+        P = (a[0] + t * r[0], a[1] + t * r[1])
+        th = math.degrees(math.atan2(s_[1], s_[0]) + math.pi / 2 - math.atan2(r[1], r[0]))
+        th = (th + 90.0) % 180.0 - 90.0
+        return (0.0 if abs(th) < 1e-10 else th), P
+
+    def perp_click(self, x, y):
+        from ezdxf.math import Matrix44
+        pp = getattr(self, "pp", None)
+        if pp is None or not pp["e"].is_alive:
+            e = self.pick_entity(x, y, types=("LINE",))
+            if e is None:
+                if self.pick_line_prim(x, y) is not None:
+                    self.set_status("Perpendicular: se poate roti doar o LINIE (latura unei polilinii nu - "
+                                    "descompuneti polilinia sau folositi Paralel pentru toata piesa)")
+                else:
+                    self.set_status(MODE_HINT["perp"])
+                return
+            self.perp_pick(e)
+            return
+        e = pp["e"]
+        T = self._par_ref(x, y, excl={id(e)})
+        if T is None:
+            self.set_status("Perpendicular: click pe dreapta de referinta (linie, latura de polilinie, axa, "
+                            "linie de constructie)")
+            return
+        res = self.perp_plan(pp["seg"], T)
+        if res is None:
+            self.set_status("Perpendicular: dreptele sunt paralele - nu se intersecteaza. Alegeti alta dreapta.")
+            return
+        th, P = res
+        self.pp = None
+        self.clear_selection()
+        if th == 0.0:
+            self.set_status("Perpendicular: linia este deja perpendiculara.  " + MODE_HINT["perp"])
+            return
+        mtx = Matrix44.chain(Matrix44.translate(-P[0], -P[1], 0), Matrix44.z_rotate(math.radians(th)),
+                             Matrix44.translate(P[0], P[1], 0))
+        self.move_entities([e], mtx, f"Perpendicular: linia rotita cu {th:.6f}° in jurul intersectiei "
+                                     f"({P[0]:.6f}; {P[1]:.6f})")
+        self.set_status(self.status.cget("text") + ".  " + MODE_HINT["perp"])
+
+    def perp_preview(self, rx, ry):
+        pp = getattr(self, "pp", None)
+        if pp is None or not pp["e"].is_alive:
+            e = self.pick_entity(rx, ry, types=("LINE",))
+            if e is None:
+                return [], [], ""
+            return [e.dxf.start.x, e.dxf.end.x], [e.dxf.start.y, e.dxf.end.y], "linia de rotit - click = o aleg"
+        T = self._par_ref(rx, ry, excl={id(pp["e"])})
+        if T is None:
+            return [], [], "click pe dreapta fata de care linia sa fie perpendiculara"
+        res = self.perp_plan(pp["seg"], T)
+        if res is None:
+            return [], [], "drepte paralele"
+        th, P = res
+        c_, s_ = math.cos(math.radians(th)), math.sin(math.radians(th))
+        xs, ys = [], []
+        for q in pp["seg"]:
+            u, v = q[0] - P[0], q[1] - P[1]
+            xs.append(P[0] + u * c_ - v * s_)
+            ys.append(P[1] + u * s_ + v * c_)
+        xs += [np.nan, T[0][0], T[1][0]]
+        ys += [np.nan, T[0][1], T[1][1]]
+        return xs, ys, f"rotire {th:.4f}° in jurul ({P[0]:.4f}; {P[1]:.4f})"
+
     def coinc_menu(self, w):
         mnu = tk.Menu(self, tearoff=0)
         mnu.add_command(label="⊜ Coincidenta - muta piesa", command=lambda: self.set_coinc_copy(False))
@@ -14196,12 +14343,28 @@ class App(tk.Tk):
                 return p
         return None
 
+    def hover_line(self, x, y, px=8):
+        """Segmentul de linie (LINE sau latura de polilinie) aflat sub mouse -> (primitiva, distanta) sau None."""
+        hl = getattr(self, "_hl", None)
+        if hl is None or not len(hl):
+            return None
+        ax_, ay_, bx_, by_ = hl[:, 0], hl[:, 1], hl[:, 2], hl[:, 3]
+        dx_, dy_ = bx_ - ax_, by_ - ay_
+        t_ = np.clip(((x - ax_) * dx_ + (y - ay_) * dy_) / np.maximum(dx_ * dx_ + dy_ * dy_, 1e-300), 0, 1)
+        d_ = np.hypot(ax_ + t_ * dx_ - x, ay_ + t_ * dy_ - y)
+        i = int(np.argmin(d_))
+        return (self.hover_lines[i], float(d_[i])) if d_[i] <= self.px_tol(px) else None
+
     def hover_props(self, x, y):
-        """Eticheta cu proprietatile cercului / arcului de sub mouse (centrul si diametrul)."""
+        """Eticheta cu proprietatile elementului de sub mouse: cerc / arc (centrul, diametrul) sau
+        linie (capetele, unghiul fata de OX, lungimea)."""
         lbl = getattr(self, "_prop_lbl", None)
         if lbl is None:
             return None
         p = self.hover_arc(x, y)
+        ln = self.hover_line(x, y)
+        if ln is not None and (p is None or ln[1] < abs(math.hypot(x - p[1][0], y - p[1][1]) - p[2])):
+            p = ln[0]
         if p is None:
             if lbl.get_visible():
                 lbl.set_visible(False)
@@ -14211,6 +14374,17 @@ class App(tk.Tk):
             t = fmt_num(v + 0.0, dec)
             t = t.rstrip("0").rstrip(",") if "," in t else t
             return "0" if t in ("-0", "") else t
+        if p[0] == "L":
+            a_, b_ = p[1], p[2]
+            ang = math.degrees(math.atan2(b_[1] - a_[1], b_[0] - a_[0])) % 360.0
+            ang = 0.0 if abs(ang - 360.0) < 0.5 * 10 ** -dec else ang
+            txt = (f"Linie   Inceput X = {f(a_[0])}  Y = {f(a_[1])}\n"
+                   f"Sfarsit X = {f(b_[0])}  Y = {f(b_[1])}\n"
+                   f"Unghi fata de OX = {f(ang)}°   L = {f(math.dist(a_[:2], b_[:2]))}")
+            lbl.xy = (x, y)
+            lbl.set_text(txt)
+            lbl.set_visible(True)
+            return txt
         c, r = p[1], p[2]
         txt = (f"{'Cerc' if p[5] else 'Arc'}   Centru X = {f(c[0])}  Y = {f(c[1])}\n"
                f"Ø {f(2 * r)}" + ("" if p[5] else f"   (R {f(r)})"))
@@ -15221,6 +15395,9 @@ class App(tk.Tk):
         elif m == "paral":
             rx, ry = getattr(self, "_raw_cursor", (x, y))
             xs, ys, info = self.paral_preview(rx, ry)
+        elif m == "perp":
+            rx, ry = getattr(self, "_raw_cursor", (x, y))
+            xs, ys, info = self.perp_preview(rx, ry)
         elif m == "wincopy":
             rx, ry = getattr(self, "_raw_cursor", (x, y))
             box, wc = getattr(self, "_jbox", None), self.wc
@@ -15427,6 +15604,8 @@ class App(tk.Tk):
         self.bis = None
         self.co = None
         self.wc = None
+        self.pp = None
+        pre_sel = list(self.sel) if self.sel else []
         if getattr(self, "grid_dialog", None) is not None:
             try:
                 self.grid_dialog.close()
@@ -15453,9 +15632,44 @@ class App(tk.Tk):
         self.set_status(self.mode_hint(m) if m else
                         "Selectare: click pe contur = tot conturul legat;  Ctrl+click = un obiect;  "
                         "Esc = deselecteaza;  apoi 'Export profil'.")
+        if m == "perp" and len(pre_sel) == 1 and pre_sel[0].dxftype() == "LINE" and pre_sel[0].is_alive:
+            self.perp_pick(pre_sel[0])                # linia selectata inainte = linia de rotit
         if self._preview is not None:
             self._preview.set_data([], [])
             self.canvas.draw_idle()
+
+    # ---- panoul din stanga (Baza desene / Postprocesor): se poate ascunde
+    def panel_visible(self):
+        return str(self.left_nb) in [str(p) for p in self.pw.panes()]
+
+    def panel_current(self):
+        """'db' / 'post' = tab-ul afisat, None = panoul e ascuns."""
+        if not self.panel_visible():
+            return None
+        return "post" if self.left_nb.select() == str(self.post_tab) else "db"
+
+    def show_panel(self, key):
+        if not self.panel_visible():
+            self.pw.insert(0, self.left_nb, weight=0)
+        self.left_nb.select(self.post_tab if key == "post" else self.left_nb.tabs()[0])
+        self._panel_btn_style()
+
+    def hide_panel(self):
+        if self.panel_visible():
+            self.pw.forget(self.left_nb)
+        self._panel_btn_style()
+
+    def toggle_panel(self, key):
+        """Butonul panoului: daca panoul lui e afisat -> se ascunde; altfel se arata (si tab-ul lui)."""
+        if self.panel_current() == key:
+            self.hide_panel()
+        else:
+            self.show_panel(key)
+
+    def _panel_btn_style(self):
+        cur = self.panel_current()
+        for k_, b_ in getattr(self, "panel_btns", {}).items():
+            b_.configure(style="ToolBold.TButton" if k_ == cur else "Tool.TButton")
 
     def cancel_pick(self):
         if getattr(self, "tc_dialog", None):
@@ -15463,6 +15677,7 @@ class App(tk.Tk):
         self.thread_place = None
         self.bis = None
         self.co = None
+        self.pp = None
         if self.wc is not None and self.wc.get("n"):
             n_ = self.wc["n"]
             self.wc = None
@@ -17277,7 +17492,7 @@ class App(tk.Tk):
         if self.doc is None:
             messagebox.showinfo("Gaurire", "Deschideti intai un desen cu gauri.")
             return
-        self.left_nb.select(self.post_tab)
+        self.show_panel("post")
         if self.drill_dialog is not None and self.drill_dialog.winfo_exists():
             self.drill_dialog.load_rows()
             self.drill_dialog.lift()
@@ -17292,7 +17507,7 @@ class App(tk.Tk):
         if self.doc is None:
             messagebox.showinfo("Frezare", "Deschideti intai un desen cu contururi inchise.")
             return
-        self.left_nb.select(self.post_tab)
+        self.show_panel("post")
         if self.mill_dialog is not None and self.mill_dialog.winfo_exists():
             self.mill_dialog.lift()
             return
@@ -17302,7 +17517,7 @@ class App(tk.Tk):
         """Program nou in postprocesor, fara intrebare (tutoriale)."""
         self.post_ops.clear()
         self.post_tab.refresh()
-        self.left_nb.select(self.post_tab)
+        self.show_panel("post")
 
     # ------------------------------------------------------------ export
     def _load_rec_doc(self, rec):

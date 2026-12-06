@@ -23,9 +23,14 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.45"
-DATA = "05.12.2026"
+VERSIUNE = "4.46"
+DATA = "06.12.2026"
 ISTORIC = [
+    ("4.46", "06.12.2026", "Linie: la trecerea mouse-ului apar capetele (inceput, sfarsit), unghiul fata de OX si "
+                           "lungimea. Perpendicular (sageata ▾ de langa Paralel): linia aleasa se roteste in jurul "
+                           "intersectiei cu alta dreapta pana devine perpendiculara pe ea. Butoanele Baza desene si "
+                           "Postprocesor (deasupra desenului) ascund / arata panoul din stanga. Manualul refacut: "
+                           "capturi pentru frezare. Butonul Alezaj+pana fara pictograma (bara <= 1500 px)."),
     ("4.45", "05.12.2026", "Paralel: un profil aflat in interiorul altui contur (ex. piesa in semifabricat) se "
                            "roteste intreg chiar daca are mici goluri; invers, latura dreptunghiului se poate face "
                            "paralela cu o latura a profilului din el - profilul ramane intreg pe loc."),
@@ -440,14 +445,16 @@ def continut():
                                 "dreapta desenul, jos bara de stare.")
     TABLE([["Zona", "Rol"],
            ["Bara de sus - randul 1", "Fisier (deschide, desen nou, salvare, adaugare in baza), Vizualizare, "
-                                      "Masina (export profil, Pocket, Trocoidal), Macro (coordonate, roata dintata, alezaj + pana, tabel gauri), Pozitionare (Coincidenta, Paralel)."],
+                                      "Masina (export profil, Pocket, Trocoidal), Macro (coordonate, roata dintata, alezaj + pana, tabel gauri), Pozitionare (Coincidenta cu copierile din ▾, Paralel / Perpendicular din ▾)."],
            ["Randul 2", "Desenare (inclusiv cercuri, bisectoare, canale alungite si poligon regulat) si Cotare (inclusiv "
                         "editarea cotelor)."],
            ["Randul 3", "Modificare (trim, prelungire, offset, uneste, racordare, tesire, oglindire, rotire, "
                         "translatie, stergere), Tehnologie (Filet, Tolerante) si Ajutor (Tutoriale, Manual)."],
            ["Randul 4", "Linia de comanda (coordonate, valori), Orto, Agatare, Grila si pasul ei, casetele Axe "
                         "si Cote, Constructie si Profil, inaltimea textului cotelor, zecimale."],
-           ["Stanga", "Cautarea in baza, lista desenelor, butoanele Export PDF si Nota de comanda."],
+           ["Stanga", "Panoul cu doua taburi: Baza desene (cautarea in baza, lista desenelor, butoanele Export "
+                      "PDF si Nota de comanda) si Postprocesor (programul CNC Fidia). Panoul se ascunde / apare "
+                      "cu butoanele Baza desene si Postprocesor de deasupra desenului."],
            ["Dreapta", "Desenul. Originea 0,0 este marcata cu simbolul de punct zero de la masinile unelte "
                        "(cerc cu doua cadrane negre) si sagetile axelor X si Y (doar pe ecran)."],
            ["Jos", "Bara de stare: va spune mereu ce urmeaza sa faceti si arata coordonatele cursorului."]],
@@ -456,6 +463,10 @@ def continut():
         "Instrumentul activ are butonul colorat bleu mai inchis. Grupurile si randurile barei sunt despartite "
         "de linii subtiri albastru inchis.", "tip")
     IMG_("bara.png", 16.4, "Barele de instrumente.")
+    P(f"{B('Panoul din stanga se poate ascunde')}: deasupra desenului, in stanga numelui desenului, sunt butoanele "
+      f"{K('🗄 Baza desene')} si {K('⚙ Postprocesor')}. Butonul panoului afisat este scris ingrosat. Click pe el "
+      "= panoul se ascunde si desenul ocupa toata latimea ferestrei; click pe celalalt buton = panoul apare (sau "
+      "ramane) cu tab-ul acela. Cand porniti Gaurire sau Frezare, panoul Postprocesor apare singur.")
     P("Originea 0,0 a desenului este marcata ca punctul zero al piesei pe masinile unelte: cerc cu doua "
       "cadrane negre, cruce si sagetile axelor X si Y. Simbolul are aceeasi marime la orice zoom si nu "
       "intra in DXF sau in PDF.")
@@ -577,10 +588,17 @@ def continut():
     P(f"{B('Originea 0;0 (Orig)')}: cand cursorul este in preajma originii (aceeasi distanta de agatare, "
       "~12 pixeli), cursorul se agata de origine, chiar daca un capat, o intersectie sau un centru este mai "
       "aproape de cursor. Marcaj: patrat plin (P). Departe de origine regulile raman cele de mai sus.")
-    P(f"{B('Proprietatile cercului / arcului')}: cand treceti cu mouse-ul pe langa un cerc sau un arc (si arcele "
-      "din polilinii), langa cursor apare o eticheta albastra cu coordonatele centrului si diametrul, ex. "
-      f"{K('Cerc  Centru X = 20  Y = 30  Ø 10')}; la arc se adauga si raza. Eticheta apare doar pe portiunea "
-      "desenata a arcului, in orice instrument; fara instrument ales valorile apar si in bara de stare.")
+    P(f"{B('Proprietatile elementelor')}: cand treceti cu mouse-ul pe langa un element al profilului, langa cursor "
+      "apare o eticheta albastra cu proprietatile lui (in orice instrument; fara instrument ales si in bara de "
+      "stare). Valorile au zecimalele programului, fara zerourile de la coada.")
+    TABLE([["Element", "Ce arata eticheta", "Exemplu"],
+           ["Cerc", "coordonatele centrului si diametrul", "Cerc  Centru X = 20  Y = 30  Ø 10"],
+           ["Arc (si arcele din polilinii)", "centrul, diametrul si raza; doar pe portiunea desenata a arcului",
+            "Arc  Centru X = 70  Y = 30  Ø 16  (R 8)"],
+           ["Linie (si laturile poliliniilor)", "punctul de inceput, punctul de sfarsit, unghiul fata de OX "
+                                                "(de la inceput spre sfarsit, 0...360°) si lungimea",
+            "Linie  Inceput X = 30  Y = -10  Sfarsit X = 60  Y = 40  Unghi fata de OX = 59,04°  L = 58,31"]],
+          [3.6, 6.4, 6.4])
     P(f"{B('Centrul temporar')}: cand cursorul atinge un cerc sau un arc, in centrul lui apare o cruce "
       "portocalie care ramane 15 secunde. Va arata unde este centrul si va puteti agata de el (Cen). "
       "Daca il folositi (click pe el), dispare; daca nu, se sterge singur dupa 15 secunde. "
@@ -701,6 +719,14 @@ def continut():
                        "din jur + latura profilului ca referinta = se roteste doar conturul din jur, profilul ramane "
                        "intreg pe loc. Unghiul e cel mai mic (cel mult 90°). Esc = "
                        "renunta, Ctrl+Z = anuleaza."],
+           ["Perpendicular", "(sageata ▾ de langa Paralel -> Perpendicular; butonul arata apoi ⊥ Perpendicular) "
+                             "1) click pe LINIA de rotit (sau selectati-o inainte cu Ctrl+click in modul Selectare "
+                             "si apoi alegeti Perpendicular); 2) click pe dreapta fata de care sa devina "
+                             "perpendiculara (linie, latura de polilinie, axa, linie de constructie). Linia se "
+                             "roteste cu unghiul cel mai mic in jurul punctului de intersectie al celor doua drepte "
+                             "(daca nu se ating, al prelungirilor lor): punctul de intersectie ramane pe loc, "
+                             "lungimea liniei nu se schimba. Se roteste doar o LINIE (nu latura unei polilinii). "
+                             "Dreptele paralele nu au intersectie - mesaj. Esc = renunta, Ctrl+Z = anuleaza."],
            ["Coincidenta", "(randul 1, grupul Pozitionare) muta TOATA piesa: conturul inchis exterior care contine "
                            "elementul atins, plus tot ce e in el (gauri, trasee Pocket, cotele masurate pe piesa). "
                            "1) click pe un punct al piesei (capat, intersectie, centru), pe o dreapta sau pe un arc / "
@@ -962,6 +988,8 @@ def continut():
            ["Pocket", "golire cu treceri paralele cu peretii, toate in sensul avansului, coborare pe elice G23 in "
                       "zona cea mai larga; apoi finisarea peretelui si a insulelor la cota exacta."]],
           [3.2, 13.2])
+    IMG_("frezare_dialog.png", 16, "Fereastra Frezare: operatia, conturul, originea, freza, parametrii si cadrul "
+                                   "Contur exterior (punct de intrare, semifabricat, zone de restrictie).")
     STEPS([f"Apasati {K('Frezare contur / pocket...')}, alegeti operatia (Contur exterior / Contur interior / "
            f"Pocket) si apoi {K('Alege conturul pe desen')}: click pe o linie, un arc sau un cerc al conturului "
            "inchis. La contur interior si pocket contururile inchise din interior sunt insule (freza le ocoleste).",
@@ -1008,6 +1036,8 @@ def continut():
            "(zona mai ingusta decat Ø, freza ar taia in piesa sau intr-o insula) apare mesajul NU SE POATE.",
            f"{K('Adauga operatia in program')}: operatia intra in lista Operatii (Ctr.ext / Ctr.int / Pocket) "
            "impreuna cu gauririle."])
+    IMG_("frezare_traseu.png", 14, "Contur exterior 100 x 60 cu freza Ø10: semifabricatul dreptunghiular (la 10 mm), "
+                                   "o zona de restrictie jos (prindere), punctul de intrare in stanga si traseul.")
     P("Programul (manualul Fidia MDO2491): M06 T, S M03, M08; G00 X Y, G00 Z siguranta, G00 Z0 + R; pe fiecare "
       "nivel G01 Z.. F(FA), intrarea G03, conturul cu G01 / G02 / G03 X Y I J (arcele mai mari de 180° in doua "
       "blocuri), iesirea G03; la pocket G23 X Y Z I J P (elice, P = unghiul total) si un cerc la fund. G00 se "

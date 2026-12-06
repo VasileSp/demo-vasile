@@ -931,6 +931,22 @@ def main():
           and ch_ < 1e-6)
     a.cancel_pick(); D.tool("")
 
+    # ---------------- Proprietatile liniei la mouse + Perpendicular
+    D.new(); D.view(-20, 140, -40, 80)
+    D.tool("line"); D.typ("0;0"); D.typ("100;0"); D.typ(""); D.typ("30;-10"); D.typ("60;40"); D.typ("")
+    D.tool("")
+    hl_ = hov_(45, 15.05)
+    check(f"Mouse langa linie: {hl_!r}",
+          hl_ == "Linie   Inceput X = 30  Y = -10\nSfarsit X = 60  Y = 40\nUnghi fata de OX = 59,0362435°   "
+                 "L = 58,3095189")
+    a.perp_on(); D.click(45, 15); D.click(80, 0)
+    pl_ = [e_ for e_ in D.ents("LINE") if abs(e_.dxf.start.y) > 1e-9 or abs(e_.dxf.end.y) > 1e-9][0]
+    ps_, pe_ = (pl_.dxf.start.x, pl_.dxf.start.y), (pl_.dxf.end.x, pl_.dxf.end.y)
+    check(f"Perpendicular: linia {ps_[0]:.6f};{ps_[1]:.6f} -> {pe_[0]:.6f};{pe_[1]:.6f} verticala prin 36;0, "
+          f"aceeasi lungime", abs(ps_[0] - 36) < 1e-9 and abs(pe_[0] - 36) < 1e-9
+          and abs(math.dist(ps_, pe_) - math.dist((30, -10), (60, 40))) < 1e-9 and ps_[1] < 0 < pe_[1])
+    a.set_paral_kind("paral"); D.tool("")
+
     # ---------------- Filet pus pe desen: cu mouse-ul si din fereastra
     D.new(); D.view(-15, 115, -15, 75)
     D.tool("rect"); D.typ("0;0"); D.typ("@100;60")
@@ -1584,6 +1600,33 @@ def main():
     a.post_tab.incr.set(False); a.update()
     D.grab(a.post_tab, os.path.join(IMG, "postprocesor_tab.png"))
     a.post_new_program(); a.left_nb.select(0); a.modified = False
+
+    # ---------------- Frezare contur exterior cu semifabricat si zona de restrictie (capturi)
+    D.new(); D.view(-25, 125, -25, 85)
+    D.tool("rect"); D.typ("0;0"); D.typ("@100;60"); D.tool("")
+    a.open_mill(); md_ = a.mill_dialog
+    md_.kind.set("ext"); md_.on_kind(); md_.v["D"].set("10"); a.update()
+    md_.picked_at(50, 0)
+    md_.blank_kind.set("rect"); md_.on_blank_kind(); a.update()
+    md_.set_zone((40, -12, 60, -2))
+    md_.set_start((-8, 30))
+    md_.compute(quiet=True); a.update()
+    check(f"Frezare contur exterior: traseu calculat cu semifabricat, zona si punct de intrare "
+          f"({'da' if md_.plan else 'NU'})", md_.plan is not None and md_.blank_rect_vals() is not None
+          and len(md_.zones) == 1)
+    md_.geometry("+40+60"); a.update()
+    D.grab(md_, os.path.join(IMG, "frezare_dialog.png"))
+    D.grab(a.canvas.get_tk_widget(), os.path.join(IMG, "frezare_traseu.png"))
+    md_.close(); a.post_new_program(); a.left_nb.select(0); a.modified = False
+
+    # ---------------- Panoul din stanga se ascunde / apare cu butoanele de deasupra desenului
+    a.panel_btns["db"].invoke(); a.update()
+    hid_ = a.panel_current()
+    a.panel_btns["post"].invoke(); a.update()
+    cur_ = a.panel_current()
+    a.panel_btns["db"].invoke(); a.update()
+    check(f"Butoanele Baza desene / Postprocesor: ascunde ({hid_}), Postprocesor ({cur_}), Baza desene "
+          f"({a.panel_current()})", hid_ is None and cur_ == "post" and a.panel_current() == "db")
 
     # ---------------- Tutoriale (F1): fiecare demonstratie trebuie sa produca desenul
     a.modified = False
