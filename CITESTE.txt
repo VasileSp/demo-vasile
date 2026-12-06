@@ -1,0 +1,37 @@
+ETICHETA LASER - etichete motoare / transformatoare pentru EzCad (hasura)
+
+Pornire:  python eticheta_laser.py   (sau dublu-click)
+Test:     python eticheta_laser.py --autotest raport.txt
+
+Lucru:
+- Fisier > Sablon motor asincron / transformator (145 x 110 mm, continut IEC 60034-1 / IEC 60076-1)
+- Dublu-click pe text = editare; panoul din dreapta: font, inaltime litera (mm), latime relativa, X/Y, rotatie
+- Mouse: tras = mutare; manere colturi = scalare proportionala (Shift = libera);
+  manere laterale = intindere; bulina galbena = rotire (pas 15 grade, Shift = liber)
+- Rotita = zoom, click dreapta tras = pan, sageti = 0,1 mm (Shift: 1 mm), Ctrl+D duplica, Ctrl+Z anuleaza
+- Unelte: Text, Dreptunghi (plin), Rama (cu grosime), Elipsa, Gaura (decupeaza), Linie (grosimea din bara)
+- Operatie "scade" pe orice obiect = il decupeaza din ce e dedesubt (text alb pe fond plin)
+- Import > Poza: prag alb/negru, pete minime, netezire -> contururi vectoriale; Import > DXF: logo-uri
+- Negativ = se graveaza fondul, textul ramane negravat
+- Ecranul arata exact ce va fi hasurat (uniune contururi + regula par-impar)
+
+DATE + CALCUL (Ctrl+T) - fereastra cu datele etichetei:
+- Transformator: introduceti Sn, U1n, U2n, prizele (+/- n trepte x pas %) -> se calculeaza
+  curentii nominali si tabelul de prize; ucc, izolatie (IEC 60076-3), pierderi se verifica automat
+  (OK / ATENTIE / EROARE). Grupa de conexiuni se alege din baza (grupe_conexiuni.json, editabila)
+  sau se scrie (ex. Dyn11, Yzn5, YNd1, Dd0); schema infasurarilor si diagrama fazoriala se
+  deseneaza automat pe eticheta. Grupele imposibile sunt respinse.
+- Motor: P, U, cos fi, randament -> curentii in triunghi si stea, poli, alunecare, cuplu,
+  verificare clasa IE2/IE3 (IEC 60034-30-1, 4 poli 50 Hz).
+- "Aplica pe eticheta" regenereaza eticheta din date; obiectele adaugate manual raman.
+
+Export (Ctrl+E): DXF R12 (strat GRAVURA, polilinii inchise) / PLT / SVG, centrat pe 0,0.
+In EzCad: Fisier > Import vector (Ctrl+B), selecteaza tot, Hatch (Ctrl+H).
+Conturul etichetei (optional) e pe stratul CONTUR_ETICHETA - nu il hasurati.
+Proiectele se salveaza ca .etl (JSON).
+
+Sincronizare (fabrica):
+  prima data:  git clone -b etichete-laser https://github.com/VasileSp/demo-vasile.git Etichete_Laser
+  apoi:        git pull   (in folderul Etichete_Laser)
+  Necesita Python 3 cu: numpy shapely fonttools pillow ezdxf opencv-python potracer
+  (pip install numpy shapely fonttools pillow ezdxf opencv-python potracer)

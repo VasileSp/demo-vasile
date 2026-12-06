@@ -1,0 +1,4 @@
+__pycache__/
+fonturi_cache.json
+autotest.txt
+*.pyc

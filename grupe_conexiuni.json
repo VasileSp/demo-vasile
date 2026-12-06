@@ -1,0 +1,94 @@
+[
+ {
+  "grupa": "Dyn11",
+  "descriere": "Distributie MT/JT - cea mai uzuala; neutru JT incarcabil 100 %"
+ },
+ {
+  "grupa": "Dyn5",
+  "descriere": "Distributie MT/JT, defazaj 150 grade"
+ },
+ {
+  "grupa": "Dyn1",
+  "descriere": "Distributie MT/JT, defazaj 30 grade (avans)"
+ },
+ {
+  "grupa": "Dyn7",
+  "descriere": "Distributie MT/JT, defazaj 210 grade"
+ },
+ {
+  "grupa": "Yzn11",
+  "descriere": "Distributie puteri mici (<= 250 kVA), sarcini dezechilibrate"
+ },
+ {
+  "grupa": "Yzn5",
+  "descriere": "Distributie puteri mici, defazaj 150 grade"
+ },
+ {
+  "grupa": "Yzn1",
+  "descriere": "Distributie puteri mici, defazaj 30 grade"
+ },
+ {
+  "grupa": "Yyn0",
+  "descriere": "Distributie; neutru JT incarcabil limitat (~10 % In)"
+ },
+ {
+  "grupa": "Yyn6",
+  "descriere": "Distributie; neutru JT incarcabil limitat, defazaj 180 grade"
+ },
+ {
+  "grupa": "YNyn0",
+  "descriere": "Autotransformatoare / interconexiune, ambele neutre scoase"
+ },
+ {
+  "grupa": "YNd11",
+  "descriere": "Ridicator de bloc (generator pe JT), neutru IT legat la pamant"
+ },
+ {
+  "grupa": "YNd5",
+  "descriere": "Ridicator de bloc, defazaj 150 grade"
+ },
+ {
+  "grupa": "YNd1",
+  "descriere": "Ridicator de bloc, defazaj 30 grade"
+ },
+ {
+  "grupa": "Yd11",
+  "descriere": "Coborator / ridicator fara neutru IT"
+ },
+ {
+  "grupa": "Yd5",
+  "descriere": "Coborator / ridicator, defazaj 150 grade"
+ },
+ {
+  "grupa": "Yd1",
+  "descriere": "Coborator / ridicator, defazaj 30 grade"
+ },
+ {
+  "grupa": "Yd7",
+  "descriere": "Coborator / ridicator, defazaj 210 grade"
+ },
+ {
+  "grupa": "Dd0",
+  "descriere": "Transformatoare de separare / cuptoare"
+ },
+ {
+  "grupa": "Dd6",
+  "descriere": "Separare, defazaj 180 grade"
+ },
+ {
+  "grupa": "Yy0",
+  "descriere": "Masura / separare, fara neutre"
+ },
+ {
+  "grupa": "Yy6",
+  "descriere": "Masura / separare, defazaj 180 grade"
+ },
+ {
+  "grupa": "Dzn0",
+  "descriere": "Transformatoare de redresare / impamantare"
+ },
+ {
+  "grupa": "Dzn6",
+  "descriere": "Redresare, defazaj 180 grade"
+ }
+]
