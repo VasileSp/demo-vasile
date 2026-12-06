@@ -464,6 +464,62 @@ items(s, 0.7, 5.6, 8.3, [
 ], size=15, gap=0.55)
 note(s, "Butoanele sunt deasupra desenului, in dreapta. Click pe o problema = se coloreaza pe desen.")
 
+# ================================================================ 13b. desene PLD (Kovoprog / AGIEVision)
+def desen_pld():
+    """Exemplul exemplu_kovoprog.pld convertit de program, desenat cu matplotlib (in _lucru)."""
+    import math
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    sys.path.insert(0, REPO)
+    import dxf_manager as M
+    doc, _ = M.pld_doc(os.path.join(REPO, M.PLD_EXAMPLE))
+    fig, ax = plt.subplots(figsize=(7.2, 4.0), dpi=150)
+    for e in doc.modelspace():
+        aux = e.dxf.layer == M.PLD_AUX_LAYER
+        kw = dict(color="#8a96a3" if aux else "#13293D", lw=1.4 if aux else 2.2, ls=(0, (5, 3)) if aux else "-")
+        if e.dxftype() == "LINE":
+            ax.plot([e.dxf.start.x, e.dxf.end.x], [e.dxf.start.y, e.dxf.end.y], **kw)
+        else:
+            c, r = e.dxf.center, e.dxf.radius
+            a0, a1 = (0.0, 360.0) if e.dxftype() == "CIRCLE" else (e.dxf.start_angle, e.dxf.end_angle)
+            if a1 < a0:
+                a1 += 360.0
+            t = [math.radians(a0 + (a1 - a0) * i / 120) for i in range(121)]
+            ax.plot([c.x + r * math.cos(v) for v in t], [c.y + r * math.sin(v) for v in t], **kw)
+    ax.set_aspect("equal")
+    ax.axis("off")
+    os.makedirs(LUCRU, exist_ok=True)
+    out = os.path.join(LUCRU, "pld_exemplu.png")
+    fig.savefig(out, bbox_inches="tight", facecolor="white")
+    plt.close(fig)
+    return out
+
+
+s = new_slide(trans="push")
+header(s, "Electroeroziune cu fir", "Desene PLD (Kovoprog / AGIEVision)")
+f1 = rect(s, 0.6, 1.65, 2.6, 1.0, fill=WHITE, line=LINE, shape=MSO_SHAPE.ROUNDED_RECTANGLE, radius=0.12,
+          color=NAVY, text=[[("fisier .pld", {"size": 20, "bold": True})]])
+a1 = rect(s, 3.35, 1.88, 0.8, 0.5, fill=BLUE, shape=MSO_SHAPE.RIGHT_ARROW)
+f2 = rect(s, 4.3, 1.65, 2.9, 1.0, fill=NAVY, shape=MSO_SHAPE.ROUNDED_RECTANGLE, radius=0.12,
+          text=[[("DXF Manager", {"size": 20, "bold": True})]])
+a2 = rect(s, 7.35, 1.88, 0.8, 0.5, fill=BLUE, shape=MSO_SHAPE.RIGHT_ARROW)
+f3 = rect(s, 8.3, 1.65, 4.45, 1.0, fill=ORANGE, shape=MSO_SHAPE.ROUNDED_RECTANGLE, radius=0.12, color=NAVY,
+          text=[[("linii si arce DXF exacte", {"size": 20, "bold": True})]])
+for sh_, ef_ in ((f1, "zoom"), (a1, "wipe"), (f2, "zoom"), (a2, "wipe"), (f3, "zoom")):
+    A.add(s, sh_, ef_, trig="after", dur=450, **({"dir": "l"} if ef_ == "wipe" else {}))
+p_, _ = pic(s, desen_pld(), 0.6, 3.0, 6.6, 3.8)
+A.add(s, p_, "fade", trig="after", dur=700)
+items(s, 7.5, 3.15, 5.3, [
+    ("Deschide", "fisierele .pld se deschid direct, ca un DXF"),
+    ("Valori exacte", "coordonate, centre si raze din fisier"),
+    ("Auxiliare", "cercuri / arce ajutatoare punctat, strat AUXILIAR"),
+    ("Un folder intreg", "Conversie PLD -> DXF, si in subfoldere"),
+    ("Nimic suprascris", "DXF existent -> nume_pld.dxf; raport la final"),
+], size=15, gap=0.68)
+note(s, "Desenele masinii de electroeroziune se deschid fara programul masinii. Conversia in masa: sageata de "
+        "langa Salveaza -> Conversie PLD -> DXF.")
+
 # ================================================================ 14. postprocesor - gaurire
 s = new_slide(trans="push")
 header(s, "Postprocesor CNC", "Program de gaurire din tabelul de gauri")

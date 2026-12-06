@@ -1656,6 +1656,50 @@ def main():
           len(a.doc.modelspace()) == n0_)
     dd_.close(); a.modified = False
 
+    # ---------------- Import PLD (Kovoprog / AGIEVision)
+    import tempfile, shutil as _sh
+    pld_ = os.path.join(M.BASE, M.PLD_EXAMPLE)
+    cs_ = M.pld_parse(open(pld_, "rb").read())
+    sig_ = [[(s_[0],) + tuple(tuple(round(v, 4) for v in q) for q in s_[1:3]) for s_ in c_["segs"]] for c_ in cs_]
+    arc_ = cs_[0]["segs"][2]
+    check(f"Import PLD: {len(cs_)} contururi, {sum(len(c_['segs']) for c_ in cs_)} elemente; racordarea R10 "
+          f"centru {arc_[3]}, CCW={arc_[4]}",
+          len(cs_) == 4 and [len(x) for x in sig_] == [5, 3, 2, 3]
+          and sig_[0][0] == ("L", (0.0, 0.0), (100.0, 0.0)) and arc_[3] == (90.0, 40.0) and arc_[4] is True
+          and cs_[1]["segs"][1][3] == (100.0, 95.0) and cs_[1]["segs"][1][4] is True
+          and sig_[3][1] == ("L", (240.0, 0.0), (220.0, 34.641)))
+    ax_ = M.pld_aux(open(pld_, "rb").read())
+    check(f"Import PLD: elemente auxiliare {ax_[0][0]} {ax_[0][1]} R{ax_[0][2]:g}, {ax_[1][0]} R{ax_[1][2]:g}",
+          len(ax_) == 2 and ax_[0] == ("C", (150.0, 25.0), 15.0) and ax_[1][0] == "A"
+          and ax_[1][1] == (30.0, 100.0) and abs(ax_[1][2] - 20) < 1e-9)
+    a.load_file(pld_); a.update()
+    ms_ = a.doc.modelspace()
+    ty_ = sorted(e_.dxftype() for e_ in ms_)
+    aux_ = [e_ for e_ in ms_ if e_.dxf.layer == M.PLD_AUX_LAYER]
+    check(f"Import PLD: Deschide -> {ty_.count('LINE')} linii, {ty_.count('ARC')} arce, {ty_.count('CIRCLE')} cerc; "
+          f"salvare ca {os.path.basename(a.doc_path)}",
+          ty_.count("LINE") == 11 and ty_.count("ARC") == 3 and ty_.count("CIRCLE") == 1 and len(aux_) == 2
+          and a.doc_path.lower().endswith("exemplu_kovoprog.dxf"))
+    a.modified = False
+    td_ = tempfile.mkdtemp()
+    try:
+        os.makedirs(os.path.join(td_, "sub"))
+        _sh.copy2(pld_, os.path.join(td_, "a.pld"))
+        _sh.copy2(pld_, os.path.join(td_, "sub", "b.pld"))
+        _sh.copy2(pld_, os.path.join(td_, "c.pld"))
+        open(os.path.join(td_, "c.dxf"), "w").write("x")
+        open(os.path.join(td_, "gol.pld"), "wb").write(b"")
+        rp_ = a.convert_pld_folder(td_, ask=False)
+        ok_ = (os.path.exists(os.path.join(td_, "a.dxf")) and os.path.exists(os.path.join(td_, "sub", "b.dxf"))
+               and os.path.exists(os.path.join(td_, "c_pld.dxf")) and open(os.path.join(td_, "c.dxf")).read() == "x"
+               and os.path.exists(os.path.join(td_, "conversie_pld_raport.txt")))
+        n2_ = len(M.read_dxf(os.path.join(td_, "sub", "b.dxf")).modelspace())
+        check(f"Conversie PLD in masa: {rp_['ok']} convertite din {rp_['total']}, fara geometrie {rp_['goale']}, "
+              f"DXF existent pastrat (c_pld.dxf), {n2_} elemente in subfolder",
+              ok_ and rp_["ok"] == 3 and rp_["total"] == 4 and rp_["goale"] == 1 and n2_ == 15)
+    finally:
+        _sh.rmtree(td_, ignore_errors=True)
+
     # ---------------- Tutoriale (F1): fiecare demonstratie trebuie sa produca desenul
     a.modified = False
     a.open_tutorials(); td = a.tut_dialog

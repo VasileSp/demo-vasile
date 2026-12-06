@@ -15,6 +15,7 @@ import os
 import re
 import sys
 import math
+import struct
 import shutil
 import sqlite3
 import datetime
@@ -22,6 +23,7 @@ import time
 import textwrap
 import logging
 
+from collections import Counter, defaultdict
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 
@@ -185,6 +187,8 @@ class DB:
 
 # ============================================================ DXF helpers
 def read_dxf(path):
+    if path.lower().endswith(".pld"):          # desen Kovoprog / AGIEVision -> convertit in DXF
+        return prepare_doc(pld_doc(path)[0])
     try:
         doc = ezdxf.readfile(path)
     except ezdxf.DXFStructureError:
@@ -5343,6 +5347,309 @@ def dxf_clean(doc, keys, gap=DXF_GAP):
         if n:
             rep.append(("gaps", f"{n} goluri inchise"))
     return E.removed, E.added, rep
+
+
+# ============================================================ import PLD (Kovoprog / AGIEVision, electroeroziune cu fir)
+# Formatul .pld (KWD 4.0x) este o serializare binara; fiecare obiect incepe cu 02 '[' + clasa (numerotata diferit
+# in fiecare fisier). Conturul = antet (02 '[' X>=0x80 09) + inregistrarea de start + segmente; fiecare segment
+# este 02 '[' T 0a urmat de punctul de capat (02 '[' P 08 00000080 0000 0100 [00] x y). Arcele au centrul dupa punct
+# si sensul intr-una din formele: raza cu semn (+ = trigonometric) + indicator de arc mare, indicator 01/00
+# (01 = trigonometric) sau unghi de deschidere cu semn. Centrele definite in alta parte se cauta in tot fisierul.
+PLD_AUX_LAYER = "AUXILIAR"
+PLD_EXAMPLE = "exemplu_kovoprog.pld"      # langa program (tutorial)
+_PLD_PH = b"\x08\x00\x00\x00\x80\x00\x00\x01\x00"
+_PLD_REC = re.compile(rb"\x02\[(.)\x0a\x02\[(.)" + re.escape(_PLD_PH), re.S)
+_PLD_HDR = re.compile(b"\\x02\\[[\\x80-\\xff]\\x09")
+_PLD_AUX = re.compile(rb"\x02\[(.)\x08(.{4})\x00\x00\x01\x00\x00", re.S)
+
+
+def _pld_dbl(d, o):
+    """Numarul real (double, little-endian) din d la pozitia o."""
+    return struct.unpack_from("<d", d, o)[0]
+
+
+def _pld_ok(v):
+    """Numar plauzibil de coordonata (fara NaN, fara valori absurde sau denormalizate)."""
+    return v == v and (v == 0.0 or 1e-30 < abs(v) < 1e6)
+
+
+def _pld_point(d, o):
+    """Punctul de dupa antet (cu sau fara octetul 00 de umplutura) -> ((x, y), pozitia de dupa) sau None."""
+    if o + 17 > len(d):
+        return None
+    for k in ((o + 1, o) if d[o] == 0 else (o,)):
+        x, y = _pld_dbl(d, k), _pld_dbl(d, k + 8)
+        if _pld_ok(x) and _pld_ok(y):
+            return (x, y), k + 16
+    return None
+
+
+def _pld_centers(d, a, b, S, E):
+    """Perechile (x, y) din d[a:b] egal departate de S si E: centre posibile ale arcului S -> E."""
+    out, L = [], math.dist(S, E)
+    for k in range(a, b - 15):
+        x, y = _pld_dbl(d, k), _pld_dbl(d, k + 8)
+        if not (_pld_ok(x) and _pld_ok(y)):
+            continue
+        r1, r2 = math.hypot(x - S[0], y - S[1]), math.hypot(x - E[0], y - E[1])
+        if r1 > 1e-6 and r2 > 1e-6 and abs(r1 - r2) < 1e-6 * max(1.0, r1) and r1 >= L / 2 - 1e-6:
+            out.append((k, (x, y), r1))
+    return out
+
+
+def _pld_global_center(d, S, E):
+    """Centrul unui cerc definit in alta parte a fisierului: (x, y, r) cu r = distanta la S si la E."""
+    L = math.dist(S, E)
+    for k in range(0, len(d) - 23):
+        x, y, r = _pld_dbl(d, k), _pld_dbl(d, k + 8), _pld_dbl(d, k + 16)
+        if not (_pld_ok(x) and _pld_ok(y) and _pld_ok(r)) or r <= 0 or r < L / 2 - 1e-6:
+            continue
+        if (abs(math.hypot(x - S[0], y - S[1]) - r) < 1e-6 * max(1, r)
+                and abs(math.hypot(x - E[0], y - E[1]) - r) < 1e-6 * max(1, r)):
+            return [(k, (x, y), r)]
+    return []
+
+
+def _pld_arc_dir(d, k, end, r):
+    """Sensul arcului din octetii de dupa centrul aflat la k -> (trigonometric, arc_mare) sau (None, None)."""
+    rest = d[k + 16:end]
+    if len(rest) >= 11 and rest[10] == 0x5d and rest[9] == 0 and rest[8] in (0, 1):
+        rr = _pld_dbl(d, k + 16)                       # raza cu semn + indicator de arc mare
+        if abs(abs(rr) - r) < 1e-4 * max(1, r):
+            return rr > 0, rest[8] == 1
+    if len(rest) >= 3 and rest[0] in (0, 1) and rest[1] == 0 and rest[2] in (0x5d, 1):
+        return rest[0] == 1, None                      # indicator 01 = trigonometric, 00 = orar
+    if len(rest) >= 9 and rest[8] == 0x5d:
+        sw = _pld_dbl(d, k + 16)                       # unghi de deschidere cu semn
+        if _pld_ok(sw) and 0 < abs(sw) <= 2 * math.pi + 1e-9:
+            return sw > 0, None
+    return None, None
+
+
+def _pld_arc_tan(Q, C, ccw):
+    """Directia tangentei (vector unitar) la arcul cu centrul C, in punctul Q, in sensul de parcurgere."""
+    vx, vy = Q[0] - C[0], Q[1] - C[1]
+    n = math.hypot(vx, vy) or 1.0
+    return (-vy / n, vx / n) if ccw else (vy / n, -vx / n)
+
+
+def _pld_seg_tan(s, at_start):
+    """Directia de mers a segmentului s la inceput (at_start) sau la sfarsit."""
+    if s[0] == "L":
+        (x0, y0), (x1, y1) = s[1], s[2]
+        n = math.hypot(x1 - x0, y1 - y0) or 1.0
+        return (x1 - x0) / n, (y1 - y0) / n
+    if s[4] is not None:
+        return _pld_arc_tan(s[1] if at_start else s[2], s[3], s[4])
+    return None
+
+
+def _pld_angle(a, b):
+    """Unghiul (radiani) dintre doi vectori unitari."""
+    return math.acos(max(-1.0, min(1.0, a[0] * b[0] + a[1] * b[1])))
+
+
+def _pld_guess_dir(segs, i):
+    """Sensul unui arc fara indicator: tangent la vecini (daca e clar), altfel arcul mai mic de 180 grade."""
+    s = segs[i]
+    S, E, C = s[1], s[2], s[3]
+    score = {}
+    for ccw in (True, False):
+        v = []
+        for nb, at_start in ((segs[i - 1] if i > 0 else None, True), (segs[i + 1] if i + 1 < len(segs) else None, False)):
+            tn = _pld_seg_tan(nb, not at_start) if nb is not None else None
+            if tn is not None:
+                v.append(_pld_angle(_pld_arc_tan(S if at_start else E, C, ccw), tn))
+        score[ccw] = min(v) if v else 9.0
+    best = min(score, key=score.get)
+    if score[best] < math.radians(1) and abs(score[True] - score[False]) > math.radians(5):
+        return best
+    return (S[0] - C[0]) * (E[1] - C[1]) - (S[1] - C[1]) * (E[0] - C[0]) > 0
+
+
+def pld_parse(data):
+    """Contururile unui fisier .pld: lista de dict(start, segs); segment = ["L", S, E] sau
+    ["A", S, E, centru, trigonometric]."""
+    d = data
+    recs = []
+    for m in _PLD_REC.finditer(d):
+        pt = _pld_point(d, m.end())
+        if pt:
+            recs.append((m.start(), m.group(1)[0], pt[0], pt[1]))
+    if not recs:
+        return []
+    cnt = Counter(r[1] for r in recs if _PLD_HDR.search(d[max(0, r[0] - 40):r[0]]))
+    start_cls = cnt.most_common(1)[0][0] if cnt else None
+    conts, raw, cur, cont = [], [], None, None
+    for i, (pos, t, P, o) in enumerate(recs):
+        end = recs[i + 1][0] if i + 1 < len(recs) else len(d)
+        if t == start_cls:
+            cont = {"start": P, "segs": []}
+            conts.append(cont)
+            cur = P
+        elif cont is not None:
+            raw.append((cont, t, cur, P, o, end))
+            cur = P
+    # clasa = arc daca la cel putin jumatate din inregistrarile ei se gaseste un centru
+    vote, cache, chamfer = defaultdict(lambda: [0, 0]), {}, set()
+    for idx, (cont, t, S, E, o, end) in enumerate(raw):
+        if math.dist(S, E) < 1e-9:
+            continue
+        # tesitura: dupa "] 01 id id" urmeaza direct coltul (un punct) -> linie, nu arc
+        if (d[o:o + 1] == b"\x5d" and o + 7 + len(_PLD_PH) <= len(d) and d[o + 1] == 1
+                and d[o + 4:o + 6] == b"\x02[" and d[o + 7:o + 7 + len(_PLD_PH)] == _PLD_PH):
+            chamfer.add(idx)
+            continue
+        cache[idx] = _pld_centers(d, o, min(end, o + 140), S, E)
+        vote[t][0 if cache[idx] else 1] += 1
+    arc_cls = {t for t, (a, l) in vote.items() if a > 0 and a >= l}
+    for idx, (cont, t, S, E, o, end) in enumerate(raw):
+        full = math.dist(S, E) < 1e-9
+        if t not in arc_cls or idx in chamfer:
+            if not full:
+                cont["segs"].append(["L", S, E])
+            continue
+        cs = cache.get(idx) or (_pld_centers(d, o, min(end, o + 140), S, E) if not full else [])
+        if not cs and not full:
+            cs = _pld_global_center(d, S, E)
+        if not cs:
+            continue
+        pick = None
+        for k, C, r in cs:
+            ccw, _big = _pld_arc_dir(d, k, end, r)
+            if ccw is not None:
+                pick = (C, ccw)
+                break
+        if pick is None:
+            good = [c for c in cs if abs(math.hypot(*c[1]) - 1) > 1e-9] or cs   # nu un vector unitate (directie)
+            pick = (good[0][1], None)
+        cont["segs"].append(["A", S, E, pick[0], pick[1]])
+    for c in conts:
+        for i, s in enumerate(c["segs"]):
+            if s[0] == "A" and s[4] is None:
+                s[4] = _pld_guess_dir(c["segs"], i)
+    return conts
+
+
+def pld_aux(data):
+    """Elementele auxiliare (cercuri si arce care nu fac parte din contururi): ("C", centru, r) sau
+    ("A", centru, r, unghi de start, deschidere) - unghiuri in radiani."""
+    d, out = data, []
+    for m in _PLD_AUX.finditer(d):
+        if m.group(2) in (b"\xff\xff\xff\xff", b"\x00\x00\x00\x80"):
+            continue
+        o = m.end()
+        if o + 24 > len(d):
+            continue
+        x, y, r = _pld_dbl(d, o), _pld_dbl(d, o + 8), _pld_dbl(d, o + 16)
+        if not (_pld_ok(x) and _pld_ok(y) and _pld_ok(r)) or r <= 0:
+            continue
+        q = o + 24
+        if d[q:q + 2] != b"\x02[" or d[q + 3:q + 3 + len(_PLD_PH)] != _PLD_PH:
+            continue
+        pt = _pld_point(d, q + 3 + len(_PLD_PH))
+        if not pt or math.dist(pt[0], (x, y)) > 1e-9 or pt[1] >= len(d) or d[pt[1]] != 0x5d:
+            continue
+        k = pt[1] + 1
+        if k < len(d) and d[k] == 0x5d:
+            out.append(("C", (x, y), r))
+        elif k + 16 <= len(d):
+            a0, sw = _pld_dbl(d, k), _pld_dbl(d, k + 8)
+            if _pld_ok(a0) and _pld_ok(sw) and 0 < abs(sw) <= 2 * math.pi + 1e-9:
+                out.append(("A", (x, y), r, a0, sw))
+    return out
+
+
+def _pld_clean(v):
+    """Valoarea v, cu zgomotul numeric sub 1e-9 rotunjit la 0."""
+    return 0.0 if abs(v) < 1e-9 else v
+
+
+def pld_doc(path):
+    """Citeste un fisier .pld si intoarce (document DXF nou, info). Contururile pe stratul 0, elementele auxiliare
+    pe stratul AUXILIAR. info = dict(contururi, linii, arce, auxiliare, intreruperi)."""
+    with open(path, "rb") as fh:
+        data = fh.read()
+    conts, aux = pld_parse(data), pld_aux(data)
+    doc = ezdxf.new("R2000", setup=True)
+    doc.units = 4
+    msp = doc.modelspace()
+    info = dict(contururi=0, linii=0, arce=0, auxiliare=len(aux), intreruperi=0)
+    for c in conts:
+        if c["segs"]:
+            info["contururi"] += 1
+        prev = c["start"]
+        for s in c["segs"]:
+            if math.dist(prev, s[1]) > 1e-6:
+                info["intreruperi"] += 1
+            prev = s[2]
+            S = (_pld_clean(s[1][0]), _pld_clean(s[1][1]))
+            E = (_pld_clean(s[2][0]), _pld_clean(s[2][1]))
+            if s[0] == "L":
+                msp.add_line(S, E)
+                info["linii"] += 1
+                continue
+            C = (_pld_clean(s[3][0]), _pld_clean(s[3][1]))
+            r = math.dist(C, E)
+            if math.dist(S, E) < 1e-9:
+                msp.add_circle(C, r)
+            else:
+                a1 = math.degrees(math.atan2(S[1] - C[1], S[0] - C[0]))
+                a2 = math.degrees(math.atan2(E[1] - C[1], E[0] - C[0]))
+                msp.add_arc(C, r, *((a1, a2) if s[4] else (a2, a1)))
+            info["arce"] += 1
+    if aux:
+        if PLD_AUX_LAYER not in doc.layers:
+            doc.layers.add(PLD_AUX_LAYER, color=8, linetype="DASHED" if "DASHED" in doc.linetypes else "CONTINUOUS")
+        at = {"layer": PLD_AUX_LAYER}
+        for a in aux:
+            C = (_pld_clean(a[1][0]), _pld_clean(a[1][1]))
+            if a[0] == "C":
+                msp.add_circle(C, a[2], dxfattribs=at)
+            else:
+                t0, t1 = math.degrees(a[3]), math.degrees(a[3] + a[4])
+                msp.add_arc(C, a[2], *((t0, t1) if a[4] > 0 else (t1, t0)), dxfattribs=at)
+    return doc, info
+
+
+def pld_out_name(path):
+    """Numele DXF-ului convertit: alaturi de .pld, acelasi nume; daca exista deja un .dxf -> nume_pld.dxf."""
+    base = os.path.splitext(path)[0]
+    for cand in (base + ".dxf", base + "_pld.dxf"):
+        if not os.path.exists(cand):
+            return cand
+    return None
+
+
+def pld_convert_folder(folder, progress=None):
+    """Converteste toate fisierele .pld din folder (si subfoldere) in DXF alaturi de ele. DXF-urile existente nu se
+    ating. progress(i, n, cale) se apeleaza dupa fiecare fisier. Intoarce dict(ok, sarite, goale, intreruperi,
+    erori: [(cale, text)], cu_intreruperi: [cale], fara_geometrie: [cale])."""
+    files = []
+    for root, _dirs, names in os.walk(folder):
+        files += [os.path.join(root, n) for n in names if n.lower().endswith(".pld")]
+    files.sort()
+    rep = dict(ok=0, sarite=0, goale=0, erori=[], cu_intreruperi=[], fara_geometrie=[], total=len(files))
+    for i, p in enumerate(files):
+        try:
+            out = pld_out_name(p)
+            if out is None:
+                rep["sarite"] += 1
+            else:
+                doc, info = pld_doc(p)
+                if not len(doc.modelspace()):
+                    rep["goale"] += 1
+                    rep["fara_geometrie"].append(p)
+                else:
+                    doc.saveas(out)
+                    rep["ok"] += 1
+                    if info["intreruperi"]:
+                        rep["cu_intreruperi"].append(p)
+        except Exception as ex:
+            rep["erori"].append((p, str(ex)))
+        if progress:
+            progress(i + 1, len(files), p)
+    return rep
 
 
 # ============================================================ dialoguri
@@ -12008,6 +12315,14 @@ TUTORIALS = [
        [("apply", "dxf_dialog")])],
      "Toata curatarea este o singura operatie: Ctrl+Z o anuleaza. Golul maxim (implicit 0,01 mm) se poate "
      "schimba in fereastra."),
+    ("Fisier", "Desene PLD (Kovoprog / AGIEVision)", (-20, 260, -20, 130), [("call", "demo_pld")],
+     "Fisierele .pld ale programului de electroeroziune (Kovoprog / AGIEVision) se deschid direct cu Deschide: "
+     "contururile se convertesc in linii si arce DXF, cu valorile exacte din fisier.",
+     [("Exemplul exemplu_kovoprog.pld: dreptunghi cu colt R10, canal cu semicerc, contur deschis, triunghi. "
+       "Cercul si arcul desenate ca auxiliare in Kovoprog apar punctat pe stratul AUXILIAR.",
+       [("call", "demo_pld")])],
+     "Pentru multe fisiere: sageata ▾ de langa Salveaza -> Conversie PLD -> DXF: toate .pld-urile dintr-un folder "
+     "(si subfoldere) primesc un DXF alaturi. Nimic existent nu se suprascrie; raportul arata ce trebuie verificat."),
 ]
 
 
@@ -12670,7 +12985,8 @@ class App(tk.Tk):
     def open_dxf(self):
         if not self.confirm_discard():
             return
-        p = filedialog.askopenfilename(title="Deschide DXF", filetypes=[("DXF", "*.dxf"), ("Toate", "*.*")])
+        p = filedialog.askopenfilename(title="Deschide DXF", filetypes=[
+            ("DXF si PLD", "*.dxf *.pld"), ("DXF", "*.dxf"), ("PLD (Kovoprog / AGIEVision)", "*.pld"), ("Toate", "*.*")])
         if p:
             self.load_file(p)
 
@@ -12686,6 +13002,8 @@ class App(tk.Tk):
         finally:
             self.config(cursor="")
         self.doc_path, self.current_id = path, rid
+        if path.lower().endswith(".pld"):          # numele DXF-ului rezultat (fisierul .pld nu se scrie niciodata)
+            self.doc_path = os.path.splitext(path)[0] + ".dxf"
         self.modified = False
         self.show_axes.set(bool(self.axes_ents()))
         self.added_dims = []
@@ -12696,7 +13014,10 @@ class App(tk.Tk):
         self.toolbar.update()
         self.update_info()
         self._post_doc_changed()
-        self.set_status(f"Deschis: {path}")
+        if path.lower().endswith(".pld"):
+            self.set_status(f"Convertit din PLD: {path}  - Salveaza ca... pentru DXF")
+        else:
+            self.set_status(f"Deschis: {path}")
 
     def _post_doc_changed(self):
         """Alt desen: fereastra Gaurire (pozitiile desenului vechi) se inchide; antetul programului se reface."""
@@ -12711,7 +13032,10 @@ class App(tk.Tk):
     def save_as(self):
         if not self.doc:
             return
-        p = filedialog.asksaveasfilename(defaultextension=".dxf", filetypes=[("DXF", "*.dxf")])
+        ini = {}
+        if self.doc_path and not self.current_id:      # ex. desen PLD: se propune nume.dxf langa el
+            ini = dict(initialdir=os.path.dirname(self.doc_path), initialfile=os.path.basename(self.doc_path))
+        p = filedialog.asksaveasfilename(defaultextension=".dxf", filetypes=[("DXF", "*.dxf")], **ini)
         if p:
             self.doc.saveas(p)
             if not self.current_id:
@@ -15497,6 +15821,9 @@ class App(tk.Tk):
     def save_menu(self, w):
         mnu = tk.Menu(self, tearoff=0)
         mnu.add_command(label="Salveaza ca… (fisier DXF oriunde pe disc)", command=self.save_as)
+        mnu.add_separator()
+        mnu.add_command(label="Conversie PLD -> DXF (toate fisierele .pld dintr-un folder)…",
+                        command=self.convert_pld_folder)
         mnu.tk_popup(w.winfo_rootx(), w.winfo_rooty() + w.winfo_height())
 
     def circle_menu(self, w):
@@ -18372,6 +18699,75 @@ class App(tk.Tk):
 
     def open_dxf_clean(self):
         self.open_dxf_check(clean=True)
+
+    def convert_pld_folder(self, folder=None, ask=True):
+        """Conversie in masa: fiecare .pld din folder (si subfoldere) -> .dxf alaturi; raport in folder."""
+        if folder is None:
+            folder = filedialog.askdirectory(title="Folderul cu fisiere .pld (se cauta si in subfoldere)")
+        if not folder:
+            return None
+        n = sum(1 for _r, _d, f in os.walk(folder) for x in f if x.lower().endswith(".pld"))
+        if not n:
+            messagebox.showinfo("Conversie PLD", "Nu am gasit fisiere .pld in folderul ales.")
+            return None
+        if ask and not messagebox.askyesno(
+                "Conversie PLD", f"Am gasit {n} fisiere .pld. Le convertesc in DXF?\n\n"
+                "DXF-ul se scrie langa fiecare .pld, cu acelasi nume. Fisierele .pld si DXF-urile existente nu se "
+                "modifica (daca exista deja nume.dxf, se scrie nume_pld.dxf)."):
+            return None
+        self.config(cursor="watch")
+
+        def prog(i, k, path):
+            if i % 10 == 0 or i == k:
+                self.set_status(f"Conversie PLD: {i} / {k}  {os.path.basename(path)}")
+                self.update()
+        try:
+            rep = pld_convert_folder(folder, prog)
+        finally:
+            self.config(cursor="")
+        lines = [f"Conversie PLD -> DXF  {datetime.datetime.now():%d.%m.%Y %H:%M}", f"Folder: {folder}", "",
+                 f"Fisiere .pld: {rep['total']}", f"Convertite: {rep['ok']}",
+                 f"Sarite (exista deja nume.dxf si nume_pld.dxf): {rep['sarite']}",
+                 f"Fara geometrie: {rep['goale']}", f"Erori: {len(rep['erori'])}", ""]
+        if rep["cu_intreruperi"]:
+            lines += ["De verificat (conturul are intreruperi):"] + rep["cu_intreruperi"] + [""]
+        if rep["fara_geometrie"]:
+            lines += ["Fara geometrie (nu s-a scris DXF):"] + rep["fara_geometrie"] + [""]
+        if rep["erori"]:
+            lines += ["Erori:"] + [f"{a}: {b}" for a, b in rep["erori"]]
+        rp = os.path.join(folder, "conversie_pld_raport.txt")
+        try:
+            with open(rp, "w", encoding="utf-8") as fh:
+                fh.write("\n".join(lines) + "\n")
+        except OSError:
+            rp = None
+        msg = (f"Convertite: {rep['ok']} din {rep['total']}\nFara geometrie: {rep['goale']}\n"
+               f"De verificat (intreruperi): {len(rep['cu_intreruperi'])}\nErori: {len(rep['erori'])}")
+        self.set_status("Conversie PLD terminata: " + msg.replace("\n", "; "))
+        if ask:
+            messagebox.showinfo("Conversie PLD", msg + (f"\n\nRaport: {rp}" if rp else ""))
+        return rep
+
+    def demo_pld(self):
+        """Tutorial / verificari: deseneaza in desenul curent exemplul exemplu_kovoprog.pld (convertit)."""
+        if self.doc is None:
+            self.new_drawing()
+        src, _info = pld_doc(os.path.join(BASE, PLD_EXAMPLE))
+        msp = self.doc.modelspace()
+        for e in src.modelspace():
+            a = {"layer": e.dxf.layer}
+            if a["layer"] not in self.doc.layers:
+                self.doc.layers.add(a["layer"], color=8)
+            if e.dxftype() == "LINE":
+                msp.add_line(e.dxf.start, e.dxf.end, dxfattribs=a)
+            elif e.dxftype() == "ARC":
+                msp.add_arc(e.dxf.center, e.dxf.radius, e.dxf.start_angle, e.dxf.end_angle, dxfattribs=a)
+            elif e.dxftype() == "CIRCLE":
+                msp.add_circle(e.dxf.center, e.dxf.radius, dxfattribs=a)
+        self.modified = True
+        self.collect_geometry()
+        self.render(keep_view=True)
+        self.update_info()
 
     def open_holes(self):
         if self.doc is None:

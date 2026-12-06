@@ -23,9 +23,10 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.47"
+VERSIUNE = "4.48"
 DATA = "06.12.2026"
 ISTORIC = [
+    ("4.48", "06.12.2026", "Import desene PLD (Kovoprog / AGIEVision, electroeroziune cu fir): Deschide accepta .pld (contururi -> linii si arce exacte, elementele auxiliare pe stratul AUXILIAR); Conversie PLD -> DXF pentru un folder intreg (sageata de langa Salveaza), cu raport; tutorial nou."),
     ("4.47", "06.12.2026", "Verificare DXF si Curatare DXF (butoane deasupra desenului, dreapta): lista problemelor "
                            "unui DXF importat (blocuri, Z / extrudare inversata, dubluri, suprapuneri, goluri mici, "
                            "zgomot numeric, SPLINE etc.), aratate pe desen, si repararea celor bifate intr-o singura "
@@ -592,6 +593,27 @@ def continut():
     BOX("Golul maxim (implicit 0,01 mm) se scrie sus in fereastra; dupa schimbare apasati Verifica din nou. "
         "Problemele marcate cu * nu sunt bifate implicit: bifati-le daca doriti. "
         "Toata curatarea este o singura operatie: Ctrl+Z (Anuleaza) readuce desenul exact cum era.", "tip")
+
+    H1("Desene PLD (Kovoprog / AGIEVision)")
+    P("Desenele facute in programul masinii de electroeroziune cu fir (Kovoprog / AGIEVision, fisiere .pld) se "
+      "deschid direct, fara programul masinii: contururile se transforma in linii si arce DXF, cu valorile exacte "
+      "din fisier (coordonate, centre, raze).")
+    STEPS([f"{K('Deschide')} -> alegeti fisierul .pld (lista de fisiere arata implicit DXF si PLD).",
+           "Desenul apare ca orice DXF: contururile pe stratul 0, cercurile si arcele desenate ca auxiliare in "
+           "Kovoprog punctat, pe stratul AUXILIAR.",
+           f"Pentru a-l pastra: {K('Salveaza ca')} (fisier DXF; numele propus este cel al fisierului .pld, cu "
+           "extensia .dxf). Fisierul .pld nu se modifica niciodata."])
+    P(f"Conversie pentru multe fisiere: sageata {K('▾')} de langa {K('Salveaza')} -> "
+      f"{K('Conversie PLD -> DXF')}. Alegeti folderul: toate fisierele .pld din el si din subfoldere primesc un "
+      "DXF alaturi, cu acelasi nume. La sfarsit se scrie in folder raportul conversie_pld_raport.txt.")
+    TABLE([["Situatie", "Ce face conversia"],
+           ["Exista deja nume.dxf", "Nu se suprascrie: DXF-ul nou se scrie ca nume_pld.dxf."],
+           ["Exista si nume.dxf si nume_pld.dxf", "Fisierul se sare (apare in raport)."],
+           ["Fisier .pld fara contururi (gol)", "Nu se scrie DXF; apare in raport la Fara geometrie."],
+           ["Contur cu intreruperi", "DXF-ul se scrie; fisierul apare in raport la De verificat."]],
+          [5.6, 10.8])
+    BOX("Dupa import, Verificare DXF arata imediat daca vreun contur are capete libere. Liniile de intrare a "
+        "firului desenate in Kovoprog apar ca linii obisnuite.", "tip")
 
     H1("Vizualizare si selectie")
     TABLE([["Actiune", "Cum"],

@@ -340,6 +340,9 @@ GENERIC = {
 }
 
 SPECIAL = {
+    "_pld_centers": {"E": "capatul arcului (x, y)"},
+    "_pld_global_center": {"E": "capatul arcului (x, y)"},
+    "pld_convert_folder": {"progress": "functie progress(i, n, cale) apelata dupa fiecare fisier; None = fara"},
     "_add_lwpolyline_any": {"self": "modelspace-ul in care se adauga (functia inlocuieste metoda din ezdxf)",
                             "points": "varfurile poliliniei", "close": "True = polilinie inchisa"},
     "App._poly_geom": {"verts": "varfurile poliliniei (x, y, bulge)", "pts": "lista in care se adauga varfurile (pentru agatare)",
