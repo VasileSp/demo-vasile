@@ -1342,6 +1342,17 @@ def main():
           len(pls) == 1 and not pls[0].closed and pts == [(50, 60), (0, 60), (0, 0), (100, 0)])
     D.tool("")
 
+    # Separare profil: dreptunghiul intrerupt de o linie -> 2 polilinii deschise, nimic sters
+    D.new(); D.view(-60, 160, -40, 100)
+    D.tool("rect"); D.typ("0;0"); D.typ("100;60")
+    D.tool("line"); D.typ("50;-20"); D.typ("50;80"); D.typ("")
+    D.tool("brk"); D.click(100, 30); D.click(50, 30)
+    pls = D.ents("LWPOLYLINE")
+    ln_ = sum(math.dist(*M._seg_ends(P_)[:2]) for e_ in pls for P_ in M.ent_prims(e_))
+    check(f"Separare profil: dreptunghi + linie -> {len(pls)} polilinii deschise, lungime {ln_:.6f} (320)",
+          len(pls) == 2 and not any(e_.closed for e_ in pls) and abs(ln_ - 320) < 1e-6 and len(D.ents("LINE")) == 1)
+    D.tool("")
+
     # Ex. 1: tesituri 5x5 pe dreptunghi 80x50
     D.new(); D.tool("rect"); D.typ("0;0"); D.typ("@80;50"); D.view(-10, 90, -10, 60)
     D.tool("chamfer"); D.typ("5")

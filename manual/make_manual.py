@@ -23,9 +23,11 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.48"
-DATA = "06.12.2026"
+VERSIUNE = "4.49"
+DATA = "07.12.2026"
 ISTORIC = [
+    ("4.49", "07.12.2026", "Separare profil (sageata ▾ de langa Trim): profilul ales se intrerupe intr-un punct "
+                           "sau la intersectiile cu o linie / alt profil. Butonul Anuleaza arata doar pictograma ↶."),
     ("4.48", "06.12.2026", "Import desene PLD (Kovoprog / AGIEVision, electroeroziune cu fir): Deschide accepta .pld (contururi -> linii si arce exacte, elementele auxiliare pe stratul AUXILIAR); Conversie PLD -> DXF pentru un folder intreg (sageata de langa Salveaza), cu raport; tutorial nou."),
     ("4.47", "06.12.2026", "Verificare DXF si Curatare DXF (butoane deasupra desenului, dreapta): lista problemelor "
                            "unui DXF importat (blocuri, Z / extrudare inversata, dubluri, suprapuneri, goluri mici, "
@@ -742,6 +744,13 @@ def continut():
                     "infinita taiata devine linie semi-infinita (taiata la un capat) sau segment (taiata la "
                     "ambele capete) si ramane pe stratul CONSTRUCTIE. Liniile infinite taie si celelalte "
                     "elemente."],
+           ["Separare profil", "din sageata ▾ de langa Trim (butonul devine Separare). Click pe profil (tot "
+                               "conturul legat se alege), apoi: click pe un punct al profilului (cu agatare: capat, "
+                               "mijloc, intersectie, sau oriunde pe el) = profilul se intrerupe acolo; click pe o "
+                               "linie, o linie de constructie sau alt profil = se intrerupe in toate punctele de "
+                               "intersectie. Nu se sterge nimic: dreptunghiul / polilinia devin polilinii deschise "
+                               "in punctele alese, liniile si arcele se impart in doua, cercul cere cel putin 2 "
+                               "puncte. Profilul ramane ales pentru alte intreruperi; Esc = alt profil."],
            ["Prelungire", "click pe elementul de prelungit, langa capatul care trebuie sa creasca, apoi click pe "
                           "elementul limita. Daca limita e prea scurta, se foloseste prelungirea ei. Merge pe "
                           "linii, arce si capetele poliliniilor deschise; rezultatul se vede inainte de click. "
@@ -842,7 +851,7 @@ def continut():
                       "stanga->dreapta = se sterg obiectele cuprinse complet, dreapta->stanga = si cele atinse "
                       "(inclusiv liniile infinite de constructie); fereastra se poate termina si in afara "
                       "desenului. Tasta Delete sterge obiectele selectate. Ctrl+Z = anuleaza."],
-           ["Anuleaza", "Ctrl+Z - anuleaza ultima operatie (desen, cote, trim, editare...)."]], [3.3, 13.1])
+           ["↶ (Anuleaza)", "Ctrl+Z - anuleaza ultima operatie (desen, cote, trim, editare...)."]], [3.3, 13.1])
     BOX("Daca racordarea nu incape, programul spune care este raza maxima posibila in acel colt.", "info")
 
     # ---------------- 6 cotare

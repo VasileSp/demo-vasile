@@ -340,6 +340,9 @@ GENERIC = {
 }
 
 SPECIAL = {
+    "_split_oriented": {"seg": "segmentul orientat (start, sfarsit, bulge) in sensul de mers al profilului"},
+    "_oriented_item": {"typ": "tipul poliliniei de creat (LWPOLYLINE sau POLYLINE, ca originalul)"},
+    "_uniq_sorted": {"vals": "valorile (numere) de sortat", "eps": "distanta sub care doua valori sunt considerate egale"},
     "_pld_centers": {"E": "capatul arcului (x, y)"},
     "_pld_global_center": {"E": "capatul arcului (x, y)"},
     "pld_convert_folder": {"progress": "functie progress(i, n, cale) apelata dupa fiecare fisier; None = fara"},

@@ -305,7 +305,7 @@ A.add(s, p, "wipe", trig="after", dur=800, dir="l")
 items(s, 0.7, 3.85, 12.0, [
     ("Randul 1", "Fisier (Deschide, Nou, Salveaza, In baza), Vizualizare, Masina, Macro, Pozitionare"),
     ("Randul 2", "Desenare (Punct ... Poligon) si Cotare (Orizontala ... Editeaza cota)"),
-    ("Randul 3", "Modificare (Trim ... Anuleaza), Tehnologie (Filet, Tolerante), Ajutor (Tutoriale, Manual)"),
+    ("Randul 3", "Modificare (Trim / Separare ... ↶ Anuleaza), Tehnologie (Filet, Tolerante), Ajutor (Tutoriale, Manual)"),
     ("Randul 4", "Linia de comanda, Orto F8, Agatare F3, Grila F7, Axe, Cote, Constructie, Profil, zecimale"),
     ("Sageata ▾", "langa un buton deschide variantele lui (ex. Paralel / Perpendicular, Cerc, Canal)"),
 ], size=16, gap=0.56)
@@ -330,8 +330,8 @@ A.add(s, c, "fade", trig="with", dur=600)
 s = new_slide(trans="fade")
 header(s, "Modificare", "Unelte de modificare")
 t = txt(s, 0.6, 1.45, 12.1, 0.5,
-        "Trim  ·  Prelungire  ·  Intersectie  ·  Offset  ·  Uneste  ·  Racordare  ·  Tesire  ·  "
-        "Oglindire  ·  Rotire  ·  Rotire-copiere  ·  Translatie  ·  Sterge  ·  Anuleaza (Ctrl+Z)",
+        "Trim  ·  Separare profil  ·  Prelungire  ·  Intersectie  ·  Offset  ·  Uneste  ·  Racordare  ·  "
+        "Tesire  ·  Oglindire  ·  Rotire  ·  Rotire-copiere  ·  Translatie  ·  Sterge  ·  ↶ Anuleaza (Ctrl+Z)",
         size=15, color=BLUE, bold=True, align=PP_ALIGN.CENTER)
 A.add(s, t, "fade", trig="after", dur=500)
 for i, (nm, cap) in enumerate([("ex2c_tangente", "Cercuri tangente"), ("ex2d_offset", "Offset (copii paralele)"),

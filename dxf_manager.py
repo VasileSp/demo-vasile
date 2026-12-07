@@ -698,6 +698,129 @@ def trim_prim(T, cutters, pick):
     return out
 
 
+# ------------------------------------------------------------ separare profil (intrerupere in puncte)
+def prim_closest(P, p):
+    """Punctul de pe primitiva P cel mai apropiat de p."""
+    if P[0] == "L":
+        (x1, y1), (x2, y2) = P[1], P[2]
+        dx, dy = x2 - x1, y2 - y1
+        L2 = dx * dx + dy * dy
+        t = 0.0 if L2 < 1e-30 else min(max(((p[0] - x1) * dx + (p[1] - y1) * dy) / L2, 0.0), 1.0)
+        return (x1 + t * dx, y1 + t * dy)
+    c = P[1]
+    a = _ang(c, p) if math.dist(c, p) > 1e-12 else P[3]
+    if on_arc(P, a):
+        return _pt_at(P, a)
+    ends = [_pt_at(P, P[3]), _pt_at(P, P[4])]
+    return min(ends, key=lambda q: math.dist(q, p))
+
+
+def _uniq_sorted(vals, eps):
+    """Valorile sortate, fara cele mai apropiate de eps fata de precedenta."""
+    out = []
+    for v in sorted(vals):
+        if not out or v - out[-1] > eps:
+            out.append(v)
+    return out
+
+
+def _split_oriented(seg, pts, tol):
+    """Segment orientat (s, e, bulge) impartit in punctele pts care cad in interiorul lui ->
+    lista de segmente orientate (s, e, bulge), in sensul de mers."""
+    s, e, b = seg
+    if abs(b) < 1e-12:
+        dx, dy = e[0] - s[0], e[1] - s[1]
+        L = math.hypot(dx, dy)
+        if L < 1e-12:
+            return [seg]
+        ts = []
+        for q in pts:
+            t = ((q[0] - s[0]) * dx + (q[1] - s[1]) * dy) / (L * L)
+            if tol / L < t < 1 - tol / L and abs((q[0] - s[0]) * dy - (q[1] - s[1]) * dx) / L <= tol:
+                ts.append(t)
+        nodes = [tuple(s)] + [(s[0] + t * dx, s[1] + t * dy) for t in _uniq_sorted(ts, tol / L)] + [tuple(e)]
+        return [(nodes[i], nodes[i + 1], 0.0) for i in range(len(nodes) - 1)]
+    from ezdxf.math import bulge_to_arc
+    c, _a1, _a2, R = bulge_to_arc(s, e, b)
+    c = (c[0], c[1])
+    sweep = abs(4.0 * math.atan(b))                    # radiani, in sensul de mers
+    sg = 1.0 if b > 0 else -1.0
+    a_s = math.atan2(s[1] - c[1], s[0] - c[0])
+    eps = tol / R
+    ds = []
+    for q in pts:
+        if abs(math.dist(c, q) - R) > tol:
+            continue
+        d = (sg * (math.atan2(q[1] - c[1], q[0] - c[0]) - a_s)) % (2 * math.pi)
+        if eps < d < sweep - eps:
+            ds.append(d)
+    nodes = [0.0] + _uniq_sorted(ds, eps) + [sweep]
+    pt = lambda d: (c[0] + R * math.cos(a_s + sg * d), c[1] + R * math.sin(a_s + sg * d))
+    out = []
+    for i in range(len(nodes) - 1):
+        p0 = tuple(s) if i == 0 else pt(nodes[i])
+        p1 = tuple(e) if i == len(nodes) - 2 else pt(nodes[i + 1])
+        out.append((p0, p1, sg * math.tan((nodes[i + 1] - nodes[i]) / 4.0)))
+    return out
+
+
+def _oriented_item(piece, typ, attribs):
+    """Bucata de lant orientat -> element pentru App.replace_entities: linie / arc sau polilinie DESCHISA."""
+    if len(piece) == 1:
+        return chain_items([piece], typ, attribs)[0]
+    pts = [(*_RP(s), _RN(b)) for s, e, b in piece] + [(*_RP(piece[-1][1]), 0.0)]
+    return (("POLY", typ, pts, False), attribs)
+
+
+def break_entity(e, pts, tol=1e-6):
+    """Intrerupe entitatea e (linie, arc, cerc, polilinie) in punctele pts aflate pe ea.
+    -> (elemente noi pentru replace_entities, mesaj) ; elemente = None daca nu se schimba nimic."""
+    t = e.dxftype()
+    at = ent_attribs(e)
+    near = lambda p, q: math.dist(p, q) <= tol
+    if t == "CIRCLE":
+        P = ent_prims(e)[0]
+        c, r = P[1], P[2]
+        u = _uniq_sorted([_ang(c, q) for q in pts if abs(math.dist(c, q) - r) <= tol], math.degrees(tol / r))
+        if len(u) > 1 and u[-1] - u[0] > 360 - math.degrees(tol / r):
+            u.pop()
+        if len(u) < 2:
+            return None, ("cercul se intrerupe in cel putin 2 puncte" if u else None)
+        return [(("A", c, r, u[i], u[(i + 1) % len(u)], False), at) for i in range(len(u))], None
+    prims = ent_prims(e)
+    if not prims:
+        return None, None
+    items, changed = [], False
+    typ = t if t in ("LWPOLYLINE", "POLYLINE") else "LWPOLYLINE"
+    flag = bool(e.closed) if t == "LWPOLYLINE" else bool(e.is_closed) if t == "POLYLINE" else False
+    for ch in prims_to_chains(prims, tol):
+        closed = flag and len(ch) > 1 and near(ch[-1][1], ch[0][0])   # inchisa = steagul poliliniei
+        pieces, cuts = [[]], 0
+        for i, seg in enumerate(ch):
+            subs = _split_oriented(seg, pts, tol)
+            for k, sub in enumerate(subs):
+                if k:
+                    pieces.append([])
+                    cuts += 1
+                pieces[-1].append(sub)
+            last = i == len(ch) - 1
+            if not last and any(near(q, seg[1]) for q in pts):          # intrerupere intr-un varf
+                pieces.append([])
+                cuts += 1
+        cut0 = closed and any(near(q, ch[0][0]) for q in pts)
+        if closed and cuts and not cut0:
+            pieces[0] = pieces.pop() + pieces[0]          # inelul se deschide doar in punctele alese
+        if cuts or cut0:
+            changed = True
+        if len(ch) == 1 and not cuts:
+            items += chain_items([ch], typ, at)
+        elif not cuts and not cut0:
+            items += chain_items([ch], typ, at)
+        else:
+            items += [_oriented_item(pc, typ, at) for pc in pieces if pc]
+    return (items if changed else None), None
+
+
 def tangent_lines(c1, r1, c2, r2):
     """Toate tangentele comune la 2 cercuri (r=0 -> punct). Lista de (t1, t2)."""
     dx, dy = c2[0] - c1[0], c2[1] - c1[1]
@@ -11699,6 +11822,10 @@ HELP = {
     "trim": "Trim (taiere)\nClick pe portiunea de eliminat; se taie pana la cele mai apropiate intersectii.\n"
             "Merge si pe elementele de constructie: o linie infinita taiata devine segment sau linie\n"
             "semi-infinita. Liniile infinite taie si ele celelalte elemente.",
+    "brk": "Separare profil (din ▾ de langa Trim)\nClick pe profil (tot conturul legat se alege), apoi:\n"
+           "- click pe un punct al profilului (agatare: capat, mijloc, intersectie) = intrerupere acolo;\n"
+           "- click pe o linie, o linie de constructie sau alt profil = intrerupere la toate intersectiile.\n"
+           "Poliliniile raman polilinii (deschise in punctele alese); cercul cere minim 2 puncte.",
     "troc": "Frezare trocoidala\nClick pe profil (deschis sau inchis). In fereastra: scula, latimea canalului,\n"
             "avansul pe bucla, pozitia canalului (exterior / interior / stanga / dreapta / centrat), adaosul.\n"
             "Rezulta o singura polilinie (bucle) pe stratul TROCOIDAL.",
@@ -11771,6 +11898,8 @@ MODE_HINT = {
     "line": "Linie: primul punct (click sau coordonate X;Y + Enter)",
     "tangent": "Tangenta: click pe primul cerc/arc (langa locul tangentei) sau pe un punct",
     "trim": "Trim: click pe portiunea de taiat (se taie pana la cele mai apropiate intersectii)",
+    "brk": "Separare profil: click pe profilul de intrerupt",
+    "brk2": "Click pe un punct al profilului sau pe o linie / alt profil care il intersecteaza;  Esc = alt profil",
     "extend": "Prelungire: click pe elementul de prelungit, langa capatul care trebuie sa creasca",
     "pocket": "Pocket: click pe conturul inchis de golit (insulele din interior se gasesc singure)",
     "troc": "Frezare trocoidala: click pe profilul de urmarit (linie, arc, polilinie, cerc)",
@@ -11864,12 +11993,12 @@ def bulge_xy(verts, closed=True, n=24):
 DRAW_ROW = [("Punct", "point"), ("Linie", "line"), ("Polilinie", "pline"), ("Dreptunghi", "rect"),
             ("Cerc", "circle"), ("Arc 3p", "arc3"), ("Tangenta", "tangent"), ("Bisectoare", "bisect"),
             ("Canal alungit", "slot"), ("Canal pe cerc", "slotarc")]
-EDIT_ROW = [("Trim", "trim"), ("Prelungire", "extend"), ("Prelungire la intersectie", "extend2"),
+EDIT_ROW = [("Trim", "trim"), ("Separare profil", "brk"), ("Prelungire", "extend"), ("Prelungire la intersectie", "extend2"),
             ("Offset", "offset"), ("Uneste", "join"), ("Fillet (racordare)", "fillet"),
             ("Chamfer (tesire)", "chamfer"), ("Oglindire", "mirror"),
             ("Rotire", "rotate"), ("Rotire-copiere", "rotcopy"), ("Translatie", "move"), ("Coincidenta", "coinc"), ("Sterge", "erase")]
 DRAW_TOOLS = DRAW_ROW + EDIT_ROW
-PICK_TOOLS = ("consprof", "paral", "perp", "erase", "trim", "offset", "tangent", "fillet", "chamfer", "mirror", "rotate", "rotcopy", "move",
+PICK_TOOLS = ("consprof", "paral", "perp", "erase", "trim", "brk", "offset", "tangent", "fillet", "chamfer", "mirror", "rotate", "rotcopy", "move",
               "circ2t", "circ3t", "extend", "extend2", "pocket", "troc", "join", "bisect", "coinc", "gridcopy",
               "wincopy")
 CIRCLE_KINDS = [("◯ Cerc", "circle", "Centru + raza / diametru"),
@@ -11903,6 +12032,7 @@ NEXT_HINT = {
 # ("kind", "circle"/"slot", m) ("set", dialog, cheie, valoare) ("apply", dialog) ("coords",)
 _TRI = [("tool", "pline"), ("typ", "0;0"), ("typ", "100;0"), ("typ", "0;70"), ("typ", "C")]
 _RECT = [("tool", "rect"), ("typ", "0;0"), ("typ", "@80;50")]
+_RECT_SEP = [("tool", "rect"), ("typ", "0;0"), ("typ", "@100;60")]
 TUTORIALS = [
     ("Desenare", "Punct", (-20, 100, -20, 60), [("tool", "point")],
      "Un punct marcat (cerc cu cruce). Util ca reper, centru de gaura sau punct de agatare.",
@@ -12011,6 +12141,15 @@ TUTORIALS = [
       ("Click pe portiunea de eliminat: partea dreapta a liniei orizontale.", [("click", 80, 0)]),
       ("Click pe partea de sus a liniei verticale.", [("click", 50, 20)])],
      "Un element netaiat de nimic se sterge intreg."),
+    ("Modificare", "Separare profil", (-20, 120, -30, 90), [("call", "set_trim_kind_brk")],
+     "Intrerupe un profil intr-un punct sau la intersectiile cu o linie / alt profil (fara sa stearga nimic).",
+     [("Un dreptunghi 0;0 - 100;60 si o linie verticala 50;-20 - 50;80.",
+       _RECT_SEP + [("tool", "line"), ("typ", "50;-20"), ("typ", "50;80"), ("typ", "")]),
+      ("Alegeti Separare profil din sageata ▾ de langa Trim.", [("call", "set_trim_kind_brk")]),
+      ("Click pe profil: latura din dreapta a dreptunghiului (tot conturul se alege).", [("click", 100, 30)]),
+      ("Click pe linia verticala: dreptunghiul se intrerupe in cele 2 intersectii -> 2 polilinii deschise.",
+       [("click", 50, 30)])],
+     "Click pe un punct al profilului (agatare: capat, mijloc, intersectie) il intrerupe chiar acolo."),
     ("Modificare", "Prelungire", (-20, 120, -30, 50), [("tool", "extend")],
      "Lungeste un element pana la alt element (limita).",
      [("Linie 0;0 - 50;0 si limita verticala 100;-20 - 100;40.",
@@ -12711,12 +12850,17 @@ class App(tk.Tk):
         r2b = tk.Frame(bar, background="#eef1f5", padx=6, pady=2)
         r2b.pack(side="top", fill="x")
         g = group(r2b, "Modificare")
-        for lbl, m in (("✂ Trim", "trim"), ("⟼ Prelungire", "extend"), ("⟼⟻ Intersectie", "extend2"),
+        self.trim_btn = tool(g, "✂ Trim", "trim")
+        mb = ttk.Button(g, text="▾", width=2, style="Tool.TButton", cursor="hand2", takefocus=False)
+        mb.pack(side="left", padx=(0, 2), pady=2)
+        mb.configure(command=lambda w=mb: self.trim_menu(w))
+        self._tips.append(Tooltip(mb, "Trim sau Separare profil (intrerupe profilul intr-un punct / la intersectii)"))
+        for lbl, m in (("⟼ Prelungire", "extend"), ("⟼⟻ Intersectie", "extend2"),
                        ("⇉ Offset", "offset"), ("⛓ Uneste", "join"), ("◜ Racordare", "fillet"),
                        ("◸ Tesire", "chamfer"), ("⇋ Oglindire", "mirror"), ("↻ Rotire", "rotate"),
                        ("⟳ Rotire-copiere", "rotcopy"), ("✥ Translatie", "move"), ("🗑 Sterge", "erase")):
             tool(g, lbl, m)
-        action(g, "↶ Anuleaza", self.undo_dim, "undo")
+        action(g, "↶", self.undo_dim, "undo")             # doar pictograma (loc pentru Separare); Ctrl+Z
         g = group(r2b, "Tehnologie")
         action(g, "⊘ Filet", self.open_thread, "thread")
         mb = action(g, "± Tolerante ▾", None, "tol")
@@ -13639,6 +13783,9 @@ class App(tk.Tk):
         if m == "trim":
             self.trim_at(ev.xdata, ev.ydata)
             return
+        if m == "brk":
+            self.brk_click(ev.xdata, ev.ydata)
+            return
         if m == "offset":
             self.offset_click(ev.xdata, ev.ydata)
             return
@@ -14393,6 +14540,106 @@ class App(tk.Tk):
                 "elementul nu era taiat de nimic – a fost eliminat intreg")
         self.replace_entities([e], new, (f"Trim: {what}" if whole else "Trim facut")
                               + ". Ctrl+Z = anuleaza")
+
+    # ---- separare profil: profilul ales se intrerupe intr-un punct sau la intersectiile cu o linie / alt profil
+    BRK_TYPES = ("LINE", "ARC", "CIRCLE", "LWPOLYLINE", "POLYLINE")
+
+    def trim_menu(self, w):
+        """Meniul sagetii ▾ de langa Trim: Trim sau Separare profil."""
+        mnu = tk.Menu(self, tearoff=0)
+        mnu.add_command(label="✂ Trim - taie portiunea dintre intersectii", command=lambda: self.set_trim_kind("trim"))
+        mnu.add_command(label="⌿ Separare profil - intrerupe profilul intr-un punct sau la intersectii",
+                        command=lambda: self.set_trim_kind("brk"))
+        mnu.tk_popup(w.winfo_rootx(), w.winfo_rooty() + w.winfo_height())
+
+    def set_trim_kind_brk(self):
+        """Butonul Trim trece pe Separare profil (pentru tutorial)."""
+        self.set_trim_kind("brk")
+
+    def set_trim_kind(self, m):
+        """Butonul Trim / Separare (din sageata ▾): m = 'trim' sau 'brk'."""
+        self.trim_btn.configure(text="⌿ Separare" if m == "brk" else "✂ Trim", value=m)
+        self.mode.set(m)
+        self.on_mode()
+
+    def _brk_alive(self):
+        """Elementele profilului ales pentru Separare care mai sunt in desen (dupa Ctrl+Z pot lipsi)."""
+        ids = {id(o) for o in self.doc.modelspace()}
+        return [o for o in (getattr(self, "brk", None) or []) if id(o) in ids]
+
+    def brk_click(self, x, y):
+        """Separare profil: primul click alege profilul (tot conturul legat); apoi click pe un punct al lui =
+        intrerupere acolo, click pe o linie / linie de constructie / alt profil = intrerupere la intersectii."""
+        prof = [o for o in self.doc.modelspace() if is_profile_entity(o)]
+        chain = self._brk_alive()
+        if not chain:
+            e = self.pick_entity(x, y, types=self.BRK_TYPES, filt=is_profile_entity)
+            if e is None:
+                self.brk = None
+                self.set_status("Separare: niciun profil aici - " + MODE_HINT["brk"])
+                return
+            self.brk = [o for o in chain_of(e, prof) if o.dxftype() in self.BRK_TYPES]
+            self.sel = list(self.brk)
+            self.draw_selection()
+            self.set_status(f"Separare: profil ales ({len(self.brk)} elemente). Click pe un PUNCT al profilului "
+                            "(agatare: capat, mijloc, intersectie...) = intrerupere acolo; click pe o LINIE sau pe "
+                            "ALT PROFIL = intrerupere la toate intersectiile.  Esc = alt profil")
+            return
+        ids = {id(o) for o in chain}
+        prims = [P for o in chain for P in ent_prims(o)]
+        if not prims:
+            self.brk = None
+            return
+        on_prof = lambda q: min(prim_dist(P, q) for P in prims) <= 1e-6
+        sx, sy, sn = self.snap_point(x, y)
+        pts, how = None, ""
+        if sn is True and on_prof((sx, sy)):
+            pts, how = [(sx, sy)], "punct"
+        else:
+            hit = self.pick_entity(x, y, types=GEOM_TYPES + INF_TYPES)
+            if hit is not None and id(hit) in ids:
+                P = min(prims, key=lambda P: prim_dist(P, (x, y)))
+                pts, how = [prim_closest(P, (x, y))], "punct"
+            elif hit is not None:
+                if hit.dxftype() in INF_TYPES:
+                    C = inf_prim(hit, cons_box(self.doc))
+                    cut = [C] if C else []
+                elif is_profile_entity(hit):
+                    cut = [P for o in chain_of(hit, prof) if id(o) not in ids for P in ent_prims(o)]
+                else:
+                    cut = ent_prims(hit)
+                pts = []
+                for P in prims:
+                    for C in cut:
+                        pts += [(float(q[0]), float(q[1])) for q in inter_prims(P, C)]
+                how = "intersectie"
+                if not pts:
+                    self.set_status("Separare: elementul ales nu intersecteaza profilul. " + MODE_HINT["brk2"])
+                    return
+        if pts is None:
+            self.set_status("Separare: click pe un punct al profilului sau pe o linie / alt profil care il "
+                            "intersecteaza.  Esc = alt profil")
+            return
+        removed, new, notes = [], [], set()
+        for o in chain:
+            items, note = break_entity(o, pts)
+            if note:
+                notes.add(note)
+            if items is not None:
+                removed.append(o)
+                new += items
+        if not removed:
+            self.set_status("Separare: nimic de intrerupt (punctul este deja capatul unui element"
+                            + (f"; {', '.join(sorted(notes))}" if notes else "") + ").  " + MODE_HINT["brk2"])
+            return
+        added = self.replace_entities(removed, new)
+        self.brk = [o for o in chain if o not in removed] + added
+        self.sel = list(self.brk)
+        self.draw_selection()
+        k = len({(round(p[0], 6), round(p[1], 6)) for p in pts})
+        self.set_status(f"Separare facuta ({how}, {k} punct{'e' if k != 1 else ''}): {len(removed)} element(e) "
+                        f"intrerupt(e) -> {len(added)} bucati" + (f"; {', '.join(sorted(notes))}" if notes else "")
+                        + ". Ctrl+Z = anuleaza.  Continuati pe acelasi profil sau Esc = alt profil.")
 
     # ---- bisectoarea unghiului dintre doua linii
     def bisect_click(self, x, y):
@@ -16815,6 +17062,7 @@ class App(tk.Tk):
         self.co = None
         self.wc = None
         self.pp = None
+        self.brk = None
         pre_sel = list(self.sel) if self.sel else []
         if getattr(self, "grid_dialog", None) is not None:
             try:
@@ -16888,6 +17136,7 @@ class App(tk.Tk):
         self.bis = None
         self.co = None
         self.pp = None
+        self.brk = None
         if self.wc is not None and self.wc.get("n"):
             n_ = self.wc["n"]
             self.wc = None
