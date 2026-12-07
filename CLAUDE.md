@@ -44,7 +44,7 @@ din depozit nu tin de acest proiect - nu le atinge).
   `sincronizare.py` (nu mai e nevoie de copiere manuala).
 - Bara de instrumente are 4 randuri si trebuie sa incapa in ~1500 px (verifica `manual/img/bara.png`).
 - **NU reconstrui varianta portabila fara acordul utilizatorului** (o testeaza; cerinta 01.12.2026).
-- **Varianta portabila (.exe, fara Python) - FACUTA (v4.13)**: `python portabil/build_portabil.py` -> PyInstaller
+- **Varianta portabila (.exe, fara Python) - FACUTA (v4.13), reconstruita la v4.48 pe 07.12.2026 (la fabrica, autotest exe TOTAL OK)**: `python portabil/build_portabil.py` -> PyInstaller
   onedir (`--contents-directory biblioteci`, `--collect-data/-submodules ezdxf`, intermediare in `..\_build_portabil`)
   -> `Desktop\DXF_Manager_Portabil\` (DXF_Manager.exe, biblioteci\, date\desene.db + date\desene\, export\, manual\,
   exemple\, CITESTE.txt) + .zip; datele existente din folderul portabil NU se suprascriu. In program: `FROZEN`,
