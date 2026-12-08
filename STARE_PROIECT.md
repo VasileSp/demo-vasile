@@ -1,6 +1,6 @@
 # Cuptor impregnare AHT 7500-gk 2 (53-11396) – starea proiectului
 
-Ultima actualizare: 2026-12-05. Fișierul acesta ține minte ce s-a lucrat, ce s-a decis și ce mai e de
+Ultima actualizare: 2026-12-08. Fișierul acesta ține minte ce s-a lucrat, ce s-a decis și ce mai e de
 verificat, ca lucrul să poată continua pe orice calculator (inclusiv cu Claude, care îl citește la pornire).
 
 ## Instalația, pe scurt
@@ -30,7 +30,10 @@ verificat, ca lucrul să poată continua pe orice calculator (inclusiv cu Claude
 Sincronizate pe GitHub (ramura `cuptor-impregnare`):
 - `Tutorial IMAGO 500/` – configurarea ieșirilor IMAGO pentru arzător (cod 0002, Regulator 1 3Pkt.Schritt,
   ieșiri binare 2/8/3/9, LK1 tip lk5), parametri, verificare, intrarea PT100 + recalibrare, depanare,
-  test pe banc. PDF generat din `make_tutorial.py`.
+  test pe banc. Completat (pag. 11–17): intrări binare + ieșirile 1/7, sonda B20 + LK2/LK5 (lk7),
+  SK1–SK5 (două variante posibile de legare), Geber + Programul 01, simbolurile Br.+/Br.− (Reglerbild 1),
+  refacere după resetare, erorile din „Procedura_Reprogramare…v2.pdf” (adusă din afară, NU se sincronizează).
+  PDF generat din `make_tutorial.py`.
 - `Schema bloc IMAGO-Easy-Arzator/` – schema bloc de interacțiune (pag. 1) + tabele semnale, secvența
   în automat, defecte (pag. 2). PDF generat din `make_schema_bloc.py`.
 - `sincronizare_fabrica.bat` / `.ps1` / `sync_pull.ps1` – sincronizare automată pe calculatorul din fabrică.
@@ -42,7 +45,10 @@ Doar pe calculatorul de birou (NU sunt pe GitHub – conțin documentația furni
   manual scurt de utilizare IMAGO pentru acest cuptor.
 
 ## De verificat pe aparat (deschis)
-- [ ] Pragul **LK2**: BDA scrie 150 °C, dar captura de ecran din BDA arată 170 °C.
+- [x] Pragul **LK2** = 150 °C. „170 °C” din captura BDA pag. 31 este consemnul segmentelor Programului 01.
+- [ ] Cum sunt legate SK2–SK5 de LK2/LK5 (formule Logik sau Funktionssteuerung) – nedocumentat.
+- [ ] Funcția ieșirii 1 (1:5–1:6, „Programm Start” → Easy R8) – nu există semnal direct în IMAGO; de citit.
+- [ ] Copie a configurației cu programul Setup JUMO (cablu 70/00301315 sau USB 70/00456352).
 - [ ] Configurația reală IMAGO: Regulator 1 → Eingänge → **Istwert = Analog.Ein. 1 (B10)**.
 - [ ] Configurația existentă a ieșirilor binare și LK1 comparată cu tutorialul (fotografiați înainte de modificări).
 - [ ] Logica Easy (eliberare K11 după debit aer, oprire la ușă deschisă, oprire la sfârșit program) e

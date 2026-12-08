@@ -50,7 +50,7 @@ def header(title):
     c.drawRightString(W - ML, H - 33, "IMAGO 500 · Cuptor AHT 7500-gk 2 · 53-11396")
     c.setFillColor(GREY)
     c.setFont("A", 8)
-    c.drawString(ML, 25, "Tutorial configurare ieșiri IMAGO 500 conform schemei electrice 06-11396-00 (foile 6, 9, 15)")
+    c.drawString(ML, 25, "Tutorial configurare IMAGO 500 · schema 06-11396-00 · manual cuptor cap. 6 · JUMO B70.3590")
     c.drawRightString(W - ML, 25, "Pagina %d" % page[0])
     c.setFillColor(black)
 
@@ -188,7 +188,9 @@ y -= 8
 y = para(ML, y,
          "Acest tutorial arată, ecran cu ecran, cum trebuie configurat IMAGO 500 pentru ca releele de pe sloturile "
          "OUT 2 și OUT 3 să comande arzătorul exact ca în schema electrică 06-11396-00: oprirea arzătorului "
-         "(LK1), creșterea puterii („+”), scăderea puterii („−”) și clapeta de aer evacuat (SK1).", 10.5)
+         "(LK1), creșterea puterii („+”), scăderea puterii („−”) și clapeta de aer evacuat (SK1). Secțiunile "
+         "11–17 completează restul configurației: comenzile de la Easy, sonda de obiect B20, contactele de "
+         "comandă SK1…SK5, programul de uscare, ecranul și reluarea după o resetare.", 10.5)
 y -= 6
 y = callout(ML, y, [
     "!IMPORTANT – citiți înainte",
@@ -212,10 +214,17 @@ for t in ["1. Corespondența contacte – ieșiri binare (din schemă)",
           "7. Verificarea în funcționare",
           "8. Intrarea sondei PT100 (In 1) + capcana recalibrării",
           "9. Depanare – probleme reale și soluții",
-          "10. Test pe banc (fără cuptor)"]:
-    c.setFont("A", 10.5)
+          "10. Test pe banc (fără cuptor)",
+          "11. Intrările binare (comenzi de la Easy) și ieșirile 1 / 7 (către Easy)",
+          "12. Sonda de obiect B20 (In 2) și comparatoarele LK2 (150 °C) / LK5 (100 °C)",
+          "13. Contactele de comandă SK1…SK5 și legarea lor de program",
+          "14. Generatorul de program și Programul 01 (170 °C / 8 h)",
+          "15. Simbolurile Br.+ / Br.− pe ecran",
+          "16. Dacă aparatul a fost resetat – valori de pornire + autooptimizare",
+          "17. Erori găsite în „Procedura de reprogramare v2” (nu o folosiți ca atare)"]:
+    c.setFont("A", 10)
     c.drawString(ML + 12, y, t)
-    y -= 16
+    y -= 14
 y -= 10
 c.setFont("AB", 12)
 c.drawString(ML, y, "Taste folosite")
@@ -241,8 +250,8 @@ y -= 14
 y = para(ML, y, "Numerele releelor din schemă confirmă regula (K1…K4 și K7…K10).", 9.5, "AI", color=GREY)
 y -= 8
 rows = [
-    ("OUT 1", "1:5–1:6", "K1", "Binärausgang 1", "Program start", "(vezi pag. 7)"),
-    ("OUT 1", "1:7–1:8", "K7", "Binärausgang 7", "Program terminat", "(vezi pag. 7)"),
+    ("OUT 1", "1:5–1:6", "K1", "Binärausgang 1", "Program start", "(vezi pag. 11)"),
+    ("OUT 1", "1:7–1:8", "K7", "Binärausgang 7", "Program terminat", "(vezi pag. 11)"),
     ("OUT 2", "2:5–2:6", "K2", "Binärausgang 2", "Arzător OPRIT (LK1)", "1. Limitk."),
     ("OUT 2", "2:7–2:8", "K8", "Binärausgang 8", "Arzător „+” (crește)", "1.Ausgang R1"),
     ("OUT 3", "3:5–3:6", "K3", "Binärausgang 3", "Arzător „−” (scade)", "2.Ausgang R1"),
@@ -643,6 +652,342 @@ y -= 12
 y = para(ML, y, "Pornirea pe banc: fără Easy, nicio intrare binară nu ține „anulare”, deci programul pornește "
          "direct din tasta Start a IMAGO. În cuptor se pornește din butonul „Automatik Ein” (Easy pornește "
          "ventilatoarele și dă Start către IMAGO).", 9.5, "AI", color=GREY)
+c.showPage()
+
+GRN = HexColor("#1A7F45")
+ORG = HexColor("#B45F06")
+
+
+def path(y, t):
+    y = para(ML, y, t, 11, "MB", color=ACC)
+    return y - 6
+
+
+def title2(y, t, color=ACC):
+    c.setFont("AB", 12)
+    c.setFillColor(color)
+    c.drawString(ML, y, t)
+    c.setFillColor(black)
+    return y - 18
+
+
+# ---------------------------------------------------------------- pagina 11
+header("11. Intrările binare și ieșirile către Easy")
+y = H - 85
+y = para(ML, y, "Din schema electrică, foaia 15 (N1 „Programm-Prozessregler”), cu numele scrise pe schemă:", 10)
+y -= 4
+y = table(ML, y, ["Intrare", "Borne N1", "Releu", "Text pe schemă", "Comandă de la"], [
+    ("Binäreingang 1", "33 – 34", "K100", "Prog. start", "Easy (buton Automatik Ein)"),
+    ("Binäreingang 2", "35 – 36", "K101", "Prog. abbruch", "Easy (buton Ofen Aus)"),
+    ("Binäreingang 3", "37 – 38", "K102", "Hand/Automatik", "Easy (buton Handbetrieb Ein)"),
+    ("Binäreingang 4…6", "39 – 44", "–", "Reserve", "nelegate"),
+], [92, 62, 42, 105, 194])
+y -= 18
+y = path(y, "Konfiguration → Binärfunktionen → Binäreingang 1 (2, 3)")
+xL, xR = ML, ML + 250
+y1 = screen(xL, y, "Binäreingang 1", [("Funktionen", "ProgrammstartP"), ("Hinweis", "Nein"),
+                                       ("Alarm", "Nein")], sel=0, w=235, note="bornele 33–34 · K100 · pornește programul")
+y2 = screen(xR, y, "Binäreingang 2", [("Funktionen", "ProgrammabbruchP"), ("Hinweis", "Nein"),
+                                       ("Alarm", "Nein")], sel=0, w=245, note="bornele 35–36 · K101 · anulează programul")
+y = min(y1, y2) - 30
+y1 = screen(xL, y, "Binäreingang 3", [("Funktionen", "Prg.Auto/Hand Umsch.P"), ("Hinweis", "Nein"),
+                                       ("Alarm", "Nein")], sel=0, w=235, note="bornele 37–38 · K102 · manual / automat")
+callout(xR, y, [
+    "!Lista de funcții are bife (×)",
+    "Funcția se marchează cu tasta de",
+    "confirmare; pot fi bifate mai multe.",
+    "Lăsați bifată DOAR funcția de aici.",
+    "",
+    "!Start / Abbruch reacționează la front",
+    "(manual JUMO pag. 58): ajunge un",
+    "impuls scurt de la Easy.",
+], w=245)
+y = y1 - 26
+y = para(ML, y, "De ce „Prg.Auto/Hand Umsch.” și nu „Hand/Auto R1”: în manualul cuptorului (pag. 26), la "
+         "„Handbetrieb” cuptorul merge la un consemn fix, modificat din taste – asta este comutarea "
+         "programului între automat și manual. „Hand/Auto R1” ar trece doar ieșirea regulatorului pe comandă "
+         "manuală (Stellgrad), adică operatorul ar acționa direct servomotorul arzătorului.", 9.5)
+y -= 10
+y = title2(y, "Ieșirile 1 și 7 (OUT 1) – semnale către Easy")
+y = table(ML, y, ["Contact", "Ieșire", "Text pe schemă", "Funcție în IMAGO", "Stare"], [
+    ("1:7–1:8", "Binärausgang 7", "Programm Ende", "ProgrammendeP", "sigur"),
+    ("1:5–1:6", "Binärausgang 1", "Programm Start", "citiți din aparat!", "nedocumentat"),
+], [62, 100, 105, 135, 93])
+y -= 14
+y = para(ML, y,
+         "• Ieșirea 7: „ProgrammendeP” există în lista semnalelor (manual JUMO pag. 40). Cât stă activ semnalul "
+         "se reglează în Konfiguration → Geber → Programm → Programmendezeit (−1 = până la confirmare din tastă).\n"
+         "• Ieșirea 1: în lista semnalelor IMAGO NU există o funcție „Programmstart” / „program în curs”. "
+         "Meier a folosit probabil un contact de comandă (Steuerkontakt) activ în toate segmentele sau un semnal "
+         "logic. Notați ce scrie la Binärausgang 1 → Funktion ÎNAINTE de orice modificare.", 9.5)
+c.showPage()
+
+# ---------------------------------------------------------------- pagina 12
+header("12. Sonda B20 și pragurile LK2 / LK5")
+y = H - 85
+y = para(ML, y, "Sonda B20 (Objektfühler) se pune în piesă (bobinaj). Ea NU reglează arzătorul – reglajul se face "
+         "pe aerul recirculat B10 (In 1). B20 servește doar ca prag pentru program: 150 °C și 100 °C.", 10)
+y -= 6
+y = path(y, "Konfiguration → Analogeingänge → Analogeingang 2")
+yb = screen(ML, y, "Analogeingang 2", [
+    ("Fühler", "Wid. 3-Leiter"), ("Linearisierung", "Pt100"), ("Offset", "0"),
+    ("Messanfang", "0"), ("Messende", "250"), ("Filter", "0,6 s")], sel=0, w=260)
+callout(ML + 285, y - 6, [
+    "!In 2 = bornele 2:2, 2:3, 2:4",
+    "Schema foaia 15: „In 2 PT100",
+    "Objekt B20”; firele vin pe traseul",
+    "B20_1…B20_3 (trimitere foaia 9).",
+    "",
+    "!Din fabrică In 2 = „Keine Fkt.”",
+    "După o resetare intrarea e oprită",
+    "și LK2 / LK5 nu mai funcționează.",
+], w=200)
+y = yb - 28
+y = path(y, "Konfiguration → Limitkomparatoren → 2. și 5. Limitkomparator")
+y1 = screen(ML, y, "2. Limitkomparator", [
+    ("LK-Funktion", "LK-Typ 7"), ("Grenzwert", "150"), ("Schaltdifferenz", "1"),
+    ("Range-Verhalten", "Relais AUS"), ("LK-Istwert", "Analog.Ein. 2"), ("LK-Sollwert", "Abgeschaltet")],
+    sel=0, w=235, note="prag piesă 150 °C (manual cuptor pag. 26)")
+y2 = screen(ML + 250, y, "5. Limitkomparator", [
+    ("LK-Funktion", "LK-Typ 7"), ("Grenzwert", "100"), ("Schaltdifferenz", "1"),
+    ("Range-Verhalten", "Relais AUS"), ("LK-Istwert", "Analog.Ein. 2"), ("LK-Sollwert", "Abgeschaltet")],
+    sel=0, w=245, note="prag piesă 100 °C (manual cuptor pag. 26)")
+y = min(y1, y2) - 30
+y = callout(ML, y, [
+    "!De ce LK-Typ 7 (lk7)",
+    "lk7 și lk8 compară cu o valoare FIXĂ (Grenzwert), nu cu consemnul (manual JUMO pag. 53).",
+    "lk7 = „EIN” peste prag (piesa a ajuns la 150 °C) · lk8 = „EIN” sub prag. Tipul exact depinde de cum a",
+    "legat Meier contactele SK2/SK3 (pagina 13) – dacă aparatul arată lk8, NU îl schimbați.",
+    "Valorile 150 și 100 °C sunt cele din manualul cuptorului; restul (Schaltdifferenz, Range) sunt din fabrică.",
+], w=W - 2 * ML)
+c.showPage()
+
+# ---------------------------------------------------------------- pagina 13
+header("13. Contactele de comandă SK1…SK5")
+y = H - 85
+y = para(ML, y, "Contactele de comandă (Steuerkontakte) sunt „bifele” din fiecare segment de program "
+         "(coloana „Steuerk. 8…1”). Manualul cuptorului (pag. 29) le dă rolul:", 10)
+y -= 4
+y = table(ML, y, ["SK", "Ce face când e bifat în segment", "Prag"], [
+    ("SK1", "deschide complet clapeta de aer evacuat (ieșirea 9, 3:7–3:8)", "–"),
+    ("SK2", "oprește timpul programului cât timp B20 < 150 °C", "LK2"),
+    ("SK3", "trece la segmentul următor când B20 ajunge la 150 °C", "LK2"),
+    ("SK4", "oprește timpul programului cât timp B20 < 100 °C", "LK5"),
+    ("SK5", "trece la segmentul următor când B20 ajunge la 100 °C", "LK5"),
+], [40, 400, 55])
+y -= 16
+y = callout(ML, y, [
+    "!Ce NU scrie nicăieri",
+    "Documentația spune CE fac SK2…SK5, dar nu CUM au fost legate în aparat de LK2 / LK5. IMAGO permite",
+    "mai multe variante. Înainte de orice resetare, fotografiați: Binärfunktionen → Steuerkontakt 1…5,",
+    "Binärfunktionen → 2. și 5. Limitkomparator, Geber → Programm → Funktionssteuerung, Mathematik-Logik.",
+], w=W - 2 * ML, fill=HexColor("#FDE7E9"))
+y -= 16
+y = title2(y, "Varianta A – cu modulul Logik (probabil cea originală)")
+y = para(ML, y, "Se definesc patru formule logice (doar cu programul Setup JUMO, opțiunea „Mathematik/Logik”):", 9.8)
+y -= 2
+y = table(ML, y, ["Formulă", "Condiție", "Binärfunktionen → Logik X → Funktion"], [
+    ("Logik 1", "SK2 ȘI NU LK2", "ProgrammstoppP"),
+    ("Logik 2", "SK3 ȘI LK2", "AbschnittswechselP"),
+    ("Logik 3", "SK4 ȘI NU LK5", "ProgrammstoppP"),
+    ("Logik 4", "SK5 ȘI LK5", "AbschnittswechselP"),
+], [70, 170, 255])
+y -= 14
+y = title2(y, "Varianta B – numai din taste (fără Setup)")
+y = para(ML, y,
+         "Fiecare comparator poate fi activat doar când un anumit SK e bifat: Konfiguration → Geber → Programm → "
+         "Funktionssteuerung → n. Limitkomparator = Steuerkontakt n. Cum un comparator ascultă de un singur SK, "
+         "pentru „oprire timp” și „trecere segment” trebuie comparatoare separate:", 9.8)
+y -= 2
+y = table(ML, y, ["Comparator", "Tip / prag", "Activ prin", "Binärfunktion"], [
+    ("2. Limitk.", "lk8 · 150 °C", "Steuerkontakt 2", "ProgrammstoppP"),
+    ("3. Limitk.", "lk7 · 150 °C", "Steuerkontakt 3", "AbschnittswechselP"),
+    ("5. Limitk.", "lk8 · 100 °C", "Steuerkontakt 4", "ProgrammstoppP"),
+    ("6. Limitk.", "lk7 · 100 °C", "Steuerkontakt 5", "AbschnittswechselP"),
+], [90, 110, 130, 165])
+y -= 12
+y = para(ML, y, "LK3 și LK6 din varianta B sunt o propunere; aparatul original poate folosi alte numere. "
+         "Programmstopp este o funcție „de stare” (ține cât e activ semnalul), Abschnittswechsel reacționează la "
+         "front (manual JUMO pag. 58) – de aceea trecerea se face o singură dată, la atingerea pragului.",
+         9, "AI", color=GREY)
+y -= 6
+y = para(ML, y, "SK1 nu are nevoie de nimic în Binärfunktionen: acționează direct ieșirea 9 (pagina 5, "
+         "„Steuerk. 1P”).", 9.5)
+c.showPage()
+
+# ---------------------------------------------------------------- pagina 14
+header("14. Generatorul de program și Programul 01")
+y = H - 85
+y = path(y, "Konfiguration → Geber → Funktion   ·   Geber → Programm")
+yb = screen(ML, y, "Geber / Programm", [
+    ("Funktion", "Progr.Regler"), ("Programmstart", "Am Anfang"), ("Verhalten bei Range", "Progr.stop"),
+    ("Netzausfallverhalten", "Prog-Abbruch"), ("Sollwertvorgabe", "Sollw. Rampe"),
+    ("Programmendezeit", "..."), ("Funktionssteuerung", "→")], sel=0, w=275)
+callout(ML + 295, y - 6, [
+    "!Funktion = Progr.Regler",
+    "Obligatoriu – altfel nu există",
+    "programe, SK, Programmstart.",
+    "",
+    "!Celelalte valori NU sunt",
+    "!documentate pentru cuptor.",
+    "Pe ecran sunt valorile din",
+    "fabrică JUMO. Notați ce găsiți",
+    "în aparat și păstrați-le.",
+], w=190)
+y = yb - 22
+y = para(ML, y, "Limitele consemnului: Konfiguration → Regler → Regler 1 → Konfiguration → Sollwertanfang = 0, "
+         "Sollwertende = 250 (temperatura de lucru a cuptorului este 20…250 °C, manual cuptor cap. 1).", 9.8)
+y -= 10
+y = title2(y, "Programele găsite în manualul cuptorului (pag. 30)")
+y = table(ML, y, ["Nr.", "Nume", "Conținut"], [
+    ("1", "Programm 01", "detaliat mai jos (pag. 31)"),
+    ("2", "180°C/8 std.", "doar numele – segmentele nu sunt arătate"),
+    ("3", "80°C/2 std.", "doar numele – segmentele nu sunt arătate"),
+    ("4…9", "–", "goale"),
+], [40, 110, 345])
+y -= 14
+y = path(y, "Tasta Prog → Programm editieren → Programm 01 → Programmkanal 1")
+y = table(ML, y, ["Segm.", "Sollwert", "Zeit", "Steuerk. 8…1", "SK active", "Param."], [
+    ("1", "170 °C", "00:00:10", "00000111", "SK1, SK2, SK3", "1"),
+    ("2", "170 °C", "08:00:00", "00000010", "SK2", "1"),
+], [50, 70, 80, 105, 130, 60])
+y -= 12
+y = para(ML, y,
+         "Segmentul 1: clapeta de evacuare deschisă (SK1); timpul de 10 s nu contează, pentru că SK2 îl ține "
+         "pe loc cât timp B20 ≤ 150 °C; când B20 ajunge la 150 °C, SK3 trece la segmentul 2.\n"
+         "Segmentul 2: 8 ore la 170 °C, clapeta închisă; dacă piesa coboară sub 150 °C, timpul se oprește (SK2).\n"
+         "Fără bandă de toleranță. La sfârșit Easy oprește încălzirea; ventilatoarele mai merg 30 min "
+         "(manual cuptor pag. 27).", 9.6)
+y -= 6
+y = para(ML, y, "Notă: 170 °C este consemnul segmentelor (aerul), nu pragul LK2. LK2 rămâne 150 °C.",
+         9.5, "AI", color=GREY)
+y -= 8
+y = para(ML, y, "Introducerea pas cu pas: manual cuptor pag. 28 și manual JUMO cap. 5.3.", 9.5)
+c.showPage()
+
+# ---------------------------------------------------------------- pagina 15
+header("15. Simbolurile Br.+ / Br.− pe ecran")
+y = H - 85
+y = para(ML, y, "Pe ecranul cuptorului (manual cuptor pag. 26), în dreapta, apar 6 simboluri de stare: "
+         "clapeta arzătorului se deschide / se închide, arzătorul oprit de LK1, clapeta de evacuare (SK1), "
+         "pragul B20 150 °C (LK2) și pragul B20 100 °C (LK5).", 10)
+y -= 6
+y = path(y, "Konfiguration → Anzeige → Reglerbilder → Reglerbild 1")
+yb = screen(ML, y, "Reglerbild 1", [
+    ("Binärwert 1", "1.Ausgang R1"), ("Binärwert 2", "2.Ausgang R1"), ("Binärwert 3", "1. Limitk."),
+    ("Binärwert 4", "Steuerk. 1P"), ("Binärwert 5", "2. Limitk."), ("Binärwert 6", "5. Limitk.")],
+    sel=0, w=260)
+callout(ML + 285, y - 6, [
+    "!Ordinea, de sus în jos",
+    "1 = Br.+ (clapetă deschide)",
+    "2 = Br.− (clapetă închide)",
+    "3 = arzător oprit (LK1)",
+    "4 = clapetă evacuare (SK1)",
+    "5 = B20 150 °C (LK2)",
+    "6 = B20 100 °C (LK5)",
+    "",
+    "Din fabrică Binärwert 1 =",
+    "„1. Ausgang R1” (pag. 68).",
+], w=200)
+y = yb - 26
+y = para(ML, y, "Ce se poate și ce nu din taste", 11, "AB")
+y = para(ML + 12, y,
+         "• Selecția semnalelor (Binärwert 1…6) se face din taste, ca mai sus.\n"
+         "• Desenele și textele proprii („Br.+”, „Br.−”, simbolul de clapetă) sunt din ecranele libere "
+         "Kundenbild 1 / Kundenbild 2, făcute de Meier. Ele se creează numai cu programul Setup JUMO "
+         "(textele definite de utilizator, manual JUMO pag. 62). După o resetare la valorile din fabrică "
+         "acestea se pierd și pot fi refăcute doar cu Setup sau de furnizor.\n"
+         "• Ce ecrane apar la apăsarea tastei de „pagina următoare”: Konfiguration → Anzeige → Bedienring "
+         "(Reglerbild 1, Kundenbild 1, Kundenbild 2 = Ja).", 9.6)
+c.showPage()
+
+# ---------------------------------------------------------------- pagina 16
+header("16. Dacă aparatul a fost resetat")
+y = H - 85
+y = callout(ML, y, [
+    "!Folosiți această pagină numai dacă valorile originale s-au pierdut",
+    "Dacă aparatul încă merge, NU schimbați parametrii PID – au fost reglați la punerea în funcțiune.",
+    "Cea mai bună soluție: citiți ÎNAINTE configurația cu programul Setup JUMO și cablul PC (70/00301315 sau",
+    "USB 70/00456352) și păstrați fișierul. Cu el aparatul se reface complet în câteva minute.",
+], w=W - 2 * ML, fill=HexColor("#FDE7E9"))
+y -= 16
+y = title2(y, "Ordinea de refacere")
+for i, t in enumerate([
+        "Geber → Funktion = Progr.Regler (pagina 14).",
+        "Analogeingang 1 și 2 = Pt100, 3 fire (paginile 8 și 12). Verificați afișajul la temperatura camerei.",
+        "Regler 1: 3Pkt.Schritt, Invers, Istwert = Analog.Ein. 1, Programm-Sollwert = Sollw.1 PK1 (pagina 4).",
+        "Ieșirile binare 1/7, 2/8, 3/9 (paginile 5 și 11).",
+        "LK1 (pagina 6), LK2 și LK5 (pagina 12).",
+        "Binäreingang 1…3 și legarea SK2…SK5 (paginile 11 și 13).",
+        "Reglerbild 1 – simbolurile (pagina 15).",
+        "Programele 1…3 (pagina 14).",
+        "Parametrii de pornire de mai jos, apoi autooptimizarea."]):
+    c.setFont("AB", 9.6)
+    c.drawString(ML + 4, y, "%d." % (i + 1))
+    y = para(ML + 22, y, t, 9.6) - 2
+y -= 8
+y = path(y, "Parameterebene (cod 0001) → Regler 1 → Parametersatz 1")
+y = table(ML, y, ["Parametru", "Valoare de pornire", "De unde"], [
+    ("Reglerstruktur 1", "PID", "singurele posibile la 3Pkt.Schritt: PI sau PID"),
+    ("Proportionalbereich", "> 0 (ex. 30)", "la 0 regulatorul NU reglează"),
+    ("Nachstellzeit / Vorhaltzeit", "350 s / 80 s", "valorile din fabrică JUMO (pag. 35)"),
+    ("Kontaktabstand", "0…2", "zonă moartă între „+” și „−”"),
+    ("Stellgliedlaufzeit", "măsurată!", "cursa min → max a servomotorului WG30"),
+    ("Minimale Relais-Einschaltdauer", "0 s", "din fabrică; 0,5 s dacă releele bat des"),
+], [150, 110, 235])
+y -= 14
+y = para(ML, y, "Stellgliedlaufzeit: porniți arzătorul în manual, comandați „+” din poziția minimă și "
+         "cronometrați până la poziția maximă. Valoarea din fabrică (60 s) e doar un punct de plecare.", 9.6)
+y -= 8
+y = para(ML, y, "Autooptimizarea (Selbstoptimierung)", 11, "AB")
+y = para(ML + 12, y,
+         "• Trebuie să fie permisă: Konfiguration → Regler → Regler 1 → Selbstoptimierung = Frei.\n"
+         "• Se pornește cu cuptorul în lucru, la o temperatură apropiată de cea de lucru (ex. 150 °C), "
+         "din meniul regulatorului (manual JUMO cap. 8). Durează; aparatul calculează Xp, Tn, Tv.\n"
+         "• După autooptimizare notați valorile obținute.", 9.6)
+c.showPage()
+
+# ---------------------------------------------------------------- pagina 17
+header("17. Erori în procedura de reprogramare v2")
+y = H - 85
+y = para(ML, y, "Documentul „Procedura_Reprogramare_JUMO_IMAGO_500_AHT_7500gk_v2.pdf” a fost comparat cu schema "
+         "electrică (foaia 15), manualul cuptorului (cap. 6) și manualul JUMO B70.3590. Majoritatea traseului e "
+         "corect, dar următoarele puncte sunt greșite sau inventate:", 9.8)
+y -= 6
+errs = [
+    ("LK1 „lk1 (sau lk2)”, Messgröße „Regelabw. R1”",
+     "lk1 este o fereastră în jurul consemnului (ar opri arzătorul ȘI sub consemn). Corect: LK-Typ 5, "
+     "LK-Istwert = Istwert R1, LK-Sollwert = Sollwert R1, Grenzwert 5 (pagina 6). „Messgröße” nu există."),
+    ("Contactul 3:5–3:6 merge la „T6 (X1:206)”",
+     "T6 este borna comună. Contactul „−” ajunge la T7 (schema foaia 6). „+” ajunge la T8."),
+    ("Ieșirea 1:5–1:6 = funcția „Programmstart”",
+     "Nu există un astfel de semnal în lista ieșirilor IMAGO. Pe schemă scrie „Programm Start”, dar funcția "
+     "trebuie citită din aparat (pagina 11)."),
+    ("Binäreingang 3 = „Hand/Automatik”",
+     "Numele din listă este „Prg.Auto/Hand Umsch.” (sau „Hand/Auto R1”, cu alt efect) – pagina 11."),
+    ("LK2 / LK5 „lk7 / lk8” fără alegere",
+     "lk7 și lk8 fac lucruri opuse (peste / sub prag). Alegerea depinde de legarea SK2…SK5 (paginile 12–13)."),
+    ("SK2…SK5 se asociază „în submeniul Binärfunktionen”",
+     "Nu se poate direct (un SK nu știe de B20). E nevoie de formule Logik sau de Funktionssteuerung – pagina 13."),
+    ("Meniul „Anzeige → Kanal 1”, „Binäranzeige 1…6”, etichete text",
+     "Corect: Anzeige → Reglerbilder → Reglerbild 1 → Binärwert 1…6. Textele proprii nu se pot scrie din taste."),
+    ("Codul de configurare „0002 (sau 9200)”",
+     "Codul din fabrică este 0002. „9200” nu apare în nicio documentație."),
+    ("Borne „X1:519-521”, „X10:637-640” la intrări",
+     "In 1 vine de la X1:519–521. Pentru In 2 schema nu dă un șir X10 – firele B20 vin de la foaia 9."),
+    ("Valori PID „recomandate” (Pb 30, Ti 240, Td 40, cursă 20/30 s)",
+     "Nu provin din nicio documentație. Valorile din fabrică JUMO sunt 350 s / 80 s / 60 s; cursa se măsoară."),
+    ("Titlul „restaurarea completă a configurației de fabrică”",
+     "Configurația completă a cuptorului nu există în documentație – doar cea citită cu Setup din aparat."),
+]
+for a, b in errs:
+    y = para(ML, y, "×  " + a, 9.4, "AB", color=RED)
+    y = para(ML + 16, y + 1, b, 9.1, color=GRN)
+    y -= 4
+y -= 4
+y = para(ML, y, "Corecte în procedură: tipul regulatorului (3Pkt.Schritt, Invers, Analog.Ein. 1, Sollw.1 PK1), "
+         "Pt100 în 3 fire, ieșirile 2/8 (LK1, „+”), 9 (SK1), 7 (Programmende), intrările 1 și 2, pragurile "
+         "150 / 100 °C, Programul 01 și testul de verificare.", 9.4, "AI", color=GREY)
 c.showPage()
 
 c.save()
