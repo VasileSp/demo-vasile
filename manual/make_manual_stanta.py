@@ -14,9 +14,15 @@ from make_manual import (K, B, P, STEPS, BOX, TABLE, IMG_, S, story, PageBreak, 
 
 OUT = os.path.join(HERE, "Manual_Stanta.pdf")
 DESKTOP_DIR = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager")
-VERSIUNE = "1.1"
+VERSIUNE = "1.2"
 DATA = "08.12.2026"
 ISTORIC = [
+    ("1.2", "08.12.2026", "Constructia completa: placi de baza cu coloane si bucse (2 pe diagonala / 2 in spate / 4), "
+                          "prindere cu bride (fara cep), placa de presiune, portpoanson, rigle de ghidare, gauri de "
+                          "prindere (suruburi ISO 4762 + stifturi ISO 8734, cu tabel de pozitii), gauri de cadere, "
+                          "degajare h + con alfa numai in placa taietoare (combinata: gaurile poansonului-matrita), "
+                          "poansoane drepte cu surub de retinere, desprinzator cu arcuri si tije de aruncare la "
+                          "combinata; sectiune de ansamblu A-A; inaltimea inchisa si cursa presei."),
     ("1.1", "08.12.2026", "Numar de posturi (auto / 1 - 6); stanta cu un singur post (combinata) pentru presa automata "
                           "cu banda (Mossini: piesa ramane in matrita, tijele de ejectie -> aruncator -> transportor) "
                           "sau presa manuala (semifabricat individual pe 3 stifturi, piesa scoasa manual); forta "
@@ -44,7 +50,7 @@ def continut():
     story.append(Paragraph("Stanta", S["title"]))
     story.append(Paragraph("Stante de decupare plana (progresive si cu un singur post) - manual de utilizare", S["sub"]))
     story.append(Spacer(1, 0.4 * cm))
-    story.append(Paragraph("Joc la taiere  -  Forte  -  Banda si pasi  -  Placi si poansoane", S["sub"]))
+    story.append(Paragraph("Joc la taiere  -  Forte  -  Banda si pasi  -  Constructia stantei  -  Simulare", S["sub"]))
     story.append(Spacer(1, 1.2 * cm))
     IMG_("stanta_banda.png", 15)
     story.append(Spacer(1, 1 * cm))
@@ -58,8 +64,9 @@ def continut():
     P("Stanta este un modul al programului DXF Manager pentru proiectarea stantelor care fac piese PLANE: numai "
       "perforari si decupare, fara indoire - stante progresive cu cel mult 6 posturi sau stante combinate cu un "
       "singur post (de exemplu pentru tolele mari). Din conturul piesei calculeaza jocul la "
-      "taiere, fortele, centrul de presiune, banda si impartirea pe pasi si scrie desenele DXF ale placilor si "
-      "poansoanelor, planul benzii si o fisa PDF cu calculele.")
+      "taiere, fortele, centrul de presiune, banda si impartirea pe pasi, apoi toata constructia stantei (placi de baza "
+      "cu coloane, placile active, gaurile de prindere, degajarea) si scrie desenele DXF ale fiecarei placi, ale "
+      "poansoanelor, planul benzii, o sectiune de ansamblu si o fisa PDF cu calculele.")
     H1("Pornire")
     STEPS(["Din DXF Manager: deschideti desenul piesei si apasati " + K("Stanta") + " (deasupra desenului, "
            "dreapta). Butonul exista doar in varianta cu modulul Stanta (fisierul " + B("stanta.py") + " langa "
@@ -85,7 +92,8 @@ def continut():
            "<b>Forta de taiere</b> F = L x s x tau_f (L = lungimea taiata de toate poansoanele la o cursa); presa "
            "recomandata = 1,3 x (F + Fe).",
            "<b>Centrul de presiune</b> = centrul de greutate al tuturor muchiilor taietoare, in pozitia lor din placa; "
-           "aici se pune axa cepului. Placile se deseneaza centrate pe el, cu originea (0, 0) in axa cepului."], bullet=True)
+           "stanta se prinde cu bride, cu centrul de presiune in axa presei. Placile se deseneaza centrate pe el, cu "
+           "originea (0, 0) in axa presei."], bullet=True)
     H1("Banda si pasii")
     P("Campurile cu <b>auto</b> sunt calculate; se poate scrie si o valoare. Puntea dintre piese a si puntea laterala b "
       "vin dintr-un tabel dupa grosime. Unghiul piesei pe banda se alege automat (0 - 175 grade, din 5 in 5) astfel "
@@ -134,7 +142,8 @@ def continut():
     P("Fisierele stantei combinate: " + B("matrita.dxf") + " (placa de sus, cu deschiderea piesei), " +
       B("poanson_matrita.dxf") + ", " + B("aruncator.dxf") + " (exterior = piesa - 0,1 mm pe parte, gaurile = cota "
       "poansoanelor de perforare), " + B("poansoane.dxf") + " (doar poansoanele de perforare), " + B("banda.dxf") +
-      " sau " + B("semifabricat.dxf") + " si fisa PDF. Originea tuturor = axa cepului.")
+      " sau " + B("semifabricat.dxf") + ", placile si sectiunea (capitolul Constructia stantei) si fisa PDF. Originea "
+      "tuturor = axa presei.")
     H1("Simulare")
     P("Butonul " + K("Simulare") + " deschide o fereastra in care stanta lucreaza cursa cu cursa: banda (sau "
       "semifabricatul) avanseaza, poansoanele care taie la cursa respectiva se coloreaza in rosu, piesa decupata cade "
@@ -143,27 +152,77 @@ def continut():
     STEPS([K("Cursa urmatoare") + " = o cursa animata; " + K("Porneste") + " / " + K("Opreste") + " = curse una dupa "
            "alta; " + K("De la inceput") + " = cursa 1; viteza lenta / normala / rapida.",
            "La stanta progresiva primele curse taie mai putin (banda n-a ajuns la toate posturile): forta e mai mica si "
-           "centrul de presiune al cursei (x albastru) nu e in axa cepului (+ rosu) - titlul arata <b>excentricitatea</b>; "
+           "centrul de presiune al cursei (x albastru) nu e in axa presei (+ rosu) - titlul arata <b>excentricitatea</b>; "
            "prima piesa buna iese la cursa egala cu postul decuparii.",
            "Bara de sus arata cursa, cate operatii taie, forta, excentricitatea si cate piese sunt gata."], bullet=True)
     IMG_("stanta_simulare.png", 14, "Simulare, stanta progresiva a exemplului: cursa 2, toate poansoanele taie, prima "
          "piesa cade prin placa; jos forta pe curse (cursa 1 = doar perforari + cutit).")
     IMG_("stanta_combinata.png", 14, "Simulare, stanta cu un singur post pe presa automata: piesa ramasa in matrita este "
          "aruncata de tijele de ejectie pe banda transportoare.")
+    H1("Constructia stantei")
+    P("Dupa calcul programul face toata stanta, prinsa pe presa cu <b>bride</b> (fara cep). Toate placile au originea "
+      "(0, 0) in axa presei = centrul de presiune. Grupul <b>4. Constructie</b> din fereastra are: <b>Coloane</b> "
+      "(2 pe diagonala, 2 in spate, 4), <b>Latime de taiere h</b> si <b>Unghi degajare alfa</b> (auto = dupa grosime).")
+    TABLE([["Piesa", "Cum se calculeaza"],
+           ["Placi de baza (sus, jos)", "Placa taietoare + loc pentru coloane in colturi + margini pentru bride (fata / "
+                                        "spate, punctat); grosime 30 - 50 mm dupa marime; S355."],
+           ["Coloane si bucse", "Ø20 - Ø40 dupa marimea placii; la 2 coloane diametrele difera cu 2 mm, la 4 coloane una e "
+                                "deplasata 5 mm - stanta se monteaza intr-un singur fel. Coloanele presate jos, bucsele sus."],
+           ["Stiva progresivei (de jos)", "placa de baza, placa taietoare, rigle de ghidare a benzii (inaltime s + 3), "
+                                          "placa de ghidare fixa, - spatiu 8 mm -, portpoanson, placa de presiune calita, "
+                                          "placa de baza."],
+           ["Stiva combinatei (de jos)", "placa de baza, poansonul-matrita (prins de jos), desprinzatorul pe arcuri, - banda "
+                                         "-, matrita cu aruncatorul (cu guler), portpoanson, placa de presiune, placa de "
+                                         "baza; tije de aruncare prin placile de sus pana pe aruncator."],
+           ["Suruburi si stifturi", "ISO 4762, M6 - M16 dupa marimea placii (4 sau 6 bucati), 2 stifturi ISO 8734 de "
+                                    "acelasi diametru pe diagonala; puse la margine, departe de deschideri (minim 1,5 M) "
+                                    "si - la placa de ghidare - numai in rigle (nu in canalul benzii). Lungimile sunt "
+                                    "alese din sirul standard."],
+           ["Degajarea", "NUMAI in placa taietoare (la combinata: in gaurile poansonului-matrita, prin care cad "
+                         "deseurile): latime de taiere h dreapta (3 - 8 mm dupa s), apoi con cu unghiul alfa (0,5 - 1,5 "
+                         "grade) pana la fata de jos. Matrita combinatei ramane dreapta (in ea culiseaza aruncatorul)."],
+           ["Gauri de cadere", "In placa de baza: deschiderea + largirea conului + 1 mm pe parte."],
+           ["Poansoane", "Drepte pe toata lungimea, presate H7/m6 in portpoanson si retinute cu un surub de sus (prin placa "
+                         "de baza si placa de presiune) intr-un filet din capatul poansonului; poansoanele sub Ø8 inscris "
+                         "raman doar presate (avertisment)."],
+           ["Desprinzator (combinata)", "Arcuri ISO 10243 care dau 1,25 x Fe (cel mai mare arc care incape, minim 4) "
+                                        "si 4 suruburi cu umar pentru limitarea cursei."]], [4.2, 12.2])
+    STEPS(["<b>Inaltimea inchisa</b> (punctul mort inferior) = suma grosimilor + spatiile; poansoanele patrund 1 mm in "
+           "placa taietoare.",
+           "<b>Cursa presei</b> (progresiva): minim cat sa elibereze banda, maxim cat poansoanele sa ramana ghidate in "
+           "placa de ghidare (amandoua in fisa).",
+           "Fiecare desen de placa are gaurile notate cu litere (A1, A2..., B1...) si sub placa tabelul: ce gaura este "
+           "(filet, trecere + lamaj sus / jos, stift H7, coloana, bucsa) si pozitiile X; Y fata de axa presei."],
+          bullet=True)
+    IMG_("stanta_placa.png", 16, "Placa taietoare a exemplului: deschiderile cu jocul, A = 4 gauri pentru suruburile M8, "
+         "B = 2 stifturi Ø8, linia sectiunii A-A si detaliul degajarii (h = 4 mm, alfa = 0,5 grade).")
+    IMG_("stanta_sectiune.png", 16, "Sectiunea de ansamblu A-A a stantei progresive, la punctul mort inferior: placile, "
+         "poansoanele drepte, coloanele si cate un surub (rabatute in planul sectiunii), inaltimea inchisa 154 mm.")
+    IMG_("stanta_sectiune_comb.png", 16, "Sectiunea stantei cu un singur post: poansonul-matrita jos, desprinzatorul "
+         "apasat, matrita cu aruncatorul si gulerul lui in buzunarul portpoansonului.")
     H1("Rezultate si fisiere")
     P("Panoul din stanga arata jocul, fortele, banda, centrul de presiune si placile; mesajele rosii sunt avertismente "
       "(pereti prea subtiri in placa sau in piesa, poansoane prea solicitate - efort peste 1800 N/mm2, lipsa pilotilor). "
       "Placa taietoare: grosimea H = cbrt(0,1 F) rotunjita la o valoare uzuala, marginea dintre deschideri si "
       "marginea placii cel putin 1,5 H (minim 20 mm). " + K("Export DXF + PDF...") + " creeaza subfolderul "
-      + B("stanta_&lt;piesa&gt;") + " cu:")
+      + B("stanta_&lt;piesa&gt;") + " cu (stanta progresiva):")
     TABLE([["Fisier", "Continut"],
-           ["placa_taietoare.dxf", "Placa cu deschiderile (jocul inclus), dimensiunile placii, axa cepului in 0, 0."],
-           ["placa_ghidare.dxf", "Aceeasi placa, deschiderile la cota poansoanelor, pilotii si canalul benzii punctat."],
-           ["poansoane.dxf", "Fiecare poanson separat, cu pasul, cota si pozitia fata de axa cepului; pilotii in "
-                             "poansonul de decupare."],
+           ["placa_baza_inf.dxf / placa_baza_sup.dxf", "Placile de baza: coloane / bucse, gauri de cadere (jos), lamaje "
+                                                       "pentru suruburi, zonele pentru bride (punctat)."],
+           ["placa_taietoare.dxf", "Deschiderile cu jocul, conturul conului la fata de jos (punctat), gaurile de "
+                                   "prindere, linia sectiunii, detaliul degajarii."],
+           ["rigle.dxf, placa_ghidare.dxf", "Riglele cu canalul benzii (si treapta cutitului); placa de ghidare cu "
+                                            "deschiderile la cota poansoanelor si lamajele suruburilor."],
+           ["portpoanson.dxf, placa_presiune.dxf", "Deschiderile poansoanelor, filetele suruburilor de sus, gaurile "
+                                                   "suruburilor de retinere."],
+           ["poansoane.dxf", "Fiecare poanson: pasul, cota, pozitia fata de axa presei, lungimea, filetul de retinere; "
+                             "pilotii in poansonul de decupare."],
            ["banda.dxf", "Planul benzii cu pasii, cotele p si B, centrul de presiune."],
-           ["fisa_calcul.pdf", "Toate calculele, operatiile pe pasi, planul benzii si placa taietoare."]], [4.2, 12.2])
-    IMG_("stanta_placa.png", 9, "Placa taietoare a exemplului (+ = axa cepului).")
+           ["sectiune.dxf", "Sectiunea de ansamblu A-A cu inaltimea inchisa si detaliul degajarii."],
+           ["fisa_calcul.pdf", "Toate calculele, operatiile, constructia (placi, suruburi, stifturi, coloane, degajare, "
+                               "inaltimi), planul benzii, sectiunea si placa taietoare."]], [5.2, 11.2])
+    P("La stanta cu un singur post in loc de placa taietoare / ghidare / rigle sunt " + B("matrita.dxf") + ", " +
+      B("poanson_matrita.dxf") + ", " + B("aruncator.dxf") + " si " + B("desprinzator.dxf") + ".")
     H1("Tutorial: stanta pentru piesa exemplu")
     STEPS(["Tutoriale (F1) -> Masina -> <b>Stanta progresiva de decupare</b> -> Demonstratie: pe un desen nou "
            "apare piesa exemplu - placuta 65 x 30 mm cu un capat rotunjit R15, gauri Ø10 si Ø6 si o gaura "
@@ -179,7 +238,10 @@ def continut():
            "banda 68 mm fara cutit de pas, presa recomandata 162,4 kN. La <b>Presa</b> alegeti Manuala: semifabricat "
            "68 x 33 mm, folosire 75,2%, presa recomandata 169,6 kN (cu aruncatorul elastic).",
            K("Simulare") + ": apasati " + K("Cursa urmatoare") + " de cateva ori, apoi " + K("Porneste") + ".",
-           K("Export DXF + PDF...") + ": alegeti folderul; deschideti fisa PDF si fisierele DXF in DXF Manager."])
+           "La <b>Coloane</b> alegeti 4 coloane si apasati " + K("Calculeaza") + ": in fisa apar 4 coloane Ø25 (una "
+           "deplasata 5 mm). Inapoi la 2 pe diagonala: placi de baza 260 x 270 x 35 mm, 4 suruburi M8 + 2 stifturi Ø8 "
+           "pe fiecare stiva, inaltimea inchisa 154 mm, poansoane L = 52 mm.",
+           K("Export DXF + PDF...") + ": alegeti folderul; deschideti fisa PDF, sectiune.dxf si placile in DXF Manager."])
     BOX("Valorile tau_f si punti sunt orientative. Verificati la sculer jocul ales (c), forta presei si grosimea placilor; "
         "pentru piese foarte precise reduceti c, pentru durabilitate mai mare a muchiilor cresteti-l.", "warn")
 

@@ -17,6 +17,10 @@ for _st in (sys.stdout, sys.stderr):
         pass
 
 
+def _near(a, b, tol=2e-3):
+    return len(a) == len(b) and all(abs(x - y) <= tol for x, y in zip(a, b))
+
+
 def check(desc, ok):
     CHECKS.append((desc, bool(ok)))
     print(("  OK   " if ok else "  GRESIT ") + desc, flush=True)
@@ -86,7 +90,39 @@ def main():
           f"{len(r_['pilots'])} piloti, placa {S_.fnum(r_['PLx'])} x {S_.fnum(r_['PLy'])} x {S_.fnum(r_['Hd'])}",
           abs(r_["F"] - Lt_ * 1.5 * 300) < 1e-3 and len(r_["pilots"]) == 2 and not r_["errs"])
     S_.plan_png(r_, os.path.join(IMG, "stanta_banda.png"))
-    S_.die_png(r_, os.path.join(IMG, "stanta_placa.png"))
+    c_ = r_["con"]
+    pt_ = [q_ for q_ in c_["plates"] if q_["key"] == "pt"][0]
+    S_.doc_png(S_.plate_doc(pt_, r_, c_), os.path.join(IMG, "stanta_placa.png"), 9.0)
+    S_.doc_png(S_.section_doc(r_, c_), os.path.join(IMG, "stanta_sectiune.png"), 11.0)
+    import math as _m
+    from shapely.geometry import Point as _P
+    op_ = S_._union([S_.segs_poly(sg_) for sg_, ly_, _ in pt_["items"] if ly_ == "DESCHIDERI"])
+    dmin_ = min(_P(f_["x"], f_["y"]).distance(op_) for f_ in pt_["feats"])
+    yb0_, yb1_ = -r_["cp"][1] - 0.25, r_["B"] - r_["cp"][1] + 0.25
+    inband_ = [f_ for f_ in pt_["feats"] if yb0_ - 8 < f_["y"] < yb1_ + 8]
+    Hsum_ = 2 * c_["Hb"] + r_["Hd"] + c_["Hr"] + r_["Hg"] + S_.CLEAR_UP + c_["Hp"] + c_["Hpr"]
+    check(f"Constructie: placa taietoare cu {sum(f_['kind'] == 'thru' for f_ in pt_['feats'])} gauri M{c_['M']} + "
+          f"{sum(f_['kind'] == 'dowel' for f_ in pt_['feats'])} stifturi, la >= {S_.fnum(dmin_, 1)} mm de deschideri, "
+          f"niciuna in canalul benzii; placi de baza {S_.fnum(2 * c_['BX'])} x {S_.fnum(2 * c_['BY'])} x {S_.fnum(c_['Hb'])}, "
+          f"coloane {[c['d'] for c in c_['cols']]}; inaltime inchisa {S_.fnum(c_['Hinch'])}",
+          sum(f_["kind"] == "thru" for f_ in pt_["feats"]) == 4 and sum(f_["kind"] == "dowel" for f_ in pt_["feats"]) == 2
+          and dmin_ >= 8 and not inband_ and abs(c_["Hinch"] - Hsum_) < 1e-9 and [c["d"] for c in c_["cols"]] == [25, 27]
+          and c_["cols"][0]["x"] < -r_["PLx"] / 2 and c_["cols"][1]["y"] > r_["PLy"] / 2)
+    wid_ = (r_["Hd"] - 4) * _m.tan(_m.radians(0.5))
+    bi_ = S_.plate_doc([q_ for q_ in c_["plates"] if q_["key"] == "bi"][0], r_, c_).modelspace()
+    sl_ = sorted(round(2 * e_.dxf.radius, 3) for e_ in bi_.query("CIRCLE[layer=='DESCHIDERI']"))
+    rl_ = sorted(round(2 * e_.dxf.radius, 3) for e_ in S_.plate_doc(pt_, r_, c_).modelspace().query("CIRCLE[layer=='DEGAJARE']"))
+    check(f"Degajare (s = 1,5): h = {S_.fnum(c_['h'])}, alfa = {S_.fnum(c_['alfa'], 2)} grade -> jos +{S_.fnum(c_['widen'], 3)} "
+          f"pe parte (Ø{rl_}); gaurile de cadere din placa de baza Ø{sl_}; poansoane drepte L = {S_.fnum(c_['Lp'])}",
+          c_["h"] == 4 and c_["alfa"] == 0.5 and abs(c_["widen"] - wid_) < 1e-9
+          and _near(rl_, [6.26 + 2 * wid_, 10.26 + 2 * wid_])
+          and _near(sl_, [6.26 + 2 * (wid_ + 1), 10.26 + 2 * (wid_ + 1)])
+          and abs(c_["Lp"] - (c_["Hp"] + S_.CLEAR_UP + r_["Hg"] + c_["Hr"] + S_.PENETR)) < 1e-9)
+    sd_.v["coloane"].set(S_.COLOANE[2][1]); sd_.v["h"].set("5"); sd_.v["alfa"].set("1"); sd_.apply()
+    c4_ = sd_.res["con"]
+    check(f"Constructie din fereastra: {len(c4_['cols'])} coloane, h = {S_.fnum(c4_['h'])}, alfa = {S_.fnum(c4_['alfa'])}",
+          len(c4_["cols"]) == 4 and c4_["h"] == 5 and c4_["alfa"] == 1)
+    sd_.v["coloane"].set(S_.COLOANE[0][1]); sd_.v["h"].set("auto"); sd_.v["alfa"].set("auto"); sd_.apply()
     sd_.v["ang"].set("0"); sd_.apply()
     check(f"Stanta: unghi 0 -> pas {S_.fnum(sd_.res['p'])}, banda {S_.fnum(sd_.res['B'])}",
           abs(sd_.res["p"] - 66.2) < 1e-9 and abs(sd_.res["B"] - 34.5) < 1e-9)
@@ -99,7 +135,9 @@ def main():
     fl_ = sd_.export(os.path.join(WORK, "stanta_exemplu"), ask=False) or []
     dz_ = ezdxf.readfile(os.path.join(WORK, "stanta_exemplu", "placa_taietoare.dxf"))
     cz_ = sorted(round(2 * e_.dxf.radius, 3) for e_ in dz_.modelspace().query("CIRCLE[layer=='DESCHIDERI']"))
-    check(f"Stanta: export {len(fl_)} fisiere; placa taietoare Ø{cz_}", len(fl_) == 5 and cz_ == [6.26, 10.26])
+    names_ = sorted(os.path.basename(f_) for f_ in fl_)
+    check(f"Stanta: export {len(fl_)} fisiere ({', '.join(names_)}); placa taietoare Ø{cz_}",
+          len(fl_) == 11 and cz_ == [6.26, 10.26] and "sectiune.dxf" in names_ and "placa_baza_inf.dxf" in names_)
     # numar de posturi cerut
     sd_.v["posturi"].set("3"); sd_.apply()
     st_ = {o_["id"]: o_["step"] for o_ in sd_.res["ops"]}
@@ -132,10 +170,18 @@ def main():
     fl_ = sd_.export(os.path.join(WORK, "comb_auto"), ask=False) or []
     pm_ = ezdxf.readfile(os.path.join(WORK, "comb_auto", "poanson_matrita.dxf")).modelspace()
     ar_ = ezdxf.readfile(os.path.join(WORK, "comb_auto", "aruncator.dxf")).modelspace()
-    c1_ = sorted(round(2 * e_.dxf.radius, 3) for e_ in pm_.query("CIRCLE"))
-    c2_ = sorted(round(2 * e_.dxf.radius, 3) for e_ in ar_.query("CIRCLE"))
-    check(f"1 post automat: {', '.join(os.path.basename(f_) for f_ in fl_)}; poanson-matrita Ø{c1_}, aruncator Ø{c2_}",
-          len(fl_) == 6 and c1_ == [6.26, 10.26] and c2_ == [6.0, 10.0])
+    c1_ = sorted(round(2 * e_.dxf.radius, 3) for e_ in pm_.query("CIRCLE[layer=='DESCHIDERI']"))
+    c2_ = sorted(round(2 * e_.dxf.radius, 3) for e_ in ar_.query("CIRCLE[layer=='DESCHIDERI']"))
+    cc_ = rc_["con"]
+    wpm_ = (cc_["Z"]["pm"][1] - cc_["h"]) * _m.tan(_m.radians(cc_["alfa"]))
+    c3_ = sorted(round(2 * e_.dxf.radius, 3) for e_ in pm_.query("CIRCLE[layer=='DEGAJARE']"))
+    mt_ = ezdxf.readfile(os.path.join(WORK, "comb_auto", "matrita.dxf")).modelspace()
+    check(f"1 post automat: {', '.join(os.path.basename(f_) for f_ in fl_)}; poanson-matrita Ø{c1_} (con jos Ø{c3_}), "
+          f"aruncator Ø{c2_}, {len([f_ for f_ in [q_ for q_ in cc_['plates'] if q_['key'] == 'ej'][0]['feats']])} tije; "
+          "matrita dreapta (fara degajare)",
+          len(fl_) == 12 and c1_ == [6.26, 10.26] and c2_ == [6.0, 10.0]
+          and _near(c3_, [6.26 + 2 * wpm_, 10.26 + 2 * wpm_]) and not len(mt_.query("*[layer=='DEGAJARE']")))
+    S_.doc_png(S_.section_doc(rc_, cc_), os.path.join(IMG, "stanta_sectiune_comb.png"), 11.0)
     S_.sim_png(rc_, os.path.join(IMG, "stanta_combinata.png"), 2, 1.0, True, 0.8)
     # 1 post, presa manuala: semifabricat individual
     sd_.v["presa"].set(S_.PRESE[1]); sd_.v["Fnom"].set("150"); sd_.apply()
@@ -148,7 +194,7 @@ def main():
           and any("forta nominala" in w_ for w_ in rm_["warn"]) and len(rm_["pins"]) == 3)
     fl_ = sd_.export(os.path.join(WORK, "comb_man"), ask=False) or []
     check(f"1 post manual: {', '.join(os.path.basename(f_) for f_ in fl_)}",
-          len(fl_) == 6 and os.path.basename(fl_[0]) == "semifabricat.dxf")
+          len(fl_) == 12 and os.path.basename(fl_[0]) == "semifabricat.dxf")
     S_.plan_png(rm_, os.path.join(IMG, "stanta_semifabricat.png"))
     S_.sim_png(rm_, os.path.join(IMG, "stanta_manuala.png"), 2, 1.0, True, 0.5)
     sd_.v["posturi"].set("auto"); sd_.v["presa"].set(S_.PRESE[0]); sd_.v["Fnom"].set(""); sd_.apply()

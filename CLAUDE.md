@@ -118,6 +118,18 @@ din depozit nu tin de acest proiect - nu le atinge).
   Fa se aduna la Fpresa). `prm["Fnom"]` -> avertisment. Export comb: banda|semifabricat, matrita, poanson_matrita, aruncator,
   poansoane .dxf. Simulare: `sim_stroke`, `sim_strip`, `draw_sim`, `sim_png`, `SimWindow` (buton Simulare). verificari_stanta.py
   16/16 (invizibil); Manual_Stanta.pdf v1.1, Prezentare_Stanta.pptx 7 slide-uri. Portabilele NEconstruite.
+- Stanta v1.2 (08.12.2026): sectiunea "constructia stantei" in stanta.py - `constructie(res)` (apelat la sfarsitul
+  `proiect`, rezultat in `res["con"]`, erorile ei devin avertisment): prindere cu BRIDE (fara cep; texte "axa presei");
+  `prm` nou: `coloane` ("diag"/"spate"/"4"), `h`, `alfa` (None = `land_auto`/`alfa_auto` dupa s). Degajarea NUMAI in placa
+  taietoare (combinata: gaurile poansonului-matrita, con pe Hpm; matrita dreapta); poansoanele DREPTE (cerinta), retinute
+  cu surub de sus (polylabel, M <= raza inscrisa, altfel presat + avertisment comasat). Placi: dict(key, file, title, mat,
+  H, z (la PMI, z=0 = fata placii de baza inf.), outlines, items (segs, strat, linetype), feats (`_H`: tap/cb/thru/dowel/
+  col/bush/pocket/mark), notes, sec). Gauri: `place_ring` (contur interior la e de margine, evita `forb`) si
+  `place_region` (cel mai departat punct). Desene: `plate_doc` (litere A1.., tabel pozitii, detaliu degajare),
+  `section_doc` (A-A la `_sec_y`, hasuri ANSI31, coloane / suruburi rabatute), `doc_png`. Fereastra: grupul "4. Constructie".
+  Export: progresiva 11 fisiere, combinata 12. verificari_stanta.py 19/19; autotest DXF Manager asteapta 11 fisiere.
+  Manual_Stanta v1.2 (capitol Constructia stantei, imagini stanta_placa / stanta_sectiune / stanta_sectiune_comb),
+  prezentare 8 slide-uri.
 - Lista procedurilor (06.12.2026): `manual/make_proceduri.py` + `manual/proceduri_text.py` -> `Proceduri_DXF_Manager.pdf` (80 pagini: 220 functii, 26 clase, 477 metode, grupate pe sectiunile "# ====" din program; fiecare cu semnatura, linia, descrierea si tabelul parametrilor: nume, implicit, explicatie). Toate procedurile au descriere si toti parametrii explicatie.
 - v4.32 (04.12.2026): Tabel gauri editabil - HoleDialog: `dec` Spinbox 0-8, `h` (marime text, A-/A+ = `scale_table(1/1.25 | 1.25)`), `on_format` -> `apply_to_table` (reface tabelul din desen pe loc, undo "replace"). `ovr` {(x, y) round 4: {"d"/"f": text}} = valori scrise de mana; `cell(i, col)`, `set_cell`, `edit_selected` (fereastra `edit_win`), `reset_selected`, dublu click / click dreapta in Treeview. XDATA titlu: dupa cele 6 valori vechi (1040, h) + (1000, "OVR|c|x|y|text"); `load_settings` le citeste. Celulele Ø/Filet se latesc dupa text. App: `hole_table_at(x, y)` - click dreapta (fara mod) pe LINE/TEXT din TABEL_GAURI deschide fereastra, numarul gaurii = randul selectat. Excel neschimbat (valori numerice).
 - v4.29 (02.12.2026): `_add_lwpolyline_any` inlocuieste global `BaseLayout.add_lwpolyline` (dupa importuri): in desen R12 (dxfversion <= AC1009) face `add_polyline2d` xyseb (atribute doar `_R12_ATTRIBS`). Cauza: c1jos.dxf (R12) - Dreptunghi dadea "LWPOLYLINE requires DXF R2000". Codul care citeste polilinii trebuie sa trateze si POLYLINE (`points()`, `is_closed`). Detectia canalului (`pl.dxftype() != "LWPOLYLINE"`) nu recunoaste canalele din R12.

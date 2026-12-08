@@ -63,7 +63,7 @@ CARDS = [
     ("Piesa", "Din desenul deschis (selectia sau tot), dintr-un DXF / PLD sau din baza de desene."),
     ("Joc la taiere", "z = 0,01 c s sqrt(tau_f); placa / poanson micsorate sau marite dupa operatie."),
     ("Forte", "Taiere L s tau_f, extragere ke F, presa recomandata 1,3 (F + Fe)."),
-    ("Centrul de presiune", "Centrul muchiilor taietoare = axa cepului = originea placilor."),
+    ("Constructie", "Placi de baza cu coloane, bride, suruburi + stifturi, degajare, sectiune A-A."),
     ("Banda", "Unghiul cel mai bun, punti, pas exact, latime, folosirea materialului."),
     ("Posturi", "Auto, 2 - 6 (progresiva) sau 1 = stanta combinata; mutare manuala; simulare pe curse."),
 ]
@@ -98,17 +98,33 @@ note(s, "Exemplul: placuta 65 x 30 cu capat R15 si 3 gauri, OL37, s = 1,5: pas 3
 
 # ================================================================ 4. iesiri
 s = new_slide(trans="push")
-header(s, "Rezultat", "Placi, poansoane, plan banda si fisa PDF")
-p2, _ = pic(s, img("stanta_placa"), 0.6, 1.6, 5.0, 5.0)
+header(s, "Rezultat", "Fiecare placa cu gaurile de prindere")
+p2, _ = pic(s, img("stanta_placa"), 0.5, 1.55, 7.4, 4.3)
 A.add(s, p2, "zoom", trig="after", dur=700)
-items(s, 6.0, 1.8, 6.8, [
-    ("placa_taietoare.dxf", "deschideri cu jocul, margine >= 1,5 H"),
-    ("placa_ghidare.dxf", "deschideri la cota poansoanelor, canalul benzii"),
-    ("poansoane.dxf", "fiecare poanson cu pasul si pozitia fata de cep"),
-    ("banda.dxf", "planul benzii cu cotele p si B"),
-    ("fisa_calcul.pdf", "joc, forte, banda, pasi, placi, avertismente"),
-], size=15, gap=0.8)
-note(s, "Export DXF + PDF scrie totul intr-un subfolder stanta_<piesa>. Originea placilor = axa cepului.")
+items(s, 8.2, 1.7, 4.7, [
+    ("Placi de baza", "coloane, bucse, gauri de cadere, bride"),
+    ("Placa taietoare", "deschideri cu joc, degajare h + alfa"),
+    ("Ghidare, rigle", "poansoane ghidate, canalul benzii"),
+    ("Portpoanson", "poansoane drepte, surub de retinere"),
+    ("Gaurile", "A1, B2... cu tabel X; Y fata de axa presei"),
+    ("fisa_calcul.pdf", "calcule, constructie, sectiune"),
+], size=13, gap=0.78)
+note(s, "Export DXF + PDF scrie totul intr-un subfolder stanta_<piesa>. Originea placilor = axa presei = centrul de presiune.")
+
+# ================================================================ 4b. constructie
+s = new_slide(trans="push")
+header(s, "Constructie", "Sectiunea de ansamblu A-A")
+p6, _ = pic(s, img("stanta_sectiune"), 0.5, 1.55, 8.3, 4.6)
+A.add(s, p6, "wipe", trig="after", dur=800, dir="l")
+items(s, 9.0, 1.7, 3.9, [
+    ("Bride", "fara cep; axa presei = CP"),
+    ("Coloane", "2 diagonala / 2 spate / 4"),
+    ("Suruburi", "ISO 4762 + stifturi ISO 8734"),
+    ("Degajare", "numai in placa taietoare"),
+    ("Poansoane", "drepte de sus pana jos"),
+    ("Inaltime", "inchisa + cursa presei"),
+], size=13, gap=0.78)
+note(s, "Exemplul: placi de baza 260 x 270 x 35, coloane Ø25 / Ø27, 4 x M8 + 2 stifturi Ø8 pe stiva, inaltime inchisa 154 mm.")
 
 # ================================================================ 5. un singur post
 s = new_slide(trans="push")
@@ -137,7 +153,7 @@ items(s, 8.9, 1.8, 4.0, [
     ("Banda", "avanseaza cu pasul la fiecare cursa"),
     ("Poansoane", "cele care taie sunt rosii"),
     ("Forta", "pe fiecare cursa + linia presei"),
-    ("Excentricitate", "centrul cursei fata de cep"),
+    ("Excentricitate", "centrul cursei fata de axa presei"),
     ("Piese", "cate piese sunt gata"),
 ], size=14, gap=0.85)
 note(s, "Butoane: De la inceput, Cursa urmatoare, Porneste / Opreste; viteza lenta / normala / rapida.")

@@ -19580,7 +19580,7 @@ def autotest(report):
             return "modulul nu este inclus (varianta doar DXF)"
         r = stanta.proiect(stanta.piece_from_doc(stanta.demo_doc()), stanta.params_default())
         files = stanta.export_all(r, os.path.join(tmp, "stanta"), "exemplu")
-        assert abs(r["p"] - 31.2) < 1e-9 and len(files) == 5 and not r["errs"], (r["p"], r["errs"])
+        assert abs(r["p"] - 31.2) < 1e-9 and len(files) == 11 and r.get("con") and not r["errs"], (r["p"], len(files), r["errs"])
         return f"pas {r['p']} B {r['B']} F {round(r['F'] / 1000, 2)} kN, {len(files)} fisiere"
     chk("stanta progresiva", stanta_chk)
     chk("unire PDF (PyMuPDF)", lambda: (merge_pdfs([os.path.join(tmp, "a.pdf"), os.path.join(tmp, "n.pdf")],

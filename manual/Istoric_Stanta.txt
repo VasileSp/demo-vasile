@@ -1,6 +1,14 @@
 Stanta - istoricul modificarilor
 ================================
-Versiunea curenta: 1.1 (08.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 1.2 (08.12.2026). Cele mai noi modificari sunt primele.
+
+v1.2  -  08.12.2026
+    Constructia completa: placi de baza cu coloane si bucse (2 pe diagonala / 2 in spate / 4),
+    prindere cu bride (fara cep), placa de presiune, portpoanson, rigle de ghidare, gauri de
+    prindere (suruburi ISO 4762 + stifturi ISO 8734, cu tabel de pozitii), gauri de cadere, degajare
+    h + con alfa numai in placa taietoare (combinata: gaurile poansonului-matrita), poansoane drepte
+    cu surub de retinere, desprinzator cu arcuri si tije de aruncare la combinata; sectiune de
+    ansamblu A-A; inaltimea inchisa si cursa presei.
 
 v1.1  -  08.12.2026
     Numar de posturi (auto / 1 - 6); stanta cu un singur post (combinata) pentru presa automata cu

@@ -6,10 +6,14 @@ dintr-un fisier DXF / PLD sau din baza de desene. Programul calculeaza:
     decupare: placa taietoare = cota piesei, poansonul micsorat cu j; perforare: poansonul = cota gaurii,
     placa taietoare marita cu j;
   - forta de taiere F = L * s * tau_f, forta de extragere Fe = ke * F, forta presei recomandata 1,3 (F + Fe);
-  - centrul de presiune (centrul de greutate al muchiilor taietoare) = axa cepului;
+  - centrul de presiune (centrul de greutate al muchiilor taietoare) = axa presei (prindere cu bride);
   - banda: orientarea piesei, puntile, pasul, latimea, gradul de folosire a materialului;
   - impartirea operatiilor pe cel mult 6 pasi (perforari intai, decupare la sfarsit), cutit de pas + piloti.
-Iesiri: DXF placa taietoare, placa de ghidare, poansoane, planul benzii + fisa PDF cu calculele.
+  - constructia (constructie): placi de baza cu coloane / bucse si margini pentru bride (fara cep), placile active,
+    suruburi ISO 4762 + stifturi ISO 8734, gauri de cadere, degajare h + con alfa numai in placa taietoare,
+    poansoane drepte cu surub de retinere; la combinata desprinzator cu arcuri, aruncator cu guler si tije.
+Iesiri: DXF pentru fiecare placa (cu tabelul gaurilor), poansoane, planul benzii, sectiunea de ansamblu A-A
++ fisa PDF cu calculele.
 
 Pornire: din DXF Manager (butonul Stanta de deasupra desenului) sau separat:  python stanta.py [piesa.dxf]
 """
@@ -70,7 +74,7 @@ TUTORIAL = ("Masina", "Stanta progresiva de decupare", (-20, 90, -15, 45), [("ca
    "◀ Pas - 1 / Pas + 1 ▶, Repartizare automata reface impartirea.",
    [("set", "stanta_dialog", "posturi", "auto"), ("apply", "stanta_dialog")])],
  "Export DXF + PDF scrie intr-un subfolder stanta_<piesa>: placa_taietoare.dxf, placa_ghidare.dxf, "
- "poansoane.dxf, banda.dxf si fisa_calcul.pdf. Originea placilor este axa cepului (centrul de presiune).")
+ "poansoane.dxf, banda.dxf si fisa_calcul.pdf. Originea placilor este axa presei (centrul de presiune).")
 
 MANUAL_NAME = "Manual_Stanta.pdf"
 # stanta cu 1 post: presa automata cu banda (piesa ramane in matrita, tijele de ejectie -> aruncator -> transportor)
@@ -384,7 +388,7 @@ def best_angle(piece, a, b, kw, step=5):
 def params_default():
     return dict(mat=MATERIALE[0][0], tau=MATERIALE[0][1], rho=MATERIALE[0][2], s=1.5, c=1.0, ke=0.07,
                 a=None, b=None, ang=None, knife=True, kw=None, pilots=True, dmin=None, posturi=None,
-                presa="automata", Fnom=None)
+                presa="automata", Fnom=None, coloane="diag", h=None, alfa=None)
 
 
 def _opening_poly(op, k):
@@ -580,7 +584,7 @@ def proiect(piece, prm, steps=None):
         ex, ey, el = segs_centroid(segs_xform(o["cut"], 0, (o["step"] - 1) * p, 0))
         Sx, Sy, Lt = Sx + ex, Sy + ey, Lt + el
     cp = (Sx / Lt, Sy / Lt)
-    # ---- placa taietoare: grosimea H = cbrt(0,1 F), marginea >= 1,5 H, centrata pe axa cepului (cp)
+    # ---- placa taietoare: grosimea H = cbrt(0,1 F), marginea >= 1,5 H, centrata pe axa presei (cp)
     Hd = next((h for h in PLATE_STD if h >= max(12.0, (0.1 * F) ** (1 / 3))), PLATE_STD[-1])
     m = max(1.5 * Hd, 20.0)
     polys = [affinity.translate(o["die_poly"], (o["step"] - 1) * p, 0) for o in ops]
@@ -609,10 +613,17 @@ def proiect(piece, prm, steps=None):
         warn.append(f"Forta recomandata {fnum(Fpresa / 1000, 1)} kN depaseste forta nominala a presei "
                     f"({fnum(prm['Fnom'], 1)} kN).")
     pins = [(-p / 4, -3.0), (p / 4, -3.0), (-p / 2 - 3.0, B / 2)] if blank else []   # stifturi Ø6 de asezare
-    return dict(prm=dict(prm), piece=piece, z=z, j=j, a=a, b=b, kw=kw, dmin=dmin, ang=ang, p=p, B=B, H=H, W=W,
+    res = dict(prm=dict(prm), piece=piece, z=z, j=j, a=a, b=b, kw=kw, dmin=dmin, ang=ang, p=p, B=B, H=H, W=W,
                 eta=piece["area"] / (p * B), ops=ops, auto=auto, nst=nst, empty=empty, errs=errs, warn=warn,
                 pilots=pilots, F=F, Fe=Fe, Fpresa=Fpresa, Fa=Fa, Fa_in=Fa_in, comb=comb, blank=blank, pins=pins, posturi=N, cp=cp, Hd=Hd, m=m, PLx=PLx, PLy=PLy,
                 Hg=Hg, mass=mass, outer=outer, holes=holes, dec_step=dec["step"])
+    try:
+        res["con"] = constructie(res)
+        warn.extend(res["con"]["warn"])
+    except Exception as ex:                                       # constructia nu blocheaza calculul de baza
+        res["con"] = None
+        warn.append(f"Constructia stantei (placi, prinderi) nu s-a putut calcula: {ex}")
+    return res
 
 
 # ============================================================ desen (matplotlib)
@@ -720,7 +731,7 @@ def _dim(msp, p1, p2, base, angle=0):
 
 
 def _plate_doc(res, which):
-    """Placa taietoare ('die') sau placa de ghidare ('guide'); originea = axa cepului (centrul de presiune)."""
+    """Placa taietoare ('die') sau placa de ghidare ('guide'); originea = axa presei (centrul de presiune)."""
     doc = _new_doc()
     msp = doc.modelspace()
     cx, cy = res["cp"]
@@ -748,7 +759,7 @@ def _plate_doc(res, which):
             msp.add_line((xa, res["B"] - cy + g), (xb, res["B"] - cy + g), dxfattribs={"layer": "CANAL", "linetype": "DASHED"})
     msp.add_line((-6, 0), (6, 0), dxfattribs={"layer": "AXE"})
     msp.add_line((0, -6), (0, 6), dxfattribs={"layer": "AXE"})
-    _text(msp, "axa cep (CP)", 2, 2, 2.0)
+    _text(msp, "axa presei (CP)", 2, 2, 2.0)
     _dim(msp, (-X, -Y), (X, -Y), (0, -Y - 10))
     _dim(msp, (X, -Y), (X, Y), (X + 10, 0), angle=90)
     if which == "die" and res.get("comb"):
@@ -766,7 +777,7 @@ def _plate_doc(res, which):
 
 def _part_doc(res, kind):
     """Stanta combinata: 'pm' = poansonul-matrita (jos: exterior = piesa - j, gauri = gaura + j) sau
-    'ej' = aruncatorul (sus: exterior = piesa - EJECT_GAP, gauri = cota poansoanelor). Originea = axa cepului."""
+    'ej' = aruncatorul (sus: exterior = piesa - EJECT_GAP, gauri = cota poansoanelor). Originea = axa presei."""
     doc = _new_doc()
     msp = doc.modelspace()
     cx, cy = res["cp"]
@@ -834,7 +845,7 @@ def _strip_doc(res):
 
 
 def _punch_doc(res):
-    """Poansoanele asezate unul langa altul, fiecare cu eticheta (pas, cota, pozitia fata de axa cepului)."""
+    """Poansoanele asezate unul langa altul, fiecare cu eticheta (pas, cota, pozitia fata de axa presei)."""
     doc = _new_doc()
     msp = doc.modelspace()
     cx, cy = res["cp"]
@@ -849,10 +860,22 @@ def _punch_doc(res):
             for pl in res["pilots"]:
                 msp.add_circle((pl["c"][0] + dx, pl["c"][1] + dy), pl["d"] / 2, dxfattribs={"layer": "PILOTI"})
         mx, my = (x0 + x1) / 2 + (o["step"] - 1) * p - cx, (y0 + y1) / 2 - cy
+        con = res.get("con")
+        pu = next((q for q in con["punches"] if q["op"] is o), None) if con else None
         lines = [f"{o['id']} {o['name']} - pas {o['step']}",
                  "poanson " + (contour_desc(o["punch"]) if o["kind"] != "dec" else
                                f"= piesa - j ({fnum(res['j'], 3)} pe parte)"),
-                 f"centru X {fnum(mx)} Y {fnum(my)} fata de cep"]
+                 f"centru X {fnum(mx)} Y {fnum(my)} fata de axa presei"]
+        if con:
+            lines.append(f"DREPT pe toata lungimea L = {fnum(con['Lp'])}, {MATERIAL_PL['poanson']}")
+            if pu and pu["M"]:
+                lx, ly = pu["at"][0] - (o["step"] - 1) * p + cx + dx, pu["at"][1] + cy + dy
+                msp.add_circle((lx, ly), SCREWS[pu["M"]][3] / 2, dxfattribs={"layer": "PILOTI"})
+                msp.add_arc((lx, ly), pu["M"] / 2, 0, 270, dxfattribs={"layer": "PILOTI"})
+                lines.append(f"sus: filet M{pu['M']} adanc {fnum(2 * pu['M'])} la X {fnum(pu['at'][0])} "
+                             f"Y {fnum(pu['at'][1])} (surub de retinere)")
+            else:
+                lines.append("presat H7/n6 in portpoanson (fara surub)")
         for i, t in enumerate(lines):
             _text(msp, t, x, -6 - 4 * i, 2.2)
         x += max(x1 - x0, 45.0) + 15
@@ -889,8 +912,801 @@ def die_png(res, path, dpi=150):
     ax.set_ylim(-Y - 3, Y + 3)
     ax.set_title(("Matrita (verde) si gaurile poansonului-matrita (albastru) " if res.get("comb") else "Placa taietoare ") +
                  f"{fnum(res['PLx'])} x {fnum(res['PLy'])} x {fnum(res['Hd'])} mm "
-                 "(+ = axa cepului)", fontsize=9)
+                 "(+ = axa presei)", fontsize=9)
     fig.savefig(path, dpi=dpi)
+
+
+# ============================================================ constructia stantei (placi, prinderi, coloane, degajare)
+# surub ISO 4762 M: (gaura de trecere, lamaj Ø, adancime lamaj, burghiu pentru filet)
+SCREWS = {4: (4.5, 8.0, 4.5, 3.3), 5: (5.5, 10.0, 5.5, 4.2), 6: (6.6, 11.0, 6.5, 5.0), 8: (9.0, 15.0, 8.5, 6.8),
+          10: (11.0, 18.0, 10.5, 8.5), 12: (13.5, 20.0, 12.5, 10.2), 16: (17.5, 26.0, 16.5, 14.0)}
+SCREW_L = [10, 12, 16, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160, 180, 200]
+DOWEL_L = [12, 16, 20, 24, 30, 36, 40, 45, 50, 60, 70, 80, 90, 100, 120]
+COLUMNS = [(125, 20, 32), (200, 25, 38), (315, 32, 48), (1e9, 40, 58)]   # latura max placa -> Ø coloana, Ø bucsa
+BASE_H = [(220, 30), (320, 35), (450, 40), (1e9, 50)]                    # latura max placa de baza -> grosime
+COLOANE = [("diag", "2 coloane pe diagonala"), ("spate", "2 coloane in spate"), ("4", "4 coloane")]
+SPRINGS = [(500, 16), (800, 20), (1300, 25), (2100, 32), (3300, 40), (5000, 50)]   # arc ISO 10243 rosu: forta la ~25%
+CLEAR_UP = 8.0        # portpoanson - placa de ghidare la punctul mort inferior [mm]
+PENETR = 1.0          # patrunderea poansonului in placa taietoare / a poansonului-matrita in matrita [mm]
+SPRING_SPACE = 30.0   # stanta combinata: spatiul arcurilor sub desprinzator [mm]
+MATERIAL_PL = {"baza": "S355 (OL52)", "taietoare": "1.2379, calit 58-60 HRC", "ghidare": "C45",
+               "rigle": "C45", "portpoanson": "C45", "presiune": "1.2842, calit 54-58 HRC",
+               "poanson": "1.2379, calit 58-62 HRC", "aruncator": "1.2842, calit 54-58 HRC", "desprinzator": "C45"}
+
+
+def land_auto(s):
+    """Inaltimea portiunii cilindrice (latime de taiere) h din placa taietoare, dupa grosimea tablei."""
+    return next(h for lim, h in ((1.0, 3.0), (2.0, 4.0), (3.0, 5.0), (5.0, 6.0), (1e9, 8.0)) if s <= lim + 1e-9)
+
+
+def alfa_auto(s):
+    """Unghiul de degajare (conul de sub latime) [grade]."""
+    return 0.5 if s <= 2 else (1.0 if s <= 4 else 1.5)
+
+
+def screw_size(L):
+    return next(M for lim, M in ((100, 6), (200, 8), (320, 10), (500, 12), (1e9, 16)) if L <= lim)
+
+
+def _std_len(v, table):
+    return next((x for x in table if x >= v - 1e-9), table[-1])
+
+
+def _union(geoms):
+    from shapely.ops import unary_union
+    from shapely.geometry import GeometryCollection
+    g = [x for x in geoms if x is not None and not x.is_empty]
+    return unary_union(g) if g else GeometryCollection()
+
+
+def _poly_segs(poly):
+    """Poligon shapely -> lant de linii (exteriorul)."""
+    c = list(poly.exterior.coords)
+    return [{"k": "L", "s": tuple(c[i]), "e": tuple(c[i + 1])} for i in range(len(c) - 1)]
+
+
+def _offset_any(segs, d):
+    try:
+        return segs_offset(segs, d)
+    except ValueError:
+        return _poly_segs(segs_poly(segs).buffer(d, join_style=2))
+
+
+def _r05(v):
+    return round(v * 2) / 2
+
+
+def place_ring(X, Y, e, targets, forb, clear, mind, taken=()):
+    """Gauri pe conturul dreptunghiului +-(X-e), +-(Y-e) (daca nu se poate, putin mai spre interior): pentru fiecare
+    tinta, cel mai apropiat punct aflat la >= clear de forb si la >= mind de gaurile deja puse (si de taken).
+    -> (puncte, cate nu s-au gasit)."""
+    from shapely.geometry import Point, Polygon
+    out, miss = [], 0
+    for tx, ty in targets:
+        found = None
+        for ee in (e, e + 4, e + 8, e + 12):
+            if X - ee < 2 or Y - ee < 2:
+                break
+            ring = Polygon([(-X + ee, -Y + ee), (X - ee, -Y + ee), (X - ee, Y - ee), (-X + ee, Y - ee)]).exterior
+            L = ring.length
+            t0 = ring.project(Point(tx, ty))
+            for k in range(0, int(L / 2) + 1):
+                for sg in ((1, -1) if k else (1,)):
+                    q = ring.interpolate((t0 + sg * k) % L)
+                    q = (_r05(q.x), _r05(q.y))
+                    if (forb.is_empty or Point(q).distance(forb) >= clear - 0.3) and \
+                            all(math.dist(q, o) >= mind - 1e-9 for o in out + list(taken)):
+                        found = q
+                        break
+                if found:
+                    break
+            if found:
+                break
+        if found:
+            out.append(found)
+        else:
+            miss += 1
+    return out, miss
+
+
+def place_region(region, n, mind):
+    """Cel mult n puncte in regiune (shapely), cat mai departate intre ele (si de centru, primul)."""
+    from shapely.geometry import Point
+    from shapely.prepared import prep
+    if region.is_empty:
+        return []
+    x0, y0, x1, y1 = region.bounds
+    step = max(0.5, max(x1 - x0, y1 - y0) / 150)
+    P = prep(region)
+    pts = [(x, y) for x in np.arange(x0, x1 + 1e-9, step) for y in np.arange(y0, y1 + 1e-9, step)
+           if P.contains(Point(x, y))]
+    if not pts:
+        return []
+    A = np.array(pts)
+    c = A.mean(0)
+    out = [A[int(np.argmax(((A - c) ** 2).sum(1)))]]
+    d = ((A - out[0]) ** 2).sum(1)
+    while len(out) < n:
+        i = int(np.argmax(d))
+        if d[i] < mind ** 2:
+            break
+        out.append(A[i])
+        d = np.minimum(d, ((A - A[i]) ** 2).sum(1))
+    return [(_r05(float(x)), _r05(float(y))) for x, y in out]
+
+
+def _corner_targets(X, Y, e, n):
+    t = [(-X + e, -Y + e), (X - e, -Y + e), (X - e, Y - e), (-X + e, Y - e)]
+    if n >= 6:
+        t += [(0, -Y + e), (0, Y - e)] if X >= Y else [(-X + e, 0), (X - e, 0)]
+    return t[:n]
+
+
+def _H(kind, x, y, d, label, D=None, hidden=False, letter=""):
+    return dict(kind=kind, x=x, y=y, d=d, D=D, label=label, hidden=hidden, letter=letter)
+
+
+def constructie(res):
+    """Constructia completa a stantei: placile (dimensiuni, grosimi, cotele z), gaurile de prindere (suruburi
+    ISO 4762, stifturi ISO 8734), coloanele si bucsele, gaurile de cadere din placa de baza, degajarea (latime h +
+    con alfa) numai in placa taietoare (la combinata: in gaurile poansonului-matrita), poansoane drepte retinute
+    cu surub de sus. Prindere pe presa cu bride (fara cep): originea = axa presei = centrul de presiune.
+    -> dict (plates, punches, cols, screws, heights, warn, ...)."""
+    from shapely.geometry import Polygon, Point, box
+    prm, s = res["prm"], res["prm"]["s"]
+    comb, p = res.get("comb"), res["p"]
+    cx, cy = res["cp"]
+    X, Y = res["PLx"] / 2, res["PLy"] / 2
+    Lmax = max(res["PLx"], res["PLy"])
+    Hd, Hg = res["Hd"], res["Hg"]
+    warn = []
+    h = prm.get("h") or land_auto(s)
+    al = prm.get("alfa") if prm.get("alfa") is not None else alfa_auto(s)
+    if h > Hd - 5:
+        warn.append(f"Latimea de taiere h = {fnum(h)} mm este prea mare pentru placa de {fnum(Hd)} mm.")
+    if not 0 <= al <= 5:
+        warn.append(f"Unghiul de degajare {fnum(al)} grade este neobisnuit (uzual 0,5 - 1,5).")
+    widen = max(0.0, Hd - h) * math.tan(math.radians(al))       # cat se largeste deschiderea la fata de jos
+    M = screw_size(Lmax)
+    dthru, dcb, kcb, dtap = SCREWS[M]
+    dw = M                                                       # stifturi cilindrice Ø = M
+    e = math.ceil(max(dcb / 2 + 5, 1.6 * M) * 2) / 2              # distanta gaurilor de la marginea placii
+    clear = max(dcb / 2 + 3, 1.5 * M)
+    mind = 2.5 * M
+    nscr = 4 if Lmax <= 220 else 6
+    Dc, Db = next((c_, b_) for lim, c_, b_ in COLUMNS if Lmax <= lim)
+    ec = Db / 2 + 6
+    BX = 5 * math.ceil((X + ec + Db / 2 + 12) / 5)
+    BY = 5 * math.ceil((Y + ec + Db / 2 + 12) / 5)
+    Hb = next(hb for lim, hb in BASE_H if max(2 * BX, 2 * BY) <= lim)
+    arr = prm.get("coloane") or "diag"
+    corners = {"diag": [(-1, -1), (1, 1)], "spate": [(-1, 1), (1, 1)],
+               "4": [(-1, -1), (1, -1), (1, 1), (-1, 1)]}.get(arr, [(-1, -1), (1, 1)])
+    cols = []
+    for i, (sx, sy) in enumerate(corners):
+        d_ = Dc + (2 if arr != "4" and i == 1 else 0)            # diametre diferite: montaj intr-un singur fel
+        xx = sx * (X + ec) - (5 if arr == "4" and i == 2 else 0)  # la 4 coloane: una deplasata 5 mm
+        cols.append(dict(x=xx, y=sy * (Y + ec), d=d_, D=Db + (d_ - Dc)))
+
+    def xy(segs, o):
+        return segs_xform(segs, 0, (o["step"] - 1) * p - cx, -cy)
+
+    ops = res["ops"]
+    perf = [o for o in ops if o["kind"] == "perf"]
+    dec = [o for o in ops if o["kind"] == "dec"][0]
+    plates, punches, notes = [], [], []
+
+    # ---- poansoanele: drepte pe toata lungimea, retinute de sus cu un surub in capatul lor
+    from shapely.ops import polylabel
+    pil = [Point(pl["c"][0] + (res["dec_step"] - 1) * p - cx, pl["c"][1] - cy).buffer(pl["d"] / 2 + 2)
+           for pl in res["pilots"]]
+    for o in ops:
+        if comb and o["kind"] == "dec":
+            continue                                             # combinata: poansonul de decupare = poansonul-matrita
+        seg = xy(o["punch"], o)
+        P = segs_poly(seg)
+        Pz = P.difference(_union(pil)) if o["kind"] == "dec" and pil else P
+        try:
+            q = polylabel(Pz if Pz.geom_type == "Polygon" else max(Pz.geoms, key=lambda g: g.area), tolerance=0.05)
+            r = Pz.exterior.distance(q) if Pz.geom_type == "Polygon" else P.exterior.distance(q)
+            for g in getattr(Pz, "interiors", []):
+                r = min(r, Polygon(g).exterior.distance(q))
+        except Exception:
+            q, r = None, 0.0
+        Mr = max([m_ for m_ in (4, 5, 6, 8, 10, 12) if m_ <= r], default=None)
+        punches.append(dict(op=o, segs=seg, poly=P, M=Mr, at=(_r05(q.x), _r05(q.y)) if (q is not None and Mr) else None))
+
+    # ---- cotele pe verticala (z = 0 = fata de sus a placii de baza inferioare), la punctul mort inferior
+    Hp = _std_len(max(15.0, 0.7 * Hd), PLATE_STD)
+    Hpr = 8.0 if res["F"] < 150e3 else 10.0
+    Z = {}
+    if comb:
+        Hds = _std_len(max(12.0, 0.5 * Hd), PLATE_STD)
+        Hpm = SPRING_SPACE + Hds
+        Z["pm"] = (0.0, Hpm)
+        zm = Hpm - PENETR
+        Z["ds"] = (zm - s - Hds, zm - s)                          # desprinzatorul apasat (repaus: 1 mm peste poanson-matrita)
+        Z["m"] = (zm, zm + Hd)
+        Z["pp"] = (zm + Hd, zm + Hd + Hp)
+        Lp = Hd + Hp                                              # poansoane de perforare: varful in fata matritei
+    else:
+        Hr = float(math.ceil(s + 3.0))
+        Z["pt"] = (0.0, Hd)
+        Z["rg"] = (Hd, Hd + Hr)
+        Z["pg"] = (Hd + Hr, Hd + Hr + Hg)
+        z0 = Hd + Hr + Hg + CLEAR_UP
+        Z["pp"] = (z0, z0 + Hp)
+        Lp = Hp + CLEAR_UP + Hg + Hr + PENETR
+    Z["pr"] = (Z["pp"][1], Z["pp"][1] + Hpr)
+    Z["bs"] = (Z["pr"][1], Z["pr"][1] + Hb)
+    Z["bi"] = (-Hb, 0.0)
+    Hinch = Z["bs"][1] + Hb
+    Lcol = Hinch - 3.0
+    for c_ in cols:
+        c_["L"] = Lcol
+
+    def plate(key, file, title, mat, H, zk, outlines, items, feats, extra=None, sec=None, Xh=None, Yh=None):
+        plates.append(dict(key=key, file=file, title=title, mat=mat, H=H, z=Z[zk], outlines=outlines, items=items,
+                           feats=feats, notes=extra or [], sec=sec, X=Xh, Y=Yh))
+
+    rectP = rect_segs(-X, -Y, X, Y)
+    rectB = rect_segs(-BX, -BY, BX, BY)
+    bride = [rect_segs(-X, Y + 4, X, BY - 3), rect_segs(-X, -BY + 3, X, -Y - 4)]
+    col_feats_i = [_H("col", c_["x"], c_["y"], c_["d"], f"Ø{fnum(c_['d'])} H7 coloana (presata)") for c_ in cols]
+    col_feats_s = [_H("bush", c_["x"], c_["y"], c_["D"], f"Ø{fnum(c_['D'])} H7 bucsa de ghidare (coloana Ø{fnum(c_['d'])})")
+                   for c_ in cols]
+
+    # ---- suruburile de retinere a poansoanelor (prin placa de baza sus si placa de presiune)
+    ret_bs, ret_pr = [], []
+    for pu in punches:
+        if pu["M"]:
+            t_, D_, k_, _ = SCREWS[pu["M"]]
+            ret_bs.append(_H("cb", pu["at"][0], pu["at"][1], t_, f"Ø{fnum(t_)} / lamaj Ø{fnum(D_)} x {fnum(k_)} "
+                             f"(sus) - surub M{pu['M']} retinere poanson", D=D_))
+            ret_pr.append(_H("thru", pu["at"][0], pu["at"][1], t_, f"Ø{fnum(t_)} - surub M{pu['M']} retinere poanson"))
+    thin = [pu["op"]["name"] for pu in punches if not pu["M"]]
+    if thin:
+        warn.append(", ".join(thin) + (" sunt prea subtiri" if len(thin) > 1 else " este prea subtire") +
+                    " pentru un surub de retinere (M4 cere minim Ø8 inscris): presate H7/n6 in portpoanson - "
+                    "verificati sa nu fie smulse la extragere (sau lipite / stift transversal).")
+
+    def scr_len(clamp, eng):
+        return _std_len(clamp + eng, SCREW_L)
+
+    slug_pi = []                                                  # gaurile de cadere din placa de baza inferioara
+    if comb:
+        # ================= STANTA COMBINATA
+        widen = max(0.0, Hpm - h) * math.tan(math.radians(al))   # conul merge pe toata inaltimea poansonului-matrita
+        mat_seg = xy(dec["die"], dec)                             # deschiderea matritei = piesa (dreapta, aruncatorul)
+        ej_seg = _offset_any(xy(dec["cut"], dec), -EJECT_GAP)
+        col_seg = _offset_any(ej_seg, 3.0)                        # gulerul aruncatorului
+        pock_seg = _offset_any(col_seg, 0.5)                      # buzunarul gulerului in portpoanson
+        pm_seg = xy(dec["punch"], dec)
+        pm_holes = [xy(o["die"], o) for o in perf]
+        pm_rel = [_offset_any(sg, widen) for sg in pm_holes]
+        slug_pi = [_offset_any(sg, widen + 1.0) for sg in pm_holes]
+        punch_holes = [pu["segs"] for pu in punches]
+        # -- sus: matrita + portpoanson + placa de presiune + placa de baza, suruburi de sus filetate in matrita
+        forbU = _union([segs_poly(pock_seg).buffer(1.0)] + [segs_poly(sg) for sg in punch_holes])
+        su, m1 = place_ring(X, Y, e, _corner_targets(X, Y, e, nscr), forbU, clear, mind)
+        du, m2 = place_ring(X, Y, e, [(-X + e + 3 * M, -Y + e), (X - e - 3 * M, Y - e)], forbU, clear, mind, su)
+        # -- tijele de aruncare (prin placa de baza, placa de presiune, portpoanson) pe gulerul aruncatorului
+        Fa = res["Fa"]
+        dr = 8.0 if Fa < 8e3 else 10.0
+        regE = segs_poly(ej_seg).buffer(-(dr / 2 + 2)).difference(
+            _union([segs_poly(sg).buffer(dr / 2 + 2) for sg in punch_holes]))
+        nr = 3 if segs_poly(ej_seg).area > 3000 else 2
+        rods = place_region(regE, nr, 3 * dr)
+        if len(rods) < 2:
+            warn.append("Aruncatorul este prea mic pentru doua tije de aruncare: verificati manual.")
+        # -- jos: poansonul-matrita prins de jos pe placa de baza (suruburi filetate in el)
+        Mpm = next((m_ for m_ in (10, 8, 6, 5) if m_ <= M), 6)
+        regPM = None
+        for m_ in (Mpm, 8, 6, 5, 4):
+            if m_ > Mpm:
+                continue
+            w_ = m_ / 2 + max(3.0, 0.6 * m_)
+            regPM = segs_poly(pm_seg).buffer(-w_).difference(_union([segs_poly(sg).buffer(w_) for sg in pm_rel]))
+            pts_ = place_region(regPM, 6, 2 * m_)
+            if len(pts_) >= 4:
+                Mpm = m_
+                break
+        else:
+            pts_ = place_region(regPM, 4, 2 * Mpm) if regPM is not None else []
+        # cele mai departate puncte -> suruburi; urmatoarele -> stifturi (2 suruburi + 2 stifturi la piese mici)
+        nsc = 4 if len(pts_) >= 6 else 2
+        spm, dpm = pts_[:nsc], pts_[nsc:nsc + 2]
+        if len(dpm) < 2:
+            warn.append("Poansonul-matrita nu are loc pentru doua stifturi de centrare: verificati manual.")
+        if len(spm) < 2:
+            warn.append("Poansonul-matrita nu are loc pentru doua suruburi de prindere: verificati manual.")
+        t2, D2, k2, dt2 = SCREWS[Mpm]
+        # -- desprinzatorul elastic: arcuri + suruburi cu umar (limitare cursa)
+        ds_open = _offset_any(pm_seg, 0.1)
+        forbD = segs_poly(ds_open)
+        plateR = box(-X, -Y, X, Y)
+        sp, dsp, ns, Fs = [], None, 0, 0.0
+        for cap, d_ in reversed(SPRINGS):                      # arcul cel mai mare care incape (cele mai putine arcuri)
+            n_ = max(4, math.ceil(1.25 * res["Fe"] / cap))
+            if n_ > 16:
+                continue
+            reg = plateR.buffer(-(d_ / 2 + 3)).difference(forbD.buffer(d_ / 2 + 3))
+            pts_ = place_region(reg, n_, d_ + 6)
+            if len(pts_) >= n_:
+                sp, dsp, ns, Fs = pts_, d_, n_, 1.25 * res["Fe"] / n_
+                break
+        if not sp:
+            dsp, ns = 16, 4
+            Fs = 1.25 * res["Fe"] / ns
+            warn.append("Arcurile desprinzatorului nu incap in jurul poansonului-matrita: mariti placa sau folositi "
+                        "un tampon elastic (poliuretan).")
+        Mu = 8 if Lmax <= 220 else 10                              # surub cu umar ISO 7379, Ø umar = Mu + 2
+        regL = plateR.buffer(-(Mu + 4)).difference(_union([forbD.buffer(Mu + 4)] +
+                                                          [Point(q).buffer(dsp / 2 + Mu + 4) for q in sp]))
+        lim_ = place_region(regL, 4, 3 * Mu)
+        m3 = 0
+        m4 = 4 - len(lim_)
+        if m1 or m2 or m3 or m4:
+            warn.append("Nu s-au putut pune toate gaurile de prindere (placa prea mica / deschideri prea aproape de "
+                        "margine): verificati desenele.")
+        L_up = scr_len(Hb - kcb + Hpr + Hp, 1.5 * M)
+        Ld_up = _std_len(Hb + Hpr + Hp + 1.5 * dw, DOWEL_L)
+        # placi
+        f_scr_bs = [_H("cb", *q, dthru, f"Ø{fnum(dthru)} / lamaj Ø{fnum(dcb)} x {fnum(kcb)} (sus) - surub M{M} x {L_up}",
+                       D=dcb) for q in su]
+        f_dow = [_H("dowel", *q, dw, f"Ø{fnum(dw)} H7 - stift ISO 8734 Ø{fnum(dw)} x {Ld_up}") for q in du]
+        f_rod = [_H("thru", *q, dr + 0.5, f"Ø{fnum(dr + 0.5)} - tija de aruncare Ø{fnum(dr)}") for q in rods]
+        plate("bs", "placa_baza_sup.dxf", "PLACA DE BAZA SUPERIOARA", MATERIAL_PL["baza"], Hb, "bs", [rectB],
+              bride and [(sg, "BRIDE", "DASHED") for sg in bride], f_scr_bs + f_dow + f_rod + ret_bs + col_feats_s,
+              ["prindere pe culisoul presei cu bride pe marginile hasurate punctat (fara cep)",
+               "tijele de aruncare: " + ("lovite de traversa de aruncare a presei la revenire" if not res.get("blank")
+                                         else "apasate de un tampon elastic (arcuri / cauciuc) prins deasupra")],
+              Xh=BX, Yh=BY)
+        plate("pr", "placa_presiune.dxf", "PLACA DE PRESIUNE", MATERIAL_PL["presiune"], Hpr, "pr", [rectP], [],
+              [_H("thru", *q, dthru, f"Ø{fnum(dthru)} - surub M{M}") for q in su] + f_dow + f_rod + ret_pr, Xh=X, Yh=Y)
+        plate("pp", "portpoanson.dxf", "PORTPOANSON", MATERIAL_PL["portpoanson"], Hp, "pp", [rectP],
+              [(sg, "DESCHIDERI", None) for sg in punch_holes] + [(pock_seg, "ASCUNS", "DASHED")],
+              [_H("thru", *q, dthru, f"Ø{fnum(dthru)} - surub M{M}") for q in su] + f_dow + f_rod,
+              [f"poansoane presate H7/m6 (deschideri = cota poansoanelor)",
+               f"buzunar pentru gulerul aruncatorului (de jos), adancime {fnum(6 + s + PENETR + 1)} mm (punctat)"],
+              sec=dict(holes=_union([segs_poly(sg) for sg in punch_holes] + [segs_poly(pock_seg)])), Xh=X, Yh=Y)
+        plate("m", "matrita.dxf", "MATRITA (sus)", MATERIAL_PL["taietoare"], Hd, "m", [rectP],
+              [(mat_seg, "DESCHIDERI", None)],
+              [_H("tap", *q, dtap, f"M{M} - filet strapuns (suruburile de sus)", D=M) for q in su] + f_dow,
+              ["deschiderea = cota piesei, DREAPTA pe toata inaltimea (in ea culiseaza aruncatorul)"],
+              sec=dict(holes=segs_poly(mat_seg)), Xh=X, Yh=Y)
+        plate("ej", "aruncator.dxf", "ARUNCATOR (in matrita)", MATERIAL_PL["aruncator"], Hd + 0.5 + 6, "m",
+              [ej_seg, col_seg], [(sg, "DESCHIDERI", None) for sg in punch_holes],
+              [_H("mark", *q, dr, f"asezarea tijei de aruncare Ø{fnum(dr)}") for q in rods],
+              [f"corp = piesa - {fnum(EJECT_GAP, 2)} pe parte, inaltime {fnum(Hd + 0.5)} (iese 0,5 mm din matrita in "
+               "repaus); guler +3 mm pe parte, grosime 6 mm (opritor pe fata de sus a matritei)",
+               "gaurile = cota poansoanelor de perforare (le ghideaza)",
+               ("RIGID: lovit prin tije de traversa presei la revenire" if not res.get("blank") else
+                "ELASTIC: tijele apasate de un tampon elastic - forta Fa se aduna la forta presei")])
+        f_pm_t = [_H("tap", *q, dt2, f"M{Mpm} - filet adancime {fnum(2 * Mpm)} (de jos)", D=Mpm, hidden=True) for q in spm]
+        Ld_pm = _std_len(Hb + 1.5 * Mpm, DOWEL_L)
+        f_pm_d = [_H("dowel", *q, Mpm, f"Ø{fnum(Mpm)} H7 - stift ISO 8734 Ø{fnum(Mpm)} x {Ld_pm}") for q in dpm]
+        plate("pm", "poanson_matrita.dxf", "POANSON-MATRITA (jos)", MATERIAL_PL["poanson"], Hpm, "pm",
+              [pm_seg], [(sg, "DESCHIDERI", None) for sg in pm_holes] + [(sg, "DEGAJARE", "DASHED") for sg in pm_rel],
+              f_pm_t + f_pm_d,
+              [f"exterior = piesa - j, DREPT pe toata inaltimea {fnum(Hpm)} mm",
+               f"gaurile = gaura + j: latime h = {fnum(h)} mm, apoi con {fnum(al, 2)} grade (punctat = fata de jos, "
+               f"+{fnum(widen, 2)} mm pe parte)"],
+              sec=dict(holes=_union([segs_poly(sg) for sg in pm_holes]), outline=segs_poly(pm_seg)))
+        f_sp = [_H("pocket", *q, dsp + 1, f"Ø{fnum(dsp + 1)} x 10 adanc (de jos) - arc ISO 10243 Ø{fnum(dsp)}",
+                   hidden=True) for q in sp]
+        t3, D3, k3, dt3 = SCREWS[Mu]
+        f_lim = [_H("tap", *q, dt3, f"M{Mu} - filet adancime {fnum(1.5 * Mu)} (de jos) - surub cu umar ISO 7379",
+                    D=Mu, hidden=True) for q in lim_]
+        plate("ds", "desprinzator.dxf", "DESPRINZATOR (elastic, jos)", MATERIAL_PL["desprinzator"], Hds, "ds",
+              [rectP], [(ds_open, "DESCHIDERI", None)], f_sp + f_lim,
+              [f"deschiderea = poansonul-matrita + 0,1 pe parte; in repaus fata de sus e cu 1 mm peste poansonul-matrita",
+               f"{len(sp)} arcuri Ø{fnum(dsp)}: forta pe arc la precomprimare >= {fnum(Fs, 0)} N "
+               f"(Fe = {fnum(res['Fe'] / 1000, 2)} kN, rezerva 25%) - alegeti arcul din catalog"],
+              sec=dict(holes=segs_poly(ds_open)), Xh=X, Yh=Y)
+        f_bi = ([_H("cb", *q, t2, f"Ø{fnum(t2)} / lamaj Ø{fnum(D2)} x {fnum(k2)} (jos) - surub M{Mpm} x "
+                    f"{scr_len(Hb - k2, 2 * Mpm)}", D=D2, hidden=True) for q in spm] +
+                [_H("dowel", *q, Mpm, f"Ø{fnum(Mpm)} H7 - stift poanson-matrita") for q in dpm] +
+                [_H("cb", *q, Mu + 2.5, f"Ø{fnum(Mu + 2.5)} / lamaj Ø{fnum(D3 + 4)} x {fnum(k3 + 2)} (jos) - surub cu "
+                    f"umar Ø{fnum(Mu + 2)} / M{Mu}", D=D3 + 4, hidden=True) for q in lim_] + col_feats_i)
+        plate("bi", "placa_baza_inf.dxf", "PLACA DE BAZA INFERIOARA", MATERIAL_PL["baza"], Hb, "bi", [rectB],
+              [(sg, "DESCHIDERI", None) for sg in slug_pi] + [(sg, "BRIDE", "DASHED") for sg in bride] +
+              [(pm_seg, "ASCUNS", "DASHED")], f_bi,
+              ["gaurile de cadere a deseurilor = gaura din poansonul-matrita + " + fnum(widen + 1.0, 2) + " mm pe parte",
+               "arcurile desprinzatorului se sprijina pe fata de sus; prindere pe masa presei cu bride (punctat)"],
+              sec=dict(holes=_union([segs_poly(sg) for sg in slug_pi])), Xh=BX, Yh=BY)
+        screws = [("Suruburi sus (placa de baza - presiune - portpoanson - matrita)",
+                   f"{len(su)} x M{M} x {L_up} ISO 4762, filetate in matrita; stifturi {len(du)} x Ø{fnum(dw)} x {Ld_up}"),
+                  ("Prinderea poansonului-matrita", f"{len(spm)} x M{Mpm} x {scr_len(Hb - k2, 2 * Mpm)} ISO 4762 de "
+                   f"jos; stifturi {len(dpm)} x Ø{fnum(Mpm)} x {Ld_pm}"),
+                  ("Desprinzator", f"{len(sp)} arcuri Ø{fnum(dsp)} ISO 10243 (>= {fnum(Fs, 0)} N fiecare la "
+                   f"precomprimare); {len(lim_)} suruburi cu umar Ø{fnum(Mu + 2)} / M{Mu} ISO 7379"),
+                  ("Tije de aruncare", f"{len(rods)} x Ø{fnum(dr)}")]
+    else:
+        # ================= STANTA PROGRESIVA
+        die_segs = [(o, xy(o["die"], o)) for o in ops]
+        rel = [_offset_any(sg, widen) for _, sg in die_segs]
+        slug_pi = [_offset_any(sg, widen + 1.0) for _, sg in die_segs]
+        g = 0.25
+        yb0, yb1 = -cy - g, res["B"] - cy + g
+        xs = -p / 2 - cx
+        kw = res["kw"]
+        band = box(-X - 1, yb0, X + 1, yb1)
+        forbL = _union([segs_poly(sg) for sg in slug_pi] + [band])
+        sl, m1 = place_ring(X, Y, e, _corner_targets(X, Y, e, nscr), forbL, clear, mind)
+        dl, m2 = place_ring(X, Y, e, [(-X + e + 3 * M, -Y + e), (X - e - 3 * M, Y - e)], forbL, clear, mind, sl)
+        forbU = _union([pu["poly"] for pu in punches])
+        su, m3 = place_ring(X, Y, e, _corner_targets(X, Y, e, nscr), forbU, clear, mind)
+        du, m4 = place_ring(X, Y, e, [(-X + e + 3 * M, -Y + e), (X - e - 3 * M, Y - e)], forbU, clear, mind, su)
+        if m1 or m2 or m3 or m4:
+            warn.append("Nu s-au putut pune toate gaurile de prindere (placa prea mica / deschideri prea aproape de "
+                        "margine): verificati desenele.")
+        if min(Y + yb0, Y - yb1) < dcb + 4:
+            warn.append(f"Riglele de ghidare au sub {fnum(dcb + 4)} mm latime: suruburile M{M} abia incap - "
+                        "mariti marginea placii.")
+        L_lo = scr_len(Hg - kcb + Hr + Hd, 1.5 * M)
+        Ld_lo = _std_len(Hg + Hr + Hd + 1.5 * dw, DOWEL_L)
+        L_up = scr_len(Hb - kcb + Hpr, min(1.5 * M, Hp - 2))
+        Ld_up = _std_len(Hb + Hpr + min(Hp, 1.5 * dw), DOWEL_L)
+        # rigle: fata / spate (spatele are treapta dupa cutitul de pas)
+        front = rect_segs(-X, -Y, X, yb0)
+        if kw > 0 and -X < xs < X:
+            yk = res["B"] - kw - cy + g
+            back = [{"k": "L", "s": a_, "e": b_} for a_, b_ in zip(
+                [(-X, yb1), (xs, yb1), (xs, yk), (X, yk), (X, Y), (-X, Y)],
+                [(xs, yb1), (xs, yk), (X, yk), (X, Y), (-X, Y), (-X, yb1)])]
+        else:
+            back = rect_segs(-X, yb1, X, Y)
+        f_scr_pg = [_H("cb", *q, dthru, f"Ø{fnum(dthru)} / lamaj Ø{fnum(dcb)} x {fnum(kcb)} (sus) - surub M{M} x {L_lo}",
+                       D=dcb) for q in sl]
+        f_thr_l = [_H("thru", *q, dthru, f"Ø{fnum(dthru)} - surub M{M}") for q in sl]
+        f_dow_l = [_H("dowel", *q, dw, f"Ø{fnum(dw)} H7 - stift ISO 8734 Ø{fnum(dw)} x {Ld_lo}") for q in dl]
+        f_scr_bs = [_H("cb", *q, dthru, f"Ø{fnum(dthru)} / lamaj Ø{fnum(dcb)} x {fnum(kcb)} (sus) - surub M{M} x {L_up}",
+                       D=dcb) for q in su]
+        f_dow_u = [_H("dowel", *q, dw, f"Ø{fnum(dw)} H7 - stift ISO 8734 Ø{fnum(dw)} x {Ld_up}") for q in du]
+        punch_segs = [pu["segs"] for pu in punches]
+        plate("bs", "placa_baza_sup.dxf", "PLACA DE BAZA SUPERIOARA", MATERIAL_PL["baza"], Hb, "bs", [rectB],
+              [(sg, "BRIDE", "DASHED") for sg in bride], f_scr_bs + f_dow_u + ret_bs + col_feats_s,
+              ["prindere pe culisoul presei cu bride pe marginile punctate (fara cep); axa presei = 0,0"],
+              Xh=BX, Yh=BY)
+        plate("pr", "placa_presiune.dxf", "PLACA DE PRESIUNE", MATERIAL_PL["presiune"], Hpr, "pr", [rectP],
+              [(sg, "ASCUNS", "DASHED") for sg in punch_segs],
+              [_H("thru", *q, dthru, f"Ø{fnum(dthru)} - surub M{M}") for q in su] + f_dow_u + ret_pr,
+              ["preia apasarea poansoanelor (punctat = capetele lor)"], Xh=X, Yh=Y)
+        plate("pp", "portpoanson.dxf", "PORTPOANSON", MATERIAL_PL["portpoanson"], Hp, "pp", [rectP],
+              [(sg, "DESCHIDERI", None) for sg in punch_segs],
+              [_H("tap", *q, dtap, f"M{M} - filet strapuns (suruburile de sus)", D=M) for q in su] + f_dow_u,
+              ["poansoane drepte presate H7/m6 (deschideri = cota poansoanelor)"],
+              sec=dict(holes=_union([pu["poly"] for pu in punches])), Xh=X, Yh=Y)
+        guide_items = [(sg, "DESCHIDERI", None) for sg in punch_segs] + [
+            (rect_segs(-X, yb0, X, yb1), "CANAL", "DASHED")]
+        plate("pg", "placa_ghidare.dxf", "PLACA DE GHIDARE (fixa)", MATERIAL_PL["ghidare"], Hg, "pg", [rectP],
+              guide_items, f_scr_pg + f_dow_l,
+              ["deschideri = cota poansoanelor (ajustaj H7/h6); punctat = canalul benzii (in rigle)"],
+              sec=dict(holes=_union([pu["poly"] for pu in punches])), Xh=X, Yh=Y)
+        plate("rg", "rigle.dxf", f"RIGLE DE GHIDARE A BENZII (2 buc.)", MATERIAL_PL["rigle"], Hr, "rg", [front, back],
+              [], f_thr_l + f_dow_l,
+              [f"canalul benzii: latime B + 2 x {fnum(g, 2)} = {fnum(res['B'] + 2 * g)} mm, inaltime {fnum(Hr)} mm" +
+               (f"; treapta cutitului de pas {fnum(kw)} mm la X = {fnum(xs)}" if kw > 0 else "")],
+              sec=dict(outline=_union([segs_poly(front), segs_poly(back)])))
+        plate("pt", "placa_taietoare.dxf", "PLACA TAIETOARE", MATERIAL_PL["taietoare"], Hd, "pt", [rectP],
+              [(sg, "DESCHIDERI", None) for _, sg in die_segs] + [(sg, "DEGAJARE", "DASHED") for sg in rel],
+              f_thr_l + f_dow_l,
+              [f"deschideri = cu jocul inclus; latime de taiere h = {fnum(h)} mm, apoi con de degajare "
+               f"{fnum(al, 2)} grade pana jos (punctat = fata de jos, +{fnum(widen, 2)} mm pe parte)"],
+              sec=dict(holes=_union([segs_poly(sg) for _, sg in die_segs])), Xh=X, Yh=Y)
+        plate("bi", "placa_baza_inf.dxf", "PLACA DE BAZA INFERIOARA", MATERIAL_PL["baza"], Hb, "bi", [rectB],
+              [(sg, "DESCHIDERI", None) for sg in slug_pi] + [(sg, "BRIDE", "DASHED") for sg in bride],
+              [_H("tap", *q, dtap, f"M{M} - filet strapuns (suruburile placii taietoare)", D=M) for q in sl] +
+              [_H("dowel", *q, dw, f"Ø{fnum(dw)} H7 - stift placa taietoare") for q in dl] + col_feats_i,
+              ["gaurile de cadere = deschiderea placii taietoare + " + fnum(widen + 1.0, 2) + " mm pe parte",
+               "prindere pe masa presei cu bride pe marginile punctate"],
+              sec=dict(holes=_union([segs_poly(sg) for sg in slug_pi])), Xh=BX, Yh=BY)
+        screws = [("Suruburi jos (ghidare - rigle - placa taietoare - baza)",
+                   f"{len(sl)} x M{M} x {L_lo} ISO 4762, filetate in placa de baza; stifturi {len(dl)} x Ø{fnum(dw)} x {Ld_lo}"),
+                  ("Suruburi sus (baza - presiune - portpoanson)",
+                   f"{len(su)} x M{M} x {L_up} ISO 4762, filetate in portpoanson; stifturi {len(du)} x Ø{fnum(dw)} x {Ld_up}")]
+    # ordinea placilor de jos in sus (pentru sectiune / fisa)
+    order = ["bi", "pm", "ds", "pt", "rg", "pg", "m", "pp", "pr", "bs"]
+    plates.sort(key=lambda q: order.index(q["key"]) if q["key"] in order else 99)
+    ret_txt = "; ".join(f"{pu['op']['id']}: M{pu['M']}" if pu["M"] else f"{pu['op']['id']}: presat"
+                        for pu in punches)
+    Cmin = PENETR + s + 1.0
+    Cmax = (PENETR + Hr + Hg - 3.0) if not comb else None
+    con = dict(plates=plates, punches=punches, cols=cols, Dc=Dc, Db=Db, BX=BX, BY=BY, Hb=Hb, Hp=Hp, Hpr=Hpr,
+                Hr=(Z["rg"][1] - Z["rg"][0]) if "rg" in Z else 0.0, Z=Z, Hinch=Hinch, Lp=Lp, Lcol=Lcol, h=h,
+                alfa=al, widen=widen, M=M, screws=screws, ret_txt=ret_txt, Cmin=Cmin, Cmax=Cmax, warn=warn,
+                arr=arr, slug=slug_pi, Hrel=Z["pm"][1] if comb else Hd)
+    con["ysec"] = _sec_y(con)
+    return con
+
+
+# ---------------------------------------------------------------- desenele placilor
+def _con_layers(doc):
+    for name, col, lt in (("DEGAJARE", 6, "DASHED"), ("ASCUNS", 8, "DASHED"), ("BRIDE", 8, "DASHED"),
+                          ("GAURI", 5, None), ("FILET", 3, None), ("LAMAJ", 5, None), ("HASURA", 8, None),
+                          ("SECTIUNE", 7, None), ("SURUBURI", 3, None), ("COLOANE", 4, None)):
+        if name not in doc.layers:
+            doc.layers.add(name, color=col)
+
+
+def _seg_lt(msp, segs, layer, lt=None):
+    n0 = len(msp)
+    _add_segs(msp, segs, layer)
+    if lt:
+        for e_ in list(msp)[n0:]:
+            e_.dxf.linetype = lt
+
+
+def _feat_draw(msp, f):
+    x, y = f["x"], f["y"]
+    lt = {"linetype": "DASHED"} if f["hidden"] else {}
+    k = f["kind"]
+    if k == "tap":
+        msp.add_circle((x, y), f["d"] / 2, dxfattribs={"layer": "GAURI", **lt})
+        msp.add_arc((x, y), f["D"] / 2, 0, 270, dxfattribs={"layer": "FILET", **lt})
+    elif k == "cb":
+        msp.add_circle((x, y), f["d"] / 2, dxfattribs={"layer": "GAURI"})
+        msp.add_circle((x, y), f["D"] / 2, dxfattribs={"layer": "LAMAJ", **lt})
+    elif k == "mark":
+        msp.add_circle((x, y), f["d"] / 2, dxfattribs={"layer": "ASCUNS", "linetype": "DASHED"})
+    else:
+        msp.add_circle((x, y), f["d"] / 2, dxfattribs={"layer": "COLOANE" if k in ("col", "bush") else "GAURI", **lt})
+        if k == "dowel":
+            r = f["d"] / 2 + 1.5
+            msp.add_line((x - r, y), (x + r, y), dxfattribs={"layer": "AXE"})
+            msp.add_line((x, y - r), (x, y + r), dxfattribs={"layer": "AXE"})
+
+
+def plate_doc(pl, res, con):
+    """DXF-ul unei placi: conturul, deschiderile, gaurile (cu litere) + tabelul cu pozitiile (fata de axa presei)."""
+    doc = _new_doc()
+    _con_layers(doc)
+    msp = doc.modelspace()
+    for sg in pl["outlines"]:
+        _seg_lt(msp, sg, "PLACA")
+    for sg, layer, lt in pl["items"]:
+        _seg_lt(msp, sg, layer, lt)
+    groups = {}
+    for f in pl["feats"]:
+        groups.setdefault(f["label"], []).append(f)
+    x0, y0, x1, y1 = (min(segs_bbox(sg)[i] for sg in pl["outlines"]) if i < 2 else
+                      max(segs_bbox(sg)[i] for sg in pl["outlines"]) for i in range(4))
+    th = max(2.0, min(3.5, (x1 - x0) / 70))
+    for gi, (lab, fs) in enumerate(groups.items()):
+        L_ = chr(65 + gi)
+        for i, f in enumerate(fs):
+            _feat_draw(msp, f)
+            _text(msp, f"{L_}{i + 1}", f["x"] + f["d"] / 2 + 0.6, f["y"] + 0.6, th * 0.6)
+    msp.add_line((-6, 0), (6, 0), dxfattribs={"layer": "AXE"})
+    msp.add_line((0, -6), (0, 6), dxfattribs={"layer": "AXE"})
+    _text(msp, "axa presei", 1.5, 1.5, th * 0.6)
+    _dim(msp, (x0, y0), (x1, y0), ((x0 + x1) / 2, y0 - 12))
+    _dim(msp, (x1, y0), (x1, y1), (x1 + 12, (y0 + y1) / 2), angle=90)
+    _text(msp, f"{pl['title']}   {fnum(x1 - x0)} x {fnum(y1 - y0)} x {fnum(pl['H'])} mm   material {pl['mat']}",
+          x0, y1 + 8 + 2 * th, th * 1.2)
+    yy = y0 - 22
+    for n_ in pl["notes"]:
+        _text(msp, n_, x0, yy, th * 0.8)
+        yy -= th * 1.6
+    yy -= th * 0.6
+    for gi, (lab, fs) in enumerate(groups.items()):
+        L_ = chr(65 + gi)
+        _text(msp, f"{L_}: {len(fs)} x {lab}", x0, yy, th * 0.8)
+        yy -= th * 1.4
+        pos = [f"{L_}{i + 1} ({fnum(f['x'])}; {fnum(f['y'])})" for i, f in enumerate(fs)]
+        for k in range(0, len(pos), 4):
+            _text(msp, "     " + "   ".join(pos[k:k + 4]), x0, yy, th * 0.7)
+            yy -= th * 1.3
+    if pl["key"] in ("pt", "pm"):
+        Hr_ = con.get("Hrel") or res["Hd"]
+        S_ = max(2.0, min(4.0, math.floor(2 * (y1 - y0) / Hr_) / 2))
+        _relief_detail(msp, x1 + 40, y1 - 15 - S_ * Hr_, con, res, S=S_)
+    if pl["key"] == "pt" and con.get("ysec") is not None:
+        ys = con["ysec"]
+        msp.add_line((x0 - 8, ys), (x1 + 3, ys), dxfattribs={"layer": "AXE", "linetype": "DASHDOT"})
+        _text(msp, "A", x0 - 12, ys + 1, th * 1.2)
+        _text(msp, "A", x1 + 3.5, ys + 1, th * 1.2)
+    return doc
+
+
+def _relief_detail(msp, x0, y0, con, res, S=4.0):
+    """Detaliul degajarii (scara S:1, unghiul desenat exagerat): latimea h dreapta, apoi conul alfa."""
+    Hd = con.get("Hrel") or res["Hd"]
+    h, al = con["h"], con["alfa"]
+    ad = max(al, 6.0)
+    H = Hd * S
+    w = 18.0
+    xe = x0 + 22                                 # muchia taietoare (deschiderea la stanga ei)
+    top, bot = y0 + H, y0
+    xl = xe + (Hd - h) * S * math.tan(math.radians(ad))
+    pts = [(xe, top), (x0 + 22 + w + 25, top), (x0 + 22 + w + 25, bot), (xl, bot), (xe, top - h * S)]
+    for a_, b_ in zip(pts, pts[1:] + pts[:1]):
+        msp.add_line(a_, b_, dxfattribs={"layer": "SECTIUNE"})
+    hp = msp.add_hatch(color=8, dxfattribs={"layer": "HASURA"})
+    hp.set_pattern_fill("ANSI31", scale=1.2)
+    hp.paths.add_polyline_path(pts, is_closed=True)
+    msp.add_line((xe, top - h * S), (xe, bot), dxfattribs={"layer": "AXE", "linetype": "DASHED"})
+    _text(msp, f"DETALIU DEGAJARE (scara {fnum(S, 0)}:1, unghi desenat exagerat)", x0, top + 8, 3.0)
+    xr = x0 + 22 + w + 25 + 4
+    msp.add_line((xe, top - h * S), (xr - 1, top - h * S), dxfattribs={"layer": "TEXT"})
+    _text(msp, f"h = {fnum(h)} mm (latime de taiere, dreapta)", xr, top - h * S / 2 - 1, 2.5)
+    _text(msp, f"alfa = {fnum(al, 2)} grade (con pana la fata de jos)", xr, bot + (H - h * S) / 2, 2.5)
+    _text(msp, f"la fata de jos: +{fnum(con['widen'], 2)} mm pe parte", x0, bot - 6, 2.5)
+    _text(msp, "muchia taietoare", xe - 20, top + 2.5, 2.2)
+
+
+# ---------------------------------------------------------------- sectiunea de ansamblu
+def _cut_x(geom, y):
+    """Intervalele (xa, xb) in care dreapta y = const taie geometria."""
+    from shapely.geometry import LineString
+    if geom is None or geom.is_empty:
+        return []
+    I = geom.intersection(LineString([(-1e5, y), (1e5, y)]))
+    out = []
+    for g in getattr(I, "geoms", [I]):
+        if not g.is_empty and g.geom_type == "LineString":
+            xs = [c_[0] for c_ in g.coords]
+            out.append((min(xs), max(xs)))
+    return sorted(out)
+
+
+def _sec_y(con):
+    """Linia sectiunii A-A: cea care taie cele mai multe poansoane (la egalitate, cea mai apropiata de axa)."""
+    polys = [pu["poly"] for pu in con["punches"]]
+    pm = [pl for pl in con["plates"] if pl["key"] == "pm"]
+    if pm:
+        polys.append(pm[0]["sec"]["outline"])
+    y0 = min(P.bounds[1] for P in polys)
+    y1 = max(P.bounds[3] for P in polys)
+    best, key = 0.0, None
+    for y in np.arange(y0 + 0.5, y1, 0.5):
+        k = (sum(1 for P in polys if _cut_x(P, y)), -abs(y))
+        if key is None or k > key:
+            best, key = float(y), k
+    return _r05(best)
+
+
+def _hatch_rect(msp, x0, x1, z0, z1, ang=0.0, scale=1.5, color=8):
+    if x1 - x0 < 1e-6 or z1 - z0 < 1e-6:
+        return
+    pts = [(x0, z0), (x1, z0), (x1, z1), (x0, z1)]
+    for a_, b_ in zip(pts, pts[1:] + pts[:1]):
+        msp.add_line(a_, b_, dxfattribs={"layer": "SECTIUNE"})
+    hp = msp.add_hatch(color=color, dxfattribs={"layer": "HASURA"})
+    hp.set_pattern_fill("ANSI31", scale=scale, angle=ang)
+    hp.paths.add_polyline_path(pts, is_closed=True)
+
+
+def section_doc(res, con):
+    """Sectiunea de ansamblu A-A (plan vertical prin y = ysec), stanta inchisa (punctul mort inferior).
+    Coloanele si cate un surub de fiecare fel sunt rabatute in planul sectiunii."""
+    from shapely.geometry import box
+    doc = _new_doc()
+    _con_layers(doc)
+    msp = doc.modelspace()
+    y = con["ysec"]
+    ang = 0.0
+    BX = con["BX"]
+    lab = []
+    for pl in con["plates"]:
+        if pl["key"] == "ej":
+            continue
+        z0, z1 = pl["z"]
+        if pl.get("sec") and pl["sec"].get("outline") is not None:
+            shape = pl["sec"]["outline"]
+        else:
+            Xh = pl["X"] if pl["X"] is not None else res["PLx"] / 2
+            Yh = pl["Y"] if pl["Y"] is not None else res["PLy"] / 2
+            shape = box(-Xh, -Yh, Xh, Yh)
+        holes = (pl.get("sec") or {}).get("holes")
+        if holes is not None and not holes.is_empty:
+            shape = shape.difference(holes)
+        for xa, xb in _cut_x(shape, y):
+            _hatch_rect(msp, xa, xb, z0, z1, ang)
+        ang = 90.0 - ang
+        lab.append((pl["title"].split(" (")[0], (z0 + z1) / 2))
+    # aruncatorul (combinata): corp in matrita + guler
+    if res.get("comb"):
+        ej = [pl for pl in con["plates"] if pl["key"] == "ej"][0]
+        zm0, zm1 = con["Z"]["m"]
+        body = segs_poly(ej["outlines"][0])
+        colr = segs_poly(ej["outlines"][1])
+        holes = _union([segs_poly(sg) for sg, _, _ in ej["items"]])
+        for xa, xb in _cut_x(body.difference(holes), y):
+            _hatch_rect(msp, xa, xb, zm0 + 1.5, zm1, 45.0, 0.8, 9)
+        for xa, xb in _cut_x(colr.difference(holes), y):
+            _hatch_rect(msp, xa, xb, zm1, zm1 + 6.0, 45.0, 0.8, 9)
+        lab.append(("ARUNCATOR", zm1 - 3))
+    # poansoanele (drepte), varful la punctul mort inferior
+    zpp1 = con["Z"]["pp"][1]
+    for pu in con["punches"]:
+        for xa, xb in _cut_x(pu["poly"], y):
+            _hatch_rect(msp, xa, xb, zpp1 - con["Lp"], zpp1, 0.0, 0.6, 3)
+    if res.get("comb"):
+        pmz = con["Z"]["pm"]
+        s = res["prm"]["s"]
+        pm = [q for q in con["plates"] if q["key"] == "pm"][0]
+        for xa, xb in _cut_x(pm["sec"]["outline"].difference(pm["sec"]["holes"]), y):
+            msp.add_lwpolyline([(xa, pmz[1]), (xb, pmz[1]), (xb, pmz[1] + s), (xa, pmz[1] + s)], close=True,
+                               dxfattribs={"layer": "BANDA"})
+        zf = con["Z"]["m"][0]
+        msp.add_line((-BX - 25, zf - s), (BX + 25, zf - s), dxfattribs={"layer": "BANDA"})
+        _text(msp, "banda / semifabricat (piesa decupata ramane in matrita)", -BX - 25, zf - s - 4, 2.2)
+    else:
+        zs = con["Z"]["pt"][1]
+        s = res["prm"]["s"]
+        msp.add_line((-BX - 25, zs + s), (BX + 25, zs + s), dxfattribs={"layer": "BANDA"})
+        _text(msp, "banda", -BX - 25, zs + s + 1, 2.2)
+    # coloanele si bucsele (rabatute)
+    zb0 = con["Z"]["bs"][0]
+    zb1 = con["Z"]["bs"][1]
+    for c_ in con["cols"]:
+        x = c_["x"]
+        msp.add_lwpolyline([(x - c_["d"] / 2, -con["Hb"]), (x + c_["d"] / 2, -con["Hb"]),
+                            (x + c_["d"] / 2, -con["Hb"] + c_["L"]), (x - c_["d"] / 2, -con["Hb"] + c_["L"])],
+                           close=True, dxfattribs={"layer": "COLOANE"})
+        _hatch_rect(msp, x - c_["D"] / 2, x - c_["d"] / 2, zb0, zb1, 45.0, 0.6, 4)
+        _hatch_rect(msp, x + c_["d"] / 2, x + c_["D"] / 2, zb0, zb1, 45.0, 0.6, 4)
+    # cate un surub de prindere (rabatut): capul in lamaj
+    M = con["M"]
+    _, dcb, kcb, _ = SCREWS[M]
+    Z = con["Z"]
+    if res.get("comb"):
+        runs = [("bs", Z["bs"][1], Z["m"][1] - 1.5 * M)]
+    else:
+        runs = [("bs", Z["bs"][1], Z["pp"][1] - min(1.5 * M, con["Hp"] - 2)), ("pg", Z["pg"][1], -1.5 * M)]
+    for key_top, zt, zb in runs:
+        pl = [q for q in con["plates"] if q["key"] == key_top][0]
+        cb = [f for f in pl["feats"] if f["kind"] == "cb" and f"surub M{M} x" in f["label"]]
+        if not cb:
+            continue
+        x = cb[0]["x"]
+        msp.add_lwpolyline([(x - dcb / 2 + 1, zt - kcb + 0.5), (x + dcb / 2 - 1, zt - kcb + 0.5),
+                            (x + dcb / 2 - 1, zt - 0.5), (x - dcb / 2 + 1, zt - 0.5)], close=True,
+                           dxfattribs={"layer": "SURUBURI"})
+        msp.add_lwpolyline([(x - M / 2, zb), (x + M / 2, zb), (x + M / 2, zt - kcb + 0.5), (x - M / 2, zt - kcb + 0.5)],
+                           close=True, dxfattribs={"layer": "SURUBURI"})
+    # etichete, cota inaltimii inchise
+    xl = BX + 12
+    for t_, z in lab:
+        msp.add_line((BX - 4, z), (xl - 1, z), dxfattribs={"layer": "TEXT"})
+        _text(msp, t_, xl, z - 1.2, 2.6)
+    zt = con["Z"]["bs"][1]
+    _dim(msp, (-BX, -con["Hb"]), (-BX, zt), (-BX - 14, zt / 2), angle=90)
+    _text(msp, f"SECTIUNEA A-A (y = {fnum(y)} fata de axa presei) - stanta inchisa, punctul mort inferior; coloanele "
+               "si suruburile rabatute in planul sectiunii", -BX, zt + 12, 3.2)
+    lines = [f"inaltimea inchisa {fnum(con['Hinch'])} mm; poansoane drepte L = {fnum(con['Lp'])} mm; coloane "
+             f"Ø{fnum(con['Dc'])} x {fnum(con['Lcol'])}",
+             f"degajare in placa {'(gaurile poansonului-matrita)' if res.get('comb') else 'taietoare'}: h = "
+             f"{fnum(con['h'])} mm, alfa = {fnum(con['alfa'], 2)} grade (vezi detaliul)"]
+    if con["Cmax"]:
+        lines.append(f"cursa presei: minim {fnum(con['Cmin'])} mm (banda libera), maxim {fnum(con['Cmax'])} mm "
+                     "(poansoanele raman ghidate in placa de ghidare)")
+    for i, t_ in enumerate(lines):
+        _text(msp, t_, -BX, -con["Hb"] - 12 - 5 * i, 2.8)
+    _relief_detail(msp, BX + 70, -con["Hb"], con, res, S=3.0)
+    return doc
+
+
+def doc_png(doc, path, w_in=10.0, dpi=130):
+    """Desen DXF -> PNG (fond alb), pentru fisa PDF / manual."""
+    from matplotlib.figure import Figure
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from ezdxf.addons.drawing import RenderContext, Frontend
+    from ezdxf.addons.drawing.matplotlib import MatplotlibBackend
+    from ezdxf.addons.drawing.config import Configuration, BackgroundPolicy, ColorPolicy
+    from ezdxf import bbox
+    ext = bbox.extents(doc.modelspace(), fast=True)
+    r = (ext.size.y / ext.size.x) if ext.has_data and ext.size.x > 0 else 0.6
+    fig = Figure(figsize=(w_in, max(2.0, w_in * r)))
+    FigureCanvasAgg(fig)
+    ax = fig.add_axes([0, 0, 1, 1])
+    cfg = Configuration(background_policy=BackgroundPolicy.WHITE, color_policy=ColorPolicy.BLACK)
+    Frontend(RenderContext(doc), MatplotlibBackend(ax), config=cfg).draw_layout(doc.modelspace(), finalize=True)
+    fig.savefig(path, dpi=dpi, facecolor="white")
+    return path
+
 
 
 # ============================================================ fisa PDF
@@ -974,10 +1790,10 @@ def report_rows(res):
                                  if comb else [])))
     if comb:
         T.append(("Centrul de presiune si piesele active", [
-            ("Centrul de presiune (axa cepului)", f"X = {fnum(res['cp'][0])}, Y = {fnum(res['cp'][1])} mm "
+            ("Centrul de presiune (axa presei)", f"X = {fnum(res['cp'][0])}, Y = {fnum(res['cp'][1])} mm "
                                                   "(fata de axa postului si marginea benzii)"),
             ("Matrita (sus)", f"{fnum(res['PLx'])} x {fnum(res['PLy'])} x {fnum(res['Hd'])} mm, deschiderea = piesa "
-                              "(H = cbrt(0,1 F), centrata pe axa cepului)"),
+                              "(H = cbrt(0,1 F), centrata pe axa presei)"),
             ("Margine minima deschidere - margine placa", fnum(res["m"]) + " mm (1,5 H, minim 20)"),
             ("Poanson-matrita (jos)", "exterior = piesa - j; gaurile = gaura + j (deseurile cad prin ele)"),
             ("Perete minim in poansonul-matrita", fnum(res["dmin"]) + " mm (intre gauri si pana la exterior)"),
@@ -986,18 +1802,53 @@ def report_rows(res):
             ("Desprinzator (jos)", "elastic, in jurul poansonului-matrita: scoate banda de pe el"),
             ("Efort maxim in poansoane", fnum(max(o["sigma"] for o in res["ops"]), 0) +
              f" N/mm2 (admisibil {fnum(SIGMA_PUNCH, 0)})")]))
-        return T
+        return T + _con_rows(res)
     T.append(("Centrul de presiune si placile", [
-        ("Centrul de presiune (axa cepului)", f"X = {fnum(res['cp'][0])}, Y = {fnum(res['cp'][1])} mm "
+        ("Centrul de presiune (axa presei)", f"X = {fnum(res['cp'][0])}, Y = {fnum(res['cp'][1])} mm "
                                               "(fata de axa pasului 1 si marginea benzii)"),
         ("Placa taietoare", f"{fnum(res['PLx'])} x {fnum(res['PLy'])} x {fnum(res['Hd'])} mm "
-                            "(H = cbrt(0,1 F), centrata pe axa cepului)"),
+                            "(H = cbrt(0,1 F), centrata pe axa presei)"),
         ("Margine minima deschidere - margine placa", fnum(res["m"]) + " mm (1,5 H, minim 20)"),
         ("Perete minim intre deschideri", fnum(res["dmin"]) + " mm"),
         ("Placa de ghidare", f"{fnum(res['PLx'])} x {fnum(res['PLy'])} x {fnum(res['Hg'])} mm"),
         ("Efort maxim in poansoane", fnum(max(o["sigma"] for o in res["ops"]), 0) +
          f" N/mm2 (admisibil {fnum(SIGMA_PUNCH, 0)})")]))
-    return T
+    return T + _con_rows(res)
+
+
+def _con_rows(res):
+    """Tabelele constructiei (placi, prinderi, coloane, degajare, inaltimi)."""
+    con = res.get("con")
+    if not con:
+        return []
+    rows = [("Prinderea pe presa", "cu bride pe placile de baza (fara cep); axa presei = centrul de presiune = 0,0 "
+                                   "pe toate placile"),
+            ("Bloc de ghidare", f"{len(con['cols'])} coloane ({dict(COLOANE)[con['arr']]}): " +
+             ", ".join(f"Ø{fnum(c_['d'])}" for c_ in con["cols"]) + f" x {fnum(con['Lcol'])} mm, bucse Ø{fnum(con['Db'])}"
+             + (" (diametre diferite: se monteaza intr-un singur fel)" if con["arr"] != "4" else
+                " (o coloana deplasata 5 mm: se monteaza intr-un singur fel)"))]
+    for pl in reversed(con["plates"]):
+        if pl["X"] is not None:
+            dims = f"{fnum(2 * pl['X'])} x {fnum(2 * pl['Y'])} x {fnum(pl['H'])} mm"
+        elif pl["key"] == "rg":
+            dims = " si ".join(f"{fnum(q[2] - q[0])} x {fnum(q[3] - q[1])}" for q in map(segs_bbox, pl["outlines"])) +                    f" x {fnum(pl['H'])} mm"
+        else:
+            b_ = [segs_bbox(sg) for sg in pl["outlines"]]
+            dims = (f"{fnum(max(q[2] for q in b_) - min(q[0] for q in b_))} x "
+                    f"{fnum(max(q[3] for q in b_) - min(q[1] for q in b_))} x {fnum(pl['H'])} mm")
+        rows.append((pl["title"].capitalize(), f"{dims}; {pl['mat']}; {len(pl['feats'])} gauri ({pl['file']})"))
+    rows += con["screws"]
+    rows += [("Degajare (numai in " + ("gaurile poansonului-matrita)" if res.get("comb") else "placa taietoare)"),
+              f"latime de taiere h = {fnum(con['h'])} mm dreapta, apoi con {fnum(con['alfa'], 2)} grade: la fata de jos "
+              f"deschiderea e mai mare cu {fnum(con['widen'], 2)} mm pe parte; gaurile de cadere din placa de baza "
+              f"= deschiderea + {fnum(con['widen'] + 1, 2)} mm pe parte"),
+             ("Poansoane", f"drepte pe toata lungimea, L = {fnum(con['Lp'])} mm, {MATERIAL_PL['poanson']}; retinere "
+                           f"cu surub de sus (prin placa de baza si placa de presiune): {con['ret_txt']}"),
+             ("Inaltimea stantei inchise", fnum(con["Hinch"]) + " mm (punctul mort inferior)")]
+    if con["Cmax"]:
+        rows.append(("Cursa presei", f"minim {fnum(con['Cmin'])} mm (banda se elibereaza), maxim {fnum(con['Cmax'])} mm "
+                                     "(poansoanele raman in placa de ghidare)"))
+    return [("Constructia stantei", rows)]
 
 
 def write_pdf(res, path, name, files=()):
@@ -1032,19 +1883,35 @@ def write_pdf(res, path, name, files=()):
     die_png(res, p2)
     out.append(Paragraph("Planul benzii", sh))
     out.append(Image(p1, width=180 * mm, height=180 * mm * 3.6 / 10))
-    out.append(Paragraph("Matrita si poansonul-matrita" if res.get("comb") else
-                         "Placa taietoare (deschideri cu jocul inclus)", sh))
     from PIL import Image as PI
-    w, h = PI.open(p2).size
-    hh = min(120 * mm, 180 * mm * h / w)
-    out.append(Image(p2, width=hh * w / h, height=hh))
+    con = res.get("con")
+    imgs = [p1, p2]
+    if con:
+        p3, p4 = os.path.join(folder, "_sectiune.png"), os.path.join(folder, "_placa_det.png")
+        doc_png(section_doc(res, con), p3)
+        key = "pm" if res.get("comb") else "pt"
+        doc_png(plate_doc([q for q in con["plates"] if q["key"] == key][0], res, con), p4)
+        imgs += [p3, p4]
+        for t_, f_ in (("Sectiunea de ansamblu A-A", p3),
+                       ("Poansonul-matrita (gauri, degajare)" if res.get("comb") else
+                        "Placa taietoare (gauri de prindere, degajare)", p4)):
+            out.append(Paragraph(t_, sh))
+            w, h = PI.open(f_).size
+            hh = min(200 * mm, 180 * mm * h / w)
+            out.append(Image(f_, width=hh * w / h, height=hh))
+    else:
+        out.append(Paragraph("Matrita si poansonul-matrita" if res.get("comb") else
+                             "Placa taietoare (deschideri cu jocul inclus)", sh))
+        w, h = PI.open(p2).size
+        hh = min(120 * mm, 180 * mm * h / w)
+        out.append(Image(p2, width=hh * w / h, height=hh))
     if files:
         out.append(Paragraph("Fisiere", sh))
         for f in files:
             out.append(Paragraph(os.path.basename(f), st))
     SimpleDocTemplate(path, pagesize=A4, leftMargin=15 * mm, rightMargin=15 * mm, topMargin=14 * mm,
                       bottomMargin=14 * mm, title="Fisa stanta " + name).build(out)
-    for f in (p1, p2):
+    for f in imgs:
         try:
             os.remove(f)
         except OSError:
@@ -1052,18 +1919,21 @@ def write_pdf(res, path, name, files=()):
 
 
 def export_all(res, folder, name="piesa"):
-    """Scrie in folder: banda.dxf, placa_taietoare.dxf, placa_ghidare.dxf, poansoane.dxf, fisa_calcul.pdf.
-    -> lista fisierelor."""
+    """Scrie in folder planul benzii / semifabricatul, fiecare placa (cu gaurile de prindere), poansoanele,
+    sectiunea de ansamblu si fisa_calcul.pdf. -> lista fisierelor."""
     os.makedirs(folder, exist_ok=True)
     files = []
-    if res.get("comb"):
-        parts = (("semifabricat.dxf" if res.get("blank") else "banda.dxf", _strip_doc(res)),
-                 ("matrita.dxf", _plate_doc(res, "die")),
-                 ("poanson_matrita.dxf", _part_doc(res, "pm")), ("aruncator.dxf", _part_doc(res, "ej")),
-                 ("poansoane.dxf", _punch_doc(res)))
+    con = res.get("con")
+    parts = [("semifabricat.dxf" if res.get("blank") else "banda.dxf", _strip_doc(res))]
+    if con:
+        parts += [(pl["file"], plate_doc(pl, res, con)) for pl in reversed(con["plates"])]
+        parts += [("poansoane.dxf", _punch_doc(res)), ("sectiune.dxf", section_doc(res, con))]
+    elif res.get("comb"):
+        parts += [("matrita.dxf", _plate_doc(res, "die")), ("poanson_matrita.dxf", _part_doc(res, "pm")),
+                  ("aruncator.dxf", _part_doc(res, "ej")), ("poansoane.dxf", _punch_doc(res))]
     else:
-        parts = (("banda.dxf", _strip_doc(res)), ("placa_taietoare.dxf", _plate_doc(res, "die")),
-                 ("placa_ghidare.dxf", _plate_doc(res, "guide")), ("poansoane.dxf", _punch_doc(res)))
+        parts += [("placa_taietoare.dxf", _plate_doc(res, "die")), ("placa_ghidare.dxf", _plate_doc(res, "guide")),
+                  ("poansoane.dxf", _punch_doc(res))]
     for fname, doc in parts:
         f = os.path.join(folder, fname)
         doc.saveas(f)
@@ -1149,7 +2019,8 @@ class StantaWindow:
             "knife": tk.BooleanVar(value=True), "kw": tk.StringVar(value="auto"),
             "pilots": tk.BooleanVar(value=True), "dmin": tk.StringVar(value="auto"),
             "posturi": tk.StringVar(value="auto"), "presa": tk.StringVar(value=PRESE[0]),
-            "Fnom": tk.StringVar(value="")}
+            "Fnom": tk.StringVar(value=""), "coloane": tk.StringVar(value=COLOANE[0][1]),
+            "h": tk.StringVar(value="auto"), "alfa": tk.StringVar(value="auto")}
         left = ttk.Frame(w, padding=6)
         left.pack(side="left", fill="y")
         right = ttk.Frame(w, padding=(0, 6, 6, 6))
@@ -1197,6 +2068,15 @@ class StantaWindow:
         cp_.bind("<<ComboboxSelected>>", lambda e: self.apply())
         self._row(g, 9, "Forta nominala presa [kN]", "Fnom")
         cb_.bind("<<ComboboxSelected>>", lambda e: (setattr(self, "manual", None), self.apply()))
+        # ---- constructie
+        g = ttk.LabelFrame(left, text="4. Constructie (prindere cu bride)", padding=4)
+        g.pack(fill="x", pady=(4, 0))
+        ttk.Label(g, text="Coloane").grid(row=0, column=0, sticky="w")
+        cc_ = ttk.Combobox(g, textvariable=self.v["coloane"], width=22, state="readonly", values=[c[1] for c in COLOANE])
+        cc_.grid(row=0, column=1, sticky="w", padx=3, pady=1)
+        cc_.bind("<<ComboboxSelected>>", lambda e: self.apply())
+        self._row(g, 1, "Latime de taiere h [mm]", "h")
+        self._row(g, 2, "Unghi degajare alfa [grade]", "alfa")
         bf = ttk.Frame(left)
         bf.pack(fill="x", pady=6)
         ttk.Button(bf, text="Calculeaza", command=self.apply).pack(side="left")
@@ -1214,7 +2094,7 @@ class StantaWindow:
         self.ax.axis("off")
         self.canvas = FigureCanvasTkAgg(self.fig, master=right)
         self.canvas.get_tk_widget().pack(fill="both", expand=True)
-        g = ttk.LabelFrame(right, text="4. Operatii pe pasi (alegeti un rand si mutati-l cu butoanele)", padding=4)
+        g = ttk.LabelFrame(right, text="5. Operatii pe pasi (alegeti un rand si mutati-l cu butoanele)", padding=4)
         g.pack(fill="x")
         cols = ("op", "contur", "L", "F", "pas")
         self.tv = ttk.Treeview(g, columns=cols, show="headings", height=7)
@@ -1339,6 +2219,8 @@ class StantaWindow:
         n_ = opt("posturi", "Numarul de posturi")
         pr["posturi"] = int(n_) if n_ is not None else None
         pr["knife"], pr["pilots"] = bool(v["knife"].get()), bool(v["pilots"].get())
+        pr["coloane"] = next((k for k, t in COLOANE if t == v["coloane"].get()), "diag")
+        pr["h"], pr["alfa"] = opt("h", "Latimea de taiere h"), opt("alfa", "Unghiul de degajare")
         return pr
 
     def apply(self, quiet=False):
@@ -1462,7 +2344,7 @@ class StantaWindow:
 # ============================================================ simulare
 def sim_stroke(res, n):
     """Cursa n (1, 2, ...): operatiile care taie (banda a ajuns la postul lor), forta, centrul de presiune al
-    cursei si excentricitatea lui fata de axa cepului, piesele gata. -> dict."""
+    cursei si excentricitatea lui fata de axa presei, piesele gata. -> dict."""
     p = res["p"]
     act = [o for o in res["ops"] if o["step"] <= n]
     F = sum(o["F"] for o in act)
@@ -1586,7 +2468,7 @@ def draw_sim(ax, axf, res, n, feed=1.0, cut=True, drop=0.0):
     ax.set_xlim(x0, x1)
     ax.set_ylim(-B - 26, B + 10)
     ax.set_title(f"Cursa {n}: {len(st['ops'])} din {len(res['ops'])} operatii taie, F = {fnum(st['F'] / 1000, 1)} kN, "
-                 f"excentricitate {fnum(st['ecc'], 1)} mm (+ cep, x cursa), piese gata {st['pieces']}", fontsize=9)
+                 f"excentricitate {fnum(st['ecc'], 1)} mm (+ axa presei, x cursa), piese gata {st['pieces']}", fontsize=9)
     if axf is not None:
         axf.clear()
         N = max(n, nst + 1)
