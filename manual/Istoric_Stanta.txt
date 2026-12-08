@@ -1,0 +1,9 @@
+Stanta - istoricul modificarilor
+================================
+Versiunea curenta: 1.0 (08.12.2026). Cele mai noi modificari sunt primele.
+
+v1.0  -  08.12.2026
+    Prima editie: piesa din desen / fisier / baza, joc la taiere z = 0,01 c s sqrt(tau_f), forte,
+    centrul de presiune, banda (unghi, pas, punti, latime), max 6 pasi cu cutit de pas si piloti,
+    mutarea manuala a operatiilor; DXF placa taietoare / ghidare / poansoane / banda si fisa PDF.
+    Tutorial.

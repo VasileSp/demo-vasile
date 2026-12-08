@@ -25,7 +25,14 @@ ISTORIC = [
 
 
 def H1(t):
-    MM.H1(t)
+    """Capitol fara pagina noua (manualul e scurt); doar primul capitol incepe pe pagina noua."""
+    MM._h1[0] += 1
+    MM._h2[0] = 0
+    if MM._h1[0] == 1:
+        story.append(PageBreak())
+    p = Paragraph(f"{MM._h1[0]}. {t}", S["h1"])
+    p.toc_level = 0
+    story.append(p)
 
 
 def continut():
@@ -49,7 +56,7 @@ def continut():
       "taiere, fortele, centrul de presiune, banda si impartirea pe pasi si scrie desenele DXF ale placilor si "
       "poansoanelor, planul benzii si o fisa PDF cu calculele.")
     H1("Pornire")
-    STEPS(["Din DXF Manager: deschideti desenul piesei si apasati " + K("⚒ Stanta") + " (deasupra desenului, "
+    STEPS(["Din DXF Manager: deschideti desenul piesei si apasati " + K("Stanta") + " (deasupra desenului, "
            "dreapta). Butonul exista doar in varianta cu modulul Stanta (fisierul " + B("stanta.py") + " langa "
            "program, respectiv varianta portabila COMPLETA).",
            "Separat, fara DXF Manager: " + K("python stanta.py piesa.dxf") + " (sau fara nume de fisier, apoi "
@@ -87,8 +94,8 @@ def continut():
            "<b>Repartizarea automata</b>: perforarile (cele mari intai) intra in primul pas in care deschiderea lor din "
            "placa taietoare este la cel putin <b>peretele minim</b> (implicit max(2 s, 3 mm)) de celelalte deschideri; "
            "decuparea vine in pasul urmator (sau mai tarziu, cu pas gol, daca ar fi prea aproape).",
-           "<b>Mutarea manuala</b>: alegeti o operatie in tabelul de jos si apasati " + K("◀ Pas - 1") + " sau "
-           + K("Pas + 1 ▶") + ". Daca o perforare ajunge in pasul decuparii, decuparea trece automat in pasul urmator. "
+           "<b>Mutarea manuala</b>: alegeti o operatie in tabelul de jos si apasati " + K("Pas - 1") + " sau "
+           + K("Pas + 1") + ". Daca o perforare ajunge in pasul decuparii, decuparea trece automat in pasul urmator. "
            + K("Repartizare automata") + " reface impartirea programului."], bullet=True)
     IMG_("stanta_banda.png", 15, "Planul benzii pentru piesa exemplu: la fiecare pas contururile taiate pana acolo "
          "(colorat = taiat in acel pas), pilotii (portocaliu), cutitul de pas (rosu), CP = centrul de presiune si "
@@ -111,12 +118,12 @@ def continut():
     STEPS(["Tutoriale (F1) -> Masina -> <b>Stanta progresiva de decupare</b> -> Demonstratie: pe un desen nou "
            "apare piesa exemplu - placuta 65 x 30 mm cu un capat rotunjit R15, gauri Ø10 si Ø6 si o gaura "
            "dreptunghiulara 10 x 6 (aceeasi piesa e si in fisierul exemplu_stanta.dxf).",
-           "Apasati " + K("⚒ Stanta") + ". Cu OL37 si s = 1,5: joc z = 0,26 mm (j = 0,13), piesa asezata la 90 de grade, "
+           "Apasati " + K("Stanta") + ". Cu OL37 si s = 1,5: joc z = 0,26 mm (j = 0,13), piesa asezata la 90 de grade, "
            "pas 31,2 mm, banda 69,5 mm, folosire 77,8%, 2 pasi (perforari + cutit de pas, apoi decupare), F = 131,44 kN, "
            "presa recomandata 182,8 kN, 2 piloti (in gaurile Ø10 si Ø6), placa taietoare 145 x 150 x 25 mm.",
            "Scrieti 0 la <b>Unghi piesa</b> si apasati " + K("Calculeaza") + ": pasul devine 66,2 mm si banda 34,5 mm "
            "(consum mai mare). Scrieti din nou auto.",
-           "Alegeti in tabel <b>P2 Perforare 2</b> si apasati " + K("Pas + 1 ▶") + ": gaura dreptunghiulara trece in pasul 2, "
+           "Alegeti in tabel <b>P2 Perforare 2</b> si apasati " + K("Pas + 1") + ": gaura dreptunghiulara trece in pasul 2, "
            "decuparea in pasul 3. " + K("Repartizare automata") + " revine la 2 pasi.",
            K("Export DXF + PDF...") + ": alegeti folderul; deschideti fisa PDF si fisierele DXF in DXF Manager."])
     BOX("Valorile tau_f si punti sunt orientative. Verificati la sculer jocul ales (c), forta presei si grosimea placilor; "
