@@ -23,9 +23,10 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.50"
+VERSIUNE = "4.51"
 DATA = "08.12.2026"
 ISTORIC = [
+    ("4.51", "08.12.2026", "Butonul Stanta (deasupra desenului, dreapta) porneste modulul optional stanta.py - stante progresive de decupare plana, cu manual si prezentare separate. Fara stanta.py (varianta portabila doar DXF) butonul si tutorialul lui nu apar."),
     ("4.50", "08.12.2026", "Separare profil: punctele de separare se pastreaza in desen - Selectare alege doar bucata de sub click; separarea merge si in coltul dintre doua elemente. Inchidere profil (sageata ▾ de langa Trim) = inversul Separarii: bucatile se reunesc. Program mai rapid: miscarea mouse-ului nu mai redeseneaza tot desenul, redesenarea dupa o modificare de ~2,5 ori mai rapida."),
     ("4.49", "07.12.2026", "Separare profil (sageata ▾ de langa Trim): profilul ales se intrerupe intr-un punct "
                            "sau la intersectiile cu o linie / alt profil. Butonul Anuleaza arata doar pictograma ↶."),
@@ -460,7 +461,7 @@ def continut():
                         "si Cote, Constructie si Profil, inaltimea textului cotelor, zecimale."],
            ["Stanga", "Panoul cu doua taburi: Baza desene (cautarea in baza, lista desenelor, butoanele Export "
                       "PDF si Nota de comanda) si Postprocesor (programul CNC Fidia). Panoul se ascunde / apare "
-                      "cu butoanele Baza desene si Postprocesor de deasupra desenului. Tot deasupra desenului, in dreapta: Verificare DXF si Curatare DXF."],
+                      "cu butoanele Baza desene si Postprocesor de deasupra desenului. Tot deasupra desenului, in dreapta: Verificare DXF si Curatare DXF; in varianta completa si Stanta (modul separat, cu manualul lui: Manual_Stanta.pdf)."],
            ["Dreapta", "Desenul. Originea 0,0 este marcata cu simbolul de punct zero de la masinile unelte "
                        "(cerc cu doua cadrane negre) si sagetile axelor X si Y (doar pe ecran)."],
            ["Jos", "Bara de stare: va spune mereu ce urmeaza sa faceti si arata coordonatele cursorului."]],

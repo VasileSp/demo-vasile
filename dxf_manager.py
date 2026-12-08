@@ -11841,6 +11841,9 @@ class Tooltip:
 
 
 HELP = {
+    "stanta": "Stanta progresiva de decupare plana (max 6 pasi, fara indoire)\nPiesa = elementele selectate sau tot "
+              "desenul. Calculeaza jocul la taiere, fortele, centrul de presiune, banda (pas, latime, punti) si "
+              "pasii; scrie DXF pentru placa taietoare, placa de ghidare, poansoane, planul benzii si fisa PDF.",
     "dxfcheck": "Verificare DXF\nCauta problemele desenului (de obicei la DXF-uri importate): blocuri, elemente 3D "
                 "sau cu extrudare inversata, dubluri, suprapuneri, lungimi zero, goluri mici intre capete, contururi "
                 "deschise, spline, hasuri, straturi oprite, unitati. Problema aleasa se coloreaza pe desen.",
@@ -12182,6 +12185,24 @@ NEXT_HINT = {
     ("slotarc", 2): "Canal pe cerc: sfarsitul axei (click, X;Y sau <unghi), sens trigonometric",
     ("slotarc", 3): "Canal pe cerc: latimea (numar + Enter) sau click pe marginea canalului",
 }
+
+
+# ------------------------------------------------------------ modul optional: Stanta (stanta.py)
+def load_stanta():
+    """Modulul optional stanta.py (stante progresive de decupare) -> modulul sau None.
+    Lipseste in varianta portabila "doar DXF" (build_portabil.py --doar-dxf); cu variabila de mediu
+    DXF_FARA_STANTA=1 programul se poarta ca acea varianta (pentru verificari). Cand exista, adauga butonul
+    Stanta de deasupra desenului si tutorialul lui (stanta.TUTORIAL)."""
+    if os.environ.get("DXF_FARA_STANTA"):
+        return None
+    sys.modules.setdefault("dxf_manager", sys.modules[__name__])
+    try:
+        import stanta
+    except ImportError:
+        return None
+    if getattr(stanta, "TUTORIAL", None) and stanta.TUTORIAL not in TUTORIALS:
+        TUTORIALS.append(stanta.TUTORIAL)
+    return stanta
 
 
 # ------------------------------------------------------------ TUTORIALE (butonul Tutoriale / F1)
@@ -13179,8 +13200,12 @@ class App(tk.Tk):
             b_.pack(side="left", padx=(4, 0), pady=2)
             self._tips.append(Tooltip(b_, tip_))
             self.panel_btns[key_] = b_
-        for txt_, cmd_, key_ in (("🔍 Verificare DXF", self.open_dxf_check, "dxfcheck"),
-                                 ("✔ Curatare DXF", self.open_dxf_clean, "dxfclean")):
+        self.stanta_mod = load_stanta()           # None in varianta portabila "doar DXF"
+        hdr_btns_ = [("🔍 Verificare DXF", self.open_dxf_check, "dxfcheck"),
+                     ("✔ Curatare DXF", self.open_dxf_clean, "dxfclean")]
+        if self.stanta_mod is not None:
+            hdr_btns_.append(("⚒ Stanta", self.open_stanta, "stanta"))
+        for txt_, cmd_, key_ in hdr_btns_:
             b_ = ttk.Button(hdr, text=txt_, style="Tool.TButton", cursor="hand2", takefocus=False, command=cmd_)
             b_.pack(side="right", padx=(0, 4), pady=2)
             self._tips.append(Tooltip(b_, HELP[key_]))
@@ -19181,6 +19206,35 @@ class App(tk.Tk):
             return
         self.tut_dialog = TutorialDialog(self)
 
+    def open_stanta(self):
+        """Fereastra Stanta (modulul stanta.py) pentru piesa din desenul curent (selectia sau tot desenul)."""
+        if self.doc is None:
+            messagebox.showinfo("Stanta", "Deschideti intai desenul piesei.")
+            return
+        stanta = load_stanta()
+        if stanta is None:
+            messagebox.showinfo("Stanta", "Modulul Stanta (stanta.py) nu este instalat in aceasta varianta.")
+            return
+        d = getattr(self, "stanta_dialog", None)
+        if d is not None and d.winfo_exists():
+            d.from_app(quiet=True)
+            d.lift()
+            return
+        self.stanta_dialog = stanta.StantaWindow(self, self)
+
+    def demo_stanta(self):
+        """Tutorial / verificari: piesa exemplu pentru stanta (placuta cu capat rotunjit si 3 gauri) pe desen nou."""
+        stanta = load_stanta()
+        if stanta is None:
+            return
+        if self.doc is None:
+            self.new_drawing()
+        stanta.demo_add(self.doc.modelspace())
+        self.modified = True
+        self.collect_geometry()
+        self.render(keep_view=True)
+        self.update_info()
+
     def open_dxf_check(self, clean=False):
         """Verificare DXF (clean=False) sau Curatare DXF (clean=True) pentru desenul deschis."""
         if self.doc is None:
@@ -19520,6 +19574,15 @@ def autotest(report):
         "numar": "1", "data": today(), "furnizor": "", "beneficiar": "", "termen": "", "observatii": "",
         "anexe": ""}, [dict(cod="TEST", denumire="Autotest", destinatie="", descriere="", cantitate="1", um="buc")]),
         os.path.getsize(os.path.join(tmp, "n.pdf")))[1])
+    def stanta_chk():
+        stanta = load_stanta()
+        if stanta is None:
+            return "modulul nu este inclus (varianta doar DXF)"
+        r = stanta.proiect(stanta.piece_from_doc(stanta.demo_doc()), stanta.params_default())
+        files = stanta.export_all(r, os.path.join(tmp, "stanta"), "exemplu")
+        assert abs(r["p"] - 31.2) < 1e-9 and len(files) == 5 and not r["errs"], (r["p"], r["errs"])
+        return f"pas {r['p']} B {r['B']} F {round(r['F'] / 1000, 2)} kN, {len(files)} fisiere"
+    chk("stanta progresiva", stanta_chk)
     chk("unire PDF (PyMuPDF)", lambda: (merge_pdfs([os.path.join(tmp, "a.pdf"), os.path.join(tmp, "n.pdf")],
                                                   os.path.join(tmp, "m.pdf")), "ok")[1])
 

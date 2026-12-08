@@ -1,6 +1,12 @@
 DXF Manager - istoricul modificarilor
 ======================================
-Versiunea curenta: 4.50 (08.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 4.51 (08.12.2026). Cele mai noi modificari sunt primele.
+
+v4.51  -  08.12.2026
+    Stanta progresiva de decupare plana (butonul Stanta deasupra desenului, modulul separat
+    stanta.py): joc la taiere, forte, centrul de presiune, banda si pasi (max 6, perforari intai,
+    decupare la sfarsit, cutit de pas, piloti), mutarea manuala a operatiilor pe pasi; DXF placa
+    taietoare / placa de ghidare / poansoane / plan banda + fisa PDF. Tutorial nou.
 
 v4.50  -  08.12.2026
     Separare profil: punctele de separare se pastreaza in desen - Selectare alege doar bucata de sub

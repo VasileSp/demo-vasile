@@ -1,8 +1,14 @@
 """Varianta PORTABILA a DXF Manager: un folder care merge pe orice calculator cu Windows, fara Python.
 
-Rulare (din folderul proiectului):   python portabil\\build_portabil.py
+Rulare (din folderul proiectului):
+    python portabil\\build_portabil.py              varianta DOAR DXF (implicit; la fel ca --doar-dxf)
+    python portabil\\build_portabil.py --complet    varianta COMPLETA: DXF Manager + Stanta (stanta.py)
 
-Rezultat:  Desktop\\DXF_Manager_Portabil\\  (+ DXF_Manager_Portabil.zip langa el)
+Rezultat:  Desktop\\DXF_Manager_Portabil\\           (doar DXF; + DXF_Manager_Portabil.zip langa el)
+           Desktop\\DXF_Manager_Portabil_Complet\\   (complet; + .zip): in plus butonul Stanta,
+               manual\\Manual_Stanta.pdf, manual\\Prezentare_Stanta.pptx, exemple\\exemplu_stanta.dxf
+Varianta doar DXF se compileaza cu --exclude-module stanta: programul vede ca modulul lipseste si nu arata
+butonul Stanta, nici tutorialul lui (load_stanta() in dxf_manager.py). Ambele variante din acelasi cod.
     DXF_Manager.exe          programul (dublu-click)
     biblioteci\\              Python + toate bibliotecile (nu se umbla in el)
     date\\desene.db           baza de desene
@@ -26,8 +32,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 DESKTOP = os.path.join(os.path.expanduser("~"), "Desktop")
 LIVE = os.path.join(DESKTOP, "DXF_Manager")                # copia de lucru (programul + desenele utilizatorului)
-DEST = os.path.join(DESKTOP, "DXF_Manager_Portabil")
-WORK = os.path.join(os.path.dirname(REPO), "_build_portabil")   # fisiere intermediare PyInstaller (in afara git)
+COMPLET = "--complet" in sys.argv                        # altfel: doar DXF (implicit / --doar-dxf)
+DEST = os.path.join(DESKTOP, "DXF_Manager_Portabil" + ("_Complet" if COMPLET else ""))
+WORK = os.path.join(os.path.dirname(REPO), "_build_portabil" + ("_complet" if COMPLET else ""))   # intermediare (in afara git)
 
 CITESTE = """DXF Manager - varianta portabila
 ================================
@@ -60,7 +67,9 @@ def run_pyinstaller():
            "--hidden-import", "matplotlib.backends.backend_pdf", "--hidden-import", "matplotlib.backends.backend_svg",
            "--hidden-import", "matplotlib.backends.backend_ps", "--hidden-import", "matplotlib.backends.backend_agg",
            "--distpath", os.path.join(WORK, "dist"), "--workpath", os.path.join(WORK, "build"),
-           "--specpath", WORK, os.path.join(REPO, "dxf_manager.py")]
+           "--specpath", WORK]
+    cmd += ["--hidden-import", "stanta"] if COMPLET else ["--exclude-module", "stanta"]
+    cmd.append(os.path.join(REPO, "dxf_manager.py"))
     print("PyInstaller ...")
     r = subprocess.run(cmd, cwd=WORK)
     if r.returncode:
@@ -93,17 +102,30 @@ def assemble(built):
     # manualul, istoricul, exemplele
     man = os.path.join(DEST, "manual")
     os.makedirs(man, exist_ok=True)
-    for f in ("Manual_DXF_Manager.pdf", "Istoric_modificari.txt"):
-        p = os.path.join(REPO, "manual", f)
+    docs = [("manual", "Manual_DXF_Manager.pdf"), ("manual", "Istoric_modificari.txt")]
+    if COMPLET:
+        docs += [("manual", "Manual_Stanta.pdf"), ("prezentare", "Prezentare_Stanta.pptx")]
+    for d, f in docs:
+        p = os.path.join(REPO, d, f)
         if os.path.isfile(p):
             shutil.copy2(p, os.path.join(man, f))
+    for f in ("Manual_Stanta.pdf", "Prezentare_Stanta.pptx"):     # nu ramane din alta varianta
+        if not COMPLET and os.path.isfile(os.path.join(man, f)):
+            os.remove(os.path.join(man, f))
     ex = os.path.join(DEST, "exemple")
     os.makedirs(ex, exist_ok=True)
-    p = os.path.join(REPO, "exemplu_flansa.dxf")
-    if os.path.isfile(p):
-        shutil.copy2(p, os.path.join(ex, "exemplu_flansa.dxf"))
+    for f in ["exemplu_flansa.dxf"] + (["exemplu_stanta.dxf"] if COMPLET else []):
+        p = os.path.join(REPO, f)
+        if os.path.isfile(p):
+            shutil.copy2(p, os.path.join(ex, f))
+    if COMPLET:
+        extra = ("\nVarianta COMPLETA: butonul Stanta (deasupra desenului, dreapta) proiecteaza stante progresive\n"
+                 "de decupare plana. Manualul: manual\\Manual_Stanta.pdf; prezentarea: manual\\Prezentare_Stanta.pptx;\n"
+                 "piesa de proba: exemple\\exemplu_stanta.dxf.\n")
+    else:
+        extra = "\nVarianta DOAR DXF (fara modulul Stanta).\n"
     with open(os.path.join(DEST, "CITESTE.txt"), "w", encoding="utf-8", newline="\r\n") as f:
-        f.write(CITESTE)
+        f.write(CITESTE + extra)
 
 
 def make_zip():
