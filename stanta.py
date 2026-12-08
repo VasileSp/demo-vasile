@@ -675,6 +675,11 @@ def draw_plan(ax, res, title=True):
         ax.text(xs_, -6, "deseu", ha="center", va="top", fontsize=8, color="#666")
     for q in res.get("pins", []):
         ax.add_patch(__import__("matplotlib.patches", fromlist=["Circle"]).Circle(q, 3.0, fc="#555", zorder=5))
+    if res["kw"] and not res.get("blank"):                       # treapta de oprire din rigla de spate
+        from matplotlib.patches import Rectangle as _R
+        ax.add_patch(_R((p / 2, B - res["kw"]), 2.5 * p, res["kw"] + 3, fc="#555", ec="k", lw=0.8, zorder=4))
+        ax.annotate("opritor (treapta in rigla)", (p / 2, B + 1), (p / 2 + 4, B + 5), fontsize=7, color="#333",
+                    arrowprops=dict(arrowstyle="->", lw=0.7), zorder=6)
     xd = (res["dec_step"] - 1) * p
     for pl in res["pilots"]:
         ax.plot([pl["c"][0] + xd], [pl["c"][1]], "o", ms=5, mfc="#ff7f0e", mec="k", zorder=5)
@@ -751,7 +756,7 @@ def _plate_doc(res, which):
         xa, xb = -X, X
         msp.add_line((xa, -cy - g), (xb, -cy - g), dxfattribs={"layer": "CANAL", "linetype": "DASHED"})
         if res["kw"] > 0:
-            xs = -p / 2 - cx
+            xs = p / 2 - cx
             msp.add_line((xa, res["B"] - cy + g), (xs, res["B"] - cy + g), dxfattribs={"layer": "CANAL", "linetype": "DASHED"})
             msp.add_line((xs, res["B"] - cy + g), (xs, res["B"] - res["kw"] - cy + g), dxfattribs={"layer": "CANAL", "linetype": "DASHED"})
             msp.add_line((xs, res["B"] - res["kw"] - cy + g), (xb, res["B"] - res["kw"] - cy + g), dxfattribs={"layer": "CANAL", "linetype": "DASHED"})
@@ -1329,7 +1334,7 @@ def constructie(res):
         slug_pi = [_offset_any(sg, widen + 1.0) for _, sg in die_segs]
         g = 0.25
         yb0, yb1 = -cy - g, res["B"] - cy + g
-        xs = -p / 2 - cx
+        xs = p / 2 - cx              # treapta de oprire = capatul de iesire al cutitului de pas
         kw = res["kw"]
         band = box(-X - 1, yb0, X + 1, yb1)
         forbL = _union([segs_poly(sg) for sg in slug_pi] + [band])
@@ -1387,7 +1392,9 @@ def constructie(res):
         plate("rg", "rigle.dxf", f"RIGLE DE GHIDARE A BENZII (2 buc.)", MATERIAL_PL["rigle"], Hr, "rg", [front, back],
               [], f_thr_l + f_dow_l,
               [f"canalul benzii: latime B + 2 x {fnum(g, 2)} = {fnum(res['B'] + 2 * g)} mm, inaltime {fnum(Hr)} mm" +
-               (f"; treapta cutitului de pas {fnum(kw)} mm la X = {fnum(xs)}" if kw > 0 else "")],
+               (f"; OPRITOR: treapta de {fnum(kw)} mm in rigla de spate la X = {fnum(xs)} (capatul de iesire al "
+                "cutitului de pas): umarul taiat de cutit se opreste in ea dupa fiecare avans, la pornire se opreste "
+                "tot aici capatul benzii" if kw > 0 else "")],
               sec=dict(outline=_union([segs_poly(front), segs_poly(back)])))
         plate("pt", "placa_taietoare.dxf", "PLACA TAIETOARE", MATERIAL_PL["taietoare"], Hd, "pt", [rectP],
               [(sg, "DESCHIDERI", None) for _, sg in die_segs] + [(sg, "DEGAJARE", "DASHED") for sg in rel],
@@ -1710,6 +1717,20 @@ def doc_png(doc, path, w_in=10.0, dpi=130):
 
 
 # ============================================================ fisa PDF
+def stop_text(res):
+    """Cine opreste avansul benzii."""
+    if res.get("blank"):
+        return "semifabricatul se aseaza pe 3 stifturi (nu avanseaza)"
+    if res["kw"]:
+        return (f"treapta din rigla de spate, la capatul de iesire al cutitului de pas (X = +p/2 = {fnum(res['p'] / 2)} "
+                "fata de axa pasului 1): dupa fiecare cursa umarul taiat de cutit avanseaza un pas si se opreste in ea; "
+                "la pornire capatul benzii se opreste tot acolo. Pilotii fac centrarea fina." if res["pilots"] else
+                f"treapta din rigla de spate, la capatul de iesire al cutitului de pas (X = +p/2 = {fnum(res['p'] / 2)}); "
+                "la pornire capatul benzii se opreste tot acolo")
+    return ("NU exista opritor in stanta: pasul il da alimentatorul presei (avans p la fiecare cursa)" +
+            ("; pilotii fac centrarea fina" if res["pilots"] else ""))
+
+
 def report_rows(res):
     """Tabelele fisei (folosite si in fereastra): lista (titlu, [randuri])."""
     prm, s = res["prm"], res["prm"]["s"]
@@ -1783,9 +1804,8 @@ def report_rows(res):
         ("Numar de pasi", str(res["nst"]) + (f" (pas gol: {', '.join(map(str, res['empty']))})" if res["empty"] else "")),
         ("Piloti", "; ".join(f"Ø{fnum(pl['d'], 3)} in gaura Ø{fnum(pl['hole'], 3)} ({pl['op']})"
                              for pl in res["pilots"]) or "-"),
-        ("Cutit de pas", f"latime {fnum(res['kw'])} mm, pasul 1" if res["kw"] else
-         ("- (banda se opreste cu un stift opritor sau prin avansul presei, cate un pas p la fiecare cursa)"
-          if comb else "-"))] + ([("Evacuarea piesei", "piesa taiata ramane sus in matrita; la revenire tijele de "
+        ("Cutit de pas", f"latime {fnum(res['kw'])} mm, pasul 1" if res["kw"] else "-"),
+        ("Oprirea benzii", stop_text(res))] + ([("Evacuarea piesei", "piesa taiata ramane sus in matrita; la revenire tijele de "
                                    "ejectie ale presei lovesc aruncatorul si piesa cade pe banda transportoare")]
                                  if comb else [])))
     if comb:

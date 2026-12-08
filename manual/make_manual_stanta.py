@@ -14,9 +14,12 @@ from make_manual import (K, B, P, STEPS, BOX, TABLE, IMG_, S, story, PageBreak, 
 
 OUT = os.path.join(HERE, "Manual_Stanta.pdf")
 DESKTOP_DIR = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager")
-VERSIUNE = "1.2"
-DATA = "08.12.2026"
+VERSIUNE = "1.3"
+DATA = "09.12.2026"
 ISTORIC = [
+    ("1.3", "09.12.2026", "Oprirea benzii: treapta din rigla de spate mutata la capatul de IESIRE al cutitului de pas "
+                          "(X = +p/2) - inainte era la intrare si bloca banda; randul Oprirea benzii in fisa, opritorul "
+                          "pe planul benzii; la stanta fara cutit pasul il da alimentatorul presei."),
     ("1.2", "08.12.2026", "Constructia completa: placi de baza cu coloane si bucse (2 pe diagonala / 2 in spate / 4), "
                           "prindere cu bride (fara cep), placa de presiune, portpoanson, rigle de ghidare, gauri de "
                           "prindere (suruburi ISO 4762 + stifturi ISO 8734, cu tabel de pozitii), gauri de cadere, "
@@ -100,8 +103,13 @@ def continut():
       "incat suprafata de banda pe piesa (p x B) sa fie cea mai mica. Pasul p este distanta minima intre doua piese "
       "vecine la care puntea este cel putin a (verificata exact, si pentru piesele care se intrepatrund). Latimea benzii "
       "B = inaltimea piesei + 2 b + latimea cutitului de pas.")
-    STEPS(["<b>Cutit de pas</b> (bifat implicit): in pasul 1 taie marginea benzii pe lungimea unui pas; treapta "
-           "ramasa opreste banda la fiecare cursa.",
+    STEPS(["<b>Cutit de pas</b> (bifat implicit): in pasul 1 taie marginea benzii pe lungimea unui pas (de la X = -p/2 "
+           "la X = +p/2 fata de axa pasului 1). <b>Opritorul</b> este treapta din rigla de spate, la capatul de IESIRE al "
+           "cutitului (X = +p/2): pana acolo canalul are latimea B, dupa ea B - latimea cutitului. Dupa fiecare cursa "
+           "umarul taiat ramane la -p/2, avanseaza exact un pas si se opreste in treapta; la pornire tot in ea se "
+           "opreste capatul benzii. Pe planul benzii opritorul e desenat cu gri inchis.",
+           "<b>Fara cutit de pas</b> (si la stanta cu un post cu banda) nu exista opritor in stanta: pasul il da "
+           "alimentatorul presei, pilotii (daca sunt) fac centrarea fina.",
            "<b>Piloti</b> (bifat implicit): cele mai departate doua gauri rotunde perforate inainte (Ø >= 3 mm si >= 1,5 s) "
            "primesc cate un pilot in poansonul de decupare, cu diametrul putin mai mic decat gaura; ei centreaza banda.",
            "<b>Repartizarea automata</b>: perforarile (cele mari intai) intra in primul pas in care deschiderea lor din "

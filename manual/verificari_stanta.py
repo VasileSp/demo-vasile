@@ -108,6 +108,18 @@ def main():
           sum(f_["kind"] == "thru" for f_ in pt_["feats"]) == 4 and sum(f_["kind"] == "dowel" for f_ in pt_["feats"]) == 2
           and dmin_ >= 8 and not inband_ and abs(c_["Hinch"] - Hsum_) < 1e-9 and [c["d"] for c in c_["cols"]] == [25, 27]
           and c_["cols"][0]["x"] < -r_["PLx"] / 2 and c_["cols"][1]["y"] > r_["PLy"] / 2)
+    rg_ = [q_ for q_ in c_["plates"] if q_["key"] == "rg"][0]
+    back_ = S_.segs_poly(rg_["outlines"][1])
+    cx_, cy_ = r_["cp"]
+    def _free(x_):                    # latimea libera a canalului (in rigla de spate) la abscisa x_ din planul benzii
+        from shapely.geometry import LineString as _L
+        i_ = back_.intersection(_L([(x_ - cx_, -500), (x_ - cx_, 500)]))
+        return min(c_[1] for c_ in i_.coords) + cy_ - 0.25
+    p_ = r_["p"]
+    check(f"Oprirea benzii: canal {S_.fnum(_free(-p_ / 2 - 1))} inainte de cutit, {S_.fnum(_free(0))} la cutit, "
+          f"{S_.fnum(_free(p_ / 2 + 1))} dupa X = +p/2 (treapta = opritor); umarul taiat la -p/2 avanseaza exact un pas",
+          abs(_free(-p_ / 2 - 1) - r_["B"]) < 1e-6 and abs(_free(0) - r_["B"]) < 1e-6
+          and abs(_free(p_ / 2 + 1) - (r_["B"] - r_["kw"])) < 1e-6 and "treapta" in S_.stop_text(r_))
     wid_ = (r_["Hd"] - 4) * _m.tan(_m.radians(0.5))
     bi_ = S_.plate_doc([q_ for q_ in c_["plates"] if q_["key"] == "bi"][0], r_, c_).modelspace()
     sl_ = sorted(round(2 * e_.dxf.radius, 3) for e_ in bi_.query("CIRCLE[layer=='DESCHIDERI']"))
