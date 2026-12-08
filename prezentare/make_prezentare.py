@@ -330,7 +330,7 @@ A.add(s, c, "fade", trig="with", dur=600)
 s = new_slide(trans="fade")
 header(s, "Modificare", "Unelte de modificare")
 t = txt(s, 0.6, 1.45, 12.1, 0.5,
-        "Trim  ·  Separare profil  ·  Prelungire  ·  Intersectie  ·  Offset  ·  Uneste  ·  Racordare  ·  "
+        "Trim  ·  Separare / Inchidere profil  ·  Prelungire  ·  Intersectie  ·  Offset  ·  Uneste  ·  Racordare  ·  "
         "Tesire  ·  Oglindire  ·  Rotire  ·  Rotire-copiere  ·  Translatie  ·  Sterge  ·  ↶ Anuleaza (Ctrl+Z)",
         size=15, color=BLUE, bold=True, align=PP_ALIGN.CENTER)
 A.add(s, t, "fade", trig="after", dur=500)

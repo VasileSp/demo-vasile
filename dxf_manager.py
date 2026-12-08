@@ -821,6 +821,149 @@ def break_entity(e, pts, tol=1e-6):
     return (items if changed else None), None
 
 
+SEP_APPID = "DXFMGR_SEP"          # punctele in care profilul a fost separat (XDATA 1010 pe fiecare bucata)
+
+
+def _raw_ends(e):
+    """Inceputul si sfarsitul entitatii (si cand coincid, ex. inel deschis intr-un punct); [] la cerc."""
+    from ezdxf import path as ezpath
+    if e.dxftype() == "CIRCLE":
+        return []
+    try:
+        p = ezpath.make_path(e)
+        return [(p.start.x, p.start.y), (p.end.x, p.end.y)]
+    except Exception:
+        return []
+
+
+def sep_points(e):
+    """Punctele de separare marcate pe entitate (XDATA DXFMGR_SEP); [] daca nu are."""
+    try:
+        if not e.has_xdata(SEP_APPID):
+            return []
+        return [(float(v[0]), float(v[1])) for c, v in e.get_xdata(SEP_APPID) if c == 1010]
+    except Exception:
+        return []
+
+
+def sep_mark(doc, e, pts, tol=1e-6):
+    """Marcheaza capetele entitatii e care cad in punctele pts ca puncte de separare. True daca s-a schimbat."""
+    have = sep_points(e)
+    new = [q for q in _raw_ends(e) if any(math.dist(q, p_) <= tol for p_ in pts)]
+    allp = list(have)
+    for q in new:
+        if all(math.dist(q, h) > tol for h in allp):
+            allp.append(q)
+    if len(allp) == len(have):
+        return False
+    if SEP_APPID not in doc.appids:
+        doc.appids.new(SEP_APPID)
+    e.set_xdata(SEP_APPID, [(1000, "SEP")] + [(1010, (x, y, 0.0)) for x, y in allp])
+    return True
+
+
+def _merge_oriented(a, b, tol=1e-6):
+    """Doua segmente orientate consecutive (s, e, bulge, sweep) -> unul singur daca sunt pe aceeasi dreapta /
+    acelasi arc, in acelasi sens; altfel None. sweep = unghiul arcului (radiani, cu semn), 0 la linie."""
+    (s1, e1, b1, w1), (s2, e2, b2, w2) = a, b
+    if abs(w1) < 1e-12 and abs(w2) < 1e-12:
+        u = (e1[0] - s1[0], e1[1] - s1[1])
+        v = (e2[0] - s2[0], e2[1] - s2[1])
+        lu, lv = math.hypot(*u), math.hypot(*v)
+        if lu < 1e-12 or lv < 1e-12:
+            return None
+        if abs(u[0] * v[1] - u[1] * v[0]) / (lu * lv) < 1e-9 and u[0] * v[0] + u[1] * v[1] > 0:
+            return (s1, e2, 0.0, 0.0)
+        return None
+    if abs(w1) < 1e-12 or abs(w2) < 1e-12 or w1 * w2 < 0:
+        return None
+    from ezdxf.math import bulge_to_arc
+    c1, _x, _y, r1 = bulge_to_arc(s1, e1, b1)
+    c2, _x, _y, r2 = bulge_to_arc(s2, e2, b2)
+    if math.dist((c1[0], c1[1]), (c2[0], c2[1])) > tol or abs(r1 - r2) > tol:
+        return None
+    w = w1 + w2
+    if abs(w) >= 2 * math.pi - 1e-9:
+        return (s1, e2, None, w)                 # cerc intreg
+    return (s1, e2, math.tan(w / 4.0), w)
+
+
+def sep_join_plan(chain, tol=1e-6):
+    """Inchidere profil (inversul Separarii): bucatile din `chain` legate prin puncte de separare se reunesc.
+    Liniile pe aceeasi dreapta / arcele pe acelasi cerc se contopesc in punctele de separare; daca grupul
+    continea o polilinie rezulta o polilinie (inchisa daca inelul se inchide), altfel linii / arce / cerc.
+    -> (removed, items pentru replace_entities, nr. de puncte de separare desfiintate)."""
+    marks = {}
+    for o in chain:
+        for q in sep_points(o):
+            marks.setdefault(_key(q, 4), q)
+    if not marks:
+        return [], [], 0
+    parent = {id(o): id(o) for o in chain}
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+    at_key = {}
+    for o in chain:
+        for q in _raw_ends(o):
+            k = _key(q, 4)
+            if k in marks:
+                at_key.setdefault(k, []).append(o)
+    for lst in at_key.values():
+        for o in lst[1:]:
+            parent[find(id(o))] = find(id(lst[0]))
+    groups = {}
+    for o in chain:
+        if any(_key(q, 4) in marks for q in _raw_ends(o)):
+            groups.setdefault(find(id(o)), []).append(o)
+    removed, items, nk = [], [], 0
+    for grp in groups.values():
+        prims = [P for o in grp for P in ent_prims(o)]
+        r = join_many(prims, tol)
+        if r["loose"] or r["branches"] or len(r["chains"]) != 1:
+            continue
+        ch, closed = r["chains"][0]
+        segs = []
+        for s_, e_, b_ in ch:
+            segs.append((tuple(s_), tuple(e_), b_, 4.0 * math.atan(b_)))
+        jk = {_key(q, 4) for q in [x[0] for x in segs[1:]]} & set(marks)
+        out = [segs[0]]
+        for sg in segs[1:]:
+            m = _merge_oriented(out[-1], sg, tol) if _key(sg[0], 4) in marks else None
+            if m is not None and m[2] is not None:
+                out[-1] = m
+            else:
+                out.append(sg)
+        full_circle = None
+        if closed and len(out) > 1 and _key(out[0][0], 4) in marks:
+            m = _merge_oriented(out[-1], out[0], tol)
+            if m is not None:
+                if m[2] is None:
+                    full_circle = m
+                else:
+                    out = [m] + out[1:-1]
+        elif closed and len(out) == 1 and abs(out[0][3]) >= 2 * math.pi - 1e-9:
+            full_circle = out[0]
+        nk += len(jk) + (1 if closed and _key(segs[0][0], 4) in marks else 0)
+        at = ent_attribs(grp[0])
+        polys = [o for o in grp if o.dxftype() in ("LWPOLYLINE", "POLYLINE")]
+        if full_circle is not None:
+            from ezdxf.math import bulge_to_arc
+            a_ = segs[0]
+            c, _x, _y, R = bulge_to_arc(a_[0], a_[1], a_[2])
+            items.append((("A", _RP((c[0], c[1])), _RN(R), 0.0, 360.0, True), at))
+        elif polys:
+            typ = polys[0].dxftype()
+            items += chain_items([[(x[0], x[1], x[2]) for x in out]], typ, ent_attribs(polys[0]), tol)
+        else:
+            items += chain_items([[(x[0], x[1], x[2])] for x in out], "LWPOLYLINE", at, tol)
+        removed += grp
+    return removed, items, nk
+
+
 def tangent_lines(c1, r1, c2, r2):
     """Toate tangentele comune la 2 cercuri (r=0 -> punct). Lista de (t1, t2)."""
     dx, dy = c2[0] - c1[0], c2[1] - c1[1]
@@ -2029,18 +2172,28 @@ def _key(p, nd=4):
     return (round(p[0], nd), round(p[1], nd))
 
 
-def chain_of(start, candidates, nd=4):
-    """Toate entitatile legate cap la cap de `start` (contur)."""
+def chain_of(start, candidates, nd=4, stop=False):
+    """Toate entitatile legate cap la cap de `start` (contur). stop=True: lantul se opreste in punctele de
+    separare (Separare profil) - se alege doar bucata."""
     ends = {}
     for e in candidates:
         for p in ent_ends(e):
             ends.setdefault(_key(p, nd), []).append(e)
+    sk = {}
+    if stop:
+        for e in list(candidates) + [start]:
+            sp_ = sep_points(e)
+            if sp_:
+                sk[id(e)] = {_key(q, nd) for q in sp_}
     seen, stack = {id(start): start}, [start]
     while stack:
         e = stack.pop()
         for p in ent_ends(e):
-            for o in ends.get(_key(p, nd), []):
-                if id(o) not in seen:
+            k = _key(p, nd)
+            if k in sk.get(id(e), ()):
+                continue
+            for o in ends.get(k, []):
+                if id(o) not in seen and k not in sk.get(id(o), ()):
                     seen[id(o)] = o
                     stack.append(o)
     return list(seen.values())
@@ -11825,7 +11978,11 @@ HELP = {
     "brk": "Separare profil (din ▾ de langa Trim)\nClick pe profil (tot conturul legat se alege), apoi:\n"
            "- click pe un punct al profilului (agatare: capat, mijloc, intersectie) = intrerupere acolo;\n"
            "- click pe o linie, o linie de constructie sau alt profil = intrerupere la toate intersectiile.\n"
-           "Poliliniile raman polilinii (deschise in punctele alese); cercul cere minim 2 puncte.",
+           "Poliliniile raman polilinii (deschise in punctele alese); cercul cere minim 2 puncte.\n"
+           "Dupa separare, Selectare alege doar bucata pe care se da click.",
+    "sepjoin": "Inchidere profil (din ▾ de langa Trim) - inversul Separarii\nClick pe o bucata: toate punctele de "
+               "separare ale conturului se desfiinteaza,\nbucatile se reunesc (polilinia redevine una, inchisa daca "
+               "inelul se inchide).",
     "troc": "Frezare trocoidala\nClick pe profil (deschis sau inchis). In fereastra: scula, latimea canalului,\n"
             "avansul pe bucla, pozitia canalului (exterior / interior / stanga / dreapta / centrat), adaosul.\n"
             "Rezulta o singura polilinie (bucle) pe stratul TROCOIDAL.",
@@ -11900,6 +12057,7 @@ MODE_HINT = {
     "trim": "Trim: click pe portiunea de taiat (se taie pana la cele mai apropiate intersectii)",
     "brk": "Separare profil: click pe profilul de intrerupt",
     "brk2": "Click pe un punct al profilului sau pe o linie / alt profil care il intersecteaza;  Esc = alt profil",
+    "sepjoin": "Inchidere profil: click pe o bucata a profilului separat - bucatile se reunesc",
     "extend": "Prelungire: click pe elementul de prelungit, langa capatul care trebuie sa creasca",
     "pocket": "Pocket: click pe conturul inchis de golit (insulele din interior se gasesc singure)",
     "troc": "Frezare trocoidala: click pe profilul de urmarit (linie, arc, polilinie, cerc)",
@@ -11993,12 +12151,12 @@ def bulge_xy(verts, closed=True, n=24):
 DRAW_ROW = [("Punct", "point"), ("Linie", "line"), ("Polilinie", "pline"), ("Dreptunghi", "rect"),
             ("Cerc", "circle"), ("Arc 3p", "arc3"), ("Tangenta", "tangent"), ("Bisectoare", "bisect"),
             ("Canal alungit", "slot"), ("Canal pe cerc", "slotarc")]
-EDIT_ROW = [("Trim", "trim"), ("Separare profil", "brk"), ("Prelungire", "extend"), ("Prelungire la intersectie", "extend2"),
+EDIT_ROW = [("Trim", "trim"), ("Separare profil", "brk"), ("Inchidere profil", "sepjoin"), ("Prelungire", "extend"), ("Prelungire la intersectie", "extend2"),
             ("Offset", "offset"), ("Uneste", "join"), ("Fillet (racordare)", "fillet"),
             ("Chamfer (tesire)", "chamfer"), ("Oglindire", "mirror"),
             ("Rotire", "rotate"), ("Rotire-copiere", "rotcopy"), ("Translatie", "move"), ("Coincidenta", "coinc"), ("Sterge", "erase")]
 DRAW_TOOLS = DRAW_ROW + EDIT_ROW
-PICK_TOOLS = ("consprof", "paral", "perp", "erase", "trim", "brk", "offset", "tangent", "fillet", "chamfer", "mirror", "rotate", "rotcopy", "move",
+PICK_TOOLS = ("consprof", "paral", "perp", "erase", "trim", "brk", "sepjoin", "offset", "tangent", "fillet", "chamfer", "mirror", "rotate", "rotcopy", "move",
               "circ2t", "circ3t", "extend", "extend2", "pocket", "troc", "join", "bisect", "coinc", "gridcopy",
               "wincopy")
 CIRCLE_KINDS = [("◯ Cerc", "circle", "Centru + raza / diametru"),
@@ -12149,7 +12307,16 @@ TUTORIALS = [
       ("Click pe profil: latura din dreapta a dreptunghiului (tot conturul se alege).", [("click", 100, 30)]),
       ("Click pe linia verticala: dreptunghiul se intrerupe in cele 2 intersectii -> 2 polilinii deschise.",
        [("click", 50, 30)])],
-     "Click pe un punct al profilului (agatare: capat, mijloc, intersectie) il intrerupe chiar acolo."),
+     "Click pe un punct al profilului (agatare: capat, mijloc, intersectie) il intrerupe chiar acolo. Dupa "
+     "separare, Selectare alege doar bucata pe care se da click."),
+    ("Modificare", "Inchidere profil", (-20, 120, -30, 90), [("call", "set_trim_kind_sepjoin")],
+     "Inversul Separarii: bucatile unui profil separat se reunesc intr-un singur contur.",
+     [("Un dreptunghi separat in 2 bucati de linia verticala 50;-20 - 50;80.",
+       _RECT_SEP + [("tool", "line"), ("typ", "50;-20"), ("typ", "50;80"), ("typ", ""),
+                    ("call", "set_trim_kind_brk"), ("click", 100, 30), ("click", 50, 30)]),
+      ("Alegeti Inchidere profil din sageata ▾ de langa Trim.", [("call", "set_trim_kind_sepjoin")]),
+      ("Click pe una din bucati: dreptunghiul redevine o polilinie inchisa.", [("click", 100, 30)])],
+     "Liniile de pe aceeasi dreapta si arcele de pe acelasi cerc se contopesc; Ctrl+Z anuleaza."),
     ("Modificare", "Prelungire", (-20, 120, -30, 50), [("tool", "extend")],
      "Lungeste un element pana la alt element (limita).",
      [("Linie 0;0 - 50;0 si limita verticala 100;-20 - 100;40.",
@@ -13033,6 +13200,8 @@ class App(tk.Tk):
         self.canvas.mpl_connect("button_press_event", self.on_press)
         self.canvas.mpl_connect("button_release_event", self.on_release)
         self.canvas.mpl_connect("motion_notify_event", self.on_motion)
+        self.canvas.mpl_connect("draw_event", self._on_full_draw)
+        self._bg = None
         self.canvas.mpl_connect("resize_event", lambda e: self.update_grid())
         cw = self.canvas.get_tk_widget()
         cw.bind("<Enter>", lambda e: cw.focus_set(), add="+")
@@ -13514,10 +13683,22 @@ class App(tk.Tk):
             show_d = self.show_dims.get()
             # elementele de constructie se deseneaza separat (draw_cons): ezdxf arata o linie infinita
             # (XLINE) doar ca un segment scurt langa punctul ei, deci practic nu se vedea
-            Frontend(RenderContext(self.doc), MatplotlibBackend(self.ax, adjust_figure=False),
-                     config=cfg).draw_layout(
-                self.doc.modelspace(), finalize=True,
-                filter_func=lambda e: not is_cons_entity(e) and (show_d or e.dxftype() != "DIMENSION"))
+            # viteza: matplotlib calculeaza limitele fiecarei curbe adaugate (pentru autoscalare) - inutil aici,
+            # vederea e fixata; limitele datelor se pun o singura data, din gabaritul desenului
+            self.ax._update_patch_limits = lambda patch: None
+            try:
+                Frontend(RenderContext(self.doc), MatplotlibBackend(self.ax, adjust_figure=False),
+                         config=cfg).draw_layout(
+                    self.doc.modelspace(), finalize=True,
+                    filter_func=lambda e: not is_cons_entity(e) and (show_d or e.dxftype() != "DIMENSION"))
+            finally:
+                del self.ax._update_patch_limits
+            try:
+                ext_ = bbox.extents(self.doc.modelspace(), fast=True)
+                if ext_.has_data:
+                    self.ax.update_datalim([(ext_.extmin.x, ext_.extmin.y), (ext_.extmax.x, ext_.extmax.y)])
+            except Exception:
+                pass
         except Exception as ex:
             messagebox.showerror("Eroare randare", str(ex))
         self.ax.set_axis_off()
@@ -13785,6 +13966,9 @@ class App(tk.Tk):
             return
         if m == "brk":
             self.brk_click(ev.xdata, ev.ydata)
+            return
+        if m == "sepjoin":
+            self.sepjoin_click(ev.xdata, ev.ydata)
             return
         if m == "offset":
             self.offset_click(ev.xdata, ev.ydata)
@@ -14550,7 +14734,35 @@ class App(tk.Tk):
         mnu.add_command(label="✂ Trim - taie portiunea dintre intersectii", command=lambda: self.set_trim_kind("trim"))
         mnu.add_command(label="⌿ Separare profil - intrerupe profilul intr-un punct sau la intersectii",
                         command=lambda: self.set_trim_kind("brk"))
+        mnu.add_command(label="⊂ Inchidere profil - reuneste bucatile separate (inversul Separarii)",
+                        command=lambda: self.set_trim_kind("sepjoin"))
         mnu.tk_popup(w.winfo_rootx(), w.winfo_rooty() + w.winfo_height())
+
+    def sepjoin_click(self, x, y):
+        """Inchidere profil (inversul Separarii): click pe o bucata = toate punctele de separare ale conturului ei
+        se desfiinteaza; bucatile se reunesc (polilinia redevine una singura, inchisa daca inelul se inchide)."""
+        e = self.pick_entity(x, y, types=self.BRK_TYPES, filt=is_profile_entity)
+        if e is None:
+            self.set_status("Inchidere profil: niciun profil aici - " + MODE_HINT["sepjoin"])
+            return
+        prof = [o for o in self.doc.modelspace() if is_profile_entity(o)]
+        chain = [o for o in chain_of(e, prof) if o.dxftype() in self.BRK_TYPES]
+        removed, items, nk = sep_join_plan(chain)
+        if not removed:
+            self.set_status("Inchidere profil: conturul ales nu are puncte de separare (nu a fost separat cu "
+                            "Separare profil).")
+            return
+        added = self.replace_entities(removed, items)
+        self.sel = [o for o in chain if o not in removed] + added
+        self.draw_selection()
+        op = open_ends(profile_prims(self.sel))
+        self.set_status(f"Inchidere profil: {nk} punct(e) de separare desfiintate, {len(removed)} bucati -> "
+                        f"{len(added)} element(e); contur " + ("INCHIS" if not op else f"DESCHIS ({len(op)} capete)")
+                        + ".  Ctrl+Z = anuleaza.")
+
+    def set_trim_kind_sepjoin(self):
+        """Butonul Trim trece pe Inchidere profil (pentru tutorial)."""
+        self.set_trim_kind("sepjoin")
 
     def set_trim_kind_brk(self):
         """Butonul Trim trece pe Separare profil (pentru tutorial)."""
@@ -14558,7 +14770,7 @@ class App(tk.Tk):
 
     def set_trim_kind(self, m):
         """Butonul Trim / Separare (din sageata ▾): m = 'trim' sau 'brk'."""
-        self.trim_btn.configure(text="⌿ Separare" if m == "brk" else "✂ Trim", value=m)
+        self.trim_btn.configure(text={"brk": "⌿ Separare", "sepjoin": "⊂ Inchidere"}.get(m, "✂ Trim"), value=m)
         self.mode.set(m)
         self.on_mode()
 
@@ -14628,11 +14840,32 @@ class App(tk.Tk):
             if items is not None:
                 removed.append(o)
                 new += items
-        if not removed:
-            self.set_status("Separare: nimic de intrerupt (punctul este deja capatul unui element"
+        # elementele neschimbate care se termina intr-un punct ales (ex. colt intre 2 linii) primesc doar marcajul
+        near_ = lambda q: any(math.dist(q, p_) <= 1e-6 for p_ in pts)
+        ids_r = {id(o) for o in removed}
+        touch = [o for o in chain if id(o) not in ids_r and any(near_(q) for q in _raw_ends(o))
+                 and not all(any(math.dist(q, h) <= 1e-6 for h in sep_points(o)) for q in _raw_ends(o) if near_(q))]
+        if not removed and not touch:
+            self.set_status("Separare: nimic de intrerupt (profilul e deja separat acolo"
                             + (f"; {', '.join(sorted(notes))}" if notes else "") + ").  " + MODE_HINT["brk2"])
             return
-        added = self.replace_entities(removed, new)
+        msp = self.doc.modelspace()
+        added = [self._create_item(P, a) for P, a in new]
+        for o in touch:
+            c_ = o.copy()
+            msp.add_entity(c_)
+            added.append(c_)
+        for o in removed + touch:
+            msp.unlink_entity(o)
+        old_ = {id(o): o for o in chain}
+        for o in added:
+            sep_mark(self.doc, o, pts)
+        self.added_dims.append(("replace", removed + touch, added))
+        self.modified = True
+        self.collect_geometry()
+        self.render(keep_view=True)
+        self.update_info()
+        removed = removed + touch
         self.brk = [o for o in chain if o not in removed] + added
         self.sel = list(self.brk)
         self.draw_selection()
@@ -16685,7 +16918,7 @@ class App(tk.Tk):
             self.set_status(f"X = {ev.xdata:.6f}   Y = {ev.ydata:.6f}"
                             + (f"   |   {pr_.replace(chr(10), '   ')}" if pr_ else ""))
             if pr_ or was_:
-                self.canvas.draw_idle()
+                self._blit_overlay()
             return
         if m in ("diam", "rad", "angle", "erase", "trim", "offset", "fillet", "chamfer", "circ2t", "circ3t",
                  "extend", "extend2", "pocket", "troc", "join", "bisect") or \
@@ -16709,7 +16942,7 @@ class App(tk.Tk):
             self._snap_lbl.xy = (x, y)
             self._snap_lbl.set_text(kind if kind else "Grila")
         self.update_preview(draw=False)
-        self.canvas.draw_idle()
+        self._blit_overlay()
 
     def _rect_cursor(self, ev):
         """Cursorul de redimensionare pe marginile semifabricatului din fereastra Frezare."""
@@ -16737,6 +16970,41 @@ class App(tk.Tk):
                                               va="top", fontsize=9, color="#0b3d91", zorder=1e6 + 4,
                                               bbox=dict(boxstyle="round,pad=0.3", fc="#eef4ff", ec="#5b7fc7",
                                                         lw=0.8), visible=False)
+            # elementele care urmaresc mouse-ul nu intra in desenarea completa: se deseneaza peste o copie a
+            # desenului (blit) -> miscarea mouse-ului nu mai redeseneaza tot desenul
+            for a_ in self._overlay_arts():
+                a_.set_animated(True)
+            self._bg = None
+
+    def _overlay_arts(self):
+        """Elementele de ecran care urmaresc mouse-ul (marcaj agatare, eticheta, previzualizare, proprietati)."""
+        return [a_ for a_ in (self._marker, getattr(self, "_tc_art", None), getattr(self, "_snap_lbl", None),
+                              self._preview, getattr(self, "_prop_lbl", None)) if a_ is not None]
+
+    def _on_full_draw(self, ev):
+        """Dupa fiecare desenare completa: se pastreaza imaginea desenului (fara elementele care urmaresc
+        mouse-ul), apoi acestea se deseneaza peste ea."""
+        try:
+            self._bg = self.canvas.copy_from_bbox(self.fig.bbox)
+            if self._marker is not None and self._marker.axes is self.ax:
+                for a_ in self._overlay_arts():
+                    self.ax.draw_artist(a_)
+        except Exception:
+            self._bg = None
+
+    def _blit_overlay(self):
+        """Redeseneaza doar elementele care urmaresc mouse-ul, peste imaginea pastrata a desenului."""
+        bg = getattr(self, "_bg", None)
+        if bg is None or self._marker is None or self._marker.axes is not self.ax:
+            self.canvas.draw_idle()
+            return
+        try:
+            self.canvas.restore_region(bg)
+            for a_ in self._overlay_arts():
+                self.ax.draw_artist(a_)
+            self.canvas.blit(self.fig.bbox)
+        except Exception:
+            self.canvas.draw_idle()
 
     def update_preview(self, draw=True):
         """Forma provizorie (linie elastica) pentru instrumentul curent."""
@@ -17405,7 +17673,7 @@ class App(tk.Tk):
             else:
                 self.sel.append(e)
         else:
-            chain = chain_of(e, [o for o in self.doc.modelspace() if is_profile_entity(o)])
+            chain = chain_of(e, [o for o in self.doc.modelspace() if is_profile_entity(o)], stop=True)
             ids = {id(o) for o in self.sel}
             if all(id(o) in ids for o in chain):          # click pe un contur deja selectat -> il scoate
                 self.sel = [o for o in self.sel if id(o) not in {id(c) for c in chain}]

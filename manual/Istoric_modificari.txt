@@ -1,6 +1,12 @@
 DXF Manager - istoricul modificarilor
 ======================================
-Versiunea curenta: 4.49 (07.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 4.50 (08.12.2026). Cele mai noi modificari sunt primele.
+
+v4.50  -  08.12.2026
+    Separare profil: punctele de separare se pastreaza in desen - Selectare alege doar bucata de sub
+    click; separarea merge si in coltul dintre doua elemente. Inchidere profil (sageata ▾ de langa
+    Trim) = inversul Separarii: bucatile se reunesc. Program mai rapid: miscarea mouse-ului nu mai
+    redeseneaza tot desenul, redesenarea dupa o modificare de ~2,5 ori mai rapida.
 
 v4.49  -  07.12.2026
     Separare profil (sageata ▾ de langa Trim): profilul ales se intrerupe intr-un punct sau la

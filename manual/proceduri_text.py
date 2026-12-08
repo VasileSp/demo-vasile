@@ -422,7 +422,7 @@ SPECIAL = {
     "flank_deviation": {"z": "numarul de dinti", "x": "coeficientul deplasarii de profil"},
     "fara_diacritice": {"s": "textul cu diacritice"},
     "_key": {"p": "punctul (x, y)"},
-    "chain_of": {"start": "entitatea de pornire"},
+    "chain_of": {"start": "entitatea de pornire", "stop": "True = lantul se opreste in punctele de separare (Separare profil): doar bucata"},
     "join_group": {"start": "entitatea de pornire", "tol": "golul maxim acceptat intre capete [mm]"},
     "line_align": {"S": "dreapta care se muta (A, B)", "T": "dreapta tinta (A, B)"},
     "bisector": {"c1": "punctul de click pe L1 (alege sectorul)", "c2": "punctul de click pe L2"},

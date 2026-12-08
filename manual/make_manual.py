@@ -23,9 +23,10 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.49"
-DATA = "07.12.2026"
+VERSIUNE = "4.50"
+DATA = "08.12.2026"
 ISTORIC = [
+    ("4.50", "08.12.2026", "Separare profil: punctele de separare se pastreaza in desen - Selectare alege doar bucata de sub click; separarea merge si in coltul dintre doua elemente. Inchidere profil (sageata ▾ de langa Trim) = inversul Separarii: bucatile se reunesc. Program mai rapid: miscarea mouse-ului nu mai redeseneaza tot desenul, redesenarea dupa o modificare de ~2,5 ori mai rapida."),
     ("4.49", "07.12.2026", "Separare profil (sageata ▾ de langa Trim): profilul ales se intrerupe intr-un punct "
                            "sau la intersectiile cu o linie / alt profil. Butonul Anuleaza arata doar pictograma ↶."),
     ("4.48", "06.12.2026", "Import desene PLD (Kovoprog / AGIEVision, electroeroziune cu fir): Deschide accepta .pld (contururi -> linii si arce exacte, elementele auxiliare pe stratul AUXILIAR); Conversie PLD -> DXF pentru un folder intreg (sageata de langa Salveaza), cu raport; tutorial nou."),
@@ -750,7 +751,14 @@ def continut():
                                "linie, o linie de constructie sau alt profil = se intrerupe in toate punctele de "
                                "intersectie. Nu se sterge nimic: dreptunghiul / polilinia devin polilinii deschise "
                                "in punctele alese, liniile si arcele se impart in doua, cercul cere cel putin 2 "
-                               "puncte. Profilul ramane ales pentru alte intreruperi; Esc = alt profil."],
+                               "puncte. Separarea se poate face si in coltul dintre doua elemente. Profilul ramane "
+                               "ales pentru alte intreruperi; Esc = alt profil. Punctele de separare raman in desen: "
+                               "Selectare alege apoi doar bucata pe care se da click."],
+           ["Inchidere profil", "inversul Separarii, din aceeasi sageata ▾ de langa Trim. Click pe o bucata a unui "
+                                "profil separat: toate punctele de separare ale conturului dispar si bucatile se "
+                                "reunesc - polilinia redevine una singura (inchisa daca inelul se inchide), liniile "
+                                "de pe aceeasi dreapta si arcele de pe acelasi cerc se contopesc (arcele unui cerc "
+                                "separat redevin cercul). Ctrl+Z anuleaza."],
            ["Prelungire", "click pe elementul de prelungit, langa capatul care trebuie sa creasca, apoi click pe "
                           "elementul limita. Daca limita e prea scurta, se foloseste prelungirea ei. Merge pe "
                           "linii, arce si capetele poliliniilor deschise; rezultatul se vede inainte de click. "

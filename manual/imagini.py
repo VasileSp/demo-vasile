@@ -1352,6 +1352,52 @@ def main():
     check(f"Separare profil: dreptunghi + linie -> {len(pls)} polilinii deschise, lungime {ln_:.6f} (320)",
           len(pls) == 2 and not any(e_.closed for e_ in pls) and abs(ln_ - 320) < 1e-6 and len(D.ents("LINE")) == 1)
     D.tool("")
+    # dupa separare, Selectare alege doar bucata de sub click; Inchidere profil o reface
+    D.tool(""); a.clear_selection(); D.click(100, 30)
+    sel1_ = list(a.sel)
+    ok1_ = len(sel1_) == 1 and sel1_[0].dxftype() == "LWPOLYLINE" and all(
+        q_[0] >= 50 - 1e-9 for q_ in sel1_[0].get_points("xy"))
+    check(f"Separare profil: Selectare alege doar bucata de sub click ({len(sel1_)} element, partea dreapta)", ok1_)
+    a.clear_selection()
+    D.tool("sepjoin"); D.click(100, 30)
+    pls = D.ents("LWPOLYLINE")
+    pts_ = [tuple(round(v, 6) for v in q_) for q_ in pls[0].get_points("xy")] if pls else []
+    check(f"Inchidere profil: 2 bucati -> 1 polilinie inchisa cu {len(pts_)} varfuri (laturile se contopesc in "
+          f"punctele de separare)", len(pls) == 1 and pls[0].closed and len(pts_) == 4
+          and set(pts_) == {(0, 0), (100, 0), (100, 60), (0, 60)} and not M.sep_points(pls[0]))
+    a.undo_dim(); a.update()
+    check(f"Inchidere profil: Ctrl+Z readuce cele 2 bucati ({len(D.ents('LWPOLYLINE'))})",
+          len(D.ents("LWPOLYLINE")) == 2)
+    D.tool("")
+    # cercul separat de o linie -> 2 arce; Selectare = un arc; Inchidere profil -> cercul inapoi
+    D.new(); D.view(-60, 60, -40, 40)
+    D.tool("circle"); D.typ("0;0"); D.typ("d40")
+    D.tool("line"); D.typ("-30;0"); D.typ("30;0"); D.typ("")
+    D.tool("brk"); D.click(0, 20); D.click(-25, 0)
+    D.tool(""); a.clear_selection(); D.click(0, 20)
+    arcs_ = D.ents("ARC")
+    check(f"Separare cerc: {len(arcs_)} arce, Selectare alege {len(a.sel)} arc",
+          len(arcs_) == 2 and len(a.sel) == 1 and a.sel[0].dxftype() == "ARC")
+    a.clear_selection()
+    D.tool("sepjoin"); D.click(0, 20)
+    ci_ = D.ents("CIRCLE")
+    check(f"Inchidere profil: arcele -> cerc ({len(ci_)} cerc R{ci_[0].dxf.radius if ci_ else 0:g}, "
+          f"{len(D.ents('ARC'))} arce)", len(ci_) == 1 and abs(ci_[0].dxf.radius - 20) < 1e-9
+          and not D.ents("ARC"))
+    D.tool("")
+    # colt intre 2 linii: separarea in varf marcheaza punctul (inainte nu facea nimic)
+    D.new(); D.view(-20, 80, -20, 50)
+    D.tool("line"); D.typ("0;0"); D.typ("50;0"); D.tool("line"); D.typ("50;0"); D.typ("50;30"); D.typ("")
+    D.tool("brk"); D.click(25, 0); D.click(50, 0)
+    D.tool(""); a.clear_selection(); D.click(25, 0)
+    n1_ = len(a.sel)
+    a.clear_selection()
+    D.tool("sepjoin"); D.click(25, 0)
+    D.tool(""); a.clear_selection(); D.click(25, 0)
+    check(f"Separare in coltul a 2 linii: Selectare = {n1_} linie; dupa Inchidere profil = {len(a.sel)} linii",
+          n1_ == 1 and len(a.sel) == 2 and len(D.ents("LINE")) == 2)
+    a.clear_selection()
+    D.tool("")
 
     # Ex. 1: tesituri 5x5 pe dreptunghi 80x50
     D.new(); D.tool("rect"); D.typ("0;0"); D.typ("@80;50"); D.view(-10, 90, -10, 60)
