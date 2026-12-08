@@ -1,6 +1,12 @@
 Stanta - istoricul modificarilor
 ================================
-Versiunea curenta: 1.0 (08.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 1.1 (08.12.2026). Cele mai noi modificari sunt primele.
+
+v1.1  -  08.12.2026
+    Numar de posturi (auto / 1 - 6); stanta cu un singur post (combinata) pentru presa automata cu
+    banda (Mossini: piesa ramane in matrita, tijele de ejectie -> aruncator -> transportor) sau
+    presa manuala (semifabricat individual pe 3 stifturi, piesa scoasa manual); forta nominala a
+    presei; Simulare pe curse (banda, poansoane, forta si excentricitatea pe cursa).
 
 v1.0  -  08.12.2026
     Prima editie: piesa din desen / fisier / baza, joc la taiere z = 0,01 c s sqrt(tau_f), forte,

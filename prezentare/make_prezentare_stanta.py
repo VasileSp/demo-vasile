@@ -43,8 +43,8 @@ def footer(s, dark=False):            # inlocuieste footer-ul DXF Manager (heade
 s = new_slide(dark=True, trans="fade", dur=1000)
 k = txt(s, 0.7, 1.55, 5.8, 0.4, "SCULE DE PRESARE", size=15, color=ORANGE, bold=True)
 t = txt(s, 0.7, 1.95, 6.0, 1.2, "Stanta", size=60, color=WHITE, bold=True, font=HEAD)
-sub = txt(s, 0.7, 3.2, 5.6, 1.6, "Stante progresive de decupare plana: din conturul piesei pana la placi, "
-          "poansoane si fisa de calcul.", size=21, color=ICE)
+sub = txt(s, 0.7, 3.2, 5.6, 1.6, "Stante de decupare plana - progresive sau cu un singur post: din conturul piesei pana la "
+          "placi, poansoane, simulare si fisa de calcul.", size=21, color=ICE)
 chip = rect(s, 0.7, 5.0, 3.9, 0.55, fill=ORANGE, shape=MSO_SHAPE.ROUNDED_RECTANGLE, radius=0.5,
             text=f"Versiunea {VER}   |   {DATA}", size=16, color=NAVY)
 p, _ = pic(s, img("stanta_banda"), 6.75, 2.2, 6.0, 2.16, border=False)
@@ -65,7 +65,7 @@ CARDS = [
     ("Forte", "Taiere L s tau_f, extragere ke F, presa recomandata 1,3 (F + Fe)."),
     ("Centrul de presiune", "Centrul muchiilor taietoare = axa cepului = originea placilor."),
     ("Banda", "Unghiul cel mai bun, punti, pas exact, latime, folosirea materialului."),
-    ("Pasi", "Max 6: perforari, apoi decupare; cutit de pas, piloti; mutare manuala."),
+    ("Posturi", "Auto, 2 - 6 (progresiva) sau 1 = stanta combinata; mutare manuala; simulare pe curse."),
 ]
 for i, (tt, dd) in enumerate(CARDS):
     x = 0.6 + (i % 3) * 4.1
@@ -110,7 +110,39 @@ items(s, 6.0, 1.8, 6.8, [
 ], size=15, gap=0.8)
 note(s, "Export DXF + PDF scrie totul intr-un subfolder stanta_<piesa>. Originea placilor = axa cepului.")
 
-# ================================================================ 5. final
+# ================================================================ 5. un singur post
+s = new_slide(trans="push")
+header(s, "Un singur post", "Stanta combinata - doua moduri de lucru")
+p3, _ = pic(s, img("stanta_combinata"), 0.6, 1.6, 6.1, 3.2)
+p4, _ = pic(s, img("stanta_semifabricat"), 7.0, 1.6, 5.7, 3.2)
+A.add(s, p3, "wipe", trig="after", dur=700, dir="l")
+items(s, 0.7, 5.0, 6.0, [
+    ("Presa automata (Mossini 300 / 500)", "banda; piesa ramane in matrita, tijele de ejectie lovesc "
+     "aruncatorul -> piesa pe banda transportoare"),
+], size=14, gap=0.6)
+A.add(s, p4, "wipe", trig="after", dur=700, dir="r")
+items(s, 7.1, 5.0, 5.7, [
+    ("Presa manuala", "semifabricat pe 3 stifturi, o piesa pe cursa, scoasa manual; aruncator elastic "
+     "-> Fa se aduna la forta"),
+], size=14, gap=0.6)
+note(s, "Numar de posturi = 1. Jos poansonul-matrita, sus matrita cu aruncatorul. Fisiere: matrita, "
+        "poanson_matrita, aruncator, poansoane, banda / semifabricat.")
+
+# ================================================================ 6. simulare
+s = new_slide(trans="push")
+header(s, "Simulare", "Stanta lucreaza cursa cu cursa")
+p5, _ = pic(s, img("stanta_simulare"), 0.6, 1.6, 8.0, 5.0)
+A.add(s, p5, "zoom", trig="after", dur=700)
+items(s, 8.9, 1.8, 4.0, [
+    ("Banda", "avanseaza cu pasul la fiecare cursa"),
+    ("Poansoane", "cele care taie sunt rosii"),
+    ("Forta", "pe fiecare cursa + linia presei"),
+    ("Excentricitate", "centrul cursei fata de cep"),
+    ("Piese", "cate piese sunt gata"),
+], size=14, gap=0.85)
+note(s, "Butoane: De la inceput, Cursa urmatoare, Porneste / Opreste; viteza lenta / normala / rapida.")
+
+# ================================================================ 7. final
 s = new_slide(dark=True, trans="fade", dur=1000)
 t = txt(s, 0.7, 2.2, 11.9, 1.2, "Stanta", size=54, color=WHITE, bold=True, font=HEAD, align=PP_ALIGN.CENTER)
 sub = txt(s, 0.7, 3.4, 11.9, 0.8, "Tutorial: Tutoriale (F1) -> Masina -> Stanta progresiva de decupare",

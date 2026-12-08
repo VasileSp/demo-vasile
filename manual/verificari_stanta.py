@@ -100,6 +100,58 @@ def main():
     dz_ = ezdxf.readfile(os.path.join(WORK, "stanta_exemplu", "placa_taietoare.dxf"))
     cz_ = sorted(round(2 * e_.dxf.radius, 3) for e_ in dz_.modelspace().query("CIRCLE[layer=='DESCHIDERI']"))
     check(f"Stanta: export {len(fl_)} fisiere; placa taietoare Ø{cz_}", len(fl_) == 5 and cz_ == [6.26, 10.26])
+    # numar de posturi cerut
+    sd_.v["posturi"].set("3"); sd_.apply()
+    st_ = {o_["id"]: o_["step"] for o_ in sd_.res["ops"]}
+    check(f"Stanta: 3 posturi cerute -> {sd_.res['nst']} posturi, decuparea in postul {st_['D']}, pas gol "
+          f"{sd_.res['empty']}", sd_.res["nst"] == 3 and st_["D"] == 3 and sd_.res["empty"] == [2] and not sd_.res["errs"])
+    # simulare (progresiva automata, 2 posturi)
+    sd_.v["posturi"].set("auto"); sd_.apply()
+    r_ = sd_.res
+    f_ = [S_.sim_stroke(r_, k_)["F"] for k_ in (1, 2, 3)]
+    check(f"Simulare: forta pe curse {[S_.fnum(x_ / 1000, 1) for x_ in f_]} kN (cursa 1 fara decupare), prima piesa "
+          f"la cursa {r_['dec_step']}, excentricitate cursa 1 = {S_.fnum(S_.sim_stroke(r_, 1)['ecc'], 1)} mm",
+          f_[0] < f_[1] == f_[2] and abs(f_[1] - r_["F"]) < 1e-6 and S_.sim_stroke(r_, 1)["pieces"] == 0
+          and S_.sim_stroke(r_, 3)["pieces"] == 2)
+    sm_ = sd_.open_sim(); a.update()
+    sm_.speed.set("rapida"); sm_.stroke()
+    import time as _t
+    t0_ = _t.time()
+    while sm_._frames and _t.time() - t0_ < 30:
+        a.update(); _t.sleep(0.01)
+    check(f"Simulare: fereastra, o cursa animata -> cursa {sm_.n}", sm_.n == 2 and not sm_._frames)
+    S_.sim_png(r_, os.path.join(IMG, "stanta_simulare.png"), 2, 1.0, True, 0.5)
+    sm_.close()
+    # 1 post, presa automata (Mossini): stanta combinata cu banda
+    sd_.v["posturi"].set("1"); sd_.v["presa"].set(S_.PRESE[0]); sd_.apply()
+    rc_ = sd_.res
+    check(f"1 post automat: toate operatiile in postul 1, banda {S_.fnum(rc_['B'])} (fara cutit), presa "
+          f"{S_.fnum(rc_['Fpresa'] / 1000, 1)} kN = 1,3 (F + Fe), Fa {S_.fnum(rc_['Fa'] / 1000, 2)} kN la revenire",
+          rc_["comb"] and all(o_["step"] == 1 for o_ in rc_["ops"]) and rc_["kw"] == 0 and abs(rc_["B"] - 68) < 1e-9
+          and abs(rc_["Fpresa"] - 1.3 * (rc_["F"] + rc_["Fe"])) < 1e-6 and rc_["Fa"] > 0)
+    fl_ = sd_.export(os.path.join(WORK, "comb_auto"), ask=False) or []
+    pm_ = ezdxf.readfile(os.path.join(WORK, "comb_auto", "poanson_matrita.dxf")).modelspace()
+    ar_ = ezdxf.readfile(os.path.join(WORK, "comb_auto", "aruncator.dxf")).modelspace()
+    c1_ = sorted(round(2 * e_.dxf.radius, 3) for e_ in pm_.query("CIRCLE"))
+    c2_ = sorted(round(2 * e_.dxf.radius, 3) for e_ in ar_.query("CIRCLE"))
+    check(f"1 post automat: {', '.join(os.path.basename(f_) for f_ in fl_)}; poanson-matrita Ø{c1_}, aruncator Ø{c2_}",
+          len(fl_) == 6 and c1_ == [6.26, 10.26] and c2_ == [6.0, 10.0])
+    S_.sim_png(rc_, os.path.join(IMG, "stanta_combinata.png"), 2, 1.0, True, 0.8)
+    # 1 post, presa manuala: semifabricat individual
+    sd_.v["presa"].set(S_.PRESE[1]); sd_.v["Fnom"].set("150"); sd_.apply()
+    rm_ = sd_.res
+    check(f"1 post manual: semifabricat {S_.fnum(rm_['p'])} x {S_.fnum(rm_['B'])} (65 x 30 + 2 x 1,5), unghi "
+          f"{S_.fnum(rm_['ang'])}, folosire {S_.fnum(100 * rm_['eta'], 1)}%, presa {S_.fnum(rm_['Fpresa'] / 1000, 1)} kN "
+          "= 1,3 (F + Fe + Fa); peste 150 kN -> avertisment",
+          rm_["blank"] and rm_["p"] == 68 and rm_["B"] == 33 and rm_["ang"] == 0
+          and abs(rm_["Fpresa"] - 1.3 * (rm_["F"] + rm_["Fe"] + rm_["Fa"])) < 1e-6
+          and any("forta nominala" in w_ for w_ in rm_["warn"]) and len(rm_["pins"]) == 3)
+    fl_ = sd_.export(os.path.join(WORK, "comb_man"), ask=False) or []
+    check(f"1 post manual: {', '.join(os.path.basename(f_) for f_ in fl_)}",
+          len(fl_) == 6 and os.path.basename(fl_[0]) == "semifabricat.dxf")
+    S_.plan_png(rm_, os.path.join(IMG, "stanta_semifabricat.png"))
+    S_.sim_png(rm_, os.path.join(IMG, "stanta_manuala.png"), 2, 1.0, True, 0.5)
+    sd_.v["posturi"].set("auto"); sd_.v["presa"].set(S_.PRESE[0]); sd_.v["Fnom"].set(""); sd_.apply()
     sd_.close(); a.modified = False
 
 

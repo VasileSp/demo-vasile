@@ -45,6 +45,7 @@ PUNTI = [(0.5, 0.8, 1.0), (1.0, 1.0, 1.2), (1.5, 1.2, 1.5), (2.0, 1.5, 1.8), (3.
 PLATE_STD = [12, 15, 18, 20, 22, 25, 28, 30, 32, 35, 40, 45, 50, 55, 60]
 SIGMA_PUNCH = 1800.0            # efortul admisibil la compresiune al poansonului calit [N/mm2]
 PRESS_K = 1.3                   # rezerva pentru forta presei
+EJECT_GAP = 0.1                 # aruncatorul stantei combinate: mai mic cu atat (pe parte) decat deschiderea matritei
 
 
 # Tutorialul pentru DXF Manager (Tutoriale / F1): se adauga in lista numai cand modulul exista.
@@ -61,13 +62,20 @@ TUTORIAL = ("Masina", "Stanta progresiva de decupare", (-20, 90, -15, 45), [("ca
    [("set", "stanta_dialog", "s", "2"), ("apply", "stanta_dialog")]),
   ("Unghiul piesei pe banda fix la 0 grade (auto = cel mai bun): banda devine mai ingusta, pasul mai mare.",
    [("set", "stanta_dialog", "ang", "0"), ("apply", "stanta_dialog")]),
-  ("Inapoi la unghiul automat. Tabelul de jos arata pasul fiecarei operatii; o operatie aleasa se muta cu "
+  ("Numar de posturi 1 = stanta COMBINATA: perforarile si decuparea la aceeasi cursa (folosita la tolele mari). "
+   "Presa automata cu banda (Mossini): piesa ramane in matrita, tijele de ejectie o arunca pe transportor; "
+   "presa manuala: semifabricat individual pe 3 stifturi. Butonul Simulare arata cursele.",
+   [("set", "stanta_dialog", "ang", "auto"), ("set", "stanta_dialog", "posturi", "1"), ("apply", "stanta_dialog")]),
+  ("Inapoi la posturi auto. Tabelul de jos arata pasul fiecarei operatii; o operatie aleasa se muta cu "
    "◀ Pas - 1 / Pas + 1 ▶, Repartizare automata reface impartirea.",
-   [("set", "stanta_dialog", "ang", "auto"), ("apply", "stanta_dialog")])],
+   [("set", "stanta_dialog", "posturi", "auto"), ("apply", "stanta_dialog")])],
  "Export DXF + PDF scrie intr-un subfolder stanta_<piesa>: placa_taietoare.dxf, placa_ghidare.dxf, "
  "poansoane.dxf, banda.dxf si fisa_calcul.pdf. Originea placilor este axa cepului (centrul de presiune).")
 
 MANUAL_NAME = "Manual_Stanta.pdf"
+# stanta cu 1 post: presa automata cu banda (piesa ramane in matrita, tijele de ejectie -> aruncator -> transportor)
+# sau presa manuala (semifabricat individual pe 3 stifturi, piesa scoasa manual, aruncator elastic)
+PRESE = ["Automata, cu banda (Mossini 300 / 500)", "Manuala, semifabricat individual"]
 
 
 # ============================================================ numere
@@ -375,7 +383,8 @@ def best_angle(piece, a, b, kw, step=5):
 # ============================================================ proiectul
 def params_default():
     return dict(mat=MATERIALE[0][0], tau=MATERIALE[0][1], rho=MATERIALE[0][2], s=1.5, c=1.0, ke=0.07,
-                a=None, b=None, ang=None, knife=True, kw=None, pilots=True, dmin=None)
+                a=None, b=None, ang=None, knife=True, kw=None, pilots=True, dmin=None, posturi=None,
+                presa="automata", Fnom=None)
 
 
 def _opening_poly(op, k):
@@ -427,9 +436,18 @@ def auto_steps(ops, p, dmin):
 
 def proiect(piece, prm, steps=None):
     """Calculul complet. prm: params_default(); steps: dict id -> pas (mutari manuale) sau None = automat.
+    prm["posturi"]: None = cate trebuie (progresiva), 1 = stanta COMBINATA (perforare + decupare la aceeasi cursa,
+    un singur post: poanson-matrita jos, matrita + aruncator sus, fara cutit de pas si piloti), 2..6 = decuparea
+    pe ultimul post (pasi goi daca e nevoie).
     -> dict cu toate rezultatele (vezi cheile de mai jos)."""
     from shapely import affinity
     s, tau, c = prm["s"], prm["tau"], prm["c"]
+    N = prm.get("posturi")
+    if N is not None and not 1 <= N <= MAX_STEPS:
+        raise ValueError(f"Numarul de posturi trebuie sa fie intre 1 si {MAX_STEPS} (sau auto).")
+    comb = N == 1
+    blank = comb and prm.get("presa") == "manuala"     # presa manuala: semifabricat individual, piesa scoasa manual
+    prm = dict(prm, knife=prm["knife"] and not comb, pilots=prm["pilots"] and not comb)
     if s <= 0 or tau <= 0 or c <= 0:
         raise ValueError("Grosimea, tau_f si coeficientul c trebuie sa fie pozitive.")
     warn = list(piece.get("warn", []))
@@ -439,13 +457,22 @@ def proiect(piece, prm, steps=None):
     a = prm["a"] if prm["a"] is not None else a_
     b = prm["b"] if prm["b"] is not None else b_
     kw = (prm["kw"] if prm["kw"] is not None else round(max(1.5, s), 1)) if prm["knife"] else 0.0
-    dmin = prm["dmin"] if prm["dmin"] is not None else max(2.0 * s, 3.0)
-    L = layout(piece, prm["ang"], a, b, kw) if prm["ang"] is not None else best_angle(piece, a, b, kw)
-    ang, p, B, H = L["ang"], L["p"], L["B"], L["H"]
+    dmin = prm["dmin"] if prm["dmin"] is not None else (max(1.5 * s, 2.0) if comb else max(2.0 * s, 3.0))
+    if blank:       # semifabricat = gabaritul piesei + b de jur imprejur, unghiul cu cel mai mic semifabricat
+        def _bb(an):
+            q = segs_bbox(segs_xform(piece["outer"], an))
+            return math.ceil(q[2] - q[0] + 2 * b - 1e-9), math.ceil(q[3] - q[1] + 2 * b - 1e-9)
+        ang = prm["ang"] if prm["ang"] is not None else min(range(0, 180), key=lambda an: (
+            _bb(an)[0] * _bb(an)[1], an not in (0, 90), an))
+        p, B = _bb(ang)
+        H = segs_bbox(segs_xform(piece["outer"], ang))[3] - segs_bbox(segs_xform(piece["outer"], ang))[1]
+    else:
+        L = layout(piece, prm["ang"], a, b, kw) if prm["ang"] is not None else best_angle(piece, a, b, kw)
+        ang, p, B, H = L["ang"], L["p"], L["B"], L["H"]
     # piesa rotita, cu centrul gabaritului pe X = 0 si marginea de jos la y = b (banda intre y = 0 si y = B)
     rot = segs_xform(piece["outer"], ang)
     x0, y0, x1, y1 = segs_bbox(rot)
-    dx, dy = -(x0 + x1) / 2, b - y0
+    dx, dy = -(x0 + x1) / 2, ((B - H) / 2 if blank else b) - y0
     outer = segs_xform(rot, 0, dx, dy)
     holes = [segs_xform(h, ang, dx, dy) for h in piece["holes"]]
     W = x1 - x0
@@ -482,24 +509,44 @@ def proiect(piece, prm, steps=None):
     st = dict(auto)
     if steps:
         st.update(steps)
+    elif N and N > 1 and st["D"] < N:
+        st["D"] = N                                                # decuparea pe ultimul post cerut
+    if comb:
+        st = {k: 1 for k in st}
     for op in ops:
         op["step"] = st[op["id"]]
     errs = []
     dec = [o for o in ops if o["kind"] == "dec"][0]
     nst = max(o["step"] for o in ops)
-    if nst > MAX_STEPS:
+    if N and nst > N:
+        errs.append(f"Au fost cerute {N} posturi, dar operatiile au nevoie de {nst} (peretele minim de "
+                    f"{fnum(dmin)} mm intre deschideri). Alegeti mai multe posturi, micsorati peretele minim sau "
+                    "mutati operatiile manual.")
+    elif nst > MAX_STEPS:
         errs.append(f"Sunt necesari {nst} pasi (maxim {MAX_STEPS}). Micsorati peretele minim al placii "
                     "sau mutati operatiile manual.")
     for o in ops:
-        if o["kind"] == "perf" and o["step"] >= dec["step"]:
+        if o["kind"] == "perf" and o["step"] >= dec["step"] and not comb:
             errs.append(f"{o['name']} este in pasul {o['step']}, dar decuparea e in pasul {dec['step']}: "
                         "perforarile trebuie facute inaintea decuparii.")
         if o["kind"] == "cutit" and o["step"] != 1:
             errs.append("Cutitul de pas trebuie sa fie in pasul 1.")
-    close = [(o1, o2, d) for o1, o2, d in _min_dist(ops, p) if d < dmin - 1e-6]
-    for o1, o2, d in close:
-        warn.append(f"Placa taietoare: {o1['name']} (pas {o1['step']}) si {o2['name']} (pas {o2['step']}) "
-                    f"sunt la {fnum(d)} mm (minim {fnum(dmin)} mm) - perete prea subtire.")
+    if comb:            # pereti in poansonul-matrita: intre gaurile lui si pana la conturul lui exterior
+        perf_ = [o for o in ops if o["kind"] == "perf"]
+        ext_ = segs_poly(dpunch).exterior
+        for o1, o2, d in _min_dist(perf_, p):
+            if d < dmin - 1e-6:
+                warn.append(f"Poanson-matrita: intre {o1['name']} si {o2['name']} raman {fnum(d)} mm "
+                            f"(minim {fnum(dmin)} mm) - perete prea subtire.")
+        for o in perf_:
+            d = ext_.distance(o["die_poly"])
+            if d < dmin - 1e-6:
+                warn.append(f"Poanson-matrita: {o['name']} este la {fnum(d)} mm de conturul exterior "
+                            f"(minim {fnum(dmin)} mm) - perete prea subtire.")
+    else:
+        for o1, o2, d in [t for t in _min_dist(ops, p) if t[2] < dmin - 1e-6]:
+            warn.append(f"Placa taietoare: {o1['name']} (pas {o1['step']}) si {o2['name']} (pas {o2['step']}) "
+                        f"sunt la {fnum(d)} mm (minim {fnum(dmin)} mm) - perete prea subtire.")
     used = sorted({o["step"] for o in ops})
     empty = [k for k in range(1, nst + 1) if k not in used]
     # ---- piloti: gaurile rotunde perforate inainte, diametrul >= max(3, 1,5 s), cele mai departate doua
@@ -521,11 +568,13 @@ def proiect(piece, prm, steps=None):
             warn.append("Nu exista gauri rotunde potrivite pentru piloti (Ø >= " + fnum(max(3.0, 1.5 * s)) +
                         " mm, perforate inaintea decuparii)" + (": pozitionarea se face doar cu cutitul de pas."
                                                                  if prm["knife"] else "."))
-    if not prm["knife"] and not pilots:
+    if not prm["knife"] and not pilots and not comb:
         warn.append("Fara cutit de pas si fara piloti: banda trebuie oprita cu un opritor fix.")
     # ---- forte si centrul de presiune (in coordonatele benzii)
     F = sum(o["F"] for o in ops)
     Fe = prm["ke"] * F
+    Fa = prm["ke"] * dec["F"] if comb else 0.0                      # aruncarea piesei din matrita (combinata)
+    Fa_in = Fa if blank else 0.0        # aruncator elastic (presa manuala) -> se aduna; rigid (tije) -> la revenire
     Sx = Sy = Lt = 0.0
     for o in ops:
         ex, ey, el = segs_centroid(segs_xform(o["cut"], 0, (o["step"] - 1) * p, 0))
@@ -554,10 +603,15 @@ def proiect(piece, prm, steps=None):
         if d < s:
             warn.append(f"Gaura {i + 1} este la {fnum(d)} mm de marginea piesei (< s = {fnum(s)} mm): "
                         "piesa se poate deforma la decupare.")
-    mass = p * B * s * prm.get("rho", 7.85) * 1e-6                # kg de banda pe piesa
+    mass = p * B * s * prm.get("rho", 7.85) * 1e-6                # kg de banda / semifabricat pe piesa
+    Fpresa = PRESS_K * (F + Fe + Fa_in)
+    if prm.get("Fnom") and Fpresa > prm["Fnom"] * 1000:
+        warn.append(f"Forta recomandata {fnum(Fpresa / 1000, 1)} kN depaseste forta nominala a presei "
+                    f"({fnum(prm['Fnom'], 1)} kN).")
+    pins = [(-p / 4, -3.0), (p / 4, -3.0), (-p / 2 - 3.0, B / 2)] if blank else []   # stifturi Ø6 de asezare
     return dict(prm=dict(prm), piece=piece, z=z, j=j, a=a, b=b, kw=kw, dmin=dmin, ang=ang, p=p, B=B, H=H, W=W,
                 eta=piece["area"] / (p * B), ops=ops, auto=auto, nst=nst, empty=empty, errs=errs, warn=warn,
-                pilots=pilots, F=F, Fe=Fe, Fpresa=PRESS_K * (F + Fe), cp=cp, Hd=Hd, m=m, PLx=PLx, PLy=PLy,
+                pilots=pilots, F=F, Fe=Fe, Fpresa=Fpresa, Fa=Fa, Fa_in=Fa_in, comb=comb, blank=blank, pins=pins, posturi=N, cp=cp, Hd=Hd, m=m, PLx=PLx, PLy=PLy,
                 Hg=Hg, mass=mass, outer=outer, holes=holes, dec_step=dec["step"])
 
 
@@ -568,6 +622,8 @@ KIND_COLOR = {"perf": "#1f77b4", "dec": "#2ca02c", "cutit": "#d62728"}
 def strip_outline(res):
     """Conturul benzii in planul benzii: lista de puncte (cu treapta cutitului de pas)."""
     p, B, kw, W, b = res["p"], res["B"], res["kw"], res["W"], res["b"]
+    if res.get("blank"):
+        return [(-p / 2, 0), (p / 2, 0), (p / 2, B), (-p / 2, B)]
     xa = -p - W / 2 - b
     xb = res["nst"] * p + W / 2 + p / 2                      # + o pozitie dupa ultimul pas (scheletul)
     if kw > 0:
@@ -601,16 +657,22 @@ def draw_plan(ax, res, title=True):
                                    alpha=1.0 if not new else 0.55, ec=KIND_COLOR[op["kind"]], lw=1.0, zorder=3))
     xs_ = res["nst"] * p                                         # scheletul de deseu dupa ultimul pas
     for op in res["ops"]:
-        if op["kind"] != "cutit":
+        if op["kind"] != "cutit" and not res.get("blank"):
             ax.add_patch(MPoly(segs_pts(segs_xform(op["cut"], 0, xs_, 0)), closed=True, fc="white",
                                ec="#888", lw=0.8, zorder=3))
-    ax.text(xs_, -6, "deseu", ha="center", va="top", fontsize=8, color="#666")
+    if not res.get("blank"):
+        ax.text(xs_, -6, "deseu", ha="center", va="top", fontsize=8, color="#666")
+    for q in res.get("pins", []):
+        ax.add_patch(__import__("matplotlib.patches", fromlist=["Circle"]).Circle(q, 3.0, fc="#555", zorder=5))
     xd = (res["dec_step"] - 1) * p
     for pl in res["pilots"]:
         ax.plot([pl["c"][0] + xd], [pl["c"][1]], "o", ms=5, mfc="#ff7f0e", mec="k", zorder=5)
     ax.plot([res["cp"][0]], [res["cp"][1]], "+", ms=14, mew=2, color="#c00", zorder=6)
     ax.text(res["cp"][0], res["cp"][1] + 2, " CP", color="#c00", fontsize=8, zorder=6)
-    if title:
+    if title and res.get("blank"):
+        ax.set_title(f"Semifabricat {fnum(p)} x {fnum(B)} mm (presa manuala, 3 stifturi), unghi "
+                     f"{fnum(res['ang'])}°, folosire {fnum(100 * res['eta'], 1)}%", fontsize=9)
+    elif title:
         ax.set_title(f"Banda B = {fnum(B)} mm, pas p = {fnum(p)} mm, unghi {fnum(res['ang'])}°, "
                      f"folosire {fnum(100 * res['eta'], 1)}%", fontsize=9)
     xs, ys = zip(*o)
@@ -666,6 +728,8 @@ def _plate_doc(res, which):
     msp.add_lwpolyline([(-X, -Y), (X, -Y), (X, Y), (-X, Y)], close=True, dxfattribs={"layer": "PLACA"})
     p = res["p"]
     for o in res["ops"]:
+        if res.get("comb") and o["kind"] != "dec":
+            continue                          # combinata: in matrita doar deschiderea piesei (aruncatorul e in ea)
         segs = o["die"] if which == "die" else o["punch"]
         _add_segs(msp, segs_xform(segs, 0, (o["step"] - 1) * p - cx, -cy), "DESCHIDERI")
     if which == "guide":
@@ -687,13 +751,45 @@ def _plate_doc(res, which):
     _text(msp, "axa cep (CP)", 2, 2, 2.0)
     _dim(msp, (-X, -Y), (X, -Y), (0, -Y - 10))
     _dim(msp, (X, -Y), (X, Y), (X + 10, 0), angle=90)
-    if which == "die":
+    if which == "die" and res.get("comb"):
+        t = (f"MATRITA (sus) {fnum(res['PLx'])} x {fnum(res['PLy'])} x {fnum(res['Hd'])}   deschiderea = cota piesei   "
+             f"margine min. {fnum(res['m'])}   in ea aruncatorul si poansoanele de perforare")
+    elif which == "die":
         t = (f"PLACA TAIETOARE {fnum(res['PLx'])} x {fnum(res['PLy'])} x {fnum(res['Hd'])}   "
              f"joc z = {fnum(res['z'], 3)} (j = {fnum(res['j'], 3)} pe parte)   margine min. {fnum(res['m'])}")
     else:
         t = (f"PLACA DE GHIDARE {fnum(res['PLx'])} x {fnum(res['PLy'])} x {fnum(res['Hg'])}   "
              "deschideri = cota poansoanelor (ajustaj H7/h6)   canal banda punctat")
     _text(msp, t, -X, Y + 6, 3.0)
+    return doc
+
+
+def _part_doc(res, kind):
+    """Stanta combinata: 'pm' = poansonul-matrita (jos: exterior = piesa - j, gauri = gaura + j) sau
+    'ej' = aruncatorul (sus: exterior = piesa - EJECT_GAP, gauri = cota poansoanelor). Originea = axa cepului."""
+    doc = _new_doc()
+    msp = doc.modelspace()
+    cx, cy = res["cp"]
+    dec = [o for o in res["ops"] if o["kind"] == "dec"][0]
+    perf = [o for o in res["ops"] if o["kind"] == "perf"]
+    if kind == "pm":
+        ext, holes = dec["punch"], [o["die"] for o in perf]
+        t = (f"POANSON-MATRITA (jos): exterior = piesa - j ({fnum(res['j'], 3)} pe parte), gauri = gaura + j "
+             f"(deseurile cad prin ele, cu degajare sub muchie)   perete minim {fnum(res['dmin'])}")
+    else:
+        ext, holes = segs_offset(dec["cut"], -EJECT_GAP), [o["punch"] for o in perf]
+        t = (f"ARUNCATOR (sus, in matrita): exterior = piesa - {fnum(EJECT_GAP, 2)} pe parte, gauri = cota "
+             "poansoanelor de perforare (ghidare); " +
+             ("ELASTIC (arcuri / cauciuc) - presa manuala" if res.get("blank") else
+              "RIGID, actionat de tijele de ejectie ale presei la revenire"))
+    for segs in [ext] + holes:
+        _add_segs(msp, segs_xform(segs, 0, -cx, -cy), "CONTUR")
+    msp.add_line((-6, 0), (6, 0), dxfattribs={"layer": "AXE"})
+    msp.add_line((0, -6), (0, 6), dxfattribs={"layer": "AXE"})
+    x0, y0, x1, y1 = segs_bbox(segs_xform(ext, 0, -cx, -cy))
+    _dim(msp, (x0, y0), (x1, y0), ((x0 + x1) / 2, y0 - 10))
+    _dim(msp, (x1, y0), (x1, y1), (x1 + 10, (y0 + y1) / 2), angle=90)
+    _text(msp, t, x0, y1 + 8, 2.5)
     return doc
 
 
@@ -714,8 +810,10 @@ def _strip_doc(res):
             if op["step"] <= k:
                 _add_segs(msp, segs_xform(op["cut"], 0, x, 0), "CONTUR")
     for op in res["ops"]:                                        # scheletul de deseu dupa ultimul pas
-        if op["kind"] != "cutit":
+        if op["kind"] != "cutit" and not res.get("blank"):
             _add_segs(msp, segs_xform(op["cut"], 0, res["nst"] * p, 0), "CONTUR")
+    for q in res.get("pins", []):
+        msp.add_circle(q, 3.0, dxfattribs={"layer": "PILOTI"})
     xd = (res["dec_step"] - 1) * p
     for pl in res["pilots"]:
         msp.add_circle((pl["c"][0] + xd, pl["c"][1]), pl["d"] / 2, dxfattribs={"layer": "PILOTI"})
@@ -723,10 +821,14 @@ def _strip_doc(res):
     msp.add_line((cx - 5, cy), (cx + 5, cy), dxfattribs={"layer": "AXE"})
     msp.add_line((cx, cy - 5), (cx, cy + 5), dxfattribs={"layer": "AXE"})
     _text(msp, "CP", cx + 1, cy + 1, 2.0)
-    _dim(msp, (0, B), (p, B), (p / 2, B + 8))
+    if res.get("blank"):
+        _dim(msp, (-p / 2, B), (p / 2, B), (0, B + 8))
+    else:
+        _dim(msp, (0, B), (p, B), (p / 2, B + 8))
     o = strip_outline(res)
     _dim(msp, (o[0][0], 0), (o[0][0], B), (o[0][0] - 8, B / 2), angle=90)
-    _text(msp, f"BANDA B = {fnum(B)}  pas p = {fnum(p)}  punti a = {fnum(res['a'])}, b = {fnum(res['b'])}  "
+    _text(msp, (f"SEMIFABRICAT {fnum(p)} x {fnum(B)} (presa manuala; 3 stifturi Ø6 de asezare)  " if res.get("blank")
+                else f"BANDA B = {fnum(B)}  pas p = {fnum(p)}  ") + f"  punti a = {fnum(res['a'])}, b = {fnum(res['b'])}  "
                f"s = {fnum(res['prm']['s'])}  folosire {fnum(100 * res['eta'], 1)}%", o[0][0], B + 16, 3.0)
     return doc
 
@@ -738,6 +840,8 @@ def _punch_doc(res):
     cx, cy = res["cp"]
     p, x = res["p"], 0.0
     for o in res["ops"]:
+        if res.get("comb") and o["kind"] == "dec":
+            continue                                   # combinata: poansonul de decupare = poanson_matrita.dxf
         x0, y0, x1, y1 = segs_bbox(o["punch"])
         dx, dy = x - x0, -y0
         _add_segs(msp, segs_xform(o["punch"], 0, dx, dy), "POANSON")
@@ -783,7 +887,8 @@ def die_png(res, path, dpi=150):
     ax.plot([0], [0], "+", ms=16, mew=2, color="#c00")
     ax.set_xlim(-X - 3, X + 3)
     ax.set_ylim(-Y - 3, Y + 3)
-    ax.set_title(f"Placa taietoare {fnum(res['PLx'])} x {fnum(res['PLy'])} x {fnum(res['Hd'])} mm "
+    ax.set_title(("Matrita (verde) si gaurile poansonului-matrita (albastru) " if res.get("comb") else "Placa taietoare ") +
+                 f"{fnum(res['PLx'])} x {fnum(res['PLy'])} x {fnum(res['Hd'])} mm "
                  "(+ = axa cepului)", fontsize=9)
     fig.savefig(path, dpi=dpi)
 
@@ -795,7 +900,12 @@ def report_rows(res):
     pc = res["piece"]
     x0, y0, x1, y1 = segs_bbox(pc["outer"])
     T = []
+    comb = res.get("comb")
     T.append(("Date de intrare", [
+        ("Tipul stantei", ("COMBINATA - un singur post (perforare + decupare la aceeasi cursa); " +
+                           ("presa manuala: semifabricat individual, piesa scoasa manual" if res.get("blank") else
+                            "presa automata cu banda (ex. Mossini 300 / 500)")) if comb else
+         f"progresiva - {res['nst']} posturi" + (" (cerute)" if res.get("posturi") else " (calculate)")),
         ("Material", prm["mat"]),
         ("Rezistenta la forfecare tau_f", fnum(prm["tau"], 1) + " N/mm2"),
         ("Grosime s", fnum(s, 3) + " mm"),
@@ -806,15 +916,19 @@ def report_rows(res):
         ("Coeficient c", fnum(prm["c"], 2)),
         ("Joc bilateral z", fnum(res["z"], 3) + f" mm  ({fnum(100 * res['z'] / s, 1)}% din s)"),
         ("Joc pe parte j", fnum(res["j"], 3) + " mm"),
-        ("Decupare", "placa taietoare = cota piesei; poansonul = piesa - j pe parte"),
-        ("Perforare", "poansonul = cota gaurii; placa taietoare = gaura + j pe parte")]))
+        ("Decupare", "matrita (sus) = cota piesei; poansonul-matrita (jos) = piesa - j pe parte" if comb else
+         "placa taietoare = cota piesei; poansonul = piesa - j pe parte"),
+        ("Perforare", "poansonul (sus) = cota gaurii; gaura din poansonul-matrita = gaura + j pe parte" if comb else
+         "poansonul = cota gaurii; placa taietoare = gaura + j pe parte")]))
     rows = []
     for o in res["ops"]:
         if o["kind"] == "perf" and is_circle(o["cut"]):
             d = 2 * is_circle(o["cut"])[1]
-            dims = f"poanson Ø{fnum(d, 3)} / placa Ø{fnum(d + res['z'], 3)}"
+            dims = (f"poanson Ø{fnum(d, 3)} / " + ("in poanson-matrita" if comb else "placa") +
+                    f" Ø{fnum(d + res['z'], 3)}")
         elif o["kind"] == "dec":
-            dims = f"placa = piesa / poanson = piesa - {fnum(res['j'], 3)}"
+            dims = (f"matrita = piesa / poanson-matrita = piesa - {fnum(res['j'], 3)}" if comb else
+                    f"placa = piesa / poanson = piesa - {fnum(res['j'], 3)}")
         elif o["kind"] == "cutit":
             dims = f"poanson {fnum(res['p'])} x {fnum(res['kw'] + 2)} / placa + {fnum(res['j'], 3)}"
         else:
@@ -825,10 +939,25 @@ def report_rows(res):
     T.append(("Forte", [
         ("Forta de taiere F = L x s x tau_f", fnum(res["F"] / 1000, 2) + " kN"),
         ("Forta de extragere Fe = ke x F", f"{fnum(res['Fe'] / 1000, 2)} kN  (ke = {fnum(prm['ke'], 3)})"),
-        ("Forta totala F + Fe", fnum((res["F"] + res["Fe"]) / 1000, 2) + " kN"),
-        (f"Presa recomandata {fnum(PRESS_K, 1)} x (F + Fe)",
+    ] + ([("Forta aruncatorului Fa = ke x F decupare", f"{fnum(res['Fa'] / 1000, 2)} kN - " + (
+        "aruncator ELASTIC (arcuri / cauciuc): se comprima la taiere, se aduna la forta presei" if res["Fa_in"] else
+        "aruncator RIGID: tijele de ejectie ale presei il lovesc la revenire, nu se aduna la forta de taiere"))]
+          if comb else []) + [
+        ("Forta totala F + Fe" + (" + Fa" if res["Fa_in"] else ""), fnum((res["F"] + res["Fe"] + res["Fa_in"]) / 1000, 2) + " kN"),
+        (f"Presa recomandata {fnum(PRESS_K, 1)} x (F + Fe" + (" + Fa)" if res["Fa_in"] else ")"),
          f"{fnum(res['Fpresa'] / 1000, 1)} kN  (~{fnum(res['Fpresa'] / 9806.65, 1)} tf)")]))
-    T.append(("Banda", [
+    if res.get("blank"):
+        T.append(("Semifabricat (presa manuala)", [
+            ("Orientarea piesei", fnum(res["ang"]) + " grade" + (" (cel mai mic semifabricat)" if prm["ang"] is None else "")),
+            ("Semifabricat", f"{fnum(res['p'])} x {fnum(res['B'])} mm (gabaritul piesei + b = {fnum(res['b'])} mm "
+                             "de jur imprejur, rotunjit la 1 mm)"),
+            ("Folosirea materialului", fnum(100 * res["eta"], 1) + " %"),
+            ("Material pe piesa", f"{fnum(res['mass'] * 1000, 1)} kg / 1000 piese"),
+            ("Asezare", "3 stifturi Ø6: doua pe latura lunga, unul pe latura scurta (pe planul semifabricatului)"),
+            ("Ciclu", "se pune semifabricatul pe stifturi, o cursa, piesa se scoate manual din matrita (aruncatorul "
+                      "elastic o impinge afara la revenire), rama de deseu se scoate")]))
+    else:
+        T.append(("Banda", [
         ("Orientarea piesei", fnum(res["ang"]) + " grade" + (" (aleasa automat)" if prm["ang"] is None else "")),
         ("Punte intre piese a / laterala b", f"{fnum(res['a'])} / {fnum(res['b'])} mm"),
         ("Pasul p", fnum(res["p"]) + " mm"),
@@ -838,7 +967,26 @@ def report_rows(res):
         ("Numar de pasi", str(res["nst"]) + (f" (pas gol: {', '.join(map(str, res['empty']))})" if res["empty"] else "")),
         ("Piloti", "; ".join(f"Ø{fnum(pl['d'], 3)} in gaura Ø{fnum(pl['hole'], 3)} ({pl['op']})"
                              for pl in res["pilots"]) or "-"),
-        ("Cutit de pas", f"latime {fnum(res['kw'])} mm, pasul 1" if res["kw"] else "-")]))
+        ("Cutit de pas", f"latime {fnum(res['kw'])} mm, pasul 1" if res["kw"] else
+         ("- (banda se opreste cu un stift opritor sau prin avansul presei, cate un pas p la fiecare cursa)"
+          if comb else "-"))] + ([("Evacuarea piesei", "piesa taiata ramane sus in matrita; la revenire tijele de "
+                                   "ejectie ale presei lovesc aruncatorul si piesa cade pe banda transportoare")]
+                                 if comb else [])))
+    if comb:
+        T.append(("Centrul de presiune si piesele active", [
+            ("Centrul de presiune (axa cepului)", f"X = {fnum(res['cp'][0])}, Y = {fnum(res['cp'][1])} mm "
+                                                  "(fata de axa postului si marginea benzii)"),
+            ("Matrita (sus)", f"{fnum(res['PLx'])} x {fnum(res['PLy'])} x {fnum(res['Hd'])} mm, deschiderea = piesa "
+                              "(H = cbrt(0,1 F), centrata pe axa cepului)"),
+            ("Margine minima deschidere - margine placa", fnum(res["m"]) + " mm (1,5 H, minim 20)"),
+            ("Poanson-matrita (jos)", "exterior = piesa - j; gaurile = gaura + j (deseurile cad prin ele)"),
+            ("Perete minim in poansonul-matrita", fnum(res["dmin"]) + " mm (intre gauri si pana la exterior)"),
+            ("Aruncator (sus, in matrita)", f"exterior = piesa - {fnum(EJECT_GAP, 2)} mm; gaurile = cota "
+                                            "poansoanelor de perforare (le ghideaza)"),
+            ("Desprinzator (jos)", "elastic, in jurul poansonului-matrita: scoate banda de pe el"),
+            ("Efort maxim in poansoane", fnum(max(o["sigma"] for o in res["ops"]), 0) +
+             f" N/mm2 (admisibil {fnum(SIGMA_PUNCH, 0)})")]))
+        return T
     T.append(("Centrul de presiune si placile", [
         ("Centrul de presiune (axa cepului)", f"X = {fnum(res['cp'][0])}, Y = {fnum(res['cp'][1])} mm "
                                               "(fata de axa pasului 1 si marginea benzii)"),
@@ -863,7 +1011,8 @@ def write_pdf(res, path, name, files=()):
     sh = ParagraphStyle("h", fontName=fb, fontSize=11, leading=14, spaceBefore=6, spaceAfter=3,
                         textColor=colors.HexColor("#123c69"))
     stt = ParagraphStyle("t", fontName=fb, fontSize=15, leading=19)
-    out = [Paragraph(f"Fisa de calcul - stanta progresiva de decupare: {name}", stt),
+    kind_ = "combinata (un post)" if res.get("comb") else "progresiva"
+    out = [Paragraph(f"Fisa de calcul - stanta {kind_} de decupare: {name}", stt),
            Paragraph(datetime.date.today().strftime("%d.%m.%Y") + " - DXF Manager / Stanta", st), Spacer(1, 4 * mm)]
     for title, rows in report_rows(res):
         out.append(Paragraph(title, sh))
@@ -883,7 +1032,8 @@ def write_pdf(res, path, name, files=()):
     die_png(res, p2)
     out.append(Paragraph("Planul benzii", sh))
     out.append(Image(p1, width=180 * mm, height=180 * mm * 3.6 / 10))
-    out.append(Paragraph("Placa taietoare (deschideri cu jocul inclus)", sh))
+    out.append(Paragraph("Matrita si poansonul-matrita" if res.get("comb") else
+                         "Placa taietoare (deschideri cu jocul inclus)", sh))
     from PIL import Image as PI
     w, h = PI.open(p2).size
     hh = min(120 * mm, 180 * mm * h / w)
@@ -906,8 +1056,15 @@ def export_all(res, folder, name="piesa"):
     -> lista fisierelor."""
     os.makedirs(folder, exist_ok=True)
     files = []
-    for fname, doc in (("banda.dxf", _strip_doc(res)), ("placa_taietoare.dxf", _plate_doc(res, "die")),
-                       ("placa_ghidare.dxf", _plate_doc(res, "guide")), ("poansoane.dxf", _punch_doc(res))):
+    if res.get("comb"):
+        parts = (("semifabricat.dxf" if res.get("blank") else "banda.dxf", _strip_doc(res)),
+                 ("matrita.dxf", _plate_doc(res, "die")),
+                 ("poanson_matrita.dxf", _part_doc(res, "pm")), ("aruncator.dxf", _part_doc(res, "ej")),
+                 ("poansoane.dxf", _punch_doc(res)))
+    else:
+        parts = (("banda.dxf", _strip_doc(res)), ("placa_taietoare.dxf", _plate_doc(res, "die")),
+                 ("placa_ghidare.dxf", _plate_doc(res, "guide")), ("poansoane.dxf", _punch_doc(res)))
+    for fname, doc in parts:
         f = os.path.join(folder, fname)
         doc.saveas(f)
         files.append(f)
@@ -990,7 +1147,9 @@ class StantaWindow:
             "ke": tk.StringVar(value=fnum(pr["ke"], 3)), "a": tk.StringVar(value="auto"),
             "b": tk.StringVar(value="auto"), "ang": tk.StringVar(value="auto"),
             "knife": tk.BooleanVar(value=True), "kw": tk.StringVar(value="auto"),
-            "pilots": tk.BooleanVar(value=True), "dmin": tk.StringVar(value="auto")}
+            "pilots": tk.BooleanVar(value=True), "dmin": tk.StringVar(value="auto"),
+            "posturi": tk.StringVar(value="auto"), "presa": tk.StringVar(value=PRESE[0]),
+            "Fnom": tk.StringVar(value="")}
         left = ttk.Frame(w, padding=6)
         left.pack(side="left", fill="y")
         right = ttk.Frame(w, padding=(0, 6, 6, 6))
@@ -1028,10 +1187,21 @@ class StantaWindow:
         ttk.Entry(g, textvariable=self.v["kw"], width=9).grid(row=3, column=1, sticky="w")
         ttk.Checkbutton(g, text="Piloti in gaurile perforate", variable=self.v["pilots"]).grid(row=4, column=0, columnspan=2, sticky="w")
         self._row(g, 5, "Perete minim in placa [mm]", "dmin")
+        ttk.Label(g, text="Numar de posturi (1 = combinata)").grid(row=6, column=0, sticky="w")
+        cb_ = ttk.Combobox(g, textvariable=self.v["posturi"], width=7, state="readonly",
+                           values=["auto"] + [str(k) for k in range(1, MAX_STEPS + 1)])
+        cb_.grid(row=6, column=1, sticky="w", padx=3, pady=1)
+        ttk.Label(g, text="Presa (pentru 1 post)").grid(row=7, column=0, sticky="w")
+        cp_ = ttk.Combobox(g, textvariable=self.v["presa"], width=24, state="readonly", values=PRESE)
+        cp_.grid(row=8, column=0, columnspan=2, sticky="we", pady=1)
+        cp_.bind("<<ComboboxSelected>>", lambda e: self.apply())
+        self._row(g, 9, "Forta nominala presa [kN]", "Fnom")
+        cb_.bind("<<ComboboxSelected>>", lambda e: (setattr(self, "manual", None), self.apply()))
         bf = ttk.Frame(left)
         bf.pack(fill="x", pady=6)
         ttk.Button(bf, text="Calculeaza", command=self.apply).pack(side="left")
         ttk.Button(bf, text="Export DXF + PDF...", command=self.export).pack(side="left", padx=4)
+        ttk.Button(bf, text="Simulare", command=self.open_sim).pack(side="left", padx=(0, 4))
         ttk.Button(bf, text="Manual", command=self.open_manual).pack(side="left")
         # ---- rezultate (text)
         self.txt = tk.Text(left, width=46, height=18, wrap="word", font=("Segoe UI", 9))
@@ -1164,6 +1334,10 @@ class StantaWindow:
         opt = lambda k, n: None if v[k].get().strip().lower() in ("", "auto") else pnum(v[k].get(), n)
         pr["a"], pr["b"], pr["ang"] = opt("a", "Puntea a"), opt("b", "Puntea b"), opt("ang", "Unghiul")
         pr["kw"], pr["dmin"] = opt("kw", "Latimea cutitului"), opt("dmin", "Peretele minim")
+        pr["presa"] = "manuala" if v["presa"].get() == PRESE[1] else "automata"
+        pr["Fnom"] = opt("Fnom", "Forta nominala a presei")
+        n_ = opt("posturi", "Numarul de posturi")
+        pr["posturi"] = int(n_) if n_ is not None else None
         pr["knife"], pr["pilots"] = bool(v["knife"].get()), bool(v["pilots"].get())
         return pr
 
@@ -1208,8 +1382,24 @@ class StantaWindow:
             t.insert("end", "Atentie: " + w_ + "\n", "w")
         t.configure(state="disabled")
 
+    def open_sim(self):
+        """Fereastra Simulare pentru stanta calculata."""
+        if self.res is None and self.apply() is None:
+            return None
+        if self.res["errs"]:
+            self.mb.showerror("Stanta", "Corectati intai erorile:\n" + "\n".join(self.res["errs"]), parent=self.win)
+            return None
+        if getattr(self, "sim", None) is not None and self.sim.winfo_exists():
+            self.sim.close()
+        self.sim = SimWindow(self.win, self.res)
+        return self.sim
+
     def move(self, d, oid=None):
         if self.res is None:
+            return
+        if self.res.get("comb"):
+            self.mb.showinfo("Stanta", "Stanta combinata (un singur post): toate operatiile sunt la aceeasi "
+                                       "cursa.", parent=self.win)
             return
         oid = oid or (self.tv.selection()[0] if self.tv.selection() else None)
         if oid is None:
@@ -1266,6 +1456,262 @@ class StantaWindow:
                 except Exception:
                     pass
         return files
+
+
+
+# ============================================================ simulare
+def sim_stroke(res, n):
+    """Cursa n (1, 2, ...): operatiile care taie (banda a ajuns la postul lor), forta, centrul de presiune al
+    cursei si excentricitatea lui fata de axa cepului, piesele gata. -> dict."""
+    p = res["p"]
+    act = [o for o in res["ops"] if o["step"] <= n]
+    F = sum(o["F"] for o in act)
+    Sx = Sy = Lt = 0.0
+    for o in act:
+        ex, ey, el = segs_centroid(segs_xform(o["cut"], 0, (o["step"] - 1) * p, 0))
+        Sx, Sy, Lt = Sx + ex, Sy + ey, Lt + el
+    cp = (Sx / Lt, Sy / Lt) if Lt else res["cp"]
+    return dict(n=n, ops=act, F=F, cp=cp, ecc=math.dist(cp, res["cp"]),
+                pieces=max(0, n - res["dec_step"] + 1), full=len(act) == len(res["ops"]))
+
+
+def _unit_x(res, n, i, feed):
+    """Pozitia X a piesei i (0 = prima din banda) la cursa n; feed 0..1 = avansul benzii inaintea cursei."""
+    return -i * res["p"] + (n - 2 + feed) * res["p"]
+
+
+def sim_strip(res, n, feed=1.0, cut=True):
+    """Banda (shapely) la cursa n: dupa avans (feed = 1) si, daca cut, dupa coborarea poansoanelor."""
+    from shapely.geometry import box
+    from shapely.ops import unary_union
+    from shapely import affinity
+    p, B, W, a, kw = res["p"], res["B"], res["W"], res["a"], res["kw"]
+    if res.get("blank"):            # presa manuala: un semifabricat pe cursa, impins pe stifturi (feed)
+        dxb = (feed - 1.0) * (p + 30)
+        S = box(-p / 2 + dxb, 0, p / 2 + dxb, B)
+        if cut:
+            S = S.difference(unary_union([affinity.translate(segs_poly(o["cut"]), dxb, 0) for o in res["ops"]]))
+        return S
+    xl = _unit_x(res, n, 0, feed) + W / 2 + a
+    x_tail = -2 * p - W - 5 * a - p * 2
+    S = box(x_tail, 0, xl, B)
+    holes = []
+    for i in range(n):
+        k = n - i - (0 if cut else 1)                       # posturile trecute (cu taiere) ale piesei i
+        if k < 1:
+            continue
+        x = _unit_x(res, n, i, feed)
+        for o in res["ops"]:
+            if o["step"] > k:
+                continue
+            if o["kind"] == "cutit":
+                holes.append(box(x - p / 2, B - kw, x + p / 2, B + 1))
+            else:
+                from shapely import affinity
+                holes.append(affinity.translate(segs_poly(o["cut"]), x, 0))
+    return S.difference(unary_union(holes)) if holes else S
+
+
+def _geom_patch(G, **kw):
+    """Poligon shapely (si cu goluri / multipoligon) -> PathPatch matplotlib."""
+    from matplotlib.path import Path
+    from matplotlib.patches import PathPatch
+    verts, codes = [], []
+    polys = getattr(G, "geoms", [G])
+    for P in polys:
+        if P.is_empty:
+            continue
+        for ring in [P.exterior] + list(P.interiors):
+            c = list(ring.coords)
+            verts += c
+            codes += [Path.MOVETO] + [Path.LINETO] * (len(c) - 2) + [Path.CLOSEPOLY]
+    return PathPatch(Path(verts, codes), **kw)
+
+
+def draw_sim(ax, axf, res, n, feed=1.0, cut=True, drop=0.0):
+    """Un cadru al simularii: matrita cu posturile, banda la cursa n, poansoanele care taie (rosu) si piesa care
+    cade; jos forta pe fiecare cursa."""
+    from matplotlib.patches import Polygon as MPoly, Rectangle
+    p, B, W, b = res["p"], res["B"], res["W"], res["b"]
+    nst = res["nst"]
+    ax.clear()
+    ax.set_aspect("equal")
+    ax.axis("off")
+    blank, comb = res.get("blank"), res.get("comb")
+    x0, x1 = (-p - 20, p + 20) if blank else (-p - W / 2 - b, (nst - 1) * p + W / 2 + p)
+    if comb and not blank:
+        x1 += W + 30                                           # loc pentru banda transportoare
+    ax.add_patch(Rectangle((-p / 2 - W / 2, -6), (nst - 1) * p + W + p, B + 12, fc="#dfe3e8", ec="#9aa4ae", zorder=0))
+    st = sim_stroke(res, n)
+    for k in range(1, nst + 1):
+        ax.text((k - 1) * p, -9, f"Post {k}", ha="center", va="top", fontsize=8, color="#333")
+    if not (blank and cut and drop >= 0.7):                    # presa manuala: rama de deseu se scoate la sfarsit
+        ax.add_patch(_geom_patch(sim_strip(res, n, feed, cut), fc="#e9d9a6", ec="#6b5a2b", lw=1.0, zorder=2))
+    for q in res.get("pins", []):
+        ax.add_patch(__import__("matplotlib.patches", fromlist=["Circle"]).Circle(q, 3.0, fc="#444", zorder=3))
+    if comb and not blank:                                      # banda transportoare spre evacuare
+        ax.add_patch(Rectangle((W / 2 + 4, -B - 22), x1 - W / 2 - 4, 6, fc="#7d8790", ec="#444", zorder=1))
+        ax.text(x1 - 2, -B - 24, "banda transportoare -> evacuare", ha="right", va="top", fontsize=7, color="#333")
+    hot = cut and feed >= 1.0
+    for o in res["ops"]:
+        segs = o["punch"]
+        pts = segs_pts(segs_xform(segs, 0, (o["step"] - 1) * p, 0))
+        if o["kind"] == "cutit":
+            pts = [(q[0], min(q[1], B + 1)) for q in pts]
+        on = hot and o in st["ops"]
+        ax.add_patch(MPoly(pts, closed=True, fc="#e8452c" if on else "none", alpha=0.55 if on else 1.0,
+                           ec="#b22" if on else "#555", lw=1.2 if on else 0.7, ls="-" if on else (0, (4, 3)), zorder=4))
+    if cut and n >= res["dec_step"] and drop > 0:
+        from shapely import affinity
+        P = segs_poly(res["outer"])
+        for h in res["holes"]:
+            P = P.difference(segs_poly(h))
+        xd = (res["dec_step"] - 1) * p
+        if blank:                                   # presa manuala: piesa scoasa cu mana
+            P, lab = affinity.translate(P, xd - drop * (p * 0.9 + 10), -drop * (B + 18)), "piesa scoasa manual"
+        elif comb:                                  # Mossini: ramane sus, apoi tijele -> aruncator -> transportor
+            if drop <= 0.5:
+                P, lab = affinity.translate(P, xd, 0), "piesa ramasa sus in matrita"
+            else:
+                u = (drop - 0.5) * 2
+                P, lab = affinity.translate(P, xd + u * (x1 - W / 2 - xd - 4) * 0.6, -u * (B + 16)),                     "tijele de ejectie -> aruncatorul o arunca pe banda"
+        else:                                       # progresiva: cade prin placa taietoare
+            P, lab = affinity.translate(P, xd, -drop * (B + 20)), "piesa cade prin placa"
+        ax.add_patch(_geom_patch(P, fc="#3fa34d", ec="#1e5e27", alpha=0.85, zorder=5))
+        bx = P.bounds
+        ax.text((bx[0] + bx[2]) / 2, bx[1] - 1, lab, ha="center", va="top", fontsize=7, color="#1e5e27", zorder=6)
+    ax.plot([res["cp"][0]], [res["cp"][1]], "+", ms=14, mew=2, color="#c00", zorder=6)
+    if hot:
+        ax.plot([st["cp"][0]], [st["cp"][1]], "x", ms=9, mew=2, color="#06c", zorder=6)
+    ax.set_xlim(x0, x1)
+    ax.set_ylim(-B - 26, B + 10)
+    ax.set_title(f"Cursa {n}: {len(st['ops'])} din {len(res['ops'])} operatii taie, F = {fnum(st['F'] / 1000, 1)} kN, "
+                 f"excentricitate {fnum(st['ecc'], 1)} mm (+ cep, x cursa), piese gata {st['pieces']}", fontsize=9)
+    if axf is not None:
+        axf.clear()
+        N = max(n, nst + 1)
+        xs = list(range(1, N + 1))
+        Fs = [sim_stroke(res, k)["F"] / 1000 for k in xs]
+        axf.bar(xs, Fs, color=["#e8452c" if k == n else "#8fa9c6" for k in xs])
+        axf.axhline(res["Fpresa"] / 1000, color="#c00", lw=1, ls="--")
+        axf.text(0.6, res["Fpresa"] / 1000, " presa recomandata", va="bottom", fontsize=7, color="#c00")
+        axf.set_xticks(xs)
+        axf.set_xlabel("cursa", fontsize=8)
+        axf.set_ylabel("F [kN]", fontsize=8)
+        axf.tick_params(labelsize=7)
+        axf.set_ylim(0, res["Fpresa"] / 1000 * 1.15)
+
+
+def sim_png(res, path, n, feed=1.0, cut=True, drop=0.0, dpi=120):
+    """Un cadru al simularii salvat ca imagine (manual / prezentare)."""
+    from matplotlib.figure import Figure
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    fig = Figure(figsize=(10, 6.4), facecolor="white")
+    FigureCanvasAgg(fig)
+    ax = fig.add_axes([0.02, 0.30, 0.96, 0.66])
+    axf = fig.add_axes([0.07, 0.06, 0.9, 0.18])
+    draw_sim(ax, axf, res, n, feed, cut, drop)
+    fig.savefig(path, dpi=dpi)
+
+
+class SimWindow:
+    """Simularea stantei: banda avanseaza cate un pas, poansoanele coboara, piesa cade; forta pe curse."""
+    SPEEDS = {"lenta": 90, "normala": 45, "rapida": 15}
+
+    def __init__(self, master, res):
+        tk, ttk, _mb, _fd = _tk()
+        from matplotlib.figure import Figure
+        from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
+        self.res, self.n, self.running, self._job, self._frames = res, 1, False, None, []
+        self.win = w = tk.Toplevel(master)
+        w.title("Simulare stanta" + (" combinata" if res.get("comb") else f" progresiva ({res['nst']} posturi)"))
+        w.geometry("1100x720")
+        bf = ttk.Frame(w, padding=4)
+        bf.pack(fill="x")
+        ttk.Button(bf, text="De la inceput", command=self.reset).pack(side="left")
+        ttk.Button(bf, text="Cursa urmatoare", command=self.stroke).pack(side="left", padx=4)
+        self.b_run = ttk.Button(bf, text="Porneste", command=self.toggle)
+        self.b_run.pack(side="left")
+        ttk.Label(bf, text="   Viteza:").pack(side="left")
+        self.speed = tk.StringVar(value="normala")
+        ttk.Combobox(bf, textvariable=self.speed, values=list(self.SPEEDS), width=9, state="readonly").pack(side="left")
+        self.lbl = ttk.Label(bf, text="", foreground="#123c69")
+        self.lbl.pack(side="left", padx=10)
+        self.fig = Figure(figsize=(10, 6.4), facecolor="white")
+        self.ax = self.fig.add_axes([0.02, 0.30, 0.96, 0.66])
+        self.axf = self.fig.add_axes([0.07, 0.06, 0.9, 0.18])
+        self.canvas = FigureCanvasTkAgg(self.fig, master=w)
+        self.canvas.get_tk_widget().pack(fill="both", expand=True)
+        w.protocol("WM_DELETE_WINDOW", self.close)
+        self.show(1, 1.0, True)
+
+    def winfo_exists(self):
+        try:
+            return bool(self.win.winfo_exists())
+        except Exception:
+            return False
+
+    def close(self):
+        self.running = False
+        if self._job is not None:
+            try:
+                self.win.after_cancel(self._job)
+            except Exception:
+                pass
+        try:
+            self.win.destroy()
+        except Exception:
+            pass
+
+    def show(self, n, feed, cut, drop=0.0):
+        draw_sim(self.ax, self.axf, self.res, n, feed, cut, drop)
+        st = sim_stroke(self.res, n)
+        self.lbl.configure(text=f"Cursa {n}   piese gata {st['pieces']}" +
+                                ("   regim stabil (toate posturile lucreaza)" if st["full"] else
+                                 "   pornire: banda n-a ajuns la toate posturile"))
+        self.canvas.draw_idle()
+
+    def frames(self, n):
+        """Cadrele cursei n: avansul benzii, coborarea (taierea), caderea piesei."""
+        fr = [(n, k / 8, False, 0.0) for k in range(1, 9)] if n > 1 else [(1, 1.0, False, 0.0)]
+        fr += [(n, 1.0, True, d / 6) for d in range(0, 7)]
+        return fr
+
+    def goto(self, n):
+        """Direct la sfarsitul cursei n (fara animatie)."""
+        self.n = max(1, n)
+        self.show(self.n, 1.0, True)
+
+    def reset(self):
+        self.running = False
+        self.b_run.configure(text="Porneste")
+        self._frames = []
+        self.goto(1)
+
+    def stroke(self):
+        if self._frames:
+            return
+        self._frames = self.frames(self.n + 1)
+        self._tick()
+
+    def _tick(self):
+        if not self.winfo_exists():
+            return
+        if not self._frames:
+            self._job = None
+            if self.running:
+                self._job = self.win.after(250, self.stroke)
+            return
+        n, feed, cut, drop = self._frames.pop(0)
+        self.n = n
+        self.show(n, feed, cut, drop)
+        self._job = self.win.after(self.SPEEDS.get(self.speed.get(), 45), self._tick)
+
+    def toggle(self):
+        self.running = not self.running
+        self.b_run.configure(text="Opreste" if self.running else "Porneste")
+        if self.running and not self._frames:
+            self.stroke()
 
 
 def main(argv):

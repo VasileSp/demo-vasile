@@ -110,6 +110,14 @@ din depozit nu tin de acest proiect - nu le atinge).
   `StantaWindow` (Toplevel, `v` dict pentru tutorial, `apply`, `move(d, oid)`: perforarea ajunsa la decupare impinge decuparea).
   Exemplu: `exemplu_stanta.dxf` (= `demo_doc()`): pas 31,2, B 69,5, F 131,44 kN. Autotest: "stanta progresiva".
   verificari_stanta.py 9/9 (si varianta doar DXF), imagini.py 172/172 (inainte de mutarea sectiunii stanta).
+- Stanta v1.1 (08.12.2026, manual / prezentare proprii): `prm["posturi"]` (None = auto, 1-6; >1: decuparea pe ultimul
+  post, eroare daca nst > N), 1 = stanta COMBINATA (`res["comb"]`: matrita sus, poanson-matrita jos, aruncator; fara cutit /
+  piloti; perete minim max(1,5s, 2) in poanson-matrita). `prm["presa"]` = "automata" (banda, Mossini 300/500: piesa ramane in
+  matrita, tijele de ejectie lovesc aruncatorul RIGID -> banda transportoare; Fa = ke·F_dec NU se aduna) / "manuala"
+  (`res["blank"]`: semifabricat = gabarit + 2b rotunjit la 1 mm, unghiul cu aria minima, 3 stifturi Ø6, aruncator ELASTIC ->
+  Fa se aduna la Fpresa). `prm["Fnom"]` -> avertisment. Export comb: banda|semifabricat, matrita, poanson_matrita, aruncator,
+  poansoane .dxf. Simulare: `sim_stroke`, `sim_strip`, `draw_sim`, `sim_png`, `SimWindow` (buton Simulare). verificari_stanta.py
+  16/16 (invizibil); Manual_Stanta.pdf v1.1, Prezentare_Stanta.pptx 7 slide-uri. Portabilele NEconstruite.
 - Lista procedurilor (06.12.2026): `manual/make_proceduri.py` + `manual/proceduri_text.py` -> `Proceduri_DXF_Manager.pdf` (80 pagini: 220 functii, 26 clase, 477 metode, grupate pe sectiunile "# ====" din program; fiecare cu semnatura, linia, descrierea si tabelul parametrilor: nume, implicit, explicatie). Toate procedurile au descriere si toti parametrii explicatie.
 - v4.32 (04.12.2026): Tabel gauri editabil - HoleDialog: `dec` Spinbox 0-8, `h` (marime text, A-/A+ = `scale_table(1/1.25 | 1.25)`), `on_format` -> `apply_to_table` (reface tabelul din desen pe loc, undo "replace"). `ovr` {(x, y) round 4: {"d"/"f": text}} = valori scrise de mana; `cell(i, col)`, `set_cell`, `edit_selected` (fereastra `edit_win`), `reset_selected`, dublu click / click dreapta in Treeview. XDATA titlu: dupa cele 6 valori vechi (1040, h) + (1000, "OVR|c|x|y|text"); `load_settings` le citeste. Celulele Ø/Filet se latesc dupa text. App: `hole_table_at(x, y)` - click dreapta (fara mod) pe LINE/TEXT din TABEL_GAURI deschide fereastra, numarul gaurii = randul selectat. Excel neschimbat (valori numerice).
 - v4.29 (02.12.2026): `_add_lwpolyline_any` inlocuieste global `BaseLayout.add_lwpolyline` (dupa importuri): in desen R12 (dxfversion <= AC1009) face `add_polyline2d` xyseb (atribute doar `_R12_ATTRIBS`). Cauza: c1jos.dxf (R12) - Dreptunghi dadea "LWPOLYLINE requires DXF R2000". Codul care citeste polilinii trebuie sa trateze si POLYLINE (`points()`, `is_closed`). Detectia canalului (`pl.dxftype() != "LWPOLYLINE"`) nu recunoaste canalele din R12.
