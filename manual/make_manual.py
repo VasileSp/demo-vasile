@@ -23,9 +23,10 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.52"
+VERSIUNE = "4.53"
 DATA = "09.12.2026"
 ISTORIC = [
+    ("4.53", "09.12.2026", "Intindere / comprimare cu mouse-ul: in Editeaza cota se trage capatul unei cote liniare (sau click, mutare, click; valoarea si in caseta de langa cursor), cu previzualizare reala. Puncte fixe (▾ langa Editeaza cota): salvate in DXF pe stratul PUNCTE_FIXE, respectate la orice intindere; tutorial nou Intindere cu puncte fixe."),
     ("4.52", "09.12.2026", "Caseta de introducere langa cursor: campurile elementului desenat (X/Y, L/unghi, latime/inaltime, R/diametru, latimea canalului) urmaresc mouse-ul; valoarea tastata ramane fixata, Tab = campul urmator, Enter = gata. Linia de comanda din bara de unelte a fost scoasa; indicatia pasului apare in bara de jos. Caseta are aspect inchis la culoare, cu accente cyan; campurile fixate sunt portocalii. Tutoriale cu voce: bifa Voce citeste introducerea, fiecare pas al demonstratiei si sfatul (fisiere mp3 din folderul voce, facute cu tutoriale_voce.py). Tutorial nou: Caseta de langa cursor."),
     ("4.51", "08.12.2026", "Butonul Stanta (deasupra desenului, dreapta) porneste modulul optional stanta.py - stante progresive de decupare plana, cu manual si prezentare separate. Fara stanta.py (varianta portabila doar DXF) butonul si tutorialul lui nu apar."),
     ("4.50", "08.12.2026", "Separare profil: punctele de separare se pastreaza in desen - Selectare alege doar bucata de sub click; separarea merge si in coltul dintre doua elemente. Inchidere profil (sageata ▾ de langa Trim) = inversul Separarii: bucatile se reunesc. Program mai rapid: miscarea mouse-ului nu mai redeseneaza tot desenul, redesenarea dupa o modificare de ~2,5 ori mai rapida."),
@@ -987,6 +988,27 @@ def continut():
       "de parghie) = cerc; arc de colt sub 180° = racordare; semicerc intre doua linii paralele = canal.")
     BOX("Daca tangenta nu mai poate exista (cercurile s-ar suprapune), modificarea este refuzata cu mesaj si "
         "desenul ramane neschimbat.", "warn")
+
+    H2("Intindere / comprimare cu mouse-ul; puncte fixe")
+    P(f"Cu {K('Editeaza cota')} activ, apucati cu mouse-ul <b>capatul unei cote liniare</b> (punctul de pe piesa, "
+      "la cel mult 10 pixeli) si trageti: piesa se intinde sau se comprima dupa aceleasi reguli ca la "
+      "<b>Valoare noua</b> (sectiunea Editarea cotelor), cu cotele impuse si tangentele respectate. Cand opriti "
+      "mouse-ul, piesa se redeseneaza cu valoarea de atunci (previzualizare reala); eliberati butonul = gata.")
+    TABLE([["Actiune", "Efect"],
+           ["Tragere de capatul cotei", "valoarea urmeaza mouse-ul, rotunjita la un pas dupa zoom (0,01 ... 10 mm); "
+                                         "agatat pe un punct al desenului = valoarea exacta pana la el"],
+           ["Click simplu pe capat", "capatul urmeaza mouse-ul fara buton apasat; al doilea click = gata"],
+           ["Caseta de langa cursor", "campul Valoare arata valoarea; tastati alta (accepta calcule) + Enter"],
+           ["Esc", "renunta: desenul revine cum era"],
+           ["Ctrl+Z", "anuleaza o intindere terminata"]], [4.6, 11.8])
+    P(f"{B('Puncte fixe')} (sageata ▾ de langa Editeaza cota): click pe un punct al desenului (capat, centru, "
+      "mijloc, intersectie - agatarea F3 pornita) = punct fix, marcat cu un triunghi portocaliu; click pe un "
+      "punct fix = il scoate. Punctele fixe se salveaza in DXF (stratul PUNCTE_FIXE, nu fac parte din profil) "
+      "si sunt respectate la orice intindere, prin tragere sau prin Valoare noua: programul alege capatul, "
+      "fasia sau partea piesei care se poate misca fara sa le atinga. Exemplu: placa de 100 mm cu punct fix "
+      "in coltul din dreapta - trageti capatul din dreapta al cotei la 80 mm si se muta latura din stanga.")
+    BOX("Daca punctele fixe nu lasa nicio parte a piesei sa se miste (de exemplu cate un punct fix pe ambele "
+        "capete ale cotei), intinderea este refuzata cu mesaj si desenul ramane neschimbat.", "warn")
 
     # ---------------- 7 gauri
     H1("Tabelul gaurilor si Excel pentru CNC")

@@ -1,6 +1,12 @@
 DXF Manager - istoricul modificarilor
 ======================================
-Versiunea curenta: 4.52 (09.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 4.53 (09.12.2026). Cele mai noi modificari sunt primele.
+
+v4.53  -  09.12.2026
+    Intindere / comprimare cu mouse-ul: in Editeaza cota se trage capatul unei cote liniare (sau
+    click, mutare, click; valoarea si in caseta de langa cursor), cu previzualizare reala. Puncte
+    fixe (▾ langa Editeaza cota): salvate in DXF pe stratul PUNCTE_FIXE, respectate la orice
+    intindere; tutorial nou Intindere cu puncte fixe.
 
 v4.52  -  09.12.2026
     Caseta de introducere langa cursor: campurile elementului desenat (X/Y, L/unghi,

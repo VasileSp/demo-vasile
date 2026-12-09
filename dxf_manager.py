@@ -2148,7 +2148,41 @@ dxf_ro = fara_diacritice
 GEOM_TYPES = ("LINE", "ARC", "CIRCLE", "LWPOLYLINE", "POLYLINE", "SPLINE", "ELLIPSE")
 AXES_LAYER = "AXE"                  # axele X / Y (referinta pentru cote; nu intra in profil)
 AXES_COLOR = 1                      # rosu: axele se vad clar langa contur
-NON_PROFILE_LAYERS = {"COTE", "CONSTRUCTIE", "TABEL", "TABEL_GAURI", "DEFPOINTS", AXES_LAYER, "FILET"}
+FIX_LAYER = "PUNCTE_FIXE"                 # puncte fixe de referinta pentru intindere (POINT + XDATA FIX_APPID)
+FIX_APPID = "DXFMGR_FIX"
+NON_PROFILE_LAYERS = {"COTE", "CONSTRUCTIE", "TABEL", "TABEL_GAURI", "DEFPOINTS", AXES_LAYER, "FILET", FIX_LAYER}
+
+
+def is_fix_point(e):
+    """Punct fix de referinta (nu se misca la intinderea / comprimarea prin cote)."""
+    try:
+        return e.dxftype() == "POINT" and (e.dxf.layer == FIX_LAYER or e.has_xdata(FIX_APPID))
+    except Exception:
+        return False
+
+
+def fixed_points(doc):
+    """Coordonatele punctelor fixe din desen."""
+    return [(e.dxf.location.x, e.dxf.location.y) for e in doc.modelspace() if is_fix_point(e)]
+
+
+def geom_nodes(ents):
+    """Capetele si centrele elementelor geometrice (pentru verificarea punctelor fixe)."""
+    out = []
+    for e in ents:
+        if e.dxftype() not in ("LINE", "ARC", "CIRCLE", "LWPOLYLINE", "POLYLINE"):
+            continue
+        try:
+            for P in ent_prims(e):
+                if P[0] == "L":
+                    out += [P[1], P[2]]
+                else:
+                    out.append(P[1])
+                    if not P[5]:
+                        out += [_pt_at(P, P[3]), _pt_at(P, P[4])]
+        except Exception:
+            continue
+    return out
 
 
 def is_profile_entity(e):
@@ -11880,6 +11914,8 @@ HELP = {
              "Merge si pe laturile drepte ale poliliniilor. Valoarea se poate modifica apoi parametric "
              "(dublu-click pe cota): latura 2 se roteste in jurul varfului.",
     "dimedit": "Editeaza cota (parametric)\nClick pe o cota (sau dublu-click oriunde fara instrument).\n"
+               "• Trageti de capatul unei cote liniare = intindere / comprimare cu mouse-ul (valoarea apare si "
+               "in caseta de langa cursor); punctele fixe (▾ Puncte fixe) raman pe loc.\n"
                "• Valoare noua → desenul se RECALCULEAZA: la cote liniare geometria de dincolo de capatul "
                "ales se intinde (arcele se muta intregi, conturul ramane inchis); la R pe o racordare "
                "aceasta se reface tangent; la Ø cercul isi schimba raza.\n"
@@ -12053,7 +12089,10 @@ MODE_HINT = {
     "diam": "Cota diametru: click pe cerc / arc (unghiul da pozitia textului)",
     "rad": "Cota raza: click pe cerc / arc",
     "angle": "Cota unghiulara: click pe prima linie",
-    "dimedit": "Editeaza cota: click pe o cota (valoare noua = desenul se recalculeaza)",
+    "dimedit": "Editeaza cota: click pe o cota (valoare noua = desenul se recalculeaza); trageti capatul unei cote "
+               "liniare = intindere / comprimare (punctele fixe raman pe loc)",
+    "fixpt": "Puncte fixe: click pe un punct al desenului = punct fix (nu se misca la intindere); click pe un punct "
+             "fix = il scoate.  Esc = gata",
     "point": "Punct: click sau coordonate X;Y + Enter",
     "line": "Linie: primul punct (click sau coordonate X;Y + Enter)",
     "tangent": "Tangenta: click pe primul cerc/arc (langa locul tangentei) sau pe un punct",
@@ -12531,6 +12570,21 @@ TUTORIALS = [
        [("tool", "diam"), ("click", 30 + 15 * 0.7071, 25 + 15 * 0.7071)]),
       ("Raza: click pe al doilea cerc.", [("tool", "rad"), ("click", 100, 25)])],
      ""),
+    ("Cotare", "Intindere cu puncte fixe", (-40, 160, -40, 80), [("call", "set_dimedit_kind_edit")],
+     "Cu Editeaza cota activ, trageti cu mouse-ul de capatul unei cote liniare: piesa se intinde sau se comprima. "
+     "Punctele fixe (sageata de langa Editeaza cota) raman pe loc - programul muta partea cealalta a piesei.",
+     [("O placa de 100 pe 50 cu o cota orizontala de 100.",
+       [("tool", "rect"), ("typ", "0;0"), ("typ", "@100;50"), ("tool", "horiz"), ("typ", "0;0"), ("typ", "100;0"),
+        ("typ", "50;-20")]),
+      ("Alegeti Editeaza cota si trageti capatul din dreapta al cotei pana la 130: placa se intinde spre dreapta.",
+       [("call", "set_dimedit_kind_edit"), ("drag", 100, 0, 130, 0)]),
+      ("Ctrl+Z o readuce la 100.", [("call", "undo_dim")]),
+      ("Sageata de langa Editeaza cota -> Puncte fixe: click pe coltul din dreapta-jos, apare triunghiul portocaliu.",
+       [("call", "set_dimedit_kind_fix"), ("click", 100, 0)]),
+      ("Editeaza cota din nou: trageti acelasi capat la 70. Coltul fix ramane, se muta latura din stanga.",
+       [("call", "set_dimedit_kind_edit"), ("drag", 100, 0, 70, 0)])],
+     "Click simplu pe capatul cotei = capatul urmeaza mouse-ul pana la al doilea click; valoarea exacta se poate "
+     "tasta in caseta de langa cursor. Click pe un punct fix (in Puncte fixe) il scoate."),
     ("Desenare", "Constructie si Profil", (-20, 120, -20, 80), [],
      "Elementele de constructie (linii infinite, cercuri) ajuta la desen; Profil face conturul unei zone inchise "
      "de ele, din intersectiile lor.",
@@ -13036,6 +13090,7 @@ DI_FIELDS = {
     "r": [("r", "R"), ("d", "Ø")],
     "w": [("w", "Latime")],
     "s": [("s", "∠ parcurs")],
+    "v": [("v", "Valoare")],
 }
 DI_GENERIC = ("fillet", "chamfer", "offset", "join", "bisect", "coinc", "wincopy")
 DI_TITLE = {"point": "Punct", "line": "Linie", "pline": "Polilinie", "rect": "Dreptunghi", "circle": "Cerc",
@@ -13135,6 +13190,8 @@ class DynInput:
         if a.doc is None or getattr(a, "thread_place", None):
             return None
         m = a.mode.get()
+        if getattr(a, "_sd", None):
+            return "Intindere: valoarea cotei", "v"
         if m in SEL_TOOLS and a.xphase == "angle":
             return DI_TITLE[m] + ": unghi;copii", "gen"
         return di_spec(m, len(a.picks), a.xphase)
@@ -13142,7 +13199,7 @@ class DynInput:
     def sync(self, force=False):
         """Reface campurile cand s-a schimbat instrumentul sau pasul (numarul de puncte date)."""
         sp = self.spec()
-        key = (self.app.mode.get(), len(self.app.picks), self.app.xphase, sp)
+        key = (self.app.mode.get(), len(self.app.picks), self.app.xphase, sp, id(getattr(self.app, "_sd", None)))
         if key == self.key and not force:
             return
         had = self.has_focus()
@@ -13340,6 +13397,8 @@ class DynInput:
         vals = {}
         if self.kind == "xy":
             vals = {"x": x, "y": y}
+        elif self.kind == "v" and getattr(a, "_sd", None):
+            vals = {"v": a._sd["cur"]}
         elif self.kind == "la" and p:
             lx, ly = p[-1]
             vals = {"L": math.hypot(x - lx, y - ly), "a": math.degrees(math.atan2(y - ly, x - lx)) % 360}
@@ -13374,7 +13433,7 @@ class DynInput:
 
     def apply(self, x, y):
         """Punctul (x, y) al mouse-ului ajustat cu valorile fixate (pentru previzualizare si click)."""
-        if not self.visible or self.kind in (None, "gen", "w"):
+        if not self.visible or self.kind in (None, "gen", "w", "v"):
             return x, y
         lk = self.locked()
         if not lk:
@@ -13417,6 +13476,16 @@ class DynInput:
             a.on_input()
             return
         m = a.mode.get()
+        if self.kind == "v":                            # intindere: valoarea tastata (sau cea de acum)
+            lk = self.locked() or {}
+            sd = getattr(a, "_sd", None)
+            if sd:
+                v = lk["v"][0] if "v" in lk else sd["cur"]
+                if v > 0:
+                    a.stretch_finish(v)
+                else:
+                    a.set_status("Intindere: valoarea trebuie > 0")
+            return
         edited = [f_ for f_ in self.fields if f_["lock"]]
         raw = next((f_["var"].get().strip() for f_ in edited if self._is_raw(f_)), None)
         if raw is not None or not edited:               # text de comanda (@dx;dy, C, d20...) sau Enter gol
@@ -13506,6 +13575,7 @@ class App(tk.Tk):
         self.thread_place = None                     # filet pus pe desen: {"kind": "click"/"box", "dlg": ThreadDialog}
         self._tdrag = None                           # tabel mutat cu mouse-ul
         self.bis = None                              # bisectoare: (varf, directie, lungime implicita)
+        self._sd = None                              # intindere: cota trasa de capat (dict) sau None
 
         self._build_ui()
         self.cmd.trace_add("write", self._fillet_live)
@@ -13620,9 +13690,13 @@ class App(tk.Tk):
         action(g, "⬡ Poligon", self.open_polygon, "polygon")
         g = group(r2, "Cotare")
         for lbl, m in (("↔ Orizontala", "horiz"), ("↕ Verticala", "vert"), ("⤢ Aliniata", "aligned"),
-                       ("Ø Diametru", "diam"), ("R Raza", "rad"), ("∠ Unghiulara", "angle"),
-                       ("✎ Editeaza cota", "dimedit")):
+                       ("Ø Diametru", "diam"), ("R Raza", "rad"), ("∠ Unghiulara", "angle")):
             tool(g, lbl, m)
+        self.dimedit_btn = tool(g, "✎ Editeaza cota", "dimedit")
+        mb = ttk.Button(g, text="▾", width=2, style="Tool.TButton", cursor="hand2", takefocus=False)
+        mb.pack(side="left", padx=(0, 2), pady=2)
+        mb.configure(command=lambda w=mb: self.dimedit_menu(w))
+        self._tips.append(Tooltip(mb, "Editeaza cota (si intindere: trageti capatul cotei) sau Puncte fixe"))
 
         hline()
         r2b = tk.Frame(bar, background="#eef1f5", padx=6, pady=2)
@@ -14316,7 +14390,8 @@ class App(tk.Tk):
                 Frontend(RenderContext(self.doc), MatplotlibBackend(self.ax, adjust_figure=False),
                          config=cfg).draw_layout(
                     self.doc.modelspace(), finalize=True,
-                    filter_func=lambda e: not is_cons_entity(e) and (show_d or e.dxftype() != "DIMENSION"))
+                    filter_func=lambda e: not is_cons_entity(e) and not is_fix_point(e)
+                    and (show_d or e.dxftype() != "DIMENSION"))
             finally:
                 del self.ax._update_patch_limits
             try:
@@ -14331,6 +14406,7 @@ class App(tk.Tk):
         self.ax.set_aspect("equal", adjustable="datalim")
         self.ax.set_autoscale_on(False)
         self.draw_cons()
+        self.draw_fixed()
         # originea 0,0 – marcata permanent pe ecran (nu intra in DXF)
         self.draw_origin()
         # cotele impuse – eticheta rosie (doar pe ecran)
@@ -14575,6 +14651,18 @@ class App(tk.Tk):
             if self.table_pick(ev.xdata, ev.ydata, ev.x, ev.y):
                 return
             self.select_click(ev.xdata, ev.ydata, single=(ev.key in ("control", "ctrl")))
+            return
+        if ev.button == 1 and ev.xdata is not None and m == "dimedit":
+            sd_ = getattr(self, "_sd", None)
+            if sd_ is not None and sd_["carry"]:              # al doilea click = valoarea de acum
+                self.stretch_finish(sd_["cur"])
+                return
+            hit_ = self.dim_end_at(ev.xdata, ev.ydata)
+            if hit_:                                          # capatul unei cote liniare: intindere cu mouse-ul
+                self.stretch_start(hit_[0], hit_[1], ev)
+                return
+        if ev.button == 1 and ev.xdata is not None and m == "fixpt":
+            self.fix_click(ev.xdata, ev.ydata)
             return
         if ev.button == 1 and ev.xdata is not None and (m == "dimedit" or (not m and ev.dblclick)):
             d = self.pick_entity(ev.xdata, ev.ydata, types=("DIMENSION",), px=12)
@@ -15361,6 +15449,29 @@ class App(tk.Tk):
 
     # ---- separare profil: profilul ales se intrerupe intr-un punct sau la intersectiile cu o linie / alt profil
     BRK_TYPES = ("LINE", "ARC", "CIRCLE", "LWPOLYLINE", "POLYLINE")
+
+    def dimedit_menu(self, w):
+        """Meniul sagetii ▾ de langa Editeaza cota: editare / intindere sau puncte fixe."""
+        mnu = tk.Menu(self, tearoff=0)
+        mnu.add_command(label="✎ Editeaza cota - click pe cota; trageti capatul cotei = intindere / comprimare",
+                        command=lambda: self.set_dimedit_kind("dimedit"))
+        mnu.add_command(label="⚓ Puncte fixe - click pe un punct al desenului = punct fix (click pe el = il scoate)",
+                        command=lambda: self.set_dimedit_kind("fixpt"))
+        mnu.tk_popup(w.winfo_rootx(), w.winfo_rooty() + w.winfo_height())
+
+    def set_dimedit_kind(self, m):
+        """Butonul Editeaza cota / Puncte fixe (din sageata ▾): m = 'dimedit' sau 'fixpt'."""
+        self.dimedit_btn.configure(text="⚓ Puncte fixe" if m == "fixpt" else "✎ Editeaza cota", value=m)
+        self.mode.set(m)
+        self.on_mode()
+
+    def set_dimedit_kind_edit(self):
+        """Pentru tutorial: alege Editeaza cota."""
+        self.set_dimedit_kind("dimedit")
+
+    def set_dimedit_kind_fix(self):
+        """Pentru tutorial: alege Puncte fixe."""
+        self.set_dimedit_kind("fixpt")
 
     def trim_menu(self, w):
         """Meniul sagetii ▾ de langa Trim: Trim sau Separare profil."""
@@ -17467,6 +17578,15 @@ class App(tk.Tk):
 
     def on_release(self, ev):
         self._pan = None
+        sd_ = getattr(self, "_sd", None)
+        if sd_ and ev.button == 1 and not sd_["carry"]:
+            if ev.x is not None and math.hypot(ev.x - sd_["px"][0], ev.y - sd_["px"][1]) >= 5:
+                self.stretch_finish(sd_["cur"])          # tras cu mouse-ul apasat
+            else:
+                sd_["carry"] = True                        # click simplu: capatul urmeaza mouse-ul
+                self.set_status("Intindere: mutati mouse-ul (piesa se previzualizeaza), click = gata; sau tastati "
+                                "valoarea + Enter.  Esc = renunta")
+            return
         rd = getattr(self, "_rdrag", None)
         if rd and ev.button == 1:
             self._rdrag = None
@@ -17541,6 +17661,9 @@ class App(tk.Tk):
             if not sn:
                 x, y = round(x, 1), round(y, 1)
             rd[0].rect_drag(rd[1], x, y)
+            return
+        if getattr(self, "_sd", None):                      # intindere: capatul cotei urmeaza mouse-ul
+            self.stretch_motion(ev)
             return
         self._rect_cursor(ev)
         if getattr(self, "_tdrag", None):
@@ -17959,6 +18082,7 @@ class App(tk.Tk):
         return [p[0] for p in pts], [p[1] for p in pts], val
 
     def on_mode(self):
+        self.stretch_cancel()
         self.thread_place = None
         if getattr(self, "tc_dialog", None):
             self.tc_dialog.close()
@@ -18050,6 +18174,10 @@ class App(tk.Tk):
             self.di.reset()
 
     def _cancel_pick(self):
+        if getattr(self, "_sd", None):
+            self.stretch_cancel()
+            self.set_status("Intindere anulata.  " + MODE_HINT.get(self.mode.get(), ""))
+            return
         if getattr(self, "tc_dialog", None):
             self.tc_dialog.close()
         self.thread_place = None
@@ -19130,6 +19258,12 @@ class App(tk.Tk):
                     lockd = [(d, gg) for d, gg in lockd
                              if any(_nkey(q) in keys_ for q in (dim_meas_points(d) or []))]
                 lockd = [(d, gg) for d, gg in lockd if gg["linear"] or (gg.get("angular") and gg["vertex"])]
+                # punctele fixe aflate pe geometria intinsa (nod sau pe un element) nu au voie sa se miste
+                keyset_ = set(pts_) | {_nkey(P[1]) for P, _ in arcs_}
+                fix_block = [False]
+                fixp = [p for p in fixed_points(self.doc)
+                        if _nkey(p) in keyset_ or any(prim_dist(P, p) < 1e-6 for P in lines_)
+                        or any(prim_dist(P, p) < 1e-6 for P, _ in arcs_)]
 
                 def rsh(mv, p):
                     sx = sy = 0.0
@@ -19153,7 +19287,10 @@ class App(tk.Tk):
                     nd, ash = stretch_plan(msp, mv, tol, prep)
                     svf = lambda p: nd.get(_nkey(p)) or rsh(mv, p)
                     bad = [d for d, gg in lockd if abs(pred(gg, svf) - gg["value"]) > 1e-6]
-                    ok = abs(pred(g, svf) - new_value) <= 1e-6 and not bad
+                    fixmv = any(abs(svf(p)[0]) > 1e-9 or abs(svf(p)[1]) > 1e-9 for p in fixp)
+                    if fixmv and abs(pred(g, svf) - new_value) <= 1e-6:
+                        fix_block[0] = True                  # varianta buna, dar ar muta un punct fix
+                    ok = abs(pred(g, svf) - new_value) <= 1e-6 and not bad and not fixmv
                     if ok:                                     # liniile nu au voie sa se intoarca / anuleze
                         for P in lines_:
                             a, b = P[1], P[2]
@@ -19246,6 +19383,9 @@ class App(tk.Tk):
                         names = [f"{gg['kind']} {gg['value']:.6g}".replace(".", ",") for d, gg in lockd if id(d) in common]
                         raise ValueError("nu exista solutie care sa respecte cotele impuse: " + "; ".join(names)
                                          + ". Debifati 'Cota impusa' la una dintre ele sau alegeti alta cota.")
+                    if fix_block[0]:
+                        raise ValueError("punctele fixe nu lasa nicio parte a piesei sa se miste pentru aceasta cota - "
+                                         "scoateti un punct fix (▾ Puncte fixe, click pe el) sau alegeti alta cota")
                     raise ValueError("nu exista o intindere valida (profilul s-ar intoarce peste el)")
                 else:
                     k_, sd, moves, (node, arc_sh) = chosen
@@ -19484,6 +19624,15 @@ class App(tk.Tk):
                     except ValueError:
                         pass
                 ov.render()
+        fv_ = self._fix_violations(removed, added)
+        if fv_:                                       # un punct fix s-ar muta: totul se anuleaza
+            for n in added:
+                try:
+                    msp.delete_entity(n)
+                except Exception:
+                    pass
+            raise ValueError(f"punctul fix ({fv_[0][0]:.6g}; {fv_[0][1]:.6g}) s-ar muta - alegeti celalalt capat, "
+                             "alta cota sau scoateti punctul fix")
         for e in removed:
             msp.unlink_entity(e)
         self.added_dims.append(("replace", removed, added))
@@ -19493,6 +19642,185 @@ class App(tk.Tk):
         self.update_info()
         self.set_status("Cota modificata" + (f": {msg}" if msg else "") + ".  Ctrl+Z = anuleaza")
         return newdim
+
+    def _fix_violations(self, removed, added):
+        """Punctele fixe care erau capat / centru al unui element scos si nu mai sunt al niciunuia dupa modificare."""
+        fx = fixed_points(self.doc)
+        if not fx:
+            return []
+        before = geom_nodes(removed)
+        rid = {id(e) for e in removed}
+        after = geom_nodes([e for e in self.doc.modelspace() if id(e) not in rid])
+        near = lambda p, L: any(abs(p[0] - q[0]) < 1e-6 and abs(p[1] - q[1]) < 1e-6 for q in L)
+        return [p for p in fx if near(p, before) and not near(p, after)]
+
+    # ------------------------------------------------------------ intindere / comprimare cu mouse-ul
+    def fix_click(self, x, y):
+        """Puncte fixe: click pe un punct al desenului = punct fix nou; click pe un punct fix = il scoate."""
+        msp = self.doc.modelspace()
+        tol = self.px_tol(12)
+        for e in msp:
+            if is_fix_point(e):
+                p = e.dxf.location
+                if math.hypot(p.x - x, p.y - y) <= tol:
+                    msp.unlink_entity(e)
+                    self.added_dims.append(("replace", [e], []))
+                    self._fix_done(f"Punct fix scos ({p.x:.6g}; {p.y:.6g})")
+                    return
+        sx, sy, sn = self.snap_point(x, y)
+        if sn is not True:
+            self.set_status("Puncte fixe: click pe un punct al desenului (capat, centru, mijloc, intersectie) - "
+                            "agatarea (F3) trebuie sa fie pornita")
+            return
+        if FIX_LAYER not in self.doc.layers:
+            self.doc.layers.add(FIX_LAYER, color=30)
+        if FIX_APPID not in self.doc.appids:
+            self.doc.appids.new(FIX_APPID)
+        e = msp.add_point((sx, sy), dxfattribs={"layer": FIX_LAYER})
+        e.set_xdata(FIX_APPID, [(1000, "FIX")])
+        self.added_dims.append(("replace", [], [e]))
+        self._fix_done(f"Punct fix pus in ({sx:.6g}; {sy:.6g})")
+
+    def _fix_done(self, msg):
+        self.modified = True
+        self.collect_geometry()
+        self.render(keep_view=True)
+        self.update_info()
+        n = len(fixed_points(self.doc))
+        self.set_status(f"{msg}. Puncte fixe: {n}.  Click pe alt punct = inca unul, pe un punct fix = il scoate;  "
+                        "apoi Editeaza cota -> trageti capatul unei cote.  Ctrl+Z = anuleaza")
+
+    def draw_fixed(self):
+        """Simbolul punctelor fixe pe ecran (triunghi portocaliu cu baza hasurata, ca un reazem)."""
+        fx = fixed_points(self.doc)
+        if not fx:
+            return
+        xs, ys = zip(*fx)
+        self.ax.plot(xs, ys, linestyle="none", marker="^", ms=12, mfc="#ff8a00", mec="#5a2a00", mew=1.2,
+                     zorder=6, scalex=False, scaley=False)
+        self.ax.plot(xs, ys, linestyle="none", marker="o", ms=3.5, mfc="#5a2a00", mec="#5a2a00", zorder=7,
+                     scalex=False, scaley=False)
+
+    def dim_end_at(self, x, y, px=10):
+        """Capatul (p1 / p2) al unei cote liniare aflat la cel mult px pixeli de (x, y) -> (cota, '1'/'2') sau None."""
+        best, bd = None, None
+        T = self.ax.transData.transform
+        cx, cy = T((x, y))
+        for d in self.doc.modelspace().query("DIMENSION"):
+            if (d.dimtype & 7) not in (0, 1):
+                continue
+            g = dim_geom(d)
+            for side, p in (("1", g["p1"]), ("2", g["p2"])):
+                qx, qy = T(p)
+                dd = math.hypot(qx - cx, qy - cy)
+                if dd <= px and (bd is None or dd < bd):
+                    best, bd = (d, side), dd
+        return best
+
+    def _stretch_step(self):
+        """Pasul de rotunjire la tragere: cel mai mic pas de cel putin ~3 pixeli."""
+        bb = self.ax.get_window_extent()
+        mmpx = (self.ax.get_xlim()[1] - self.ax.get_xlim()[0]) / max(bb.width, 1)
+        for st in (0.01, 0.05, 0.1, 0.5, 1.0, 5.0, 10.0):
+            if st >= 3 * mmpx:
+                return st
+        return 10.0
+
+    def stretch_start(self, dim, side, ev):
+        g = dim_geom(dim)
+        pm, pf = (g["p2"], g["p1"]) if side == "2" else (g["p1"], g["p2"])
+        u = g["u"]
+        s0 = 1.0 if (pm[0] - pf[0]) * u[0] + (pm[1] - pf[1]) * u[1] >= 0 else -1.0
+        self._sd = dict(dim=dim, g=g, side=side, pm=pm, pf=pf, u=u, s0=s0, px=(ev.x, ev.y), carry=False,
+                        cur=g["value"], v0=g["value"], applied=None, job=None)
+        nfx = len(fixed_points(self.doc))
+        self.set_status(f"Intindere: cota {g['value']:.6g} - trageti capatul (sau click, mutati, click); valoarea se "
+                        f"poate tasta in caseta + Enter.  Puncte fixe: {nfx}.  Esc = renunta")
+        self.di.reset()
+
+    def stretch_motion(self, ev):
+        sd = self._sd
+        x, y, sn = self.snap_point(ev.xdata, ev.ydata)
+        pf, u, s0 = sd["pf"], sd["u"], sd["s0"]
+        v = ((x - pf[0]) * u[0] + (y - pf[1]) * u[1]) * s0
+        st = self._stretch_step()
+        if sn is not True:
+            v = round(v / st) * st
+        v = max(v, st)
+        sd["cur"] = v
+        self._ensure_overlay()
+        end = (pf[0] + s0 * u[0] * v, pf[1] + s0 * u[1] * v)
+        nx, ny = -u[1], u[0]
+        t = 4 * st
+        self._preview.set_data([pf[0], end[0], np.nan, end[0] - nx * t, end[0] + nx * t],
+                               [pf[1], end[1], np.nan, end[1] - ny * t, end[1] + ny * t])
+        self._marker.set_data([x] if sn else [], [y] if sn else [])
+        self.di.sync()
+        self.di.update_live(x, y)
+        self.di.follow_mouse(ev)
+        self._blit_overlay()
+        if sd["job"]:
+            self.after_cancel(sd["job"])
+        sd["job"] = self.after(220, lambda v_=v: self.stretch_preview(v_))
+
+    def stretch_preview(self, v):
+        """Piesa intinsa la valoarea v, desenata real (se reface la fiecare oprire a mouse-ului)."""
+        sd = getattr(self, "_sd", None)
+        if not sd:
+            return
+        sd["job"] = None
+        if sd["applied"] is not None and abs(sd["applied"] - v) < 1e-12:
+            return
+        self._stretch_undo()
+        try:
+            self.edit_dimension(sd["dim"], v, side=sd["side"])
+            sd["applied"] = v
+            self.set_status(f"Intindere: {sd['v0']:.6g} -> {v:.6g} (previzualizare).  Click / Enter = gata, "
+                            "Esc = renunta")
+        except ValueError as ex:
+            self.set_status(f"Intindere la {v:.6g}: {ex}")
+
+    def _stretch_undo(self):
+        sd = getattr(self, "_sd", None)
+        if sd and sd["applied"] is not None:
+            self.undo_dim()
+            sd["applied"] = None
+
+    def stretch_finish(self, v):
+        """Valoarea finala (click, eliberarea mouse-ului sau Enter in caseta)."""
+        sd = getattr(self, "_sd", None)
+        if not sd:
+            return
+        if sd["job"]:
+            self.after_cancel(sd["job"])
+            sd["job"] = None
+        ok = True
+        if sd["applied"] is None or abs(sd["applied"] - v) > 1e-12:
+            self._stretch_undo()
+            try:
+                self.edit_dimension(sd["dim"], v, side=sd["side"])
+            except ValueError as ex:
+                ok = False
+                self.set_status(f"Intindere la {v:.6g}: {ex}")
+        self._sd = None
+        if self._preview is not None:
+            self._preview.set_data([], [])
+        if ok:
+            self.set_status(f"Cota {sd['v0']:.6g} -> {v:.6g}: piesa intinsa / comprimata.  Ctrl+Z = anuleaza.  "
+                            + MODE_HINT.get("dimedit", ""))
+        self.di.reset()
+        self.canvas.draw_idle()
+
+    def stretch_cancel(self):
+        sd = getattr(self, "_sd", None)
+        if not sd:
+            return
+        if sd["job"]:
+            self.after_cancel(sd["job"])
+        self._stretch_undo()
+        self._sd = None
+        if self._preview is not None:
+            self._preview.set_data([], [])
 
     # ------------------------------------------------------------ elemente de constructie + profil
     def cons_menu(self, w):

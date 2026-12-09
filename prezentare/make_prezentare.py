@@ -383,6 +383,48 @@ items(s, 10.2, 1.8, 2.9, [
     ("Orizontala", ""), ("Verticala", ""), ("Aliniata", ""), ("Diametru", ""), ("Raza", ""), ("Unghiulara", ""),
     ("Editeaza cota", ""), ("Zecimale", "")], size=16, gap=0.55)
 
+# ================================================================ 8b. intindere cu puncte fixe
+def desen_intindere():
+    """Placa 100 x 50 cu punct fix in coltul din dreapta, comprimata la 70 prin tragerea capatului cotei."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    fig, ax = plt.subplots(figsize=(7.2, 4.4), dpi=150)
+    ax.plot([0, 100, 100, 0, 0], [0, 0, 50, 50, 0], color="#8a96a3", lw=1.6, ls=(0, (5, 3)))
+    ax.fill([30, 100, 100, 30], [0, 0, 50, 50], color="#dbe9f7")
+    ax.plot([30, 100, 100, 30, 30], [0, 0, 50, 50, 0], color="#13293D", lw=2.4)
+    ax.annotate("", xy=(30, 25), xytext=(0, 25), arrowprops=dict(arrowstyle="->", color="#e8590c", lw=2.2))
+    ax.plot([100], [0], marker="^", ms=18, mfc="#ff8a00", mec="#5a2a00", mew=1.4, ls="none")
+    ax.text(100, -9, "punct fix", ha="center", va="top", fontsize=12, color="#5a2a00")
+    for x_ in (30, 100):
+        ax.plot([x_, x_], [0, -22], color="#2f6fb5", lw=0.9)
+    ax.annotate("", xy=(30, -19), xytext=(100, -19), arrowprops=dict(arrowstyle="<->", color="#2f6fb5", lw=1.4))
+    ax.text(65, -17, "70", ha="center", va="bottom", fontsize=15, color="#2f6fb5", fontweight="bold")
+    ax.text(30, 53, "100 -> 70", ha="left", va="bottom", fontsize=12, color="#8a96a3")
+    ax.set_xlim(-8, 112)
+    ax.set_ylim(-30, 62)
+    ax.set_aspect("equal")
+    ax.axis("off")
+    os.makedirs(LUCRU, exist_ok=True)
+    out = os.path.join(LUCRU, "intindere.png")
+    fig.savefig(out, bbox_inches="tight", facecolor="white")
+    plt.close(fig)
+    return out
+
+
+s = new_slide(trans="push")
+header(s, "Intindere / comprimare", "Trageti capatul cotei - piesa urmeaza")
+p_, _ = pic(s, desen_intindere(), 0.6, 1.6, 6.4, 4.6)
+A.add(s, p_, "fade", trig="after", dur=700)
+c_ = caption(s, 0.6, 6.3, 6.4, "Coltul fix ramane; se muta latura din stanga")
+A.add(s, c_, "fade", trig="with", dur=500)
+items(s, 7.4, 1.75, 5.4, [
+    ("Trageti capatul cotei", "cu Editeaza cota: piesa se redeseneaza real cand opriti mouse-ul"),
+    ("Valoare exacta", "in caseta de langa cursor + Enter, sau agatat pe un punct"),
+    ("Puncte fixe", "▾ langa Editeaza cota: triunghi portocaliu, salvat in DXF"),
+    ("Siguranta", "cote impuse, tangente si punctele fixe sunt respectate; Esc / Ctrl+Z"),
+], size=16, gap=1.15)
+
 # ================================================================ 9. pozitionare
 s = new_slide(trans="push")
 header(s, "Pozitionare", "Aseaza piesa unde trebuie")

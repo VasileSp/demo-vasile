@@ -153,6 +153,19 @@ din depozit nu tin de acest proiect - nu le atinge).
   "🔊 Voce", `say()`, demonstratia asteapta max(viteza, durata + 500 ms). Fisierele: `python tutoriale_voce.py`
   (edge_tts, ro-RO-EmilNeural, internet doar la generare; refaceti dupa schimbarea textelor de tutorial - se fac doar
   cele noi, cele vechi se sterg). build_portabil copiaza voce\ (portabilele NEreconstruite).
+- v4.53 (09.12.2026): INTINDERE / COMPRIMARE cu mouse-ul + PUNCTE FIXE. Puncte fixe = POINT pe stratul `FIX_LAYER`
+  "PUNCTE_FIXE" (in NON_PROFILE_LAYERS) + XDATA `FIX_APPID` "DXFMGR_FIX"; `is_fix_point`, `fixed_points(doc)`,
+  `geom_nodes`; nu trec prin Frontend (filter_func), `draw_fixed` = triunghi portocaliu. Mod `fixpt` din ▾ langa Editeaza
+  cota (`dimedit_btn`, `dimedit_menu`, `set_dimedit_kind`, `set_dimedit_kind_edit/_fix` pentru tutorial); `fix_click`
+  (click pe punct fix = scos; altfel doar punct agatat; undo ("replace", [], [e])). `edit_dimension` liniar: `fixp` =
+  punctele fixe de pe geometria intinsa, candidatii care le muta sunt respinsi (`fix_block` -> mesaj); la final
+  `_fix_violations(removed, added)` = plasa de siguranta (ridica ValueError, sterge ce a adaugat). Tragere: in `dimedit`
+  click la <= 10 px de p1/p2 al unei cote liniare (`dim_end_at`) -> `stretch_start` (`self._sd` dict: dim, side, pf, u,
+  s0, cur, applied, carry, job); on_motion -> `stretch_motion` (valoare pe u, rotunjita la `_stretch_step` dupa zoom sau
+  agatata; dupa 220 ms `stretch_preview` aplica real `edit_dimension`, anulat cu `_stretch_undo` = undo_dim); on_release:
+  tras >= 5 px = `stretch_finish`, altfel `carry` (al doilea click = gata). Caseta: tip "v" (campul Valoare, `commit` ->
+  `stretch_finish`). Esc/`on_mode` -> `stretch_cancel`. Tutorial "Intindere cu puncte fixe" (Cotare) + voce.
+  Verificari: `manual/verificari_intindere.py` 18/18 (invizibil). Prezentare: slide 8b (desen matplotlib in _lucru).
 - Lista procedurilor (06.12.2026): `manual/make_proceduri.py` + `manual/proceduri_text.py` -> `Proceduri_DXF_Manager.pdf` (80 pagini: 220 functii, 26 clase, 477 metode, grupate pe sectiunile "# ====" din program; fiecare cu semnatura, linia, descrierea si tabelul parametrilor: nume, implicit, explicatie). Toate procedurile au descriere si toti parametrii explicatie.
 - v4.32 (04.12.2026): Tabel gauri editabil - HoleDialog: `dec` Spinbox 0-8, `h` (marime text, A-/A+ = `scale_table(1/1.25 | 1.25)`), `on_format` -> `apply_to_table` (reface tabelul din desen pe loc, undo "replace"). `ovr` {(x, y) round 4: {"d"/"f": text}} = valori scrise de mana; `cell(i, col)`, `set_cell`, `edit_selected` (fereastra `edit_win`), `reset_selected`, dublu click / click dreapta in Treeview. XDATA titlu: dupa cele 6 valori vechi (1040, h) + (1000, "OVR|c|x|y|text"); `load_settings` le citeste. Celulele Ø/Filet se latesc dupa text. App: `hole_table_at(x, y)` - click dreapta (fara mod) pe LINE/TEXT din TABEL_GAURI deschide fereastra, numarul gaurii = randul selectat. Excel neschimbat (valori numerice).
 - v4.29 (02.12.2026): `_add_lwpolyline_any` inlocuieste global `BaseLayout.add_lwpolyline` (dupa importuri): in desen R12 (dxfversion <= AC1009) face `add_polyline2d` xyseb (atribute doar `_R12_ATTRIBS`). Cauza: c1jos.dxf (R12) - Dreptunghi dadea "LWPOLYLINE requires DXF R2000". Codul care citeste polilinii trebuie sa trateze si POLYLINE (`points()`, `is_closed`). Detectia canalului (`pl.dxftype() != "LWPOLYLINE"`) nu recunoaste canalele din R12.

@@ -689,6 +689,12 @@ SPECIAL = {
 }
 
 DESC = {
+    "App._fix_done": "Dupa punerea / scoaterea unui punct fix: redeseneaza si scrie in bara de stare cate puncte fixe sunt.",
+    "App.stretch_start": "Incepe intinderea: retine cota apucata de capat, capatul fix, directia si valoarea initiala.",
+    "App.stretch_motion": "Intindere: capatul cotei urmeaza mouse-ul (rotunjit la pas sau agatat), linie de previzualizare; "
+                          "dupa 220 ms de oprire piesa se redeseneaza real.",
+    "App._stretch_undo": "Intindere: anuleaza previzualizarea reala aplicata (daca exista).",
+    "App.stretch_cancel": "Intindere: renunta (Esc / schimbarea instrumentului); desenul revine cum era.",
     "VoicePlayer.__init__": "Pregateste redarea prin winmm.dll (Windows MCI); pe alte sisteme redarea nu face nimic.",
     "VoicePlayer._cmd": "Trimite o comanda MCI si intoarce raspunsul ca text.",
     "VoicePlayer.stop": "Opreste si inchide fisierul redat.",
