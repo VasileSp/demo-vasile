@@ -13159,6 +13159,27 @@ def _di_num(v, nd=4):
     return "0" if s in ("-0", "") else s
 
 
+def fresh_key(ev, var, holder):
+    """Prima tasta intr-un camp abia intrat (Tab / deschidere) sterge vechea valoare: se pastreaza doar ce se tasteaza."""
+    if not holder.get("fresh"):
+        return None
+    ks = ev.keysym
+    if ks in ("Tab", "ISO_Left_Tab", "Return", "KP_Enter", "Escape", "Shift_L", "Shift_R", "Control_L", "Control_R",
+              "Alt_L", "Alt_R", "Left", "Right", "Home", "End", "Up", "Down"):
+        if ks in ("Left", "Right", "Home", "End"):
+            holder["fresh"] = False                  # sageti = vreau sa corectez valoarea existenta
+        return None
+    if ev.state & 0x4:                               # Ctrl+... (copiere, lipire) nu sterge
+        return None
+    holder["fresh"] = False
+    if ks in ("BackSpace", "Delete"):
+        var.set("")
+        return "break"
+    if ev.char and ev.char.isprintable():
+        var.set("")
+    return None
+
+
 class DynInput:
     """Caseta de introducere dinamica, pusa peste desen langa cursor (panou inchis, accente cyan;
     campurile fixate = chihlimbar)."""
@@ -13240,6 +13261,7 @@ class DynInput:
             f_["e"].destroy()
             f_["l"].destroy()
         self.fields, self.cur = [], 0
+        self._typed = None
         self.gen_lbl.pack_forget()
         self.gen.pack_forget()
         if sp is None:
@@ -13269,6 +13291,7 @@ class DynInput:
                 e.bind("<Return>", lambda ev: (self.commit(), "break")[1])
                 e.bind("<KP_Enter>", lambda ev: (self.commit(), "break")[1])
                 e.bind("<FocusIn>", lambda ev, i=len(self.fields): self._focus_in(i))
+                e.bind("<Key>", lambda ev, f_=f_: fresh_key(ev, f_["var"], f_))
                 self.fields.append(f_)
             self.hint.configure(text="TAB campul urmator  ·  ENTER gata  ·  ESC renunta")
         self.show()
@@ -13336,11 +13359,14 @@ class DynInput:
 
     def _focus_in(self, i):
         self.cur = i
-        e = self.fields[i]["e"]
+        f_ = self.fields[i]
+        e = f_["e"]
         if getattr(self, "_no_sel", False):
             self._no_sel = False
             e.select_clear()
         else:
+            f_["fresh"] = True                     # prima tasta inlocuieste tot ce era in camp
+            self._typed = None
             e.select_range(0, "end")
         e.icursor("end")
 
@@ -13357,7 +13383,16 @@ class DynInput:
             return None
         if idx is not None:
             self.cur = idx % len(self.fields)
-        e = self.fields[self.cur]["e"]
+        f_ = self.fields[self.cur]
+        e = f_["e"]
+        if not f_["lock"]:                         # Tab intr-un camp nefixat: campul se goleste
+            self._setting = True
+            try:
+                f_["var"].set("")
+            finally:
+                self._setting = False
+        f_["fresh"] = True
+        self._typed = None
         e.focus_set()
         e.select_range(0, "end")
         e.icursor("end")
@@ -13389,8 +13424,10 @@ class DynInput:
             return False
         f_ = self.fields[self.cur]
         e = f_["e"]
-        if not f_["lock"]:
+        if getattr(self, "_typed", None) is not e:   # prima tasta pe desen: valoarea noua inlocuieste ce era
             f_["var"].set("")
+        self._typed = e
+        f_["fresh"] = False
         e.focus_set()
         e.select_clear()
         e.insert("end", ch)
@@ -13447,9 +13484,10 @@ class DynInput:
                 vals["r"] = lk["d"][0] / 2
         self._setting = True
         try:
+            foc = self.app.focus_get()
             for f_ in self.fields:
-                if f_["lock"] or f_["k"] not in vals:
-                    continue
+                if f_["lock"] or f_["k"] not in vals or foc is f_["e"]:
+                    continue                            # campul in care se scrie nu se rescrie din mouse
                 nd = 2 if f_["k"] in ("a", "s") else 4
                 f_["var"].set(_di_num(vals[f_["k"]], nd))
         finally:
@@ -13564,6 +13602,8 @@ class DimInline:
         self.e.bind("<KP_Enter>", lambda ev: (self.apply(), "break")[1])
         self.e.bind("<Escape>", lambda ev: (self.close(), "break")[1])
         self.e.bind("<Tab>", lambda ev: (self.cycle(), "break")[1])
+        self._fr = {"fresh": False}
+        self.e.bind("<Key>", lambda ev: fresh_key(ev, self.var, self._fr))
         mk = lambda: tk.Label(self.f, text="", font=("Segoe UI Symbol", 12), background=self.BG, foreground=self.ACC,
                               padx=4, cursor="hand2")
         self.a_neg, self.a_pos = mk(), mk()         # stanga / jos  si  dreapta / sus
@@ -13631,6 +13671,7 @@ class DimInline:
         self.visible = True
         self.paint()
         self.place()
+        self._fr["fresh"] = True                    # prima tasta inlocuieste valoarea veche
         self.e.focus_set()
         self.e.select_range(0, "end")
         self.e.icursor("end")
@@ -14129,7 +14170,8 @@ class App(tk.Tk):
         self.di = DynInput(self, cw)
         self.dim_inline = DimInline(self, cw)
         self.cmd_entry = self.di.gen
-        cw.bind("<Enter>", lambda e: None if self.di.has_focus() else cw.focus_set(), add="+")
+        cw.bind("<Enter>", lambda e: None if (self.di.has_focus() or self.focus_get() is self.dim_inline.e)
+                else cw.focus_set(), add="+")
         cw.bind("<Key>", self._forward_key, add="+")
         cw.bind("<Tab>", lambda e: (self.di.focus(), "break")[1])
 

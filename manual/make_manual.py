@@ -23,9 +23,10 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.55"
+VERSIUNE = "4.56"
 DATA = "09.12.2026"
 ISTORIC = [
+    ("4.56", "09.12.2026", "Casetele de valori: Tab goleste campul in care intrati, mouse-ul nu mai rescrie campul in care scrieti, prima tasta inlocuieste valoarea veche (si in editorul cotei de pe desen); cifrele vechi nu mai raman."),
     ("4.55", "09.12.2026", "Editarea cotei pe desen: dublu-click pe cota = valoarea editabila peste text, cu sageti stanga / dreapta (sus / jos); sageata aleasa = partea care se muta, fara sageata = simetric; ⋯ = fereastra completa. Tutorial nou Editarea cotei pe desen."),
     ("4.54", "09.12.2026", "Punctele fixe raman pe loc la orice operatie: Paralel / Perpendicular rotesc in jurul punctului fix; mutarea, rotirea, oglindirea etc. care l-ar muta sunt refuzate sau anulate."),
     ("4.53", "09.12.2026", "Intindere / comprimare cu mouse-ul: in Editeaza cota se trage capatul unei cote liniare (sau click, mutare, click; valoarea si in caseta de langa cursor), cu previzualizare reala. Puncte fixe (▾ langa Editeaza cota): salvate in DXF pe stratul PUNCTE_FIXE, respectate la orice intindere; tutorial nou Intindere cu puncte fixe."),
@@ -645,7 +646,9 @@ def continut():
       "titlul spune pasul (ex. Linie: punctul urmator), dedesubt sunt campurile. Valorile urmaresc mouse-ul. "
       "Incepeti sa tastati oriunde pe desen: cifrele intra direct in campul curent, fara click. "
       "Ce ati tastat ramane fixat (camp portocaliu), iar mouse-ul mai da doar valorile nefixate. "
-      f"{B('Tab')} = campul urmator (Shift+Tab = inapoi), {B('Enter')} = punctul se pune, {B('Esc')} = renunta. "
+      f"{B('Tab')} = campul urmator (Shift+Tab = inapoi): campul in care intrati se goleste, iar mouse-ul nu-l mai "
+      "rescrie cat timp scrieti in el; intr-un camp deja fixat prima tasta inlocuieste valoarea veche (sagetile "
+      f"stanga / dreapta = corectati valoarea existenta). {B('Enter')} = punctul se pune, {B('Esc')} = renunta. "
       "Un click pe desen respecta si el valorile fixate. Indicatia completa a pasului si optiunile "
       "instrumentului apar in bara de jos a ferestrei.")
     TABLE([["Instrument / pas", "Campuri", "Observatie"],
@@ -931,7 +934,8 @@ def continut():
       "desen, peste textul ei, intre doua sageti - stanga / dreapta la cotele orizontale si aliniate, sus / jos la "
       "cele verticale, cele doua laturi la cotele unghiulare.")
     TABLE([["Actiune", "Efect"],
-           ["Tastati valoarea + Enter", "desenul se recalculeaza (accepta calcule, ex. 40+20)"],
+           ["Tastati valoarea + Enter", "prima tasta inlocuieste valoarea veche; desenul se recalculeaza (accepta "
+                                        "calcule, ex. 40+20)"],
            ["Nicio sageata (implicit)", "cota se modifica SIMETRIC: ambele capete se muta cu jumatate din diferenta"],
            ["Click pe o sageata", "se aprinde portocaliu: se muta doar capatul din partea ei (marcat cu un cerc "
                                   "portocaliu pe desen); al doilea click pe ea = inapoi la simetric"],

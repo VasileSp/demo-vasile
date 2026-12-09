@@ -220,6 +220,60 @@ if vp._mci is not None and not miss:
     vp._cmd("close dxfvoce")
     chk(f"voce: redarea Windows citeste fisierul ({n_} ms)", n_ > 500)
 
+# 10. Tab goleste campul; mouse-ul nu-l mai rescrie; prima tasta inlocuieste valoarea veche
+def keys(w, text):
+    w.focus_force()
+    app.update()
+    for ch in text:
+        w.event_generate("<KeyPress>", keysym={",": "comma", ".": "period"}.get(ch, ch))
+    app.update()
+
+
+tool("line")
+click(0, 0)
+move(40, 30)
+L_ = app.di.fields[0]
+chk("L arata valoarea din mouse (50)", L_["var"].get() == "50", L_["var"].get())
+app.di.focus(0)
+app.update()
+chk("Tab in campul L: campul e gol", L_["var"].get() == "", L_["var"].get())
+move(30, 40)
+chk("mouse-ul nu rescrie campul in care se scrie", L_["var"].get() == "", L_["var"].get())
+keys(L_["e"], "60")
+chk("tastat 60 in L: exact 60 (fara cifre vechi)", L_["var"].get() == "60" and L_["lock"], L_["var"].get())
+app.di.next_field(1)
+app.update()
+A_ = app.di.fields[1]
+chk("Tab -> campul unghi gol", A_["var"].get() == "", A_["var"].get())
+app.di.next_field(-1)
+app.update()
+chk("inapoi in L: 60 ramane afisat", L_["var"].get() == "60")
+keys(L_["e"], "75")
+chk("L fixat + tastat 75: exact 75", L_["var"].get() == "75", L_["var"].get())
+keys(A_["e"], "")
+app.di.focus(1)
+keys(A_["e"], "90")
+app.di.commit()
+L2 = ents("LINE")[-1]
+chk("linia: 75 la 90 grade", near(L2.dxf.end, (0, 75), 1e-6), tuple(L2.dxf.end))
+app.cancel_pick()
+
+# 11. editorul cotei de pe desen: prima tasta inlocuieste valoarea
+tool("rect")
+for p in ("200;0", "@100;50"):
+    app.cmd.set(p)
+    app.on_input()
+tool("horiz")
+for p in ("200;0", "300;0", "250;-20"):
+    app.cmd.set(p)
+    app.on_input()
+tool("")
+D = ents("DIMENSION")[-1]
+app.dim_inline.open(D)
+keys(app.dim_inline.e, "120")
+chk("editorul cotei: tastat 120 -> exact 120", app.dim_inline.var.get() == "120", app.dim_inline.var.get())
+app.dim_inline.close()
+
 bad = [r for r in res if not r[0]]
 for ok, n, info in res:
     print(("OK   " if ok else "GRESIT ") + n + ("" if ok else f"   {info}"))
