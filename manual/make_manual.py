@@ -23,9 +23,11 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.53"
+VERSIUNE = "4.55"
 DATA = "09.12.2026"
 ISTORIC = [
+    ("4.55", "09.12.2026", "Editarea cotei pe desen: dublu-click pe cota = valoarea editabila peste text, cu sageti stanga / dreapta (sus / jos); sageata aleasa = partea care se muta, fara sageata = simetric; ⋯ = fereastra completa. Tutorial nou Editarea cotei pe desen."),
+    ("4.54", "09.12.2026", "Punctele fixe raman pe loc la orice operatie: Paralel / Perpendicular rotesc in jurul punctului fix; mutarea, rotirea, oglindirea etc. care l-ar muta sunt refuzate sau anulate."),
     ("4.53", "09.12.2026", "Intindere / comprimare cu mouse-ul: in Editeaza cota se trage capatul unei cote liniare (sau click, mutare, click; valoarea si in caseta de langa cursor), cu previzualizare reala. Puncte fixe (▾ langa Editeaza cota): salvate in DXF pe stratul PUNCTE_FIXE, respectate la orice intindere; tutorial nou Intindere cu puncte fixe."),
     ("4.52", "09.12.2026", "Caseta de introducere langa cursor: campurile elementului desenat (X/Y, L/unghi, latime/inaltime, R/diametru, latimea canalului) urmaresc mouse-ul; valoarea tastata ramane fixata, Tab = campul urmator, Enter = gata. Linia de comanda din bara de unelte a fost scoasa; indicatia pasului apare in bara de jos. Caseta are aspect inchis la culoare, cu accente cyan; campurile fixate sunt portocalii. Tutoriale cu voce: bifa Voce citeste introducerea, fiecare pas al demonstratiei si sfatul (fisiere mp3 din folderul voce, facute cu tutoriale_voce.py). Tutorial nou: Caseta de langa cursor."),
     ("4.51", "08.12.2026", "Butonul Stanta (deasupra desenului, dreapta) porneste modulul optional stanta.py - stante progresive de decupare plana, cu manual si prezentare separate. Fara stanta.py (varianta portabila doar DXF) butonul si tutorialul lui nu apar."),
@@ -925,7 +927,18 @@ def continut():
            f"Debifati {K('Cote')}: cotele dispar de pe ecran; bifati din nou: reapar."])
     IMG_("axe_cote.png", 9, "Axele X / Y si cotele centrului gaurii fata de axe.")
     H2("Editarea cotelor - desenul se recalculeaza")
-    P(f"Dublu-click pe o cota (sau {K('Editeaza cota')} + click). In fereastra puteti schimba:")
+    P(f"Dublu-click pe o cota (sau {K('Editeaza cota')} + click pe ea): valoarea cotei devine editabila chiar pe "
+      "desen, peste textul ei, intre doua sageti - stanga / dreapta la cotele orizontale si aliniate, sus / jos la "
+      "cele verticale, cele doua laturi la cotele unghiulare.")
+    TABLE([["Actiune", "Efect"],
+           ["Tastati valoarea + Enter", "desenul se recalculeaza (accepta calcule, ex. 40+20)"],
+           ["Nicio sageata (implicit)", "cota se modifica SIMETRIC: ambele capete se muta cu jumatate din diferenta"],
+           ["Click pe o sageata", "se aprinde portocaliu: se muta doar capatul din partea ei (marcat cu un cerc "
+                                  "portocaliu pe desen); al doilea click pe ea = inapoi la simetric"],
+           ["Tab", "schimba: simetric -> o parte -> cealalta parte"],
+           ["Esc sau click in alta parte", "renunta, desenul ramane neschimbat"],
+           ["⋯", "fereastra completa a cotei (mai jos)"]], [4.6, 11.8])
+    P("Fereastra completa (butonul ⋯ din editorul de pe desen) are toate optiunile:")
     IMG_("editare_cota.png", 10, "Fereastra de editare a cotei.")
     TABLE([["Camp", "Efect"],
            ["Valoare noua", "Desenul se recalculeaza (daca e bifat Recalculeaza). Accepta calcule."],
@@ -1004,9 +1017,13 @@ def continut():
     P(f"{B('Puncte fixe')} (sageata ▾ de langa Editeaza cota): click pe un punct al desenului (capat, centru, "
       "mijloc, intersectie - agatarea F3 pornita) = punct fix, marcat cu un triunghi portocaliu; click pe un "
       "punct fix = il scoate. Punctele fixe se salveaza in DXF (stratul PUNCTE_FIXE, nu fac parte din profil) "
-      "si sunt respectate la orice intindere, prin tragere sau prin Valoare noua: programul alege capatul, "
+      "si raman pe loc pana le scoateti: la intindere (prin tragere sau prin Valoare noua) programul alege capatul, "
       "fasia sau partea piesei care se poate misca fara sa le atinga. Exemplu: placa de 100 mm cu punct fix "
       "in coltul din dreapta - trageti capatul din dreapta al cotei la 80 mm si se muta latura din stanga.")
+    P(f"Si la celelalte operatii punctele fixe nu se misca: {K('Paralel')} roteste piesa in jurul punctului ei fix "
+      f"(nu in jurul mijlocului laturii), {K('Perpendicular')} roteste linia in jurul capatului fix; mutarea, rotirea, "
+      "oglindirea, coincidenta sau orice alta modificare care ar muta un punct fix este refuzata (sau anulata pe loc) "
+      "cu mesaj in bara de stare. O piesa cu doua puncte fixe nu se mai poate roti.")
     BOX("Daca punctele fixe nu lasa nicio parte a piesei sa se miste (de exemplu cate un punct fix pe ambele "
         "capete ale cotei), intinderea este refuzata cu mesaj si desenul ramane neschimbat.", "warn")
 

@@ -419,11 +419,12 @@ A.add(s, p_, "fade", trig="after", dur=700)
 c_ = caption(s, 0.6, 6.3, 6.4, "Coltul fix ramane; se muta latura din stanga")
 A.add(s, c_, "fade", trig="with", dur=500)
 items(s, 7.4, 1.75, 5.4, [
+    ("Dublu-click pe cota", "valoarea pe desen; sageata stanga / dreapta = partea care se muta, fara = simetric"),
     ("Trageti capatul cotei", "cu Editeaza cota: piesa se redeseneaza real cand opriti mouse-ul"),
     ("Valoare exacta", "in caseta de langa cursor + Enter, sau agatat pe un punct"),
     ("Puncte fixe", "▾ langa Editeaza cota: triunghi portocaliu, salvat in DXF"),
-    ("Siguranta", "cote impuse, tangente si punctele fixe sunt respectate; Esc / Ctrl+Z"),
-], size=16, gap=1.15)
+    ("Raman pe loc", "si la Paralel, rotire, mutare: piesa se roteste in jurul punctului fix"),
+], size=15, gap=0.98)
 
 # ================================================================ 9. pozitionare
 s = new_slide(trans="push")

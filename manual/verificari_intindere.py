@@ -188,6 +188,50 @@ chk("tutorialul Intindere: placa 30..100, cota 70, punct fix 100;0",
     xrange_() == (30, 100) and dimval() == 70 and dm.fixed_points(app.doc) == [(100.0, 0.0)],
     (xrange_(), dimval(), dm.fixed_points(app.doc)))
 
+# 9. punctele fixe raman pe loc si la Paralel / Translatie (cazul utilizatorului: varf fix, Paralel)
+app.modified = False
+app.new_drawing()
+app.modified = False
+app.ax.set_xlim(-60, 260)
+app.ax.set_ylim(-60, 160)
+app.canvas.draw()
+app.update()
+for m, pts in (("pline", ["0;0", "240;20", "80;100", "C"]), ("line", ["0;-30", "240;-30"])):
+    app.mode.set(m)
+    app.on_mode()
+    for p in pts:
+        app.cmd.set(p)
+        app.on_input()
+app.mode.set("fixpt")
+app.on_mode()
+press(80, 100)
+release(80, 100)
+chk("varf fix pus in 80;100", dm.fixed_points(app.doc) == [(80.0, 100.0)], dm.fixed_points(app.doc))
+app.mode.set("paral")
+app.on_mode()
+press(120, 10)                                  # latura de jos 0;0 - 240;20
+release(120, 10)
+press(120, -30)                                 # linia de referinta orizontala
+release(120, -30)
+app.update()
+PL = [e for e in app.doc.modelspace() if e.dxftype() == "LWPOLYLINE"][0]
+pts_ = [tuple(round(v, 6) for v in p[:2]) for p in PL.get_points()]
+a_, b_ = pts_[0], pts_[1]
+chk("Paralel: latura de jos orizontala", abs(a_[1] - b_[1]) < 1e-6, pts_)
+chk("Paralel: varful fix 80;100 a ramas pe loc", (80.0, 100.0) in pts_, pts_)
+chk("Paralel: punctul fix nu s-a mutat", dm.fixed_points(app.doc) == [(80.0, 100.0)], dm.fixed_points(app.doc))
+if abs(a_[1] - b_[1]) < 1e-6:
+    app.undo_dim()
+app.mode.set("move")
+app.on_mode()
+app.sel = [e for e in app.doc.modelspace() if e.dxftype() == "LWPOLYLINE"]
+app.do_translate(10, 0, 0)
+app.update()
+PL = [e for e in app.doc.modelspace() if e.dxftype() == "LWPOLYLINE"][0]
+chk("Translatie a piesei cu punct fix: anulata, piesa pe loc",
+    (80.0, 100.0) in [tuple(round(v, 6) for v in p[:2]) for p in PL.get_points()]
+    and "punctul fix" in app.status.cget("text"), app.status.cget("text"))
+
 bad = [r for r in res if not r[0]]
 for ok, n, info in res:
     print(("OK   " if ok else "GRESIT ") + n + ("" if ok else f"   {info}"))

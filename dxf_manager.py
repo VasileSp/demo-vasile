@@ -11913,7 +11913,9 @@ HELP = {
              "Locul ultimului click alege unghiul masurat (unghiul ascutit, obtuz sau opus) – se vede in timp real.\n"
              "Merge si pe laturile drepte ale poliliniilor. Valoarea se poate modifica apoi parametric "
              "(dublu-click pe cota): latura 2 se roteste in jurul varfului.",
-    "dimedit": "Editeaza cota (parametric)\nClick pe o cota (sau dublu-click oriunde fara instrument).\n"
+    "dimedit": "Editeaza cota (parametric)\nClick pe o cota (sau dublu-click oriunde fara instrument): valoarea "
+               "devine editabila pe desen. Sageata ◀ ▶ (▲ ▼) = se muta capatul din partea ei; fara sageata = "
+               "simetric; Enter = aplica, Esc = renunta, ⋯ = fereastra completa.\n"
                "• Trageti de capatul unei cote liniare = intindere / comprimare cu mouse-ul (valoarea apare si "
                "in caseta de langa cursor); punctele fixe (▾ Puncte fixe) raman pe loc.\n"
                "• Valoare noua → desenul se RECALCULEAZA: la cote liniare geometria de dincolo de capatul "
@@ -12089,7 +12091,8 @@ MODE_HINT = {
     "diam": "Cota diametru: click pe cerc / arc (unghiul da pozitia textului)",
     "rad": "Cota raza: click pe cerc / arc",
     "angle": "Cota unghiulara: click pe prima linie",
-    "dimedit": "Editeaza cota: click pe o cota (valoare noua = desenul se recalculeaza); trageti capatul unei cote "
+    "dimedit": "Editeaza cota: click pe o cota -> valoare noua pe desen, sageata = partea care se muta (fara = "
+               "simetric), Enter; trageti capatul unei cote "
                "liniare = intindere / comprimare (punctele fixe raman pe loc)",
     "fixpt": "Puncte fixe: click pe un punct al desenului = punct fix (nu se misca la intindere); click pe un punct "
              "fix = il scoate.  Esc = gata",
@@ -12570,6 +12573,20 @@ TUTORIALS = [
        [("tool", "diam"), ("click", 30 + 15 * 0.7071, 25 + 15 * 0.7071)]),
       ("Raza: click pe al doilea cerc.", [("tool", "rad"), ("click", 100, 25)])],
      ""),
+    ("Cotare", "Editarea cotei pe desen", (-40, 160, -40, 80), [("tool", "dimedit")],
+     "Dublu-click pe o cota (sau Editeaza cota + click): valoarea devine editabila chiar pe desen, intre doua "
+     "sageti. Sageata aleasa = se muta capatul din partea ei; fara sageata cota se modifica simetric.",
+     [("O placa de 100 pe 50 cu o cota orizontala de 100.",
+       [("tool", "rect"), ("typ", "0;0"), ("typ", "@100;50"), ("tool", "horiz"), ("typ", "0;0"), ("typ", "100;0"),
+        ("typ", "50;-20")]),
+      ("Editeaza cota, click pe textul cotei: apar valoarea si sagetile stanga si dreapta.",
+       [("tool", "dimedit"), ("click", 50, -20)]),
+      ("Fara sageata: tastati 120 si Enter - placa creste simetric, 10 in fiecare parte.", [("dimin", "120")]),
+      ("Ctrl+Z, apoi din nou click pe cota.", [("call", "undo_dim"), ("click", 50, -20)]),
+      ("Click pe sageata dreapta: se va muta doar capatul din dreapta. Tastati 140 si Enter.",
+       [("dimin", "pos"), ("dimin", "140")])],
+     "La cotele verticale sagetile sunt sus si jos. Tab schimba partea, Esc renunta, ⋯ deschide fereastra cu "
+     "toleranta, textul si formatul cotei."),
     ("Cotare", "Intindere cu puncte fixe", (-40, 160, -40, 80), [("call", "set_dimedit_kind_edit")],
      "Cu Editeaza cota activ, trageti cu mouse-ul de capatul unei cote liniare: piesa se intinde sau se comprima. "
      "Punctele fixe (sageata de langa Editeaza cota) raman pe loc - programul muta partea cealalta a piesei.",
@@ -12950,6 +12967,13 @@ class TutorialDialog(tk.Toplevel):
                 if f_["k"] in act[1]:
                     f_["var"].set(act[1][f_["k"]])
             a.di.commit()
+        elif k == "dimin":                     # ("dimin", "pos"/"neg") = sageata; ("dimin", "130") = valoare + Enter
+            if a.dim_inline.visible:
+                if act[1] in ("pos", "neg"):
+                    a.dim_inline.toggle(act[1])
+                else:
+                    a.dim_inline.var.set(act[1])
+                    a.dim_inline.apply()
         elif k == "click":
             from matplotlib.backend_bases import MouseEvent
             px, py = a.ax.transData.transform((act[1], act[2]))
@@ -13519,7 +13543,223 @@ class DynInput:
             return True
 
 
+class DimInline:
+    """Editarea cotei direct pe desen: valoarea apare editabila peste textul cotei, cu cate o sageata pe fiecare
+    parte (stanga / dreapta sau sus / jos). Sageata apasata = capatul din partea ei se muta; nicio sageata =
+    se modifica simetric. Enter = aplica, Esc = renunta, ⋯ = fereastra completa (toleranta, text, format)."""
+    BG, ACC, EDGE, ENT, FG = DynInput.BG, DynInput.ACC, DynInput.EDGE, DynInput.ENT, DynInput.FG
+    ON_BG, ON_FG = DynInput.LOCK_BG, DynInput.LOCK_FG
+
+    def __init__(self, app, parent):
+        self.app, self.parent = app, parent
+        self.dim, self.g, self.side, self.vert = None, None, "sym", False
+        self.visible = False
+        self.f = tk.Frame(parent, background=self.BG, highlightthickness=1, highlightbackground=self.ACC)
+        self.var = tk.StringVar()
+        self.e = tk.Entry(self.f, textvariable=self.var, width=11, font=("Consolas", 12, "bold"), relief="flat",
+                          bd=2, justify="center", background=self.ENT, foreground=self.FG,
+                          insertbackground=self.ACC, selectbackground="#0b5f80", selectforeground="#ffffff",
+                          highlightthickness=1, highlightbackground=self.EDGE, highlightcolor=self.ACC)
+        self.e.bind("<Return>", lambda ev: (self.apply(), "break")[1])
+        self.e.bind("<KP_Enter>", lambda ev: (self.apply(), "break")[1])
+        self.e.bind("<Escape>", lambda ev: (self.close(), "break")[1])
+        self.e.bind("<Tab>", lambda ev: (self.cycle(), "break")[1])
+        mk = lambda: tk.Label(self.f, text="", font=("Segoe UI Symbol", 12), background=self.BG, foreground=self.ACC,
+                              padx=4, cursor="hand2")
+        self.a_neg, self.a_pos = mk(), mk()         # stanga / jos  si  dreapta / sus
+        self.a_neg.bind("<Button-1>", lambda ev: self.toggle("neg"))
+        self.a_pos.bind("<Button-1>", lambda ev: self.toggle("pos"))
+        self.more = tk.Label(self.f, text="⋯", font=("Segoe UI", 11, "bold"), background=self.BG,
+                             foreground="#8fb4d4", padx=3, cursor="hand2")
+        self.more.bind("<Button-1>", lambda ev: self.full())
+        self.hint = tk.Label(self.f, text="", font=("Segoe UI", 8), background=self.BG, foreground="#5f7894")
+        self.ends = {}                              # "neg"/"pos" -> "1"/"2"
+        self.art = None                             # capetele care se muta (cercuri portocalii)
+
+    def open(self, dim):
+        """Arata editorul peste textul cotei `dim`."""
+        self.dim, self.g = dim, dim_geom(dim)
+        g = self.g
+        for w in (self.e, self.a_neg, self.a_pos, self.more, self.hint):
+            w.grid_forget()
+        try:
+            dec = int(dim.override().get("dimdec", None) or self.app.decimals.get())
+        except Exception:
+            dec = 7
+        v = f"{g['value']:.{max(dec, 0)}f}"
+        v = v.rstrip("0").rstrip(".") if "." in v else v
+        self.var.set(v.replace(".", ","))
+        self.side = "sym"
+        self.ends = {}
+        if g.get("linear"):
+            ux, uy = g["u"]
+            self.vert = abs(uy) > abs(ux)
+            k = 1 if self.vert else 0
+            p1, p2 = g["p1"], g["p2"]
+            hi, lo = ("2", "1") if p2[k] >= p1[k] else ("1", "2")
+            self.ends = {"pos": hi, "neg": lo}
+            if self.vert:
+                self.a_pos.configure(text="▲")
+                self.a_neg.configure(text="▼")
+                self.a_pos.grid(row=0, column=0, columnspan=2)
+                self.e.grid(row=1, column=0, padx=4)
+                self.more.grid(row=1, column=1)
+                self.a_neg.grid(row=2, column=0, columnspan=2)
+                self.hint.grid(row=3, column=0, columnspan=2, padx=4)
+            else:
+                self.a_neg.configure(text="◀")
+                self.a_pos.configure(text="▶")
+                self.a_neg.grid(row=0, column=0)
+                self.e.grid(row=0, column=1, pady=3)
+                self.a_pos.grid(row=0, column=2)
+                self.more.grid(row=0, column=3)
+                self.hint.grid(row=1, column=0, columnspan=4, padx=4)
+        elif g.get("angular") and g.get("vertex"):
+            self.ends = {"neg": "1", "pos": "2"}
+            self.vert = False
+            self.a_neg.configure(text="↺")
+            self.a_pos.configure(text="↻")
+            self.a_neg.grid(row=0, column=0)
+            self.e.grid(row=0, column=1, pady=3)
+            self.a_pos.grid(row=0, column=2)
+            self.more.grid(row=0, column=3)
+            self.hint.grid(row=1, column=0, columnspan=4, padx=4)
+        else:
+            self.e.grid(row=0, column=0, padx=4, pady=3)
+            self.more.grid(row=0, column=1)
+            self.hint.grid(row=1, column=0, columnspan=2, padx=4)
+        self.visible = True
+        self.paint()
+        self.place()
+        self.e.focus_set()
+        self.e.select_range(0, "end")
+        self.e.icursor("end")
+        self.mark()
+
+    def paint(self):
+        for k, w in (("neg", self.a_neg), ("pos", self.a_pos)):
+            on = self.ends.get(k) is not None and self.ends[k] == self.side
+            w.configure(background=self.ON_BG if on else self.BG, foreground=self.ON_FG if on else self.ACC)
+        if not self.ends:
+            t = "ENTER aplica · ESC renunta · ⋯ toate optiunile"
+        elif self.side == "sym":
+            t = "SIMETRIC · sageata = se muta doar partea ei · ENTER"
+        else:
+            k = next(k for k, v in self.ends.items() if v == self.side)
+            nm = {(False, "neg"): "stanga", (False, "pos"): "dreapta", (True, "neg"): "jos", (True, "pos"): "sus"}
+            t = ("se muta latura " + ("1" if self.side == "1" else "2")) if self.g.get("angular") else \
+                f"se muta capatul din {nm[(self.vert, k)]} · ENTER"
+        self.hint.configure(text=t)
+
+    def toggle(self, k):
+        """Click pe o sageata: alege partea ei; al doilea click pe aceeasi = inapoi la simetric."""
+        s_ = self.ends.get(k)
+        if s_ is None:
+            return
+        self.side = "sym" if self.side == s_ else s_
+        self.paint()
+        self.mark()
+        self.e.focus_set()
+
+    def cycle(self):
+        """Tab: simetric -> o parte -> cealalta parte -> simetric."""
+        if not self.ends:
+            return
+        order = ["sym", self.ends["neg"], self.ends["pos"]]
+        self.side = order[(order.index(self.side) + 1) % 3]
+        self.paint()
+        self.mark()
+
+    def mark(self):
+        """Capatul (capetele) care se muta, marcat pe desen."""
+        a = self.app
+        pts = []
+        g = self.g
+        if self.visible and g and g.get("linear"):
+            pts = [g["p1"], g["p2"]] if self.side == "sym" else [g["p1"] if self.side == "1" else g["p2"]]
+        if self.art is None or self.art.axes is None:
+            (self.art,) = a.ax.plot([], [], "o", ms=11, mfc="none", mec="#ff8a00", mew=2.2, zorder=1e6,
+                                    scalex=False, scaley=False)
+        self.art.set_data([p[0] for p in pts], [p[1] for p in pts])
+        a.canvas.draw_idle()
+
+    def place(self):
+        a = self.app
+        d = self.dim
+        p = d.dxf.get("text_midpoint") or d.dxf.get("defpoint")
+        cw = self.parent
+        W, H = max(cw.winfo_width(), 50), max(cw.winfo_height(), 50)
+        fb = a.fig.bbox
+        X, Y = a.ax.transData.transform((p[0], p[1]))
+        x, y = X * W / max(fb.width, 1), H - Y * H / max(fb.height, 1)
+        self.f.update_idletasks()
+        fw, fh = self.f.winfo_reqwidth(), self.f.winfo_reqheight()
+        self.f.place(x=min(max(4, x - fw / 2), W - fw - 4), y=min(max(4, y - fh / 2), H - fh - 4))
+        self.f.lift()
+
+    def apply(self):
+        """Enter: valoarea noua (accepta calcule) -> desenul se recalculeaza pe partea aleasa."""
+        a = self.app
+        try:
+            v = calc(self.var.get())
+        except ValueError as ex:
+            a.set_status(f"Cota: valoare gresita ({ex})")
+            return False
+        if abs(v - self.g["value"]) <= 1e-7:
+            self.close()
+            return True
+        try:
+            a.edit_dimension(self.dim, v, side=self.side)
+        except ValueError as ex:
+            a.set_status(f"Cota nemodificata: {ex}")
+            self.e.configure(highlightbackground="#ff4d4d")
+            return False
+        self.close(redraw=False)
+        return True
+
+    def full(self):
+        """⋯ : fereastra completa de editare a cotei (toleranta, text, format, cota impusa)."""
+        d = self.dim
+        self.close()
+        self.app.open_dim_editor(d)
+
+    def close(self, redraw=True):
+        if not self.visible:
+            return
+        self.visible = False
+        self.f.place_forget()
+        self.e.configure(highlightbackground=self.EDGE)
+        a = self.app
+        if self.art is not None and self.art.axes is not None:
+            self.art.set_data([], [])
+        self.dim = None
+        a.canvas.get_tk_widget().focus_set()
+        if redraw:
+            a.canvas.draw_idle()
+
+
+class UndoList(list):
+    """Lista operatiilor anulabile; la fiecare operatie ("replace", scoase, adaugate) App verifica punctele fixe."""
+
+    def __init__(self, it=(), app=None):
+        super().__init__(it)
+        self.app = app
+
+    def append(self, item):
+        super().append(item)
+        if self.app is not None and isinstance(item, tuple) and item and item[0] == "replace":
+            self.app._fix_watch(item)
+
+
 class App(tk.Tk):
+    @property
+    def added_dims(self):
+        return self._undo
+
+    @added_dims.setter
+    def added_dims(self, v):
+        self._undo = UndoList(v, self)
+
     def __init__(self):
         super().__init__()
         self.title("DXF Manager")
@@ -13887,6 +14127,7 @@ class App(tk.Tk):
         cw = self.canvas.get_tk_widget()
         # caseta de introducere dinamica (langa cursor); campul ei liber tine locul liniei de comanda
         self.di = DynInput(self, cw)
+        self.dim_inline = DimInline(self, cw)
         self.cmd_entry = self.di.gen
         cw.bind("<Enter>", lambda e: None if self.di.has_focus() else cw.focus_set(), add="+")
         cw.bind("<Key>", self._forward_key, add="+")
@@ -14565,6 +14806,8 @@ class App(tk.Tk):
         self.canvas.draw_idle()
 
     def on_press(self, ev):
+        if self.dim_inline.visible:                   # click in alta parte: editorul cotei se inchide
+            self.dim_inline.close(redraw=False)
         self._on_press(ev)
         if getattr(ev, "button", None) == 1 and self.di.kind not in (None, "gen"):
             self.di.reset()                       # punct pus cu click: campurile fixate se elibereaza
@@ -14667,7 +14910,7 @@ class App(tk.Tk):
         if ev.button == 1 and ev.xdata is not None and (m == "dimedit" or (not m and ev.dblclick)):
             d = self.pick_entity(ev.xdata, ev.ydata, types=("DIMENSION",), px=12)
             if d is not None:
-                self.open_dim_editor(d)
+                self.dim_inline.open(d)
             elif m == "dimedit":
                 self.set_status("Editare cota: click pe o cota (pe text sau pe linia de cota)")
             return
@@ -15718,7 +15961,13 @@ class App(tk.Tk):
                            f"Tabel mutat cu dX = {dx:.3f}, dY = {dy:.3f}")
 
     def move_entities(self, ents, mtx, msg):
-        """Inlocuieste entitatile cu copii transformate (o singura operatie, Ctrl+Z o anuleaza)."""
+        """Inlocuieste entitatile cu copii transformate (o singura operatie, Ctrl+Z o anuleaza).
+        Refuza (intoarce False) daca s-ar muta un punct fix."""
+        fm = self.fix_moved(ents, mtx)
+        if fm:
+            self.set_status(f"Refuzat: punctul fix ({fm[0][0]:.6g}; {fm[0][1]:.6g}) s-ar muta. Punctele fixe raman pe loc "
+                            "pana le scoateti (▾ langa Editeaza cota -> Puncte fixe, click pe punct).")
+            return False
         msp = self.doc.modelspace()
         added, bad = [], 0
         for e in ents:
@@ -15739,6 +15988,7 @@ class App(tk.Tk):
         self.render(keep_view=True)
         self.update_info()
         self.set_status(msg + (f" ({bad} elemente nu s-au putut muta)" if bad else "") + "  (Ctrl+Z = anuleaza)")
+        return True
 
     # ---- coincidenta: muta toata piesa (punct -> punct, dreapta -> coliniara, arc -> centru)
     CO_PTS = ("End", "Int", "Nod", "Mid", "Qua", "Cen", "Orig")
@@ -15950,8 +16200,8 @@ class App(tk.Tk):
             self.coinc_copies([mtx], msg)
             return
         co, self.co = self.co, None
-        self.move_entities(co["piece"] + co["dims"], mtx, msg)
-        self.set_status(self.status.cget("text") + ".  " + MODE_HINT["coinc"])
+        if self.move_entities(co["piece"] + co["dims"], mtx, msg):
+            self.set_status(self.status.cget("text") + ".  " + MODE_HINT["coinc"])
 
     # ---- coincidenta cu copiere: piesa ramane, fiecare click pune o copie (Esc = gata)
     def mode_hint(self, m):
@@ -16036,11 +16286,18 @@ class App(tk.Tk):
         if th == 0.0:
             self.set_status("Perpendicular: linia este deja perpendiculara.  " + MODE_HINT["perp"])
             return
+        fp_ = self.fix_on([e])
+        piv = "intersectiei"
+        if fp_ and not any(math.dist(p_, P) < 1e-6 for p_ in fp_):
+            if len(fp_) > 1:
+                self.set_status("Perpendicular: linia are puncte fixe la ambele capete - nu se poate roti.")
+                return
+            P, piv = fp_[0], "punctului fix"                  # linia se roteste in jurul punctului ei fix
         mtx = Matrix44.chain(Matrix44.translate(-P[0], -P[1], 0), Matrix44.z_rotate(math.radians(th)),
                              Matrix44.translate(P[0], P[1], 0))
-        self.move_entities([e], mtx, f"Perpendicular: linia rotita cu {th:.6f}° in jurul intersectiei "
-                                     f"({P[0]:.6f}; {P[1]:.6f})")
-        self.set_status(self.status.cget("text") + ".  " + MODE_HINT["perp"])
+        if self.move_entities([e], mtx, f"Perpendicular: linia rotita cu {th:.6f}° in jurul {piv} "
+                                        f"({P[0]:.6f}; {P[1]:.6f})"):
+            self.set_status(self.status.cget("text") + ".  " + MODE_HINT["perp"])
 
     def perp_preview(self, rx, ry):
         pp = getattr(self, "pp", None)
@@ -16467,6 +16724,14 @@ class App(tk.Tk):
                     center = tuple(max(arcs, key=lambda P: P[2])[1][:2]) if arcs else \
                         (hull.centroid.x, hull.centroid.y)
                     xy = []
+            fp_ = self.fix_on(piece)
+            if len(fp_) > 1:
+                self.set_status(f"Paralel: piesa are {len(fp_)} puncte fixe - nu se poate roti fara sa le mute. "
+                                "Scoateti unul (▾ langa Editeaza cota -> Puncte fixe).")
+                return
+            fixc = bool(fp_)
+            if fixc:                                           # piesa se roteste in jurul punctului fix
+                center = fp_[0]
             loose = self._par_loose(piece) - {id(e)}
             xy_by = []
             for o in piece:
@@ -16477,8 +16742,9 @@ class App(tk.Tk):
                 except Exception:
                     pass
             self.co = {"kind": "par", "src": src, "piece": piece, "dims": dims, "ids": ids, "xy": xy,
-                       "loose": loose, "xy_by": xy_by, "center": center, "eid": id(e)}
-            self.set_status((f"Paralel: conturul interior (alezaj / buzunar) cu {len(piece) + len(dims)} elemente se "
+                       "loose": loose, "xy_by": xy_by, "center": center, "eid": id(e), "fixc": fixc}
+            self.set_status((f"Paralel: piesa se roteste in jurul punctului fix ({center[0]:.4f}; {center[1]:.4f})."
+                             if fixc else f"Paralel: conturul interior (alezaj / buzunar) cu {len(piece) + len(dims)} elemente se "
                              f"roteste in jurul centrului lui ({center[0]:.4f}; {center[1]:.4f})." if center else
                              f"Paralel: piesa are {len(piece) + len(dims)} elemente.") + " Acum click pe dreapta cu care "
                             "latura sa devina paralela (linie, latura, axa, linie de constructie).  Esc = renunta")
@@ -16505,10 +16771,14 @@ class App(tk.Tk):
         sub = self._par_group(ref_e, co["piece"]) if ref_e is not None else None
         if sub is not None and len(sub[0]) < len(co["piece"]):
             keep |= {id(o) for o in sub[0]}       # referinta e latura altui profil din piesa: el ramane intreg pe loc
-        self.move_entities([o for o in co["piece"] if id(o) not in keep] + co["dims"], mtx,
-                           ("Paralel: conturul interior rotit cu " if co.get("center") else "Paralel: piesa rotita cu ")
-                           + f"{th:.6f}° in jurul " + ("centrului lui " if co.get("center") else "mijlocului laturii ")
-                           + f"({M[0]:.6f}; {M[1]:.6f}) - latura e acum paralela cu dreapta aleasa")
+        fixc = co.get("fixc")
+        if not self.move_entities([o for o in co["piece"] if id(o) not in keep] + co["dims"], mtx,
+                           ("Paralel: piesa rotita cu " if fixc else
+                            "Paralel: conturul interior rotit cu " if co.get("center") else "Paralel: piesa rotita cu ")
+                           + f"{th:.6f}° in jurul " + ("punctului fix " if fixc else
+                                                       "centrului lui " if co.get("center") else "mijlocului laturii ")
+                           + f"({M[0]:.6f}; {M[1]:.6f}) - latura e acum paralela cu dreapta aleasa"):
+            return
         self.set_status(self.status.cget("text") + ".  " + MODE_HINT["paral"])
 
     def paral_preview(self, rx, ry):
@@ -17752,6 +18022,8 @@ class App(tk.Tk):
         mouse-ul), apoi acestea se deseneaza peste ea."""
         try:
             self._bg = self.canvas.copy_from_bbox(self.fig.bbox)
+            if self.dim_inline.visible:                 # dupa zoom / deplasare editorul cotei ramane pe text
+                self.after_idle(self.dim_inline.place)
             if self._marker is not None and self._marker.axes is self.ax:
                 for a_ in self._overlay_arts():
                     self.ax.draw_artist(a_)
@@ -18082,6 +18354,7 @@ class App(tk.Tk):
         return [p[0] for p in pts], [p[1] for p in pts], val
 
     def on_mode(self):
+        self.dim_inline.close(redraw=False)
         self.stretch_cancel()
         self.thread_place = None
         if getattr(self, "tc_dialog", None):
@@ -19643,6 +19916,42 @@ class App(tk.Tk):
         self.set_status("Cota modificata" + (f": {msg}" if msg else "") + ".  Ctrl+Z = anuleaza")
         return newdim
 
+    def fix_on(self, ents):
+        """Punctele fixe aflate pe elementele date (capat / centru) sau care sunt chiar printre ele."""
+        fx = fixed_points(self.doc)
+        if not fx:
+            return []
+        nodes = geom_nodes(ents) + [(e.dxf.location.x, e.dxf.location.y) for e in ents if is_fix_point(e)]
+        return [p for p in fx if any(abs(p[0] - q[0]) < 1e-6 and abs(p[1] - q[1]) < 1e-6 for q in nodes)]
+
+    def fix_moved(self, ents, mtx):
+        """Punctele fixe de pe elementele date pe care transformarea mtx le-ar muta."""
+        out = []
+        for p in self.fix_on(ents):
+            q = mtx.transform((p[0], p[1], 0.0))
+            if abs(q.x - p[0]) > 1e-6 or abs(q.y - p[1]) > 1e-6:
+                out.append(p)
+        return out
+
+    def _fix_watch(self, item):
+        """Plasa de siguranta pentru orice operatie: daca un punct fix s-ar fi mutat, operatia se anuleaza."""
+        if getattr(self, "_fix_skip", False) or self.doc is None:
+            return
+        _, removed, added = item[:3]
+        bad = self._fix_violations(removed, added)
+        locs = lambda L: [(e.dxf.location.x, e.dxf.location.y) for e in L if is_fix_point(e)]
+        r_, a_ = locs(removed), locs(added)
+        bad += [p for p in a_ if not any(abs(p[0] - q[0]) < 1e-6 and abs(p[1] - q[1]) < 1e-6 for q in r_)]
+        if bad:
+            self.after_idle(lambda: self._fix_rollback(item, bad[0]))
+
+    def _fix_rollback(self, item, p):
+        if not self.added_dims or self.added_dims[-1] is not item:
+            return
+        self.undo_dim()
+        self.set_status(f"Operatie anulata: punctul fix ({p[0]:.6g}; {p[1]:.6g}) s-ar fi mutat. Punctele fixe raman pe "
+                        "loc pana le scoateti (▾ langa Editeaza cota -> Puncte fixe, click pe punct).")
+
     def _fix_violations(self, removed, added):
         """Punctele fixe care erau capat / centru al unui element scos si nu mai sunt al niciunuia dupa modificare."""
         fx = fixed_points(self.doc)
@@ -19664,7 +19973,11 @@ class App(tk.Tk):
                 p = e.dxf.location
                 if math.hypot(p.x - x, p.y - y) <= tol:
                     msp.unlink_entity(e)
-                    self.added_dims.append(("replace", [e], []))
+                    self._fix_skip = True
+                    try:
+                        self.added_dims.append(("replace", [e], []))
+                    finally:
+                        self._fix_skip = False
                     self._fix_done(f"Punct fix scos ({p.x:.6g}; {p.y:.6g})")
                     return
         sx, sy, sn = self.snap_point(x, y)
@@ -19678,7 +19991,11 @@ class App(tk.Tk):
             self.doc.appids.new(FIX_APPID)
         e = msp.add_point((sx, sy), dxfattribs={"layer": FIX_LAYER})
         e.set_xdata(FIX_APPID, [(1000, "FIX")])
-        self.added_dims.append(("replace", [], [e]))
+        self._fix_skip = True
+        try:
+            self.added_dims.append(("replace", [], [e]))
+        finally:
+            self._fix_skip = False
         self._fix_done(f"Punct fix pus in ({sx:.6g}; {sy:.6g})")
 
     def _fix_done(self, msg):

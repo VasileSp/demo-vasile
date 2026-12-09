@@ -1,6 +1,15 @@
 DXF Manager - istoricul modificarilor
 ======================================
-Versiunea curenta: 4.53 (09.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 4.55 (09.12.2026). Cele mai noi modificari sunt primele.
+
+v4.55  -  09.12.2026
+    Editarea cotei pe desen: dublu-click pe cota = valoarea editabila peste text, cu sageti stanga /
+    dreapta (sus / jos); sageata aleasa = partea care se muta, fara sageata = simetric; ⋯ =
+    fereastra completa. Tutorial nou Editarea cotei pe desen.
+
+v4.54  -  09.12.2026
+    Punctele fixe raman pe loc la orice operatie: Paralel / Perpendicular rotesc in jurul punctului
+    fix; mutarea, rotirea, oglindirea etc. care l-ar muta sunt refuzate sau anulate.
 
 v4.53  -  09.12.2026
     Intindere / comprimare cu mouse-ul: in Editeaza cota se trage capatul unei cote liniare (sau

@@ -340,6 +340,10 @@ GENERIC = {
 }
 
 SPECIAL = {
+    "App._fix_rollback": {"item": "operatia ('replace', scoase, adaugate) de anulat", "p": "punctul fix care s-ar fi mutat"},
+    "App._fix_watch": {"item": "operatia ('replace', scoase, adaugate) abia facuta"},
+    "UndoList.__init__": {"it": "operatiile initiale", "app": "programul care verifica punctele fixe"},
+    "UndoList.append": {"item": "operatia anulabila adaugata"},
     "DynInput._build": {"sp": "(titlu, tip campuri) din spec(); None = caseta ascunsa"},
     "DynInput._edited": {"f_": "campul casetei care s-a schimbat (dict k, lbl, e, l, var, lock)"},
     "DynInput._is_raw": {"f_": "campul casetei verificat"},
@@ -689,6 +693,14 @@ SPECIAL = {
 }
 
 DESC = {
+    "DimInline.__init__": "Construieste editorul de cota de pe desen (camp, sageti, ⋯, indicatie); ascuns pana la open.",
+    "DimInline.paint": "Coloreaza sageata aleasa (portocaliu) si scrie indicatia: simetric sau capatul care se muta.",
+    "DimInline.place": "Pune editorul peste textul cotei (pixelii ferestrei desenului), in interiorul ei.",
+    "DimInline.close": "Ascunde editorul, sterge marcajul capetelor si da focusul inapoi desenului.",
+    "UndoList.__init__": "Lista operatiilor anulabile legata de program.",
+    "UndoList.append": "Adauga o operatie; la ('replace', ...) programul verifica punctele fixe.",
+    "App.added_dims": "Lista operatiilor anulabile (Ctrl+Z); la atribuire devine UndoList.",
+    "App._fix_rollback": "Anuleaza operatia care a mutat un punct fix (daca e inca ultima) si spune de ce.",
     "App._fix_done": "Dupa punerea / scoaterea unui punct fix: redeseneaza si scrie in bara de stare cate puncte fixe sunt.",
     "App.stretch_start": "Incepe intinderea: retine cota apucata de capat, capatul fix, directia si valoarea initiala.",
     "App.stretch_motion": "Intindere: capatul cotei urmeaza mouse-ul (rotunjit la pas sau agatat), linie de previzualizare; "

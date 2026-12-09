@@ -166,6 +166,20 @@ din depozit nu tin de acest proiect - nu le atinge).
   tras >= 5 px = `stretch_finish`, altfel `carry` (al doilea click = gata). Caseta: tip "v" (campul Valoare, `commit` ->
   `stretch_finish`). Esc/`on_mode` -> `stretch_cancel`. Tutorial "Intindere cu puncte fixe" (Cotare) + voce.
   Verificari: `manual/verificari_intindere.py` 18/18 (invizibil). Prezentare: slide 8b (desen matplotlib in _lucru).
+- v4.54 (09.12.2026): punctele fixe raman pe loc la ORICE operatie (cerinta: "pina cind le sterg"). `self.added_dims` e
+  acum proprietate -> `UndoList` (append la ("replace", scoase, adaugate) -> `_fix_watch`: `_fix_violations` + POINT-uri
+  fixe mutate -> `after_idle(_fix_rollback)` = undo_dim + mesaj). `fix_on(ents)`, `fix_moved(ents, mtx)`; `move_entities`
+  refuza inainte (intoarce False). Paralel: piesa cu 1 punct fix se roteste in jurul lui (`co["fixc"]`), cu 2+ refuzat;
+  Perpendicular: pivot la capatul fix. `fix_click` pune / scoate cu `_fix_skip`. verificari_intindere 23/23.
+- v4.55 (09.12.2026): EDITAREA COTEI PE DESEN (cerinta: fara fereastra la dublu-click). `DimInline` (`self.dim_inline`,
+  Frame pus cu place() peste textul cotei = text_midpoint; stil DynInput): Entry cu valoarea + sageti `a_neg`/`a_pos`
+  (◀ ▶ la cote orizontale / aliniate, ▲ ▼ la verticale, ↺ ↻ la unghiulare cu varf; `ends` = {"neg"/"pos": "1"/"2"} dupa
+  pozitia capetelor pe X sau Y), `side` implicit "sym"; `toggle(k)`, `cycle` (Tab), `mark` (cerc portocaliu pe capetele
+  care se muta, artist propriu), `apply` -> `edit_dimension(dim, v, side)`, `full` (⋯) -> `open_dim_editor` (fereastra
+  veche DimEditDialog, pastrata pentru toleranta / text / format), `close` (Esc, click pe desen in on_press, on_mode).
+  `_on_full_draw` repune editorul dupa zoom. Tutorial "Editarea cotei pe desen" (actiunea ("dimin", "pos"/"neg"/valoare)).
+  Verificari: `manual/verificari_cota_desen.py` 20/20 (invizibil). Manual: tabel nou; fara captura noua (editare_cota.png
+  = fereastra ⋯).
 - Lista procedurilor (06.12.2026): `manual/make_proceduri.py` + `manual/proceduri_text.py` -> `Proceduri_DXF_Manager.pdf` (80 pagini: 220 functii, 26 clase, 477 metode, grupate pe sectiunile "# ====" din program; fiecare cu semnatura, linia, descrierea si tabelul parametrilor: nume, implicit, explicatie). Toate procedurile au descriere si toti parametrii explicatie.
 - v4.32 (04.12.2026): Tabel gauri editabil - HoleDialog: `dec` Spinbox 0-8, `h` (marime text, A-/A+ = `scale_table(1/1.25 | 1.25)`), `on_format` -> `apply_to_table` (reface tabelul din desen pe loc, undo "replace"). `ovr` {(x, y) round 4: {"d"/"f": text}} = valori scrise de mana; `cell(i, col)`, `set_cell`, `edit_selected` (fereastra `edit_win`), `reset_selected`, dublu click / click dreapta in Treeview. XDATA titlu: dupa cele 6 valori vechi (1040, h) + (1000, "OVR|c|x|y|text"); `load_settings` le citeste. Celulele Ø/Filet se latesc dupa text. App: `hole_table_at(x, y)` - click dreapta (fara mod) pe LINE/TEXT din TABEL_GAURI deschide fereastra, numarul gaurii = randul selectat. Excel neschimbat (valori numerice).
 - v4.29 (02.12.2026): `_add_lwpolyline_any` inlocuieste global `BaseLayout.add_lwpolyline` (dupa importuri): in desen R12 (dxfversion <= AC1009) face `add_polyline2d` xyseb (atribute doar `_R12_ATTRIBS`). Cauza: c1jos.dxf (R12) - Dreptunghi dadea "LWPOLYLINE requires DXF R2000". Codul care citeste polilinii trebuie sa trateze si POLYLINE (`points()`, `is_closed`). Detectia canalului (`pl.dxftype() != "LWPOLYLINE"`) nu recunoaste canalele din R12.
