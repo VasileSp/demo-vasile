@@ -94,6 +94,19 @@ def main():
             if os.path.isfile(src) and sha(src) != sha(dst):
                 copy(src, dst)
                 msgs.append(f"program actualizat pe Desktop: {os.path.basename(rel)}")
+        vsrc, vdst, nv = os.path.join(REPO, "voce"), os.path.join(LIVE, "voce"), 0   # vocea tutorialelor
+        if os.path.isdir(vsrc):
+            os.makedirs(vdst, exist_ok=True)
+            want = set(os.listdir(vsrc))
+            for f in want:
+                if not os.path.isfile(os.path.join(vdst, f)):
+                    shutil.copy2(os.path.join(vsrc, f), os.path.join(vdst, f))
+                    nv += 1
+            for f in set(os.listdir(vdst)) - want:            # texte de tutorial schimbate
+                if f.endswith(".mp3"):
+                    os.remove(os.path.join(vdst, f))
+            if nv:
+                msgs.append(f"vocea tutorialelor pe Desktop: {nv} fisiere")
         bat = os.path.join(LIVE, "Sincronizeaza.bat")
         text = f'@echo off\r\npython "{os.path.join(REPO, "sincronizare.py")}"\r\npause\r\n'
         if not os.path.isfile(bat) or open(bat, encoding="utf-8", errors="ignore").read() != text:
