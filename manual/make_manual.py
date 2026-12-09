@@ -23,9 +23,10 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.51"
-DATA = "08.12.2026"
+VERSIUNE = "4.52"
+DATA = "09.12.2026"
 ISTORIC = [
+    ("4.52", "09.12.2026", "Caseta de introducere langa cursor: campurile elementului desenat (X/Y, L/unghi, latime/inaltime, R/diametru, latimea canalului) urmaresc mouse-ul; valoarea tastata ramane fixata, Tab = campul urmator, Enter = gata. Linia de comanda din bara de unelte a fost scoasa; indicatia pasului apare in bara de jos. Caseta are aspect inchis la culoare, cu accente cyan; campurile fixate sunt portocalii. Tutoriale cu voce: bifa Voce citeste introducerea, fiecare pas al demonstratiei si sfatul (fisiere mp3 din folderul voce, facute cu tutoriale_voce.py). Tutorial nou: Caseta de langa cursor."),
     ("4.51", "08.12.2026", "Butonul Stanta (deasupra desenului, dreapta) porneste modulul optional stanta.py - stante progresive de decupare plana, cu manual si prezentare separate. Fara stanta.py (varianta portabila doar DXF) butonul si tutorialul lui nu apar."),
     ("4.50", "08.12.2026", "Separare profil: punctele de separare se pastreaza in desen - Selectare alege doar bucata de sub click; separarea merge si in coltul dintre doua elemente. Inchidere profil (sageata ▾ de langa Trim) = inversul Separarii: bucatile se reunesc. Program mai rapid: miscarea mouse-ului nu mai redeseneaza tot desenul, redesenarea dupa o modificare de ~2,5 ori mai rapida."),
     ("4.49", "07.12.2026", "Separare profil (sageata ▾ de langa Trim): profilul ales se intrerupe intr-un punct "
@@ -106,7 +107,7 @@ ISTORIC = [
                            "un segment de legatura (liniile nu se mai rotesc)."),
     ("4.26", "02.12.2026", "Sterge: fereastra trasa cu mouse-ul ramane fereastra si cand butonul se elibereaza in "
                            "afara desenului (inainte devenea un simplu click). Tasta Delete sterge obiectele "
-                           "selectate (si cand campul Comanda e gol si are focusul); Ctrl+Z = anuleaza."),
+                           "selectate; Ctrl+Z = anuleaza."),
     ("4.25", "02.12.2026", "Copiere in grila precisa: gabaritul piesei se calculeaza exact (cercurile si arcele "
                            "dupa punctele de cadran), nu dintr-un poligon aproximativ - inainte o gaura Ø10 avea "
                            "gabaritul 9,9951 x 9,9976 si pasul 'distanta intre piese' iesea 29,9951 in loc de 30. "
@@ -457,8 +458,8 @@ def continut():
                         "editarea cotelor)."],
            ["Randul 3", "Modificare (trim, prelungire, offset, uneste, racordare, tesire, oglindire, rotire, "
                         "translatie, stergere), Tehnologie (Filet, Tolerante) si Ajutor (Tutoriale, Manual)."],
-           ["Randul 4", "Linia de comanda (coordonate, valori), Orto, Agatare, Grila si pasul ei, casetele Axe "
-                        "si Cote, Constructie si Profil, inaltimea textului cotelor, zecimale."],
+           ["Randul 4", "Orto, Agatare, Grila si pasul ei, casetele Axe si Cote, Constructie si Profil, inaltimea "
+                        "textului cotelor, zecimale."],
            ["Stanga", "Panoul cu doua taburi: Baza desene (cautarea in baza, lista desenelor, butoanele Export "
                       "PDF si Nota de comanda) si Postprocesor (programul CNC Fidia). Panoul se ascunde / apare "
                       "cu butoanele Baza desene si Postprocesor de deasupra desenului. Tot deasupra desenului, in dreapta: Verificare DXF si Curatare DXF; in varianta completa si Stanta (modul separat, cu manualul lui: Manual_Stanta.pdf)."],
@@ -492,7 +493,11 @@ def continut():
                                          "evidentiat cu galben, click-urile sunt marcate cu un cerc rosu pe desen. "
                                          "Viteza: lenta / normala / rapida. Daca desenul curent are modificari, "
                                          "programul intreaba intai daca le salveaza."],
-           ["Opreste", "opreste demonstratia in pasul curent."],
+           ["Voce", "bifat: la alegerea unui tutorial se citeste introducerea, iar in demonstratie fiecare "
+                       "pas este citit cu voce (pasul urmator asteapta sfarsitul explicatiei), la final sfatul. "
+                       "Vocea vine din fisierele din folderul voce de langa program; fara ele tutorialele merg "
+                       "la fel, fara sunet."],
+           ["Opreste", "opreste demonstratia (si vocea) in pasul curent."],
            ["Incearca singur", "porneste instrumentul respectiv, ca sa repetati pasii cu mana dumneavoastra."]],
           [4.6, 11.8])
     IMG_("tutoriale.png", 13, "Fereastra Tutoriale in timpul unei demonstratii (pasul 4 este cel curent).")
@@ -632,10 +637,28 @@ def continut():
 
     # ---------------- 4 desenare
     H1("Desenare")
-    H2("Linia de comanda: coordonate si calcule")
-    P("Orice punct se poate da prin click pe desen sau tastat in linia de comanda (randul 4) urmat de Enter. "
-      "Puteti tasta si direct cu mouse-ul pe desen - textul ajunge singur in linia de comanda. "
-      "Virgula sau punctul sunt separator zecimal; intre X si Y se pune punct si virgula.")
+    H2("Caseta de langa cursor: valori tastate")
+    P("Cand un instrument de desenare este activ, langa cursor apare o caseta cu valorile elementului: "
+      "titlul spune pasul (ex. Linie: punctul urmator), dedesubt sunt campurile. Valorile urmaresc mouse-ul. "
+      "Incepeti sa tastati oriunde pe desen: cifrele intra direct in campul curent, fara click. "
+      "Ce ati tastat ramane fixat (camp portocaliu), iar mouse-ul mai da doar valorile nefixate. "
+      f"{B('Tab')} = campul urmator (Shift+Tab = inapoi), {B('Enter')} = punctul se pune, {B('Esc')} = renunta. "
+      "Un click pe desen respecta si el valorile fixate. Indicatia completa a pasului si optiunile "
+      "instrumentului apar in bara de jos a ferestrei.")
+    TABLE([["Instrument / pas", "Campuri", "Observatie"],
+           ["orice punct (primul punct, centru, colt)", "X, Y", "coordonate absolute"],
+           ["Linie, Polilinie: punctul urmator", "L, unghi", "lungime si unghi (grade, trigonometric)"],
+           ["Dreptunghi: coltul opus", "Latime, Inaltime", "semnul din partea mouse-ului; +/- = semn impus"],
+           ["Cerc: dupa centru", "R, Ø", "se fixeaza unul, celalalt se calculeaza"],
+           ["Canal: al doilea capat / latimea", "L, unghi / Latime", ""],
+           ["Canal pe cerc: sfarsitul axei", "unghi parcurs", "unghiul parcurs de la inceputul axei"],
+           ["Cote liniare", "X, Y", "cele doua puncte si pozitia cotei"],
+           ["Racordare, Tesire, Offset, Uneste, Bisectoare, Coincidenta, Copiere, Oglindire, Rotire, "
+            "Translatie", "Valoare", "un camp liber: raza, distanta, unghi;copii, T etc."]], [5.8, 3.3, 7.3])
+    IMG_("caseta.png", 12, "Linie: L fixat la 60 mm (portocaliu), unghiul urmeaza mouse-ul")
+    P("In orice camp merge si scrierea clasica de mai jos (coordonate relative, polare, calcule) - textul se "
+      "aplica la Enter. Instrumentele care lucreaza doar prin click (Trim, Sterge, cote pe cerc etc.) nu "
+      "afiseaza caseta. Virgula sau punctul sunt separator zecimal; intre X si Y se pune punct si virgula.")
     TABLE([["Tastati", "Inseamna", "Exemplu"],
            ["X;Y", "punct absolut (fata de 0,0)", "120;80"],
            ["@dX;dY", "relativ fata de punctul anterior", "@50;0  (50 mm la dreapta)"],

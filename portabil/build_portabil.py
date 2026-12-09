@@ -112,6 +112,9 @@ def assemble(built):
     for f in ("Manual_Stanta.pdf", "Prezentare_Stanta.pptx"):     # nu ramane din alta varianta
         if not COMPLET and os.path.isfile(os.path.join(man, f)):
             os.remove(os.path.join(man, f))
+    vsrc = os.path.join(REPO, "voce")                              # vocea tutorialelor (mp3, tutoriale_voce.py)
+    if os.path.isdir(vsrc):
+        shutil.copytree(vsrc, os.path.join(DEST, "voce"), dirs_exist_ok=True)
     ex = os.path.join(DEST, "exemple")
     os.makedirs(ex, exist_ok=True)
     for f in ["exemplu_flansa.dxf"] + (["exemplu_stanta.dxf"] if COMPLET else []):

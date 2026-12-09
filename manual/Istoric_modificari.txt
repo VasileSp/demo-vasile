@@ -1,6 +1,15 @@
 DXF Manager - istoricul modificarilor
 ======================================
-Versiunea curenta: 4.51 (08.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 4.52 (09.12.2026). Cele mai noi modificari sunt primele.
+
+v4.52  -  09.12.2026
+    Caseta de introducere langa cursor: campurile elementului desenat (X/Y, L/unghi,
+    latime/inaltime, R/diametru, latimea canalului) urmaresc mouse-ul; valoarea tastata ramane
+    fixata, Tab = campul urmator, Enter = gata. Linia de comanda din bara de unelte a fost scoasa;
+    indicatia pasului apare in bara de jos. Caseta are aspect inchis la culoare, cu accente cyan;
+    campurile fixate sunt portocalii. Tutoriale cu voce: bifa Voce citeste introducerea, fiecare pas
+    al demonstratiei si sfatul (fisiere mp3 din folderul voce, facute cu tutoriale_voce.py).
+    Tutorial nou: Caseta de langa cursor.
 
 v4.51  -  08.12.2026
     Butonul Stanta (deasupra desenului, dreapta) porneste modulul optional stanta.py - stante
@@ -132,8 +141,8 @@ v4.27  -  02.12.2026
 
 v4.26  -  02.12.2026
     Sterge: fereastra trasa cu mouse-ul ramane fereastra si cand butonul se elibereaza in afara
-    desenului (inainte devenea un simplu click). Tasta Delete sterge obiectele selectate (si cand
-    campul Comanda e gol si are focusul); Ctrl+Z = anuleaza.
+    desenului (inainte devenea un simplu click). Tasta Delete sterge obiectele selectate; Ctrl+Z =
+    anuleaza.
 
 v4.25  -  02.12.2026
     Copiere in grila precisa: gabaritul piesei se calculeaza exact (cercurile si arcele dupa

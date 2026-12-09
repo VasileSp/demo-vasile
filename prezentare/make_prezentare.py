@@ -274,14 +274,14 @@ A.add(s, p, "fade", trig="after", dur=600)
 REG = [  # (regiune in pixeli pe captura, pozitia markerului, eticheta, descriere)
     ((4, 2, 1496, 184), (1440, 172), "Bara de unelte",
      "4 randuri: Fisier, Desenare, Cotare, Modificare, Masina, Macro, Pozitionare, Tehnologie, Ajutor."),
-    ((2, 190, 1498, 224), (330, 207), "Linia de comanda",
-     "Coordonate si calcule (100/3;2*7,5); Orto, Agatare, Grila, Cote."),
+    ((2, 190, 1498, 224), (330, 207), "Randul 4",
+     "Orto, Agatare, Grila, Axe, Cote, Constructie, Profil, zecimale."),
     ((2, 228, 604, 872), (300, 560), "Panoul din stanga",
      "Baza desene sau Postprocesor; se ascunde din butoanele de deasupra desenului."),
     ((610, 228, 1498, 872), (660, 470), "Desenul",
      "Zoom cu rotita, mutare, agatare pe puncte; originea 0;0 marcata."),
     ((2, 874, 1498, 899), (1300, 886), "Bara de stare",
-     "Fisierul deschis si coordonatele cursorului."),
+     "Indicatia pasului curent si coordonatele cursorului."),
 ]
 ly = 1.6
 for i, (box, mk, lab, desc) in enumerate(REG):
@@ -306,7 +306,7 @@ items(s, 0.7, 3.85, 12.0, [
     ("Randul 1", "Fisier (Deschide, Nou, Salveaza, In baza), Vizualizare, Masina, Macro, Pozitionare"),
     ("Randul 2", "Desenare (Punct ... Poligon) si Cotare (Orizontala ... Editeaza cota)"),
     ("Randul 3", "Modificare (Trim / Separare ... ↶ Anuleaza), Tehnologie (Filet, Tolerante), Ajutor (Tutoriale, Manual)"),
-    ("Randul 4", "Linia de comanda, Orto F8, Agatare F3, Grila F7, Axe, Cote, Constructie, Profil, zecimale"),
+    ("Randul 4", "Orto F8, Agatare F3, Grila F7, Axe, Cote, Constructie, Profil, zecimale"),
     ("Sageata ▾", "langa un buton deschide variantele lui (ex. Paralel / Perpendicular, Cerc, Canal)"),
 ], size=16, gap=0.56)
 
@@ -325,6 +325,19 @@ p, (px, py, pw, ph, k) = pic(s, img("ex2_flansa"), 7.7, 1.55, 5.0, 5.0)
 A.add(s, p, "zoom", trig="with", dur=900)
 c = caption(s, 7.7, 6.6, 5.0, "Flansa din exemplul 2 al manualului")
 A.add(s, c, "fade", trig="with", dur=600)
+
+# ================================================================ 5b. caseta de langa cursor
+s = new_slide(trans="wipe")
+header(s, "Desenare", "Valorile apar langa cursor")
+p, (px, py, pw, ph, k) = pic(s, img("caseta"), 0.6, 1.55, 6.9, 5.2)
+A.add(s, p, "fade", trig="after", dur=700)
+items(s, 7.9, 1.75, 4.9, [
+    ("Urmaresc mouse-ul", "X/Y, lungime si unghi, latime si inaltime, raza si diametru"),
+    ("Tastati direct", "cifrele intra in campul curent, fara click"),
+    ("Valoare fixata", "campul tastat devine portocaliu; mouse-ul da restul"),
+    ("Tab / Enter / Esc", "campul urmator / gata / renunta"),
+    ("Scriere clasica", "@60;0   @40<90   C   d20  merg in orice camp"),
+], size=16, gap=0.95)
 
 # ================================================================ 6. modificare
 s = new_slide(trans="fade")
@@ -561,7 +574,7 @@ for i, (big, small) in enumerate(stats):
     b = txt(s, 8.45, y + 0.85, 4.4, 0.5, small, size=15, color=GRAY)
     A.add(s, a, "zoom", trig="after", dur=500)
     A.add(s, b, "fade", trig="with", dur=500)
-c = caption(s, 0.6, 6.3, 7.4, "Pasii se executa singuri pe desen; manualul PDF se deschide din buton")
+c = caption(s, 0.6, 6.3, 7.4, "Pasii se executa singuri pe desen si sunt cititi cu voce; manualul PDF din buton")
 A.add(s, c, "fade", trig="with", dur=500)
 
 # ================================================================ 16. sincronizare

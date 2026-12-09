@@ -12216,7 +12216,7 @@ TUTORIALS = [
     ("Desenare", "Punct", (-20, 100, -20, 60), [("tool", "point")],
      "Un punct marcat (cerc cu cruce). Util ca reper, centru de gaura sau punct de agatare.",
      [("Alegeti Punct din grupul Desenare.", [("tool", "point")]),
-      ("Tastati coordonatele 20;10 in linia de comanda si apasati Enter.", [("typ", "20;10")]),
+      ("Tastati coordonatele: 20, Tab, 10 si Enter (campurile X si Y apar langa cursor).", [("typ", "20;10")]),
       ("Sau dati click direct pe desen (agatarea si grila ajuta la pozitionare).", [("click", 60, 30)])],
      "Coordonatele pot fi si calcule: 100/3;2*7,5."),
     ("Desenare", "Linie", (-20, 120, -20, 80), [("tool", "line")],
@@ -12230,6 +12230,23 @@ TUTORIALS = [
       ("Inca una oblica: 0;0 apoi @50<30.", [("typ", "0;0"), ("typ", "@50<30")])],
      "Dupa primul punct puteti tasta doar lungimea: linia merge pe directia mouse-ului. Orto (F8) = doar "
      "orizontal / vertical."),
+    ("Desenare", "Caseta de langa cursor", (-20, 120, -20, 80), [("tool", "line")],
+     "Langa cursor apare o caseta cu valorile elementului desenat: X si Y pentru un punct, lungimea si unghiul "
+     "la linie si polilinie, latimea si inaltimea la dreptunghi, raza si diametrul la cerc. Valorile urmaresc "
+     "mouse-ul; ce tastati ramane fixat (camp portocaliu) si mouse-ul mai da doar restul.",
+     [("Alegeti Linie. Miscati mouse-ul pe desen: X si Y din caseta il urmaresc.", [("tool", "line")]),
+      ("Tastati 10 (intra direct in X), Tab, 20 (in Y), Enter: primul punct este 10;20.", [("di", {"x": "10", "y": "20"})]),
+      ("Acum caseta arata L si ∠. Tastati 60, Tab, 30, Enter: linie de 60 mm la 30 de grade.",
+       [("di", {"L": "60", "a": "30"})]),
+      ("Linie noua: click pe 0;0, tastati doar 40 (L fixat) si dati click in directia dorita - linia are "
+       "exact 40 mm.", [("di", {"x": "0", "y": "0"}), ("di", {"L": "40", "a": "90"})]),
+      ("Dreptunghi: primul colt 0;0, apoi Latime 50, Tab, Inaltime 30, Enter.",
+       [("tool", "rect"), ("di", {"x": "0", "y": "0"}), ("di", {"w": "50", "h": "30"})]),
+      ("Cerc: centrul 25;15, apoi Tab pana la Ø, tastati 10 si Enter (R se calculeaza singur).",
+       [("tool", "circle"), ("di", {"x": "25", "y": "15"}), ("di", {"d": "10"})])],
+     "Semnul latimii / inaltimii dreptunghiului vine din partea in care e mouse-ul; cu + sau - in fata "
+     "semnul este cel tastat. In orice camp merge si scrierea clasica: @60;0, @40<90, C (inchide polilinia), "
+     "d20 (diametru). Esc = renunta, campurile se elibereaza."),
     ("Desenare", "Polilinie", (-20, 110, -20, 70), [("tool", "pline")],
      "Contur din mai multe segmente legate. C inchide conturul, Enter gol / click dreapta il termina deschis.",
      [("Alegeti Polilinie.", [("tool", "pline")]),
@@ -12653,6 +12670,128 @@ TUTORIALS = [
 ]
 
 
+# ------------------------------------------------------------ VOCE pentru tutoriale (fisiere mp3 in voce\)
+# Fisierele se fac o data cu tutoriale_voce.py (voce neuronala romaneasca); programul doar le reda (Windows MCI),
+# fara internet si fara biblioteci in plus. Numele fisierului = amprenta textului: text schimbat = fisier nou.
+VOICE_DIR = os.path.join(BASE, "voce")
+_DIACR = {
+    "si": "și", "in": "în", "inca": "încă", "intai": "întâi", "inainte": "înainte", "inapoi": "înapoi",
+    "inchide": "închide", "inchis": "închis", "inchisa": "închisă", "inchidere": "închidere",
+    "intr": "într", "intre": "între", "inseamna": "înseamnă", "inaltime": "înălțime", "inaltimea": "înălțimea",
+    "latime": "lățime", "latimea": "lățimea", "alegeti": "alegeți", "tastati": "tastați", "apasati": "apăsați",
+    "dati": "dați", "miscati": "mișcați", "puneti": "puneți", "trageti": "trageți", "faceti": "faceți",
+    "folositi": "folosiți", "puteti": "puteți", "porniti": "porniți", "selectati": "selectați",
+    "introduceti": "introduceți", "verificati": "verificați", "deschideti": "deschideți", "pastrati": "păstrați",
+    "mutati": "mutați", "stergeti": "ștergeți", "adaugati": "adăugați", "urmariti": "urmăriți",
+    "ramane": "rămâne", "raman": "rămân", "apare": "apare", "sageata": "săgeata", "sageti": "săgeți",
+    "linie": "linie", "polilinie": "polilinie", "desenati": "desenați", "desenul": "desenul",
+    "fata": "față", "fiecare": "fiecare", "dupa": "după", "pana": "până", "cand": "când", "cat": "cât",
+    "catre": "către", "asa": "așa", "aceeasi": "aceeași", "acelasi": "același", "doua": "două",
+    "dreapta": "dreapta", "stanga": "stânga", "jos": "jos", "sus": "sus", "fara": "fără", "functie": "funcție",
+    "pozitia": "poziția", "pozitie": "poziție", "directia": "direcția", "directie": "direcție",
+    "unghiul": "unghiul", "lungimea": "lungimea", "valoarea": "valoarea", "campul": "câmpul", "campuri": "câmpuri",
+    "campurile": "câmpurile", "camp": "câmp", "gaura": "gaură", "gauri": "găuri", "gaurile": "găurile",
+    "masina": "mașina", "piesa": "piesa", "sfarsit": "sfârșit", "sfarsitul": "sfârșitul", "inceput": "început",
+    "inceputul": "începutul", "insa": "însă", "daca": "dacă", "tasta": "tasta", "apoi": "apoi", "mai": "mai",
+    "decat": "decât", "toata": "toată", "toate": "toate", "tot": "tot", "fereastra": "fereastra",
+    "ferestrei": "ferestrei", "racordare": "racordare", "tesire": "teșire", "translatie": "translație",
+    "oglindire": "oglindire", "coincidenta": "coincidență", "intersectie": "intersecție",
+    "intersectii": "intersecții", "tangenta": "tangenta", "constructie": "construcție", "zecimala": "zecimală",
+    "cota": "cota", "cote": "cote", "cotei": "cotei", "exact": "exact", "singur": "singur", "gata": "gata",
+    "renunta": "renunță", "urmatorul": "următorul", "urmator": "următor", "urmatoare": "următoare",
+    "pasul": "pasul", "pasi": "pași", "pasii": "pașii", "aici": "aici", "acum": "acum", "calculeaza": "calculează",
+    "deseneaza": "desenează", "urmeaza": "urmează", "urmaresc": "urmăresc", "arata": "arată", "taie": "taie",
+    "mutare": "mutare", "rotita": "rotița", "apasata": "apăsată", "portocaliu": "portocaliu",
+    "langa": "lângă", "noua": "nouă", "nou": "nou", "acelasi": "același", "sterge": "șterge", "sters": "șters",
+    "gaurire": "găurire", "filet": "filet", "unealta": "unealtă", "scula": "sculă", "adancime": "adâncime",
+}
+
+
+def vorbire(text):
+    """Textul unui pas de tutorial pregatit pentru citire: semnele (@, ;, <, Ø...) devin cuvinte,
+    cuvintele uzuale primesc diacritice (vocea le pronunta corect)."""
+    t = text
+    t = re.sub(r"@(-?[\d.,]+)<(-?[\d.,]+)", r"relativ \1 la \2 de grade", t)
+    t = re.sub(r"@(-?[\d.,]+);(-?[\d.,]+)", r"relativ \1, \2", t)
+    t = re.sub(r"(-?[\d.,]+);(-?[\d.,]+)", r"\1, \2", t)
+    t = re.sub(r"<(-?[\d.,]+)", r"la \1 de grade", t)
+    t = re.sub(r"\bR(\d)", r"raza \1", t)
+    t = re.sub(r"[ØD](\d)", r"diametru \1", t)
+    t = re.sub(r"(\d)\s*mm\b", r"\1 milimetri", t)
+    t = re.sub(r"(\d)\s*[x×]\s*(\d)", r"\1 pe \2", t)
+    for a_, b_ in (("Ctrl+", "Control "), ("Shift+", "Shift "), ("Esc", "Escape"), ("→", ", apoi "),
+                   ("->", ", apoi "), ("Ø", "diametru "), ("∠", "unghi "), ("±", "plus minus "), ("°", " de grade"),
+                   (" = ", " înseamnă "), (" + ", " și "), ("▾", "săgeata"), ("...", ", "), ("/", " sau "), ("✋", ""), ("▶", "")):
+        t = t.replace(a_, b_)
+    t = re.sub(r"^[\s,.]+", "", t)
+    t = re.sub(r"\s+([,.])", r"", t)
+    t = re.sub(r"\s+", " ", t).strip()
+
+    def dia(m_):
+        w_ = m_.group(0)
+        r_ = _DIACR.get(w_.lower())
+        if r_ is None:
+            return w_
+        return r_[:1].upper() + r_[1:] if w_[:1].isupper() else r_
+    return re.sub(r"[A-Za-z]+", dia, t)
+
+
+def voice_file(text):
+    """Fisierul mp3 al unui text de tutorial (exista doar daca a fost generat cu tutoriale_voce.py)."""
+    import hashlib
+    return os.path.join(VOICE_DIR, hashlib.sha1(text.strip().encode("utf-8")).hexdigest()[:16] + ".mp3")
+
+
+class VoicePlayer:
+    """Reda un mp3 prin Windows MCI (winmm.dll); pe alte sisteme sau fara fisier = nimic, fara eroare."""
+
+    def __init__(self):
+        self.open_ = False
+        try:
+            import ctypes
+            self._mci = ctypes.windll.winmm.mciSendStringW
+            self._buf = ctypes.create_unicode_buffer(64)
+        except Exception:
+            self._mci = None
+
+    def _cmd(self, c):
+        if self._mci is None:
+            return ""
+        self._mci(c, self._buf, 64, 0)
+        return self._buf.value
+
+    def play(self, text):
+        """Porneste citirea textului; intoarce durata in ms (0 = nu exista voce pentru el)."""
+        self.stop()
+        p = voice_file(text)
+        if self._mci is None or not os.path.isfile(p):
+            return 0
+        self._cmd(f'open "{p}" type mpegvideo alias dxfvoce')
+        self.open_ = True
+        self._cmd("set dxfvoce time format milliseconds")
+        try:
+            n = int(self._cmd("status dxfvoce length") or 0)
+        except ValueError:
+            n = 0
+        self._cmd("play dxfvoce")
+        return n
+
+    def stop(self):
+        if self.open_:
+            self._cmd("stop dxfvoce")
+            self._cmd("close dxfvoce")
+            self.open_ = False
+
+
+def tutorial_texts(t):
+    """Textele citite dintr-un tutorial: titlu + introducere, fiecare pas, sfatul."""
+    _cat, title, _v, _t, intro, steps, tip = t
+    out = [f"{title}. {intro}"] + [s_ for s_, _a in steps]
+    if tip:
+        out.append("Sfat: " + tip)
+    return out
+
+
 class TutorialDialog(tk.Toplevel):
     """Tutoriale scurte: pasii pentru fiecare instrument si demonstratia lor pe un desen nou."""
     SPEEDS = {"lenta": 2200, "normala": 1300, "rapida": 600}
@@ -12665,6 +12804,8 @@ class TutorialDialog(tk.Toplevel):
         self.geometry("900x540")
         self.minsize(760, 420)
         self._job, self._mark, self.cur = None, None, 0
+        self.voice = VoicePlayer()
+        self.voice_on = tk.BooleanVar(value=os.path.isdir(VOICE_DIR))
         pw = ttk.PanedWindow(self, orient="horizontal")
         pw.pack(fill="both", expand=True, padx=6, pady=6)
         left = ttk.Frame(pw)
@@ -12702,6 +12843,8 @@ class TutorialDialog(tk.Toplevel):
         ttk.Label(bf, text="Viteza:").pack(side="left", padx=(10, 2))
         self.speed = tk.StringVar(value="normala")
         ttk.Combobox(bf, textvariable=self.speed, values=list(self.SPEEDS), width=8, state="readonly").pack(side="left")
+        ttk.Checkbutton(bf, text="🔊 Voce", variable=self.voice_on,
+                        command=lambda: None if self.voice_on.get() else self.voice.stop()).pack(side="left", padx=(10, 0))
         ttk.Button(bf, text="Inchide", command=self.close).pack(side="right")
         ttk.Button(bf, text="✋ Incearca singur", command=self.try_it).pack(side="right", padx=4)
         self.protocol("WM_DELETE_WINDOW", self.close)
@@ -12715,6 +12858,7 @@ class TutorialDialog(tk.Toplevel):
         if s and s[0].startswith("t"):
             self.stop()
             self.show(int(s[0][1:]))
+            self.say(tutorial_texts(TUTORIALS[self.cur])[0])     # titlul si introducerea
 
     def show(self, i, step=-1):
         self.cur = i
@@ -12746,6 +12890,12 @@ class TutorialDialog(tk.Toplevel):
         elif k == "typ":
             a.cmd.set(act[1])
             a.on_input()
+        elif k == "di":                        # ("di", {camp: text}) = tastat in caseta de langa cursor + Enter
+            a.di.sync()
+            for f_ in a.di.fields:
+                if f_["k"] in act[1]:
+                    f_["var"].set(act[1][f_["k"]])
+            a.di.commit()
         elif k == "click":
             from matplotlib.backend_bases import MouseEvent
             px, py = a.ax.transData.transform((act[1], act[2]))
@@ -12797,6 +12947,15 @@ class TutorialDialog(tk.Toplevel):
                 pass
             self._mark = None
 
+    def say(self, text):
+        """Citeste textul (daca Voce e bifat si fisierul exista); intoarce durata in ms."""
+        if not self.voice_on.get():
+            return 0
+        try:
+            return self.voice.play(text)
+        except Exception:
+            return 0
+
     def demo(self, wait=None):
         """Desen nou + pasii tutorialului executati pe rand (wait = ms intre pasi)."""
         self.stop()
@@ -12824,9 +12983,13 @@ class TutorialDialog(tk.Toplevel):
         if k >= len(steps):
             self.show(self.cur, len(steps))
             self.b_stop.configure(state="disabled")
+            tip_ = TUTORIALS[self.cur][6]
+            if tip_ and self._wait > 0:
+                self.say("Sfat: " + tip_)
             self.app.set_status("Demonstratie terminata. Ctrl+Z anuleaza pasii; Incearca singur = porniti instrumentul.")
             return
         self.show(self.cur, k)
+        dur = self.say(steps[k][0]) if self._wait > 0 else 0     # pasul este si citit
         try:
             for act in steps[k][1]:
                 self._do(act)
@@ -12839,9 +13002,11 @@ class TutorialDialog(tk.Toplevel):
         if self._wait <= 0:
             self._run(k + 1)
         else:
-            self._job = self.after(self._wait, lambda: self._run(k + 1))
+            self._job = self.after(max(self._wait, dur + 500), lambda: self._run(k + 1))
 
     def stop(self):
+        if getattr(self, "voice", None) is not None:
+            self.voice.stop()
         if self._job:
             self.after_cancel(self._job)
             self._job = None
@@ -12853,12 +13018,436 @@ class TutorialDialog(tk.Toplevel):
         for act in TUTORIALS[self.cur][3]:
             self._do(act)
         self.app.lift()
-        self.app.cmd_entry.focus_set()
+        self.app.canvas.get_tk_widget().focus_set()
 
     def close(self):
         self.stop()
         self.app.canvas.draw_idle()
         self.destroy()
+
+
+# ------------------------------------------------------------ INTRODUCERE DINAMICA (caseta de langa cursor)
+# Campurile elementului desenat stau langa cursor, pe desen: valorile urmaresc mouse-ul; ce se tasteaza
+# intr-un camp ramane fixat (camp portocaliu), Tab = campul urmator, Enter = punctul se pune, Esc = renunta.
+DI_FIELDS = {
+    "xy": [("x", "X"), ("y", "Y")],
+    "la": [("L", "L"), ("a", "∠")],
+    "wh": [("w", "Latime"), ("h", "Inaltime")],
+    "r": [("r", "R"), ("d", "Ø")],
+    "w": [("w", "Latime")],
+    "s": [("s", "∠ parcurs")],
+}
+DI_GENERIC = ("fillet", "chamfer", "offset", "join", "bisect", "coinc", "wincopy")
+DI_TITLE = {"point": "Punct", "line": "Linie", "pline": "Polilinie", "rect": "Dreptunghi", "circle": "Cerc",
+            "arc3": "Arc 3p", "slot": "Canal", "slotarc": "Canal pe cerc", "aligned": "Cota aliniata",
+            "horiz": "Cota orizontala", "vert": "Cota verticala", "fillet": "Racordare", "chamfer": "Tesire",
+            "offset": "Offset", "join": "Uneste", "bisect": "Bisectoare", "coinc": "Coincidenta",
+            "wincopy": "Copiere cu fereastra", "mirror": "Oglindire", "rotate": "Rotire",
+            "rotcopy": "Rotire-copiere", "move": "Translatie"}
+
+
+def di_spec(m, n, xphase=None):
+    """(titlu, tip campuri) pentru instrumentul m cu n puncte date; tip = cheie DI_FIELDS, "gen" (un camp
+    liber, ca linia de comanda) sau None (instrumentul lucreaza doar prin click -> caseta nu se arata)."""
+    t = DI_TITLE.get(m, "")
+    if not m:
+        return None
+    if m in DI_GENERIC or m in SEL_TOOLS:
+        return t, "gen"
+    if m in DIM_LINEAR:
+        return f"{t}: " + ("primul punct" if n == 0 else "al doilea punct" if n == 1 else "pozitia cotei"), "xy"
+    if m == "point":
+        return t, "xy"
+    if m in ("line", "pline"):
+        return (f"{t}: primul punct", "xy") if n == 0 else (f"{t}: punctul urmator", "la")
+    if m == "rect":
+        return (f"{t}: primul colt", "xy") if n == 0 else (f"{t}: coltul opus", "wh")
+    if m == "circle":
+        return (f"{t}: centrul", "xy") if n == 0 else (f"{t}: raza sau diametrul", "r")
+    if m == "arc3":
+        return f"{t}: " + ("primul punct", "un punct de pe arc", "punctul final")[min(n, 2)], "xy"
+    if m == "slot":
+        return [(f"{t}: centrul primului capat", "xy"), (f"{t}: al doilea capat", "la"),
+                (f"{t}: latimea", "w")][min(n, 2)]
+    if m == "slotarc":
+        return [(f"{t}: centrul cercului", "xy"), (f"{t}: inceputul axei", "xy"),
+                (f"{t}: sfarsitul axei (sens trigonometric)", "s"), (f"{t}: latimea", "w")][min(n, 3)]
+    return None
+
+
+def _di_num(v, nd=4):
+    s = f"{v:.{nd}f}".rstrip("0").rstrip(".")
+    return "0" if s in ("-0", "") else s
+
+
+class DynInput:
+    """Caseta de introducere dinamica, pusa peste desen langa cursor (panou inchis, accente cyan;
+    campurile fixate = chihlimbar)."""
+    BG, ACC, EDGE = "#0e1624", "#00c8ff", "#2b3d57"           # fond, accent, contur camp
+    ENT, FG, LBL, DIM = "#16233a", "#e6f7ff", "#8fb4d4", "#5f7894"
+    LOCK_BG, LOCK_FG = "#3b2a00", "#ffc23d"
+
+    def _entry(self, master, **kw):
+        return tk.Entry(master, font=("Consolas", 11), relief="flat", bd=2, background=self.ENT,
+                        foreground=self.FG, insertbackground=self.ACC, selectbackground="#0b5f80",
+                        selectforeground="#ffffff", highlightthickness=1, highlightbackground=self.EDGE,
+                        highlightcolor=self.ACC, **kw)
+
+    def _paint(self, f_):
+        if f_["lock"]:
+            f_["e"].configure(background=self.LOCK_BG, foreground=self.LOCK_FG, highlightbackground=self.LOCK_FG)
+            f_["l"].configure(foreground=self.LOCK_FG)
+        else:
+            f_["e"].configure(background=self.ENT, foreground=self.FG, highlightbackground=self.EDGE)
+            f_["l"].configure(foreground=self.LBL)
+
+    def __init__(self, app, parent):
+        self.app = app
+        self.parent = parent
+        self.f = tk.Frame(parent, background=self.BG, highlightthickness=1, highlightbackground=self.ACC)
+        tk.Frame(self.f, background=self.ACC, width=3).grid(row=0, column=0, rowspan=3, sticky="ns")
+        self.title = tk.Label(self.f, text="", font=("Segoe UI Semibold", 9), background=self.BG,
+                              foreground=self.ACC, anchor="w", padx=6)
+        self.title.grid(row=0, column=1, sticky="w", pady=(3, 1))
+        self.row = tk.Frame(self.f, background=self.BG, padx=6)
+        self.row.grid(row=1, column=1, sticky="w")
+        self.gen_lbl = tk.Label(self.row, text="VALOARE", font=("Segoe UI", 8, "bold"), background=self.BG,
+                                foreground=self.LBL)
+        self.gen = self._entry(self.row, textvariable=app.cmd, width=18)
+        self.gen.bind("<Return>", lambda e: (self.commit(), "break")[1])
+        self.gen.bind("<KP_Enter>", lambda e: (self.commit(), "break")[1])
+        self.hint = tk.Label(self.f, text="", font=("Segoe UI", 8), background=self.BG, foreground=self.DIM,
+                             anchor="w", padx=6)
+        self.hint.grid(row=2, column=1, sticky="w", pady=(2, 3))
+        self.kind, self.key, self.cur = None, None, 0
+        self.fields = []          # [{"k", "lbl", "e", "var", "lock"}]
+        self.visible = False
+        self._px = (40, 40)
+        self._setting = False
+
+    # ---- stare
+    def has_focus(self):
+        w = self.app.focus_get()
+        return w is not None and (w is self.gen or any(w is f_["e"] for f_ in self.fields))
+
+    def spec(self):
+        a = self.app
+        if a.doc is None or getattr(a, "thread_place", None):
+            return None
+        m = a.mode.get()
+        if m in SEL_TOOLS and a.xphase == "angle":
+            return DI_TITLE[m] + ": unghi;copii", "gen"
+        return di_spec(m, len(a.picks), a.xphase)
+
+    def sync(self, force=False):
+        """Reface campurile cand s-a schimbat instrumentul sau pasul (numarul de puncte date)."""
+        sp = self.spec()
+        key = (self.app.mode.get(), len(self.app.picks), self.app.xphase, sp)
+        if key == self.key and not force:
+            return
+        had = self.has_focus()
+        self.key = key
+        self._build(sp)
+        if had:
+            self.app.canvas.get_tk_widget().focus_set()
+
+    def reset(self):
+        self.sync(force=True)
+
+    def _build(self, sp):
+        for f_ in self.fields:
+            f_["e"].destroy()
+            f_["l"].destroy()
+        self.fields, self.cur = [], 0
+        self.gen_lbl.pack_forget()
+        self.gen.pack_forget()
+        if sp is None:
+            self.kind = None
+            self.hide()
+            return
+        title, kind = sp
+        self.kind = kind
+        self.title.configure(text=title)
+        if kind == "gen":
+            self.gen_lbl.pack(side="left")
+            self.gen.pack(side="left", padx=(3, 0))
+            self.hint.configure(text="ENTER gata  ·  ESC renunta  ·  indicatia completa in bara de jos")
+        else:
+            for k, lbl in DI_FIELDS[kind]:
+                l_ = tk.Label(self.row, text=lbl.upper(), font=("Segoe UI", 8, "bold"), background=self.BG,
+                              foreground=self.LBL)
+                l_.pack(side="left", padx=(8 if self.fields else 0, 3))
+                var = tk.StringVar()
+                e = self._entry(self.row, textvariable=var, width=10)
+                e.pack(side="left")
+                f_ = {"k": k, "lbl": lbl, "e": e, "l": l_, "var": var, "lock": False}
+                var.trace_add("write", lambda *_a, f_=f_: self._edited(f_))
+                e.bind("<Tab>", lambda ev: self.next_field(1))
+                e.bind("<Shift-Tab>", lambda ev: self.next_field(-1))
+                e.bind("<ISO_Left_Tab>", lambda ev: self.next_field(-1))
+                e.bind("<Return>", lambda ev: (self.commit(), "break")[1])
+                e.bind("<KP_Enter>", lambda ev: (self.commit(), "break")[1])
+                e.bind("<FocusIn>", lambda ev, i=len(self.fields): self._focus_in(i))
+                self.fields.append(f_)
+            self.hint.configure(text="TAB campul urmator  ·  ENTER gata  ·  ESC renunta")
+        self.show()
+        self.update_live(*self.app._cursor)
+
+    def show(self):
+        if not self.visible:
+            self.visible = True
+        self.place()
+
+    def hide(self):
+        if self.visible:
+            self.visible = False
+            self.f.place_forget()
+
+    def place(self, px=None):
+        if not self.visible:
+            return
+        if px is not None:
+            self._px = px
+        x, y = self._px
+        cw = self.parent
+        W, H = max(cw.winfo_width(), 50), max(cw.winfo_height(), 50)
+        self.f.update_idletasks()
+        fw, fh = self.f.winfo_reqwidth(), self.f.winfo_reqheight()
+        X, Y = x + 22, y + 22
+        if X + fw > W - 4:
+            X = max(4, x - 22 - fw)
+        if Y + fh > H - 4:
+            Y = max(4, y - 22 - fh)
+        self.f.place(x=X, y=Y)
+        self.f.lift()
+
+    def follow_mouse(self, ev=None):
+        """Caseta se muta langa cursor (pozitia din evenimentul de mouse, in pixelii ferestrei desenului)."""
+        if not self.visible:
+            return
+        cw = self.parent
+        try:
+            ge = getattr(ev, "guiEvent", None)
+            if ge is not None and getattr(ge, "x", None) is not None and getattr(ge, "widget", None) is cw:
+                px = (ge.x, ge.y)
+            elif ev is not None and ev.x is not None:
+                fb = self.app.fig.bbox
+                W, H = cw.winfo_width(), cw.winfo_height()
+                px = (ev.x * W / max(fb.width, 1), H - ev.y * H / max(fb.height, 1))
+            else:
+                px = (cw.winfo_pointerx() - cw.winfo_rootx(), cw.winfo_pointery() - cw.winfo_rooty())
+        except Exception:
+            return
+        self.place(px)
+
+    # ---- campuri
+    def _edited(self, f_):
+        if self._setting:
+            return
+        f_["lock"] = bool(f_["var"].get().strip())
+        self._paint(f_)
+        if self.kind == "r" and f_["lock"]:              # R si Ø sunt legate: se fixeaza unul singur
+            for g_ in self.fields:
+                if g_ is not f_ and g_["lock"]:
+                    g_["lock"] = False
+                    self._paint(g_)
+        self.app.di_preview()
+
+    def _focus_in(self, i):
+        self.cur = i
+        e = self.fields[i]["e"]
+        if getattr(self, "_no_sel", False):
+            self._no_sel = False
+            e.select_clear()
+        else:
+            e.select_range(0, "end")
+        e.icursor("end")
+
+    def focus(self, idx=None):
+        """Cursorul de tastatura in caseta (campul curent); daca nu se arata -> desenul."""
+        self.sync()
+        if not self.visible:
+            self.app.canvas.get_tk_widget().focus_set()
+            return None
+        if self.kind == "gen":
+            self.gen.focus_set()
+            return self.gen
+        if not self.fields:
+            return None
+        if idx is not None:
+            self.cur = idx % len(self.fields)
+        e = self.fields[self.cur]["e"]
+        e.focus_set()
+        e.select_range(0, "end")
+        e.icursor("end")
+        return e
+
+    def next_field(self, step):
+        if not self.fields:
+            return "break"
+        f_ = self.fields[self.cur]
+        f_["lock"] = bool(f_["var"].get().strip())        # Tab dupa tastare = valoarea ramane fixata
+        self._paint(f_)
+        self.focus(self.cur + step)
+        return "break"
+
+    def type_char(self, ch):
+        """Tasta apasata pe desen -> campul curent al casetei (inlocuieste valoarea afisata)."""
+        self.sync()
+        if not self.visible:
+            return False
+        self._no_sel = True                  # intrarea in camp nu mai selecteaza (urmatoarele taste se adauga)
+        if self.kind == "gen":
+            e = self.gen
+            if e.selection_present():
+                e.delete("sel.first", "sel.last")
+            e.focus_set()
+            e.insert("insert", ch)
+            return True
+        if not self.fields:
+            return False
+        f_ = self.fields[self.cur]
+        e = f_["e"]
+        if not f_["lock"]:
+            f_["var"].set("")
+        e.focus_set()
+        e.select_clear()
+        e.insert("end", ch)
+        e.icursor("end")
+        return True
+
+    def locked(self):
+        """{cheie: valoare} pentru campurile fixate cu numere valide; None = un camp are text de comanda."""
+        out = {}
+        for f_ in self.fields:
+            if not f_["lock"]:
+                continue
+            s = f_["var"].get().strip()
+            if any(c in s for c in "@;<") or s[:1].lower() == "d" and self.kind == "r" and f_["k"] == "r":
+                return None
+            try:
+                out[f_["k"]] = (calc(s), s[:1] in "+-")
+            except ValueError:
+                return None
+        return out
+
+    def update_live(self, x, y):
+        """Campurile nefixate arata valorile date de pozitia mouse-ului."""
+        if not self.visible or self.kind in (None, "gen"):
+            return
+        a = self.app
+        p = a.picks
+        vals = {}
+        if self.kind == "xy":
+            vals = {"x": x, "y": y}
+        elif self.kind == "la" and p:
+            lx, ly = p[-1]
+            vals = {"L": math.hypot(x - lx, y - ly), "a": math.degrees(math.atan2(y - ly, x - lx)) % 360}
+        elif self.kind == "wh" and p:
+            vals = {"w": x - p[0][0], "h": y - p[0][1]}
+        elif self.kind == "r" and p:
+            r = math.dist(p[0], (x, y))
+            vals = {"r": r, "d": 2 * r}
+        elif self.kind == "w" and p:
+            try:
+                vals = {"w": a.slot_width_from(a.mode.get(), p, (x, y))}
+            except Exception:
+                vals = {}
+        elif self.kind == "s" and len(p) >= 2:
+            c, st = p[0], p[1]
+            vals = {"s": (math.degrees(math.atan2(y - c[1], x - c[0]) - math.atan2(st[1] - c[1], st[0] - c[0]))) % 360}
+        lk = self.locked() or {}
+        if self.kind == "r" and lk:                     # valoarea pereche a campului fixat
+            if "r" in lk:
+                vals["d"] = 2 * lk["r"][0]
+            if "d" in lk:
+                vals["r"] = lk["d"][0] / 2
+        self._setting = True
+        try:
+            for f_ in self.fields:
+                if f_["lock"] or f_["k"] not in vals:
+                    continue
+                nd = 2 if f_["k"] in ("a", "s") else 4
+                f_["var"].set(_di_num(vals[f_["k"]], nd))
+        finally:
+            self._setting = False
+
+    def apply(self, x, y):
+        """Punctul (x, y) al mouse-ului ajustat cu valorile fixate (pentru previzualizare si click)."""
+        if not self.visible or self.kind in (None, "gen", "w"):
+            return x, y
+        lk = self.locked()
+        if not lk:
+            return x, y
+        p = self.app.picks
+        if self.kind == "xy":
+            return (lk["x"][0] if "x" in lk else x), (lk["y"][0] if "y" in lk else y)
+        if self.kind == "la" and p:
+            lx, ly = p[-1]
+            L = lk["L"][0] if "L" in lk else math.hypot(x - lx, y - ly)
+            ang = lk["a"][0] if "a" in lk else math.degrees(math.atan2(y - ly, x - lx))
+            return polar(lx, ly, L, ang)
+        if self.kind == "wh" and p:
+            x1, y1 = p[0]
+
+            def side(key, d):
+                if key not in lk:
+                    return d
+                v, signed = lk[key]
+                return v if signed else abs(v) * (-1 if d < 0 else 1)
+            return x1 + side("w", x - x1), y1 + side("h", y - y1)
+        if self.kind == "r" and p:
+            r = lk["r"][0] if "r" in lk else lk["d"][0] / 2 if "d" in lk else None
+            if r is None:
+                return x, y
+            cx, cy = p[0]
+            d = math.hypot(x - cx, y - cy)
+            ux, uy = ((x - cx) / d, (y - cy) / d) if d > 1e-12 else (1.0, 0.0)
+            return cx + r * ux, cy + r * uy
+        if self.kind == "s" and len(p) >= 2 and "s" in lk:
+            c, st = p[0], p[1]
+            a0 = math.degrees(math.atan2(st[1] - c[1], st[0] - c[0]))
+            return polar(c[0], c[1], math.dist(c, st), a0 + lk["s"][0])
+        return x, y
+
+    def commit(self):
+        """Enter in caseta: punctul / valoarea se aplica instrumentului."""
+        a = self.app
+        if self.kind == "gen" or self.kind is None:
+            a.on_input()
+            return
+        m = a.mode.get()
+        edited = [f_ for f_ in self.fields if f_["lock"]]
+        raw = next((f_["var"].get().strip() for f_ in edited if self._is_raw(f_)), None)
+        if raw is not None or not edited:               # text de comanda (@dx;dy, C, d20...) sau Enter gol
+            a.cmd.set(raw or "")
+            a.on_input()
+            self.reset()
+            return
+        lk = self.locked()
+        if self.kind == "w":
+            a.cmd.set(_di_num(lk["w"][0], 10))
+            a.on_input()
+        elif self.kind == "s":
+            a.cmd.set(_di_num(lk["s"][0], 10))
+            a.on_input()
+        else:
+            x, y = self.apply(*a._cursor)
+            a.add_point(m, x, y)
+        self.reset()
+        a.update_preview()
+
+    def _is_raw(self, f_):
+        s = f_["var"].get().strip()
+        if any(c in s for c in "@;<"):
+            return True
+        if self.kind == "r" and s[:1].lower() == "d":
+            return True
+        try:
+            calc(s)
+            return False
+        except ValueError:
+            return True
 
 
 class App(tk.Tk):
@@ -12972,6 +13561,7 @@ class App(tk.Tk):
             return b
 
         bar = tk.Frame(self, background="#eef1f5")
+        self.tool_bar = bar
         bar.pack(side="top", fill="x")
         r1 = tk.Frame(bar, background="#eef1f5", padx=6, pady=2)
         r1.pack(side="top", fill="x")
@@ -13060,14 +13650,6 @@ class App(tk.Tk):
         hline()
         r3 = tk.Frame(bar, background="#eef1f5", padx=8, pady=4)
         r3.pack(side="top", fill="x")
-        tk.Label(r3, text="Comanda:", font=("Segoe UI", 10, "bold"),
-                 background="#eef1f5").pack(side="left")
-        self.cmd_entry = tk.Entry(r3, textvariable=self.cmd, width=26, font=("Consolas", 12),
-                                  relief="solid", bd=1)
-        self.cmd_entry.pack(side="left", padx=6, ipady=2)
-        self._tips.append(Tooltip(self.cmd_entry, HELP["cmd"]))
-        self.cmd_entry.bind("<Return>", lambda e: self.on_input())
-        self.cmd_entry.bind("<Escape>", lambda e: self.cancel_pick())
         for txt, var, key in (("Orto (F8)", self.ortho, "ortho"), ("Agatare (F3)", self.snap, "snap")):
             c = tk.Checkbutton(r3, text=txt, variable=var, font=self.tool_font, background="#eef1f5",
                                activebackground="#eef1f5")
@@ -13229,27 +13811,46 @@ class App(tk.Tk):
         self._bg = None
         self.canvas.mpl_connect("resize_event", lambda e: self.update_grid())
         cw = self.canvas.get_tk_widget()
-        cw.bind("<Enter>", lambda e: cw.focus_set(), add="+")
+        # caseta de introducere dinamica (langa cursor); campul ei liber tine locul liniei de comanda
+        self.di = DynInput(self, cw)
+        self.cmd_entry = self.di.gen
+        cw.bind("<Enter>", lambda e: None if self.di.has_focus() else cw.focus_set(), add="+")
         cw.bind("<Key>", self._forward_key, add="+")
+        cw.bind("<Tab>", lambda e: (self.di.focus(), "break")[1])
 
-        self.status = tk.Label(self, text="", relief="sunken", anchor="w", padx=8, pady=3,
-                               font=("Segoe UI", 10), background="#f3f6fa")
+        self.status = tk.Label(self, text="", relief="sunken", anchor="w", padx=8, pady=4,
+                               font=("Segoe UI", 11), background="#fff8e1", foreground="#1f2d3d")
         self.status.pack(side="bottom", fill="x")
         self.bind("<Escape>", lambda e: self.cancel_pick())
         self.bind("<Control-z>", lambda e: self.undo_dim())
         self.bind("<Delete>", self.on_delete_key)
 
     def _forward_key(self, ev):
-        """Tastare direct pe desen -> campul de coordonate."""
+        """Tastare direct pe desen -> campul curent al casetei de langa cursor."""
         if ev.keysym in ("Return", "KP_Enter"):
-            self.on_input()
+            self.di.sync()
+            if self.di.visible:
+                self.di.commit()
+            else:
+                self.on_input()
             return "break"
-        if ev.char and ev.char in "0123456789.,;@<-+dDcCiI":
-            self.cmd_entry.focus_set()
-            if self.cmd_entry.selection_present():
-                self.cmd_entry.delete("sel.first", "sel.last")
-            self.cmd_entry.insert("insert", ev.char)
-            return "break"
+        if ev.char and ev.char.isprintable() and not ev.char.isspace():
+            self.di.sync()
+            if self.di.visible and self.di.type_char(ev.char):
+                return "break"
+
+    def di_preview(self):
+        """Valoare tastata in caseta: forma provizorie se reface imediat (fara miscarea mouse-ului)."""
+        if self.doc is None or not hasattr(self, "di"):
+            return
+        fx, fy = getattr(self, "_cursor_free", self._cursor)
+        self.di.update_live(fx, fy)
+        self._cursor = self.di.apply(fx, fy)
+        try:
+            self.update_preview(draw=False)
+            self._blit_overlay()
+        except Exception:
+            pass
 
     def on_delete_key(self, ev=None):
         """Tasta Delete: sterge obiectele selectate pe desen (nu cand se scrie intr-un camp / tabel)."""
@@ -13450,7 +14051,7 @@ class App(tk.Tk):
         self.on_mode()
         self.update_info()
         self._post_doc_changed()
-        self.cmd_entry.focus_set()
+        self.canvas.get_tk_widget().focus_set()
 
     def add_to_db(self):
         if not self.doc:
@@ -13888,6 +14489,13 @@ class App(tk.Tk):
         self.canvas.draw_idle()
 
     def on_press(self, ev):
+        self._on_press(ev)
+        if getattr(ev, "button", None) == 1 and self.di.kind not in (None, "gen"):
+            self.di.reset()                       # punct pus cu click: campurile fixate se elibereaza
+        else:
+            self.di.sync()
+
+    def _on_press(self, ev):
         if ev.inaxes != self.ax or self.doc is None:
             return
         if ev.button == 2:      # pan cu rotita apasata
@@ -14053,6 +14661,7 @@ class App(tk.Tk):
                 self.xform_point(x, y)
             return
         x, y, snapped = self.cursor_point(m, ev.xdata, ev.ydata)
+        x, y = self.di.apply(x, y)                 # valorile fixate in caseta (lungime, unghi, raza...)
         if m in DIM_LINEAR and not self.picks and (snapped is not True or getattr(self, "_snap_kind", None) == "Mid") \
                 and self.dim_on_segment(ev.xdata, ev.ydata):
             return
@@ -14166,7 +14775,7 @@ class App(tk.Tk):
             self.picks = []
             self.set_status(f"Centru ({x:.6f}; {y:.6f}). Tastati unghi;numar copii + Enter "
                             "(ex. 30;5  sau  360/8;7;  0 copii = doar rotire)")
-            self.cmd_entry.focus_set()
+            self.di.focus()
 
     def _finish_xform(self, removed, added, msg):
         msp = self.doc.modelspace()
@@ -14354,7 +14963,7 @@ class App(tk.Tk):
             return
         self.fcorner = c
         self.cmd.set(f"{self.fillet_r:.10g}".replace(".", ",") if self.fillet_r is not None else "")
-        self.cmd_entry.focus_set()
+        self.di.focus()
         self.cmd_entry.select_range(0, "end")
         self.cmd_entry.icursor("end")
         self.set_status(f"Racordare la coltul X={c['V'][0]:.4f} Y={c['V'][1]:.4f}: tastati raza + Enter"
@@ -14418,11 +15027,11 @@ class App(tk.Tk):
     def corner_click(self, m, x, y):
         if m == "fillet" and self.fillet_r is None:
             self.set_status("Fillet: tastati intai raza (ex. 5) si apasati Enter")
-            self.cmd_entry.focus_set()
+            self.di.focus()
             return
         if m == "chamfer" and self.chamfer_d is None:
             self.set_status("Chamfer: tastati intai distanta (ex. 5 sau 5;3) si apasati Enter")
-            self.cmd_entry.focus_set()
+            self.di.focus()
             return
         r = self._seg_pick(x, y)
         if r is None or r == "arc":
@@ -14935,7 +15544,7 @@ class App(tk.Tk):
         ang = math.degrees(math.atan2(b[1], b[0])) % 360
         self.set_status(f"Bisectoare din ({X[0]:.6f}; {X[1]:.6f}) la {ang:.4f}°: click pentru lungime, numar + Enter "
                         f"sau Enter gol = {Ldef:.6g}")
-        self.cmd_entry.focus_set()
+        self.di.focus()
         self.update_preview()
 
     def finish_bisect(self, L):
@@ -15181,7 +15790,7 @@ class App(tk.Tk):
             else:
                 self.set_status(f"Coincidenta: piesa are {n} elemente, se muta {what}. Acum {nxt}.  Esc = renunta")
             if kind != "line":
-                self.cmd_entry.focus_set()
+                self.di.focus()
             self.update_preview()
             return
         if co["kind"] == "line":
@@ -15981,7 +16590,7 @@ class App(tk.Tk):
         if not getattr(self, "offset_dist", None):
             self.set_status("Offset: tastati intai distanta (+ = spre exterior, - = spre interior, "
                             "s5 = simetric) si Enter")
-            self.cmd_entry.focus_set()
+            self.di.focus()
             return
         res = self.offset_plans(x, y)
         if res is None:
@@ -16638,6 +17247,10 @@ class App(tk.Tk):
         self.replace_entities(ents, [], f"Sterse {len(ents)} obiecte ({how}).  Ctrl+Z = anuleaza")
 
     def on_input(self):
+        self._on_input()
+        self.di.sync()
+
+    def _on_input(self):
         """Coordonate tastate: x;y  @dx;dy  @L<unghi  L<unghi  numar  d+diametru  C"""
         s = self.cmd.get().strip().replace(" ", "")
         self.cmd.set("")
@@ -16953,6 +17566,11 @@ class App(tk.Tk):
             x, y, snapped = self.snap_point(ev.xdata, ev.ydata)
         else:
             x, y, snapped = self.cursor_point(m, ev.xdata, ev.ydata)
+        self._cursor_free = (x, y)
+        self.di.sync()
+        self.di.update_live(x, y)
+        x, y = self.di.apply(x, y)
+        self.di.follow_mouse(ev)
         self._cursor = (x, y)
         self._raw_cursor = (ev.xdata, ev.ydata)
         kind = getattr(self, "_snap_kind", None) if snapped is True else None
@@ -17388,6 +18006,9 @@ class App(tk.Tk):
         if self._preview is not None:
             self._preview.set_data([], [])
             self.canvas.draw_idle()
+        if hasattr(self, "di"):
+            self.cmd.set("")
+            self.di.reset()
 
     # ---- panoul din stanga (Baza desene / Postprocesor): se poate ascunde
     def panel_visible(self):
@@ -17423,6 +18044,12 @@ class App(tk.Tk):
             b_.configure(style="ToolBold.TButton" if k_ == cur else "Tool.TButton")
 
     def cancel_pick(self):
+        self._cancel_pick()
+        if hasattr(self, "di"):
+            self.cmd.set("")
+            self.di.reset()
+
+    def _cancel_pick(self):
         if getattr(self, "tc_dialog", None):
             self.tc_dialog.close()
         self.thread_place = None

@@ -65,7 +65,8 @@ din depozit nu tin de acest proiect - nu le atinge).
 
 ## Testare
 - Testele GUI se fac simuland evenimente matplotlib (`MouseEvent` pe `app.canvas.callbacks.process`) si
-  `app.cmd.set(..); app.on_input()` pentru linia de comanda; `messagebox` se inlocuieste in teste.
+  `app.cmd.set(..); app.on_input()` pentru scrierea clasica (sau campurile `app.di.fields` + `app.di.commit()`);
+  `messagebox` si `app.confirm_discard` se inlocuiesc in teste (altfel apare intrebarea pe ecranul utilizatorului).
 - Inainte de click-uri simulate: asteapta ca fereastra sa-si fixeze dimensiunea si alege o vedere care
   contine punctele (aspect "equal" schimba limitele Y) - altfel click-urile cad in afara.
 
@@ -134,6 +135,24 @@ din depozit nu tin de acest proiect - nu le atinge).
   e la X = +p/2 - cx (capatul de IESIRE al cutitului de pas; umarul taiat ramane la -p/2 si avanseaza un pas). Era la -p/2
   si bloca banda (utilizatorul: "cine opreste avansul foii de tabla?"). `stop_text(res)` -> randul "Oprirea benzii" in fisa;
   `draw_plan` deseneaza opritorul. Fara cutit / combinata cu banda: pasul il da alimentatorul presei. verificari 20/20.
+- v4.52 (09.12.2026): CASETA DE LANGA CURSOR (introducere dinamica, cerinta: fara linia de comanda din bara, valorile
+  elementului langa cursor, captate din mouse sau tastate cu Tab). `DynInput` (`self.di`, Frame pus cu place() peste widgetul
+  canvas-ului; stil inchis BG/ACC cyan, camp fixat LOCK_BG/LOCK_FG portocaliu). `di_spec(m, n, xphase)` -> (titlu, tip):
+  `DI_FIELDS` xy / la (L, unghi) / wh / r (R, Ø legate) / w (latimea canalului) / s (unghi parcurs la slotarc); "gen" = un
+  camp liber cu textvariable `app.cmd` (= `self.cmd_entry`, pentru DI_GENERIC + SEL_TOOLS); None = ascunsa (PICK_TOOLS
+  doar cu click). `sync()` reface campurile cand se schimba (mod, len(picks), xphase); `update_live` (campurile nefixate
+  din mouse), `apply(x, y)` (punctul ajustat cu valorile fixate: on_motion -> `self._cursor`, si la click in `_on_press`),
+  `commit` (Enter: text clasic @;< / C / d20 / ne-numar -> `cmd` + `on_input`; altfel `add_point`), `type_char` (tasta pe
+  desen -> campul curent, `_no_sel`), `follow_mouse(ev)` (pozitia din guiEvent / ev.x,ev.y). Wrapper-e: `on_press` ->
+  `_on_press` + reset/sync, `on_input` -> `_on_input` + sync, `cancel_pick` -> `_cancel_pick` + reset; `on_mode` reseteaza.
+  Canvas: <Enter> nu mai fura focusul cand caseta il are, <Tab> = caseta. Bara de stare = indicatia (font 11, fond crem).
+  Randul 4 fara "Comanda:"; `self.tool_bar` = bara (imagini.py o foloseste pentru bara.png). Tutorialele: actiunea
+  ("di", {camp: text}); tutorial nou "Caseta de langa cursor". Verificari: `manual/verificari_caseta.py` (invizibil).
+  VOCE in tutoriale: `VOICE_DIR` = BASEoce, `voice_file(text)` = sha1(text)[:16].mp3, `vorbire(text)` (semne -> cuvinte,
+  `_DIACR` diacritice pentru voce), `tutorial_texts(t)`, `VoicePlayer` (winmm MCI, alias dxfvoce). TutorialDialog: bifa
+  "🔊 Voce", `say()`, demonstratia asteapta max(viteza, durata + 500 ms). Fisierele: `python tutoriale_voce.py`
+  (edge_tts, ro-RO-EmilNeural, internet doar la generare; refaceti dupa schimbarea textelor de tutorial - se fac doar
+  cele noi, cele vechi se sterg). build_portabil copiaza voce\ (portabilele NEreconstruite).
 - Lista procedurilor (06.12.2026): `manual/make_proceduri.py` + `manual/proceduri_text.py` -> `Proceduri_DXF_Manager.pdf` (80 pagini: 220 functii, 26 clase, 477 metode, grupate pe sectiunile "# ====" din program; fiecare cu semnatura, linia, descrierea si tabelul parametrilor: nume, implicit, explicatie). Toate procedurile au descriere si toti parametrii explicatie.
 - v4.32 (04.12.2026): Tabel gauri editabil - HoleDialog: `dec` Spinbox 0-8, `h` (marime text, A-/A+ = `scale_table(1/1.25 | 1.25)`), `on_format` -> `apply_to_table` (reface tabelul din desen pe loc, undo "replace"). `ovr` {(x, y) round 4: {"d"/"f": text}} = valori scrise de mana; `cell(i, col)`, `set_cell`, `edit_selected` (fereastra `edit_win`), `reset_selected`, dublu click / click dreapta in Treeview. XDATA titlu: dupa cele 6 valori vechi (1040, h) + (1000, "OVR|c|x|y|text"); `load_settings` le citeste. Celulele Ø/Filet se latesc dupa text. App: `hole_table_at(x, y)` - click dreapta (fara mod) pe LINE/TEXT din TABEL_GAURI deschide fereastra, numarul gaurii = randul selectat. Excel neschimbat (valori numerice).
 - v4.29 (02.12.2026): `_add_lwpolyline_any` inlocuieste global `BaseLayout.add_lwpolyline` (dupa importuri): in desen R12 (dxfversion <= AC1009) face `add_polyline2d` xyseb (atribute doar `_R12_ATTRIBS`). Cauza: c1jos.dxf (R12) - Dreptunghi dadea "LWPOLYLINE requires DXF R2000". Codul care citeste polilinii trebuie sa trateze si POLYLINE (`points()`, `is_closed`). Detectia canalului (`pl.dxftype() != "LWPOLYLINE"`) nu recunoaste canalele din R12.

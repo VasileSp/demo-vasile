@@ -340,6 +340,13 @@ GENERIC = {
 }
 
 SPECIAL = {
+    "DynInput._build": {"sp": "(titlu, tip campuri) din spec(); None = caseta ascunsa"},
+    "DynInput._edited": {"f_": "campul casetei care s-a schimbat (dict k, lbl, e, l, var, lock)"},
+    "DynInput._is_raw": {"f_": "campul casetei verificat"},
+    "DynInput._paint": {"f_": "campul casetei de colorat (fixat = portocaliu)"},
+    "DynInput.sync": {"force": "True = campurile se refac si se elibereaza chiar daca pasul nu s-a schimbat"},
+    "DynInput.type_char": {"ch": "caracterul tastat pe desen"},
+    "di_spec": {"xphase": "faza instrumentelor cu selectie (select, p1, p2, center, angle)"},
     "_split_oriented": {"seg": "segmentul orientat (start, sfarsit, bulge) in sensul de mers al profilului"},
     "_oriented_item": {"typ": "tipul poliliniei de creat (LWPOLYLINE sau POLYLINE, ca originalul)"},
     "_uniq_sorted": {"vals": "valorile (numere) de sortat", "eps": "distanta sub care doua valori sunt considerate egale"},
@@ -682,6 +689,25 @@ SPECIAL = {
 }
 
 DESC = {
+    "VoicePlayer.__init__": "Pregateste redarea prin winmm.dll (Windows MCI); pe alte sisteme redarea nu face nimic.",
+    "VoicePlayer._cmd": "Trimite o comanda MCI si intoarce raspunsul ca text.",
+    "VoicePlayer.stop": "Opreste si inchide fisierul redat.",
+    "_di_num": "Numar pentru campurile casetei: zecimalele de la coada si punctul final scoase.",
+    "DynInput._entry": "Camp de text cu stilul casetei (fond inchis, contur cyan la focus).",
+    "DynInput._paint": "Coloreaza campul dupa stare: fixat = portocaliu, liber = albastru inchis.",
+    "DynInput.__init__": "Construieste caseta (titlu, randul de campuri, indicatia de taste) pusa peste desen.",
+    "DynInput.spec": "Titlul si tipul campurilor pentru instrumentul si pasul curent (None = fara caseta).",
+    "DynInput.reset": "Reface campurile si le elibereaza (dupa un punct pus sau la Esc).",
+    "DynInput._build": "Creeaza campurile pentru tipul cerut sau campul liber; ascunde caseta daca nu e nevoie de ea.",
+    "DynInput.show": "Arata caseta langa cursor.",
+    "DynInput.hide": "Ascunde caseta.",
+    "DynInput.place": "Pune caseta la 22 px de cursor, in interiorul desenului (trece de partea cealalta la margini).",
+    "DynInput._focus_in": "Campul primeste tastatura: devine campul curent si textul se selecteaza (sau nu, dupa tastare pe desen).",
+    "DynInput.next_field": "Tab / Shift+Tab: valoarea tastata ramane fixata, se trece la campul urmator / anterior.",
+    "DynInput._is_raw": "True daca textul campului e o comanda clasica (@dx;dy, <, C, d20, text care nu e numar).",
+    "App._on_press": "Click pe desen: punctul / alegerea pentru instrumentul curent (cu valorile fixate in caseta).",
+    "App.on_input": "Textul tastat (camp liber / comanda clasica) aplicat instrumentului, apoi caseta se actualizeaza.",
+    "App._cancel_pick": "Esc: renunta la pasul curent al instrumentului (punctele date, selectia, ferestrele ajutatoare).",
     "_add_lwpolyline_any": "Inlocuieste add_lwpolyline din ezdxf: in desenele R12 (fara LWPOLYLINE) creeaza o POLYLINE echivalenta.",
     "safe_name": "Transforma un text intr-un nume de fisier valid (fara diacritice si caractere speciale).",
     "today": "Data de azi ca text (zz.ll.aaaa).",

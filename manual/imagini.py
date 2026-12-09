@@ -186,6 +186,27 @@ def main():
     D = Driver()
     a = D.app
 
+    # ---------------- Caseta de langa cursor (introducere dinamica)
+    D.new()
+    D.view(-20, 120, -20, 80)
+    D.tool("line")
+    a.di.sync()
+    for f_ in a.di.fields:
+        f_["var"].set({"x": "10", "y": "20"}[f_["k"]])
+    a.di.commit()
+    a.di.sync()
+    a.di.fields[0]["var"].set("60")          # L fixat (portocaliu), unghiul urmeaza mouse-ul
+    px_, py_ = a.ax.transData.transform((60, 45))
+    a.canvas.callbacks.process("motion_notify_event", MouseEvent("motion_notify_event", a.canvas, px_, py_))
+    a.update()
+    cx_, cy_ = a._cursor
+    check(f"Caseta: L fixat 60 -> previzualizarea are {math.dist((10, 20), (cx_, cy_)):.4f} mm",
+          abs(math.dist((10, 20), (cx_, cy_)) - 60) < 1e-6)
+    D.grab(a.canvas.get_tk_widget(), os.path.join(IMG, "caseta.png"))
+    a.di.commit()
+    L_ = D.ents("LINE")
+    check("Caseta: Enter pune linia de 60 mm", L_ and abs(L_[-1].dxf.start.distance(L_[-1].dxf.end) - 60) < 1e-6)
+
     # ---------------- Exemplul 1: placa cu racordari si gauri
     D.new()
     D.tool("rect"); D.typ("0;0"); D.typ("@120;80")
@@ -230,7 +251,7 @@ def main():
     a.tree.selection_set(str(rid)); a.modified = False; a.open_selected(); a.update()
     a.fit_view(); a.update()
     D.grab(a, os.path.join(IMG, "fereastra.png"))
-    bar = a.cmd_entry.master.master
+    bar = a.tool_bar
     for t_ in a._tips:                 # fara explicatii (tooltip) deschise de mouse-ul real in captura
         t_._hide()
         t_.w.unbind("<Enter>")
