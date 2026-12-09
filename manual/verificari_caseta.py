@@ -274,6 +274,36 @@ keys(app.dim_inline.e, "120")
 chk("editorul cotei: tastat 120 -> exact 120", app.dim_inline.var.get() == "120", app.dim_inline.var.get())
 app.dim_inline.close()
 
+# 12. proprietatile elementului de sub mouse nu sunt acoperite de caseta
+def overlap():
+    app.update()
+    app.canvas.draw()
+    lb = app._prop_lbl.get_window_extent(app.canvas.get_renderer())
+    cw = app.canvas.get_tk_widget()
+    W, H = cw.winfo_width(), cw.winfo_height()
+    fb = app.fig.bbox
+    sx, sy = W / fb.width, H / fb.height
+    L = (lb.x0 * sx, H - lb.y1 * sy, lb.x1 * sx, H - lb.y0 * sy)
+    f = app.di.f
+    B = (f.winfo_x(), f.winfo_y(), f.winfo_x() + f.winfo_width(), f.winfo_y() + f.winfo_height())
+    return not (L[2] <= B[0] or B[2] <= L[0] or L[3] <= B[1] or B[3] <= L[1]), L, B
+
+
+tool("line")
+for p in ("0;0", "200;0"):
+    app.cmd.set(p)
+    app.on_input()
+tool("line")
+for xx in (100, 195):                               # la mijloc si langa marginea din dreapta
+    xl, yl = app.ax.get_xlim(), app.ax.get_ylim()
+    app.ax.set_xlim(xx - (xl[1] - xl[0]) * (0.5 if xx == 100 else 0.9), xx + (xl[1] - xl[0]) * (0.5 if xx == 100 else 0.1))
+    app.canvas.draw()
+    move(xx, 0)
+    move(xx, 0)
+    ov, L, B = overlap()
+    chk(f"proprietati vizibile si neacoperite de caseta (x={xx})",
+        app._prop_lbl.get_visible() and app.di.visible and not ov, (L, B))
+
 bad = [r for r in res if not r[0]]
 for ok, n, info in res:
     print(("OK   " if ok else "GRESIT ") + n + ("" if ok else f"   {info}"))

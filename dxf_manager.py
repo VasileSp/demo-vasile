@@ -13223,6 +13223,7 @@ class DynInput:
         self.fields = []          # [{"k", "lbl", "e", "var", "lock"}]
         self.visible = False
         self._px = (40, 40)
+        self.side = (1, 1)
         self._setting = False
 
     # ---- stare
@@ -13322,6 +13323,7 @@ class DynInput:
             X = max(4, x - 22 - fw)
         if Y + fh > H - 4:
             Y = max(4, y - 22 - fh)
+        self.side = (1 if X >= x else -1, 1 if Y >= y else -1)     # caseta: dreapta/stanga, jos/sus fata de cursor
         self.f.place(x=X, y=Y)
         self.f.lift()
 
@@ -17113,6 +17115,10 @@ class App(tk.Tk):
             if lbl.get_visible():
                 lbl.set_visible(False)
             return None
+        sx, sy = self.di.side if self.di.visible else (-1, -1)   # eticheta: pe partea opusa casetei de langa cursor
+        lbl.xyann = (14 if sx < 0 else -14, -14 if sy < 0 else 14)
+        lbl.set_ha("left" if sx < 0 else "right")
+        lbl.set_va("top" if sy < 0 else "bottom")
         dec = int(self.decimals.get())
         def f(v):                                         # zecimalele programului, fara zerourile de la coada
             t = fmt_num(v + 0.0, dec)

@@ -23,9 +23,10 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.56"
+VERSIUNE = "4.57"
 DATA = "09.12.2026"
 ISTORIC = [
+    ("4.57", "09.12.2026", "Eticheta cu proprietatile elementului de sub mouse se pune pe partea opusa casetei de langa cursor (nu mai e acoperita de ea)."),
     ("4.56", "09.12.2026", "Casetele de valori: Tab goleste campul in care intrati, mouse-ul nu mai rescrie campul in care scrieti, prima tasta inlocuieste valoarea veche (si in editorul cotei de pe desen); cifrele vechi nu mai raman."),
     ("4.55", "09.12.2026", "Editarea cotei pe desen: dublu-click pe cota = valoarea editabila peste text, cu sageti stanga / dreapta (sus / jos); sageata aleasa = partea care se muta, fara sageata = simetric; ⋯ = fereastra completa. Tutorial nou Editarea cotei pe desen."),
     ("4.54", "09.12.2026", "Punctele fixe raman pe loc la orice operatie: Paralel / Perpendicular rotesc in jurul punctului fix; mutarea, rotirea, oglindirea etc. care l-ar muta sunt refuzate sau anulate."),
@@ -693,7 +694,8 @@ def continut():
       "aproape de cursor. Marcaj: patrat plin (P). Departe de origine regulile raman cele de mai sus.")
     P(f"{B('Proprietatile elementelor')}: cand treceti cu mouse-ul pe langa un element al profilului, langa cursor "
       "apare o eticheta albastra cu proprietatile lui (in orice instrument; fara instrument ales si in bara de "
-      "stare). Valorile au zecimalele programului, fara zerourile de la coada.")
+      "stare). Valorile au zecimalele programului, fara zerourile de la coada. Eticheta se pune pe partea opusa "
+      "casetei de langa cursor (de obicei in stanga-sus), deci nu este acoperita de ea.")
     TABLE([["Element", "Ce arata eticheta", "Exemplu"],
            ["Cerc", "coordonatele centrului si diametrul", "Cerc  Centru X = 20  Y = 30  Ø 10"],
            ["Arc (si arcele din polilinii)", "centrul, diametrul si raza; doar pe portiunea desenata a arcului",
