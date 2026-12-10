@@ -45,6 +45,20 @@ chk("varf dublat: profilul e INCHIS, 0 capete libere", p["closed"] and p["free"]
 chk("varf dublat: aria corecta (4000 + pi*30^2/2)", p["area_net"] is not None
     and abs(p["area_net"] - (4000 + 3.141592653589793 * 450)) < 1e-6, p["area_net"])
 
+
+def square(a, b):
+    """Patrat 10 x 10 cu coltul din dreapta-jos la x = a (latura de jos) si x = b (latura din dreapta)."""
+    return [("L", (0, 0), (a, 0)), ("L", (b, 0), (b, 10)), ("L", (b, 10), (0, 10)), ("L", (0, 10), (0, 0))]
+
+
+# zgomot numeric chiar la pragul rotunjirii la 0,0001 mm (10,00004999.. / 10,00005000..): coltul NU e rupt
+for a_, b_ in ((10.00005 + 1e-8, 10.00005 - 1e-8), (10.00004999999, 10.00005000001)):
+    pr = square(a_, b_)
+    chk(f"precizie: gol {abs(a_ - b_):.0e} mm la pragul de rotunjire -> inchis, 0 capete libere",
+        not dm.open_ends(pr) and (dm.order_segments(pr) or (0, False))[1], len(dm.open_ends(pr)))
+pr = square(10.0, 10.00006)
+chk("precizie: gol real de 0,00006 mm -> 2 capete libere", len(dm.open_ends(pr)) == 2, len(dm.open_ends(pr)))
+
 app = dm.App()
 app.confirm_discard = lambda *a, **k: True
 app.attributes("-alpha", 0.0)

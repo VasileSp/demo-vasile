@@ -922,10 +922,11 @@ def sep_join_plan(chain, tol=1e-6):
     Liniile pe aceeasi dreapta / arcele pe acelasi cerc se contopesc in punctele de separare; daca grupul
     continea o polilinie rezulta o polilinie (inchisa daca inelul se inchide), altfel linii / arce / cerc.
     -> (removed, items pentru replace_entities, nr. de puncte de separare desfiintate)."""
+    K = _Snap(4)
     marks = {}
     for o in chain:
         for q in sep_points(o):
-            marks.setdefault(_key(q, 4), q)
+            marks.setdefault(K(q), q)
     if not marks:
         return [], [], 0
     parent = {id(o): id(o) for o in chain}
@@ -938,7 +939,7 @@ def sep_join_plan(chain, tol=1e-6):
     at_key = {}
     for o in chain:
         for q in _raw_ends(o):
-            k = _key(q, 4)
+            k = K(q)
             if k in marks:
                 at_key.setdefault(k, []).append(o)
     for lst in at_key.values():
@@ -946,7 +947,7 @@ def sep_join_plan(chain, tol=1e-6):
             parent[find(id(o))] = find(id(lst[0]))
     groups = {}
     for o in chain:
-        if any(_key(q, 4) in marks for q in _raw_ends(o)):
+        if any(K(q) in marks for q in _raw_ends(o)):
             groups.setdefault(find(id(o)), []).append(o)
     removed, items, nk = [], [], 0
     for grp in groups.values():
@@ -958,16 +959,16 @@ def sep_join_plan(chain, tol=1e-6):
         segs = []
         for s_, e_, b_ in ch:
             segs.append((tuple(s_), tuple(e_), b_, 4.0 * math.atan(b_)))
-        jk = {_key(q, 4) for q in [x[0] for x in segs[1:]]} & set(marks)
+        jk = {K(q) for q in [x[0] for x in segs[1:]]} & set(marks)
         out = [segs[0]]
         for sg in segs[1:]:
-            m = _merge_oriented(out[-1], sg, tol) if _key(sg[0], 4) in marks else None
+            m = _merge_oriented(out[-1], sg, tol) if K(sg[0]) in marks else None
             if m is not None and m[2] is not None:
                 out[-1] = m
             else:
                 out.append(sg)
         full_circle = None
-        if closed and len(out) > 1 and _key(out[0][0], 4) in marks:
+        if closed and len(out) > 1 and K(out[0][0]) in marks:
             m = _merge_oriented(out[-1], out[0], tol)
             if m is not None:
                 if m[2] is None:
@@ -976,7 +977,7 @@ def sep_join_plan(chain, tol=1e-6):
                     out = [m] + out[1:-1]
         elif closed and len(out) == 1 and abs(out[0][3]) >= 2 * math.pi - 1e-9:
             full_circle = out[0]
-        nk += len(jk) + (1 if closed and _key(segs[0][0], 4) in marks else 0)
+        nk += len(jk) + (1 if closed and K(segs[0][0]) in marks else 0)
         at = ent_attribs(grp[0])
         polys = [o for o in grp if o.dxftype() in ("LWPOLYLINE", "POLYLINE")]
         if full_circle is not None:
@@ -1497,7 +1498,7 @@ def order_segments(prims, nd=4):
                 return None
             segs.append({"k": "A", "s": _pt_at(P, P[3]), "e": _pt_at(P, P[4]), "c": tuple(P[1][:2]),
                          "R": P[2], "ccw": True})
-    K = lambda q: _key(q, nd)
+    K = _Snap(nd)
     # segmente de lungime zero (varf dublat in polilinie, arc degenerat): nu conteaza - altfel in punctul lor
     # se intalnesc 4 capete si conturul pare ramificat (DESCHIS cu 0 capete libere)
     segs = [g for g, P in zip(segs, [P for P in prims]) if not (K(g["s"]) == K(g["e"]) and _prim_len(P) <= 1e-3)]
@@ -2252,24 +2253,50 @@ def _key(p, nd=4):
     return (round(p[0], nd), round(p[1], nd))
 
 
+class _Snap:
+    """Cheie de punct TOLERANTA: punctele la cel mult 0,5 * 10^-nd unul de altul (pe x si pe y) primesc aceeasi
+    cheie, si cand rotunjirea simpla le-ar pune de o parte si de alta a pragului (ex. 10,00004999 / 10,00005001
+    -> _key da 10,0 / 10,0001 si coltul apare rupt). Cheia = _key al primului punct vazut. Un obiect _Snap se
+    foloseste pentru TOATE punctele comparate intre ele (cheile a doua obiecte diferite nu se compara)."""
+
+    def __init__(self, nd=4):
+        """nd = zecimalele cheii (4 = 0,0001 mm); punctele la cel mult jumatate din pas se considera acelasi."""
+        self.nd, self.cell, self.h, self.g = nd, 10.0 ** -nd, 0.5 * 10.0 ** -nd, {}
+
+    def __call__(self, p):
+        """Cheia punctului p (x, y): a unui punct deja vazut aflat la <= jumatate de pas, altfel una noua."""
+        x, y = float(p[0]), float(p[1])
+        cx, cy = math.floor(x / self.cell), math.floor(y / self.cell)
+        h = self.h * (1 + 1e-9)
+        for i in (cx - 1, cx, cx + 1):
+            for j in (cy - 1, cy, cy + 1):
+                for qx, qy, k in self.g.get((i, j), ()):
+                    if abs(qx - x) <= h and abs(qy - y) <= h:
+                        return k
+        k = _key((x, y), self.nd)
+        self.g.setdefault((cx, cy), []).append((x, y, k))
+        return k
+
+
 def chain_of(start, candidates, nd=4, stop=False):
     """Toate entitatile legate cap la cap de `start` (contur). stop=True: lantul se opreste in punctele de
     separare (Separare profil) - se alege doar bucata."""
+    K = _Snap(nd)
     ends = {}
     for e in candidates:
         for p in ent_ends(e):
-            ends.setdefault(_key(p, nd), []).append(e)
+            ends.setdefault(K(p), []).append(e)
     sk = {}
     if stop:
         for e in list(candidates) + [start]:
             sp_ = sep_points(e)
             if sp_:
-                sk[id(e)] = {_key(q, nd) for q in sp_}
+                sk[id(e)] = {K(q) for q in sp_}
     seen, stack = {id(start): start}, [start]
     while stack:
         e = stack.pop()
         for p in ent_ends(e):
-            k = _key(p, nd)
+            k = K(p)
             if k in sk.get(id(e), ()):
                 continue
             for o in ends.get(k, []):
@@ -2666,6 +2693,7 @@ def profile_prims(ents, tol=0.001):
 
 def open_ends(prims, nd=4):
     """Capetele libere (contur neinchis) dintr-o lista de primitive."""
+    K = _Snap(nd)
     cnt = {}
     for P in prims:
         if P[0] == "L":
@@ -2676,7 +2704,7 @@ def open_ends(prims, nd=4):
             c, r = P[1], P[2]
             pts = [(c[0] + r * math.cos(math.radians(a)), c[1] + r * math.sin(math.radians(a))) for a in (P[3], P[4])]
         for p in pts:
-            k = _key(p, nd)
+            k = K(p)
             cnt[k] = cnt.get(k, 0) + 1
     return [k for k, v in cnt.items() if v % 2]
 
@@ -2689,7 +2717,7 @@ def profile_props(ents, nd=4):
     plen = lambda P: math.dist(P[1], P[2]) if P[0] == "L" else P[2] * math.radians(_span(P))
     out = dict(n=len(ents), prims=len(prims), perim=sum(plen(P) for P in prims), loops=[], free=0)
     # componente legate (dupa capete)
-    K = lambda q: _key(q, nd)
+    K = _Snap(nd)
     parent = list(range(len(prims)))
 
     def find(i):
@@ -19049,7 +19077,7 @@ class App(tk.Tk):
         msp = self.doc.modelspace()
         V, p1, p2 = g["vertex"], g["p1"], g["p2"]
         items = self._profile_items()
-        K = lambda q: _key(q, 6)
+        K = _Snap(6)
         ends = {}
         for e, prims in items:
             for P in prims:
@@ -19150,7 +19178,7 @@ class App(tk.Tk):
         """Crestatura pe un disc: pornind de la latura arm=(ie, k), elementele legate de ea pana la arcele
         discului (arcele cu raza cea mai mare si acelasi centru). -> (centru, {(ie, k)} crestatura,
         [(ie, k, capat 3/4)] arcele discului atinse) sau None."""
-        K = lambda q: _key(q, 6)
+        K = _Snap(6)
         flat = {(ie, k): P for ie, (e, prims) in enumerate(items) for k, P in enumerate(prims)}
         ends = {}
         for idx, P in flat.items():
@@ -19201,7 +19229,7 @@ class App(tk.Tk):
         msp = self.doc.modelspace()
         V, p1, p2 = g["vertex"], g["p1"], g["p2"]
         items = self._profile_items()
-        K = lambda q: _key(q, 6)
+        K = _Snap(6)
         order = ([side] if side in ("1", "2") else []) + [x for x in ("2", "1") if x != side]
         for arm_side in order:
             pa, pfix = (p2, p1) if arm_side == "2" else (p1, p2)

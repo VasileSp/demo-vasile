@@ -23,9 +23,10 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.58"
+VERSIUNE = "4.59"
 DATA = "10.12.2026"
 ISTORIC = [
+    ("4.59", "10.12.2026", "Precizie: doua capete aflate la mai putin de 0,00005 mm unul de altul se considera mereu legate. Inainte, cand zgomotul numeric al unui desen importat cadea exact la pragul rotunjirii la 0,0001 mm, un colt putea aparea rupt si profilul DESCHIS (ex. 10,00004999 si 10,00005001). Golurile reale de 0,00006 mm si mai mari se arata in continuare."),
     ("4.58", "10.12.2026", "Profilele cu un varf dublat (segment de lungime zero) nu mai apar DESCHISE cu 0 capete libere. Inchidere profil reuneste si profilele care nu au fost separate (linii, arce si polilinii legate cap la cap -> o singura polilinie inchisa). Offset merge si pe axele X / Y: o paralela (5) sau doua simetrice (s5)."),
     ("4.57", "09.12.2026", "Eticheta cu proprietatile elementului de sub mouse se pune pe partea opusa casetei de langa cursor (nu mai e acoperita de ea)."),
     ("4.56", "09.12.2026", "Casetele de valori: Tab goleste campul in care intrati, mouse-ul nu mai rescrie campul in care scrieti, prima tasta inlocuieste valoarea veche (si in editorul cotei de pe desen); cifrele vechi nu mai raman."),

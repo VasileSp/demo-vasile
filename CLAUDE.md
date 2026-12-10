@@ -198,6 +198,13 @@ din depozit nu tin de acest proiect - nu le atinge).
   axei; s5 = doua linii. Verificare DXF "pvert" gaseste varfurile dublate (2 pe desenul de mai sus). Verificari:
   `manual/verificari_profil.py` 10/10 (invizibil). Manual + proceduri refacute; PREZENTAREA NErefacuta (python-pptx
   lipseste pe DESKTOP-E07CDQ5).
+- v4.59 (10.12.2026): PRECIZIE - `_Snap(nd)` = cheie de punct toleranta (puncte la <= 0,5*10^-nd pe x si y -> aceeasi
+  cheie, grila cu vecini; cheia = `_key` al primului punct). Inlocuieste `_key` / `lambda q: _key(q, nd)` in `chain_of`,
+  `order_segments`, `open_ends`, `profile_props`, `sep_join_plan` si cele 3 functii de editare a cotei unghiulare (nd=6).
+  Cauza: rotunjirea simpla rupea colturi cu goluri de 2e-11 mm la pragul de rotunjire (3/2000 colturi cu zgomot 1e-7).
+  Un obiect _Snap per functie: cheile a doua obiecte nu se compara. Ramase cu `_key`: abuck (arce dublate, 5393).
+  imagini.py 168/168 invizibil (scratchpad run_checks.py: IMG redirectat, ImageGrab fals, alpha 0), verificari_profil 13/13,
+  intindere 23/23, caseta 40/40, cota_desen 20/20, stanta 20/20, autotest TOTAL OK. Viteza neschimbata.
 - Lista procedurilor (06.12.2026): `manual/make_proceduri.py` + `manual/proceduri_text.py` -> `Proceduri_DXF_Manager.pdf` (80 pagini: 220 functii, 26 clase, 477 metode, grupate pe sectiunile "# ====" din program; fiecare cu semnatura, linia, descrierea si tabelul parametrilor: nume, implicit, explicatie). Toate procedurile au descriere si toti parametrii explicatie.
 - v4.32 (04.12.2026): Tabel gauri editabil - HoleDialog: `dec` Spinbox 0-8, `h` (marime text, A-/A+ = `scale_table(1/1.25 | 1.25)`), `on_format` -> `apply_to_table` (reface tabelul din desen pe loc, undo "replace"). `ovr` {(x, y) round 4: {"d"/"f": text}} = valori scrise de mana; `cell(i, col)`, `set_cell`, `edit_selected` (fereastra `edit_win`), `reset_selected`, dublu click / click dreapta in Treeview. XDATA titlu: dupa cele 6 valori vechi (1040, h) + (1000, "OVR|c|x|y|text"); `load_settings` le citeste. Celulele Ø/Filet se latesc dupa text. App: `hole_table_at(x, y)` - click dreapta (fara mod) pe LINE/TEXT din TABEL_GAURI deschide fereastra, numarul gaurii = randul selectat. Excel neschimbat (valori numerice).
 - v4.29 (02.12.2026): `_add_lwpolyline_any` inlocuieste global `BaseLayout.add_lwpolyline` (dupa importuri): in desen R12 (dxfversion <= AC1009) face `add_polyline2d` xyseb (atribute doar `_R12_ATTRIBS`). Cauza: c1jos.dxf (R12) - Dreptunghi dadea "LWPOLYLINE requires DXF R2000". Codul care citeste polilinii trebuie sa trateze si POLYLINE (`points()`, `is_closed`). Detectia canalului (`pl.dxftype() != "LWPOLYLINE"`) nu recunoaste canalele din R12.
