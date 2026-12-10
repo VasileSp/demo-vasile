@@ -230,6 +230,13 @@ din depozit nu tin de acest proiect - nu le atinge).
   Manager -> export\schite3d\*.dxf + `app.load_file` / Fisier DXF, previzualizare matplotlib). Autotest DXF Manager:
   "piesa 3D". verificari 19/19 + integrare 13/13. Portabil cu --3d NEconstruit pe Desktop (doar proba in scratchpad).
   Directie: nivelurile 2-4 (plane pe fete, fillet/chamfer, gauri ISO, desen 2D din 3D, ansamblu simplu) la cerere.
+- Piesa 3D v1.1 (11.12.2026): ALEGEREA CONTURURILOR (cerinta: placa plina + cercurile ei ca cilindri de inaltimi diferite
+  de la un plan ales). `sketch_loops(text)` (dict segs, P, area, c, desc; ordonate dupa arie), `nest(loops)`,
+  `f["contururi"]` = None (toate) sau [{c, a, d}] (`selection_entry`, potrivire `loop_match`: centru <= 1e-3, arie rel
+  1e-6; nepotrivit -> eroare in arbore / in dialog alegerea se reface cu nota). `feature_regions`: grupuri dupa distanta
+  proprie d (revolutia ignora d), nest in fiecare grup -> corpuri separate. Dialog: click pe schita (`on_click`, cel mai
+  mic contur / marginea la 1,5%), Treeview Contururi, Toate / Niciunul / Doar exteriorul, distanta proprie (`set_own`).
+  verificari 26/26, integrare 18/18 (capturi p3d_contururi.png, p3d_cilindri.png). Manual_Piesa3D v1.1.
 - Lista procedurilor (06.12.2026): `manual/make_proceduri.py` + `manual/proceduri_text.py` -> `Proceduri_DXF_Manager.pdf` (80 pagini: 220 functii, 26 clase, 477 metode, grupate pe sectiunile "# ====" din program; fiecare cu semnatura, linia, descrierea si tabelul parametrilor: nume, implicit, explicatie). Toate procedurile au descriere si toti parametrii explicatie.
 - v4.32 (04.12.2026): Tabel gauri editabil - HoleDialog: `dec` Spinbox 0-8, `h` (marime text, A-/A+ = `scale_table(1/1.25 | 1.25)`), `on_format` -> `apply_to_table` (reface tabelul din desen pe loc, undo "replace"). `ovr` {(x, y) round 4: {"d"/"f": text}} = valori scrise de mana; `cell(i, col)`, `set_cell`, `edit_selected` (fereastra `edit_win`), `reset_selected`, dublu click / click dreapta in Treeview. XDATA titlu: dupa cele 6 valori vechi (1040, h) + (1000, "OVR|c|x|y|text"); `load_settings` le citeste. Celulele Ø/Filet se latesc dupa text. App: `hole_table_at(x, y)` - click dreapta (fara mod) pe LINE/TEXT din TABEL_GAURI deschide fereastra, numarul gaurii = randul selectat. Excel neschimbat (valori numerice).
 - v4.29 (02.12.2026): `_add_lwpolyline_any` inlocuieste global `BaseLayout.add_lwpolyline` (dupa importuri): in desen R12 (dxfversion <= AC1009) face `add_polyline2d` xyseb (atribute doar `_R12_ATTRIBS`). Cauza: c1jos.dxf (R12) - Dreptunghi dadea "LWPOLYLINE requires DXF R2000". Codul care citeste polilinii trebuie sa trateze si POLYLINE (`points()`, `is_closed`). Detectia canalului (`pl.dxftype() != "LWPOLYLINE"`) nu recunoaste canalele din R12.

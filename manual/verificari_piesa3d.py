@@ -135,6 +135,63 @@ w.save()
 w.load(p)
 chk("proiect salvat si redeschis", len(w.features) == 2 and not w.features[1]["activ"])
 
+# placa 100 x 60 x 10 cu 3 cercuri -> placa plina + 3 cilindri de inaltimi diferite de la Z = 10 (dialogul real)
+skp = P.demo_sketch([("LWPOLYLINE", [(0, 0, 0), (100, 0, 0), (100, 60, 0), (0, 60, 0)]),
+                     ("CIRCLE", (20, 30), 8.0), ("CIRCLE", (50, 30), 6.0), ("CIRCLE", (80, 30), 4.0)])
+pp = os.path.join(tempfile.mkdtemp(), "placa_3_cercuri.dxf")
+with open(pp, "w", encoding="utf-8") as fh:
+    fh.write(skp)
+app.load_file(pp)
+w.features = []
+w.rebuild()
+
+
+class Ev:
+    def __init__(self, x, y):
+        self.xdata, self.ydata = x, y
+
+
+d = P.FeatureDialog(w, P.new_feature("Extrudare"), "placa")
+d.from_app()
+d.v["dist"].set("10")
+d.on_click(Ev(5, 5))                                   # click in placa (in afara cercurilor) -> placa scoasa
+chk("click in placa: conturul exterior scos", 0 not in d.sel and len(d.sel) == 3, sorted(d.sel))
+d.sel_outer()
+chk("Doar exteriorul: numai placa", list(d.sel) == [0], sorted(d.sel))
+d.ok()
+w.features.append(d.result)
+d = P.FeatureDialog(w, P.new_feature("Extrudare"), "cilindri")
+d.from_app()
+d.sel_none()
+for x_, h_ in ((20, "5"), (50, "12"), (80, "20")):
+    d.on_click(Ev(x_, 30))                             # click in cerc -> cercul ales
+    i_ = int(d.tree.selection()[0])
+    d.v_own.set(h_)
+    d.set_own()
+d.v["decalaj"].set("10")
+app.update()
+if IMAGINI:
+    grab(d.top, os.path.join(IMG, "p3d_contururi.png"))
+d.ok()
+w.features.append(d.result)
+w.rebuild(keep=1, fit=True)
+Vc = math.pi * (64 * 5 + 36 * 12 + 16 * 20)
+chk("dialog: placa plina + 3 cilindri 5 / 12 / 20 de la Z = 10",
+    abs(P.volume_mm3(w.solid) - (60000 + Vc)) < 1e-3 and abs(w.solid.bounding_box().max.Z - 30) < 1e-9,
+    (P.volume_mm3(w.solid), 60000 + Vc))
+chk("arborele arata contururile alese", "3 contururi (distante proprii)" in w.lst.get(1), w.lst.get(1))
+w._editing = 1
+d = P.FeatureDialog(w, w.features[1], "editare")
+chk("editare: alegerea si distantele pastrate", sorted(v for v in d.sel.values()) == [5, 12, 20], d.sel)
+d.cancel()
+w._editing = None
+if IMAGINI:
+    w.lst.selection_clear(0, "end")
+    w.lst.selection_set(1)
+    w.on_select()
+    w.view("iso")
+    grab(w.win, os.path.join(IMG, "p3d_cilindri.png"))
+
 if IMAGINI:
     w.features = P.demo_features()
     w.rebuild(keep=0, fit=True)

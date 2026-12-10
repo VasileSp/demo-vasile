@@ -109,9 +109,9 @@ def demo_sketch(items):
     return doc_to_text(doc)
 
 
-def sketch_regions(text):
-    """Schita -> regiunile de material [(segs_exterior, [segs_gauri])] in coordonatele schitei.
-    Adancimea de includere: para = material, impara = gaura."""
+def sketch_loops(text):
+    """Contururile inchise ale schitei: [dict(segs, P (shapely), area, c (centrul), desc)], cele mai mari primele.
+    Ordinea si centrul (c) + aria identifica un contur ales si dupa ce schita se reia din DXF Manager."""
     from shapely.geometry import Polygon
     doc = text_to_doc(text)
     ents = [e for e in doc.modelspace() if dm.is_profile_entity(e)]
@@ -122,21 +122,88 @@ def sketch_regions(text):
             P = P.buffer(0)
         if P.is_empty or P.area < 1e-9:
             continue
-        loops.append([abs(dm.chain_area(segs)), segs, P, None])
-    loops.sort(key=lambda t: -t[0])
-    for i, L in enumerate(loops):
-        pt = L[2].representative_point()
-        par = [j for j in range(i) if loops[j][2].contains(pt)]
-        L[3] = (max(par, key=lambda j: loops[j][3][0])) if par else None
-        L[3] = (len(par), L[3])
+        circ = (all(g["k"] == "A" for g in segs) and len({(round(g["c"][0], 6), round(g["c"][1], 6), round(g["R"], 6))
+                                                         for g in segs}) == 1)
+        if circ:
+            c = segs[0]["c"]
+            desc = f"cerc Ø{fnum(2 * segs[0]['R'], 3)} in ({fnum(c[0], 3)}; {fnum(c[1], 3)})"
+        else:
+            x0, y0, x1, y1 = P.bounds
+            c = (P.centroid.x, P.centroid.y)
+            desc = f"contur {fnum(x1 - x0)} x {fnum(y1 - y0)}"
+        loops.append(dict(segs=segs, P=P, area=abs(dm.chain_area(segs)), c=(float(c[0]), float(c[1])), desc=desc))
+    loops.sort(key=lambda L: (-round(L["area"], 6), round(L["c"][0], 6), round(L["c"][1], 6)))
+    return loops
+
+
+def nest(loops):
+    """Includerea contururilor: adancime para = material, impara = gol -> [(segs_exterior, [segs_goluri])]."""
+    order = sorted(range(len(loops)), key=lambda i: -loops[i]["area"])
+    depth, parent = {}, {}
+    for k, i in enumerate(order):
+        pt = loops[i]["P"].representative_point()
+        par = [j for j in order[:k] if loops[j]["P"].contains(pt)]
+        depth[i] = len(par)
+        parent[i] = max(par, key=lambda j: depth[j]) if par else None
     regs = {}
-    for i, L in enumerate(loops):
-        depth, parent = L[3]
-        if depth % 2 == 0:
-            regs[i] = (L[1], [])
-        elif parent in regs:
-            regs[parent][1].append(L[1])
+    for i in order:
+        if depth[i] % 2 == 0:
+            regs[i] = (loops[i]["segs"], [])
+        elif parent[i] in regs:
+            regs[parent[i]][1].append(loops[i]["segs"])
     return list(regs.values())
+
+
+def sketch_regions(text):
+    """Schita -> regiunile de material [(segs_exterior, [segs_goluri])] cu TOATE contururile."""
+    return nest(sketch_loops(text))
+
+
+def loop_match(loops, ent):
+    """Indicele conturului care corespunde contururui ales salvat {c, a} sau None."""
+    best = None
+    for i, L in enumerate(loops):
+        dc = math.dist(L["c"], ent["c"])
+        if dc <= 1e-3 and abs(L["area"] - ent["a"]) <= 1e-6 * max(1.0, ent["a"]):
+            if best is None or dc < best[0]:
+                best = (dc, i)
+    return None if best is None else best[1]
+
+
+def chosen(f, loops):
+    """Contururile alese ale operatiei: [(indice, distanta proprie sau None)]. contururi = None -> toate."""
+    sel = f.get("contururi")
+    if sel is None:
+        return [(i, None) for i in range(len(loops))]
+    out = []
+    for k, ent in enumerate(sel):
+        i = loop_match(loops, ent)
+        if i is None:
+            raise ValueError(f"Conturul ales nr. {k + 1} nu mai exista in schita (schita s-a schimbat) - "
+                             "editati operatia si alegeti din nou contururile.")
+        out.append((i, ent.get("d")))
+    return out
+
+
+def selection_entry(L, d=None):
+    return {"c": [L["c"][0], L["c"][1]], "a": L["area"], "d": d}
+
+
+def feature_regions(f, loops=None):
+    """Regiunile operatiei: [(segs_exterior, [segs_goluri], distanta proprie sau None)].
+    Contururile alese cu aceeasi distanta se imbina (contur in contur = gol); cele cu distanta diferita sunt corpuri
+    separate (ex. placa 10 + cilindru 30 pe ea: cercul nu mai e gol in placa, ci un cilindru mai inalt)."""
+    if loops is None:
+        loops = sketch_loops(f["schita"])
+    ch = chosen(f, loops)
+    rev = f.get("tip") in ("Revolutie", "Decupare revolutie")
+    groups = {}
+    for i, d in ch:
+        groups.setdefault(None if rev else d, []).append(loops[i])
+    out = []
+    for d, ls in groups.items():
+        out += [(o, h, d) for o, h in nest(ls)]
+    return out
 
 
 def sketch_axis_lines(text):
@@ -217,23 +284,19 @@ def segs_wire(segs):
 
 
 def sketch_faces(f):
-    """Fetele schitei asezate pe planul de lucru."""
+    """Fetele schitei asezate pe planul de lucru: [(fata, distanta proprie sau None)]."""
     K = kernel()
-    regs = sketch_regions(f["schita"])
+    regs = feature_regions(f)
     if not regs:
-        raise ValueError("Schita nu are niciun contur inchis.")
+        raise ValueError("Schita nu are niciun contur inchis ales.")
     pl = k_plane(f)
-    faces = []
-    for outer, holes in regs:
-        fc = K.Face(segs_wire(outer), [segs_wire(h) for h in holes])
-        faces.append(pl * fc)
-    return faces
+    return [(pl * K.Face(segs_wire(o), [segs_wire(h) for h in hs]), d) for o, hs, d in regs]
 
 
 # ============================================================ operatiile
 def new_feature(tip="Extrudare", **kw):
     f = dict(tip=tip, nume="", activ=True, plan="XY", decalaj=0.0, schita="", sursa="",
-             dist=10.0, sens="normal", prin_tot=False, axa=AXE_REV[0], unghi=360.0)
+             dist=10.0, sens="normal", prin_tot=False, axa=AXE_REV[0], unghi=360.0, contururi=None)
     f.update(kw)
     return f
 
@@ -247,6 +310,11 @@ def feature_label(i, f):
     else:
         par = fnum(f["unghi"]) + " grd, " + f["axa"].replace(" a schitei", "").replace(" din schita", "")
     pl = f["plan"] + (("+" if f["decalaj"] >= 0 else "") + fnum(f["decalaj"]) if abs(f["decalaj"]) > 1e-12 else "")
+    if f.get("contururi") is not None:
+        n = len(f["contururi"])
+        par += f", {n} contur" + ("" if n == 1 else "uri")
+        if any(e.get("d") is not None for e in f["contururi"]) and t in ("Extrudare", "Decupare"):
+            par += " (distante proprii)"
     nm = f.get("nume") or f.get("sursa") or ""
     s = f"{i + 1}. {t} {par}  [{pl}]" + (f"  {nm}" if nm else "")
     return s if f.get("activ", True) else s + "  (suprimata)"
@@ -259,18 +327,18 @@ def feature_solid(f, size=1000.0):
     t = f["tip"]
     out = []
     if t in ("Extrudare", "Decupare"):
-        if t == "Decupare" and f.get("prin_tot"):
-            d, both = size, True
-        else:
-            d = float(f["dist"])
-            if d <= 0:
-                raise ValueError("Distanta trebuie sa fie mai mare ca 0.")
-            both = f.get("sens") == "simetric"
-            if both:
-                d /= 2
-            elif f.get("sens") == "invers":
-                d = -d
-        for fc in faces:
+        for fc, dd in faces:
+            if t == "Decupare" and f.get("prin_tot"):
+                d, both = size, True
+            else:
+                d = float(f["dist"] if dd is None else dd)
+                if d <= 0:
+                    raise ValueError("Distanta trebuie sa fie mai mare ca 0.")
+                both = f.get("sens") == "simetric"
+                if both:
+                    d /= 2
+                elif f.get("sens") == "invers":
+                    d = -d
             out.append(K.extrude(fc, amount=d, both=both))
     else:
         ang = float(f["unghi"])
@@ -282,7 +350,7 @@ def feature_solid(f, size=1000.0):
         axis = K.Axis(P0, tuple(np.subtract(P1, P0)))
         if f.get("sens") == "invers":
             ang = -ang
-        for fc in faces:
+        for fc, _dd in faces:
             if f.get("sens") == "simetric" and abs(ang) < 360:
                 fc = fc.rotate(axis, -ang / 2)
             out.append(K.revolve(fc, axis, ang))
@@ -503,20 +571,35 @@ class Scene:
         if not f or not f.get("schita"):
             return
         try:
-            regs = sketch_regions(f["schita"])
+            loops = sketch_loops(f["schita"])
         except Exception:
             return
+        try:
+            sel = {i for i, _d in chosen(f, loops)}
+        except ValueError:
+            sel = set()
         pts, lines = [], []
+        gpts, glines = [], []                           # contururile NEalese (gri)
         xs, ys = [], []
-        for outer, holes in regs:
-            for segs in [outer] + holes:
-                loc = [q for g in segs for q in seg_points(g)]
-                xs += [q[0] for q in loc]
-                ys += [q[1] for q in loc]
-                w = to_world(f, loc)
-                i0 = len(pts)
-                pts.extend(w)
-                lines.append(list(range(i0, i0 + len(w))))
+        for i, L in enumerate(loops):
+            loc = [q for g in L["segs"] for q in seg_points(g)]
+            xs += [q[0] for q in loc]
+            ys += [q[1] for q in loc]
+            w = to_world(f, loc)
+            P_, L_ = (pts, lines) if i in sel else (gpts, glines)
+            i0 = len(P_)
+            P_.extend(w)
+            L_.append(list(range(i0, i0 + len(w))))
+        if glines:
+            mg = vtk.vtkPolyDataMapper()
+            mg.SetInputData(lines_polydata(gpts, glines))
+            ag = vtk.vtkActor()
+            ag.SetMapper(mg)
+            ag.GetProperty().SetColor(0.45, 0.45, 0.45)
+            ag.GetProperty().SetLineWidth(1.2)
+            ag.GetProperty().LightingOff()
+            self.ren.AddActor(ag)
+            self.sketch_actors.append(ag)
         if f["tip"] in ("Revolutie", "Decupare revolutie"):
             try:
                 p, d = revolve_axis_2d(f)
@@ -682,11 +765,11 @@ class FeatureDialog:
         ttk.Button(bf, text="Fisier DXF...", command=self.from_file).pack(side="left")
         row("Plan de lucru", ttk.Combobox(left, textvariable=self.v["plan"], values=tuple(PLANURI), state="readonly",
                                           width=22))
-        row("Decalaj plan [mm]", ttk.Entry(left, textvariable=self.v["decalaj"], width=25))
+        row("Plan de pornire:\ndecalaj [mm]", ttk.Entry(left, textvariable=self.v["decalaj"], width=25))
         self.ext = ttk.LabelFrame(left, text="Extrudare / decupare", padding=4)
         self.ext.grid(row=r, column=0, columnspan=2, sticky="we", pady=(6, 2))
         r += 1
-        ttk.Label(self.ext, text="Distanta [mm]").grid(row=0, column=0, sticky="w")
+        ttk.Label(self.ext, text="Distanta [mm]\n(implicita)").grid(row=0, column=0, sticky="w")
         ttk.Entry(self.ext, textvariable=self.v["dist"], width=12).grid(row=0, column=1, sticky="w", padx=6)
         self.cb_tot = ttk.Checkbutton(self.ext, text="Prin tot", variable=self.v_tot, command=self.preview)
         self.cb_tot.grid(row=0, column=2, sticky="w")
@@ -708,10 +791,41 @@ class FeatureDialog:
         ttk.Button(bf, text="Previzualizare", command=self.apply_preview).pack(side="left")
         ttk.Button(bf, text="OK", command=self.ok).pack(side="left", padx=4)
         ttk.Button(bf, text="Anulare", command=self.cancel).pack(side="left")
-        self.fig = Figure(figsize=(3.6, 3.4), dpi=90, facecolor="white")
+        self.fig = Figure(figsize=(4.6, 3.6), dpi=90, facecolor="white")
         self.ax = self.fig.add_axes([0.02, 0.02, 0.96, 0.9])
         self.cv = FigureCanvasTkAgg(self.fig, master=right)
         self.cv.get_tk_widget().pack(fill="both", expand=True)
+        self.cv.mpl_connect("button_press_event", self.on_click)
+        ttk.Label(right, text="Click pe un contur = il alegeti / il scoateti. Contururile alese cu aceeasi distanta se "
+                              "imbina (contur in contur = gol); un contur cu distanta proprie devine corp separat.",
+                  wraplength=410, justify="left", foreground="#444").pack(anchor="w", pady=(4, 2))
+        cf = ttk.LabelFrame(right, text="Contururi", padding=4)
+        cf.pack(fill="both", expand=True)
+        self.tree = ttk.Treeview(cf, columns=("nr", "ales", "contur", "dist"), show="headings", height=6,
+                                 selectmode="browse")
+        for c_, t_, w_ in (("nr", "Nr", 36), ("ales", "Ales", 42), ("contur", "Contur", 220), ("dist", "Distanta", 90)):
+            self.tree.heading(c_, text=t_)
+            self.tree.column(c_, width=w_, anchor="w" if c_ == "contur" else "center", stretch=c_ == "contur")
+        self.tree.pack(fill="both", expand=True)
+        self.tree.bind("<<TreeviewSelect>>", lambda e: self._tree_sel())
+        self.tree.bind("<Double-Button-1>", lambda e: self._tree_toggle())
+        bf2 = ttk.Frame(cf)
+        bf2.pack(fill="x", pady=(4, 0))
+        for txt_, cmd_ in (("Toate", self.sel_all), ("Niciunul", self.sel_none), ("Doar exteriorul", self.sel_outer)):
+            ttk.Button(bf2, text=txt_, command=cmd_).pack(side="left", padx=(0, 3))
+        bf3 = ttk.Frame(cf)
+        bf3.pack(fill="x", pady=(4, 0))
+        self.lbl_own = ttk.Label(bf3, text="Distanta proprie a conturului:")
+        self.lbl_own.pack(side="left")
+        self.v_own = tk.StringVar()
+        self.e_own = ttk.Entry(bf3, textvariable=self.v_own, width=9)
+        self.e_own.pack(side="left", padx=4)
+        self.e_own.bind("<Return>", lambda e: self.set_own())
+        self.b_own = ttk.Button(bf3, text="Aplica", command=self.set_own)
+        self.b_own.pack(side="left")
+        ttk.Label(bf3, text="(gol = implicita)", foreground="#666").pack(side="left", padx=4)
+        self.loops, self.sel = [], {}
+        self._load_loops(keep=True)
         for k in ("tip", "plan", "sens", "axa"):
             self.v[k].trace_add("write", lambda *_a: self.preview())
         t.protocol("WM_DELETE_WINDOW", self.cancel)
@@ -723,6 +837,7 @@ class FeatureDialog:
         f["tip"], f["nume"], f["plan"] = self.v["tip"].get(), self.v["nume"].get().strip(), self.v["plan"].get()
         f["sens"], f["axa"] = self.v["sens"].get(), self.v["axa"].get()
         f["prin_tot"] = bool(self.v_tot.get())
+        f["contururi"] = self.selection_value()
         for k in ("decalaj", "dist", "unghi"):
             try:
                 f[k] = num(self.v[k].get())
@@ -750,30 +865,53 @@ class FeatureDialog:
             ax.set_title("fara schita", fontsize=9)
             self.cv.draw_idle()
             return
-        try:
-            regs = sketch_regions(sk)
-        except Exception as ex:
-            regs = []
-            self.lbl_sk.config(text=f"Schita nu se poate citi: {ex}")
-        nh = sum(len(h) for _o, h in regs)
-        if regs:
-            self.lbl_sk.config(text=f"{self.f.get('sursa') or 'schita'}: {len(regs)} regiune(i) de material, "
-                                    f"{nh} gaura(i)")
-        elif not self.lbl_sk.cget("text").startswith("Schita nu"):
-            self.lbl_sk.config(text="Schita nu are niciun contur inchis.")
+        loops = self.loops
+        if not loops:
+            if not self.lbl_sk.cget("text").startswith("Schita nu"):
+                self.lbl_sk.config(text="Schita nu are niciun contur inchis.")
+        else:
+            self.lbl_sk.config(text=f"{self.f.get('sursa') or 'schita'}: {len(loops)} contur(uri) inchise, "
+                                    f"{len(self.sel)} alese")
         from matplotlib.path import Path
         from matplotlib.patches import PathPatch
         xs, ys = [0.0], [0.0]
-        for outer, holes in regs:
+        ftmp = dict(self.f, tip=tip, contururi=self.selection_value())
+        try:
+            regs = feature_regions(ftmp, loops) if loops else []
+        except ValueError:
+            regs = []
+        for outer, holes, dd in regs:
             verts, codes = [], []
             for segs in [outer] + holes:
                 pts = [q for g in segs for q in seg_points(g)]
                 verts += pts + [pts[0]]
                 codes += [Path.MOVETO] + [Path.LINETO] * (len(pts) - 1) + [Path.CLOSEPOLY]
-                xs += [q[0] for q in pts]
-                ys += [q[1] for q in pts]
-            col = "#f4b6b6" if tip in SCADE else "#b9cde6"
-            ax.add_patch(PathPatch(Path(verts, codes), facecolor=col, edgecolor="#203040", lw=1.2))
+            if tip in SCADE:
+                col = "#f4b6b6" if dd is None else "#e98f8f"
+            else:
+                col = "#b9cde6" if dd is None else "#8fb3dd"
+            ax.add_patch(PathPatch(Path(verts, codes), facecolor=col, edgecolor="none", zorder=1))
+        span = 1.0
+        for L in loops:
+            x0, y0, x1, y1 = L["P"].bounds
+            span = max(span, x1 - x0, y1 - y0)
+        for i, L in enumerate(loops):
+            pts = [q for g in L["segs"] for q in seg_points(g)]
+            pts.append(pts[0])
+            xs += [q[0] for q in pts]
+            ys += [q[1] for q in pts]
+            on = i in self.sel
+            ax.plot([q[0] for q in pts], [q[1] for q in pts], "-" if on else "--", color="#203040" if on else "#9a9a9a",
+                    lw=1.4 if on else 0.9, zorder=2)
+            rp = L["P"].representative_point() if not L["desc"].startswith("cerc") else None
+            cx, cy = (rp.x, rp.y) if rp is not None else L["c"]
+            if on and not rev and self.sel[i] is not None:
+                lab = f"{i + 1}: {fnum(self.sel[i])}"
+            else:
+                lab = str(i + 1)
+            ax.text(cx, cy, lab, fontsize=8, ha="center", va="center", zorder=3,
+                    color="#102030" if on else "#888888",
+                    bbox=dict(boxstyle="round,pad=0.15", fc="white", ec="none", alpha=0.75))
         ax.plot([0], [0], "+", color="k", ms=10)
         if rev:
             try:
@@ -795,6 +933,125 @@ class FeatureDialog:
         self.f["schita"], self.f["sursa"] = text, src
         if not self.v["nume"].get().strip():
             self.v["nume"].set(src)
+        self._load_loops(keep=True)
+        self.preview()
+
+    # ------------------------------------------------ alegerea contururilor
+    def _load_loops(self, keep):
+        """Contururile schitei; alegerea operatiei se pastreaza daca toate contururile alese mai exista."""
+        self.note = ""
+        try:
+            self.loops = sketch_loops(self.f["schita"]) if self.f.get("schita") else []
+        except Exception:
+            self.loops = []
+        self.sel = {}
+        if keep and self.f.get("contururi") is not None:
+            try:
+                self.sel = {i: d for i, d in chosen(self.f, self.loops)}
+            except ValueError:
+                self.sel = {}
+                self.note = "Schita s-a schimbat: alegerea contururilor a fost refacuta (toate alese)."
+        if not self.sel and (self.f.get("contururi") is None or self.note):
+            self.sel = {i: None for i in range(len(self.loops))}
+        self.fill_tree()
+        if self.note:
+            self.lbl_err.config(text=self.note)
+
+    def selection_value(self):
+        """None = toate contururile, cu distanta operatiei; altfel lista contururilor alese."""
+        if len(self.sel) == len(self.loops) and all(d is None for d in self.sel.values()):
+            return None
+        return [selection_entry(self.loops[i], self.sel[i]) for i in sorted(self.sel)]
+
+    def fill_tree(self):
+        cur = self.tree.selection()
+        self.tree.delete(*self.tree.get_children())
+        for i, L in enumerate(self.loops):
+            d = self.sel.get(i)
+            self.tree.insert("", "end", iid=str(i), values=(i + 1, "☑" if i in self.sel else "☐", L["desc"],
+                                                            "-" if i not in self.sel else
+                                                            ("implicita" if d is None else fnum(d))))
+        if cur and self.tree.exists(cur[0]):
+            self.tree.selection_set(cur[0])
+
+    def toggle(self, i):
+        if i in self.sel:
+            del self.sel[i]
+        else:
+            self.sel[i] = None
+        self.fill_tree()
+        self.tree.selection_set(str(i))
+        self.tree.see(str(i))
+        self.preview()
+
+    def on_click(self, ev):
+        """Click pe schita: cel mai mic contur care contine punctul sau, langa o margine, conturul ei."""
+        if ev.xdata is None or not self.loops:
+            return
+        from shapely.geometry import Point
+        q = Point(ev.xdata, ev.ydata)
+        x0, x1 = self.ax.get_xlim()
+        tol = abs(x1 - x0) * 0.015
+        near = [i for i, L in enumerate(self.loops) if L["P"].exterior.distance(q) <= tol]
+        inside = [i for i, L in enumerate(self.loops) if L["P"].contains(q)]
+        cand = near or inside
+        if not cand:
+            return
+        self.toggle(min(cand, key=lambda i: self.loops[i]["area"]))
+
+    def _tree_sel(self):
+        s_ = self.tree.selection()
+        if not s_:
+            return
+        i = int(s_[0])
+        d = self.sel.get(i)
+        self.v_own.set("" if d is None else fnum(d))
+
+    def _tree_toggle(self):
+        s_ = self.tree.selection()
+        if s_:
+            self.toggle(int(s_[0]))
+
+    def set_own(self):
+        """Distanta proprie a conturului ales in lista (gol = distanta operatiei)."""
+        s_ = self.tree.selection()
+        if not s_:
+            self.lbl_err.config(text="Alegeti intai conturul in lista.")
+            return
+        i = int(s_[0])
+        t_ = self.v_own.get().strip()
+        try:
+            d = None if not t_ else num(t_)
+        except ValueError:
+            self.lbl_err.config(text=f"Distanta gresita: {t_!r}")
+            return
+        if d is not None and d <= 0:
+            self.lbl_err.config(text="Distanta trebuie sa fie mai mare ca 0.")
+            return
+        self.lbl_err.config(text="")
+        self.sel[i] = d
+        self.fill_tree()
+        self.preview()
+
+    def sel_all(self):
+        self.sel = {i: self.sel.get(i) for i in range(len(self.loops))}
+        self.fill_tree()
+        self.preview()
+
+    def sel_none(self):
+        self.sel = {}
+        self.fill_tree()
+        self.preview()
+
+    def sel_outer(self):
+        """Doar contururile care nu sunt in alt contur (placa fara gaurile ei)."""
+        out = {}
+        for i, L in enumerate(self.loops):
+            pt = L["P"].representative_point()
+            if not any(j != i and M["area"] > L["area"] and M["P"].contains(pt) for j, M in enumerate(self.loops)):
+                out[i] = self.sel.get(i)
+        self.sel = out
+        self.fill_tree()
         self.preview()
 
     def from_app(self):
@@ -858,6 +1115,9 @@ class FeatureDialog:
             return
         if not f.get("schita"):
             self.lbl_err.config(text="Operatia nu are schita.")
+            return
+        if not self.sel:
+            self.lbl_err.config(text="Nu este ales niciun contur.")
             return
         self.result = f
         self.top.grab_release()
@@ -1304,6 +1564,32 @@ def verificari(log=print):
     bb = s.bounding_box()
     chk("plan YZ decalat 7: x min", bb.min.X, 7.0)
     chk("plan YZ decalat 7: z max", bb.max.Z, 10.0)
+    # 5b. alegerea contururilor: placa 100 x 60 x 10 + 3 cercuri ca cilindri de inaltimi diferite
+    skp = demo_sketch([("LWPOLYLINE", [(0, 0, 0), (100, 0, 0), (100, 60, 0), (0, 60, 0)]),
+                       ("CIRCLE", (20, 30), 8.0), ("CIRCLE", (50, 30), 6.0), ("CIRCLE", (80, 30), 4.0)])
+    lp = sketch_loops(skp)
+    chk("contururi gasite (placa + 3 cercuri)", float(len(lp)), 4.0)
+    out = [L for L in lp if L["desc"].startswith("contur")]
+    cr = sorted([L for L in lp if L["desc"].startswith("cerc")], key=lambda L: L["c"][0])
+    placa = new_feature("Extrudare", schita=skp, dist=10, contururi=[selection_entry(out[0])])
+    s, e = build([placa])
+    chk("doar conturul exterior ales -> placa plina", volume_mm3(s), 6000 * 10)
+    cil = new_feature("Extrudare", schita=skp, dist=5, decalaj=10,
+                      contururi=[selection_entry(cr[0], 5), selection_entry(cr[1], 12), selection_entry(cr[2], 20)])
+    s, e = build([placa, cil])
+    Vc = math.pi * (64 * 5 + 36 * 12 + 16 * 20)
+    chk("3 cilindri 5 / 12 / 20 de la planul Z = 10", volume_mm3(s), 60000 + Vc)
+    chk("cel mai inalt cilindru ajunge la Z = 30", s.bounding_box().max.Z, 30.0)
+    s, e = build([new_feature("Extrudare", schita=skp, dist=10,
+                              contururi=[selection_entry(out[0]), selection_entry(cr[0])])])
+    chk("placa + cerc cu aceeasi distanta -> gaura", volume_mm3(s), 60000 - math.pi * 64 * 10)
+    s, e = build([new_feature("Extrudare", schita=skp, dist=10,
+                              contururi=[selection_entry(out[0]), selection_entry(cr[0], 25)])])
+    chk("placa + cerc cu distanta proprie 25 -> placa plina + cilindru", volume_mm3(s), 60000 + math.pi * 64 * 15)
+    skp2 = demo_sketch([("LWPOLYLINE", [(0, 0, 0), (100, 0, 0), (100, 60, 0), (0, 60, 0)]),
+                        ("CIRCLE", (20, 30), 8.0), ("CIRCLE", (50, 30), 6.0), ("CIRCLE", (80, 31), 4.0)])
+    s, e = build([placa, dict(cil, schita=skp2)])
+    chk("contur ales mutat in schita -> eroare clara", float(1 in e and "nu mai exista" in e[1]), 1.0)
     # 6. erori raportate, operatie suprimata
     s, e = build([new_feature("Decupare", schita=sk3, dist=5)])
     chk("decupare fara material -> eroare", float(0 in e), 1.0)

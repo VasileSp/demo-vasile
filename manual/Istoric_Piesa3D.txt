@@ -1,6 +1,12 @@
 Piesa 3D - istoricul modificarilor
 ==================================
-Versiunea curenta: 1.0 (10.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 1.1 (11.12.2026). Cele mai noi modificari sunt primele.
+
+v1.1  -  11.12.2026
+    Alegerea contururilor la fiecare operatie: click pe contur in schita (sau in lista), Toate /
+    Niciunul / Doar exteriorul; distanta proprie pe contur - contururile cu aceeasi distanta se
+    imbina (contur in contur = gol), cele cu distanta diferita devin corpuri separate (ex. placa
+    plina + cilindri de inaltimi diferite de la un plan ales). Alegerea se pastreaza la editare.
 
 v1.0  -  10.12.2026
     Prima editie (nivelul 1): extrudare, decupare (distanta / prin tot), revolutie si decupare prin

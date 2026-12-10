@@ -13,9 +13,13 @@ from make_manual import (K, B, P, STEPS, BOX, TABLE, IMG_, S, story, PageBreak, 
 
 OUT = os.path.join(HERE, "Manual_Piesa3D.pdf")
 DESKTOP_DIR = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager")
-VERSIUNE = "1.0"
-DATA = "10.12.2026"
+VERSIUNE = "1.1"
+DATA = "11.12.2026"
 ISTORIC = [
+    ("1.1", "11.12.2026", "Alegerea contururilor la fiecare operatie: click pe contur in schita (sau in lista), Toate / "
+                          "Niciunul / Doar exteriorul; distanta proprie pe contur - contururile cu aceeasi distanta se "
+                          "imbina (contur in contur = gol), cele cu distanta diferita devin corpuri separate (ex. placa "
+                          "plina + cilindri de inaltimi diferite de la un plan ales). Alegerea se pastreaza la editare."),
     ("1.0", "10.12.2026", "Prima editie (nivelul 1): extrudare, decupare (distanta / prin tot), revolutie si decupare "
                           "prin revolutie (axa X / Y a schitei sau o linie AXE), planuri de lucru XY / XZ / YZ cu "
                           "decalaj, sens normal / invers / simetric; schita din DXF Manager (desenul sau selectia), din "
@@ -91,9 +95,8 @@ def continut():
             "AXE), unghi 0 - 360 grade, sens (simetric = jumatate de unghi de fiecare parte)."],
            ["Decupare revolutie", "Scade material prin revolutie (canale, degajari, tesituri pe arbori).",
             "Ca la Revolutie."]], [3.2, 6.6, 6.6])
-    P("Prima operatie trebuie sa adauge material (Extrudare sau Revolutie). Daca o schita are mai multe contururi "
-      "separate, fiecare devine o regiune; un contur aflat in alt contur este gaura, iar un contur aflat intr-o gaura "
-      "este din nou material.")
+    P("Prima operatie trebuie sa adauge material (Extrudare sau Revolutie). Fiecare operatie foloseste numai "
+      "<b>contururile alese</b> din schita (implicit toate) - vezi capitolul Alegerea contururilor.")
     H1("Planul de lucru")
     TABLE([["Plan", "Orizontala schitei", "Verticala schitei", "Normala (sensul normal)"],
            ["XY", "X", "Y", "+Z (in sus)"],
@@ -112,10 +115,38 @@ def continut():
            [K("Fisier DXF..."), "Schita dintr-un fisier DXF sau PLD."],
            [K("Previzualizare"), "Reface piesa cu valorile din dialog, fara sa inchida dialogul."]], [4.4, 12])
     P("In dreapta dialogului se vede schita in planul ei: albastru = material adaugat, rosu = material scazut, "
-      "alb = gauri; la revolutie axa este linie-punct rosie.")
+      "alb = gol, mai inchis = contururi cu distanta proprie; la revolutie axa este linie-punct rosie. "
+      "<b>Plan de pornire: decalaj</b> = de unde porneste extrudarea, masurat pe normala planului.")
     BOX("Pentru revolutie in jurul altei axe decat X / Y ale schitei: desenati in DXF Manager o linie pe stratul "
         "AXE (aceeasi ca la butonul Axe) si alegeti <b>linie AXE din schita</b>. Axele X / Y prin origine nu se iau "
         "in considerare la aceasta optiune.", "tip")
+    H1("Alegerea contururilor")
+    P("In dialogul operatiei, sub schita, lista <b>Contururi</b> arata toate contururile inchise ale schitei, numerotate "
+      "ca pe desen. Operatia foloseste numai contururile bifate.")
+    TABLE([["Cum", "Ce face"],
+           ["Click pe un contur in schita", "Il alege / il scoate (click in interiorul lui sau langa marginea lui; "
+            "la contururi unul in altul se ia cel mai mic). Ales = linie plina, umplut; scos = linie intrerupta gri."],
+           ["Dublu-click in lista", "La fel, pe randul din lista."],
+           [K("Toate") + " / " + K("Niciunul"), "Alege toate contururile / niciunul."],
+           [K("Doar exteriorul"), "Numai contururile care nu sunt in alt contur (de exemplu placa fara gaurile ei)."],
+           ["Distanta proprie", "Alegeti randul conturului in lista, scrieti distanta si " + K("Aplica") + " (sau "
+            "Enter). Gol = distanta implicita a operatiei. Valoarea apare si pe schita (2: 5 = conturul 2, 5 mm)."]],
+          [4.6, 11.8])
+    P("Regula: contururile alese care au <b>aceeasi distanta</b> se imbina - un contur aflat in alt contur este gol, "
+      "iar unul aflat intr-un gol este din nou material. Un contur cu <b>distanta diferita</b> devine corp separat: "
+      "nu mai face gol in conturul din jur, ci se extrudeaza pe distanta lui.")
+    P("Exemplu - placa 100 x 60 x 10 cu trei bolturi de inaltimi diferite, desenate ca o singura schita (dreptunghi + "
+      "3 cercuri):")
+    STEPS([K("+ Extrudare") + ", " + K("Din DXF Manager") + ", " + K("Doar exteriorul") + ", distanta 10, OK: placa "
+           "plina (cercurile nu fac gauri).",
+           K("+ Extrudare") + ", " + K("Din DXF Manager") + ", " + K("Niciunul") + ", apoi click pe fiecare cerc si "
+           "distanta proprie 5, 12, 20. <b>Plan de pornire: decalaj</b> = 10 (fata de sus a placii), OK: trei cilindri "
+           "care pornesc de pe placa."])
+    IMG_("p3d_contururi.png", 15, "Contururile alese: cercurile 2, 3, 4 cu distantele 5, 12, 20; placa (1) nealeasa.")
+    IMG_("p3d_cilindri.png", 15, "Rezultatul: placa plina si cei trei cilindri de pe ea.")
+    BOX("Daca o schita se reia din DXF Manager si un contur ales s-a mutat sau si-a schimbat marimea, alegerea "
+        "contururilor se reface (toate alese) si apare un mesaj; o operatie salvata al carei contur nu mai exista apare "
+        "cu rosu in arbore - editati-o si alegeti din nou contururile.", "warn")
     H1("Exemplu: flansa")
     IMG_("p3d_fata.png", 9, "Flansa exemplu - vederea din fata.")
     STEPS(["In DXF Manager desenati profilul flansei (jumatate din sectiune, la dreapta axei Y): de la X = 10 "
