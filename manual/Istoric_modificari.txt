@@ -1,6 +1,12 @@
 DXF Manager - istoricul modificarilor
 ======================================
-Versiunea curenta: 4.60 (10.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 4.61 (10.12.2026). Cele mai noi modificari sunt primele.
+
+v4.61  -  10.12.2026
+    Butonul Piesa 3D (deasupra desenului, dreapta) porneste modulul optional piesa3d.py - piese
+    solide din schitele DXF (extrudare, decupare, revolutie, planuri de lucru, STEP / STL), cu
+    manual separat (Manual_Piesa3D.pdf). Fara piesa3d.py sau fara nucleul 3D (build123d, vtk)
+    butonul nu apare; varianta portabila se poate face 2D sau cu 3D (--3d).
 
 v4.60  -  10.12.2026
     Cote fata de axe si fata de linii: click pe o axa (oriunde pe ea, fara agatare) = referinta,

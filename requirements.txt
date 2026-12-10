@@ -7,3 +7,6 @@ PyMuPDF==2.1
 openpyxl==3.1.5
 Pillow==12.2.0
 shapely==2.2.0
+# optional - modulul Piesa 3D (piesa3d.py); fara ele butonul Piesa 3D nu apare
+build123d==0.14.0
+vtk==9.7.2

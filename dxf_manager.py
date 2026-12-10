@@ -11970,6 +11970,9 @@ class Tooltip:
 
 
 HELP = {
+    "piesa3d": "Piesa 3D\nModelare solida din schitele DXF: extrudare, decupare, revolutie, decupare prin revolutie "
+               "pe planurile XY / XZ / YZ (cu decalaj). Schita = elementele selectate sau tot desenul; arborele "
+               "operatiilor se reface la fiecare modificare. Export STEP / STL, volum si masa.",
     "stanta": "Stanta progresiva de decupare plana (max 6 pasi, fara indoire)\nPiesa = elementele selectate sau tot "
               "desenul. Calculeaza jocul la taiere, fortele, centrul de presiune, banda (pas, latime, punti) si "
               "pasii; scrie DXF pentru placa taietoare, placa de ghidare, poansoane, planul benzii si fisa PDF.",
@@ -12344,6 +12347,19 @@ def load_stanta():
     if getattr(stanta, "TUTORIAL", None) and stanta.TUTORIAL not in TUTORIALS:
         TUTORIALS.append(stanta.TUTORIAL)
     return stanta
+
+
+def load_piesa3d():
+    """Modulul optional piesa3d.py (modelare 3D din schite DXF) -> modulul sau None.
+    None daca lipseste fisierul sau nucleul 3D (build123d / vtk); DXF_FARA_3D=1 simuleaza lipsa lui."""
+    if os.environ.get("DXF_FARA_3D"):
+        return None
+    sys.modules.setdefault("dxf_manager", sys.modules[__name__])
+    try:
+        import piesa3d
+    except ImportError:
+        return None
+    return piesa3d if piesa3d.disponibil() else None
 
 
 # ------------------------------------------------------------ TUTORIALE (butonul Tutoriale / F1)
@@ -14244,6 +14260,9 @@ class App(tk.Tk):
                      ("✔ Curatare DXF", self.open_dxf_clean, "dxfclean")]
         if self.stanta_mod is not None:
             hdr_btns_.append(("⚒ Stanta", self.open_stanta, "stanta"))
+        self.piesa3d_mod = load_piesa3d()         # None fara modulul piesa3d.py sau fara nucleul 3D
+        if self.piesa3d_mod is not None:
+            hdr_btns_.append(("🧊 Piesa 3D", self.open_piesa3d, "piesa3d"))
         for txt_, cmd_, key_ in hdr_btns_:
             b_ = ttk.Button(hdr, text=txt_, style="Tool.TButton", cursor="hand2", takefocus=False, command=cmd_)
             b_.pack(side="right", padx=(0, 4), pady=2)
@@ -20733,6 +20752,19 @@ class App(tk.Tk):
             return
         self.stanta_dialog = stanta.StantaWindow(self, self)
 
+    def open_piesa3d(self):
+        """Fereastra Piesa 3D (modulul piesa3d.py): schitele operatiilor se iau din desenul curent."""
+        p3 = load_piesa3d()
+        if p3 is None:
+            messagebox.showinfo("Piesa 3D", "Modulul Piesa 3D (piesa3d.py + build123d, vtk) nu este instalat.")
+            return
+        d = getattr(self, "piesa3d_win", None)
+        if d is not None and d.win.winfo_exists():
+            d.win.deiconify()
+            d.win.lift()
+            return
+        self.piesa3d_win = p3.Piesa3DWindow(self, self)
+
     def demo_stanta(self):
         """Tutorial / verificari: piesa exemplu pentru stanta (placuta cu capat rotunjit si 3 gauri) pe desen nou."""
         stanta = load_stanta()
@@ -21094,6 +21126,15 @@ def autotest(report):
         assert abs(r["p"] - 31.2) < 1e-9 and len(files) == 11 and r.get("con") and not r["errs"], (r["p"], len(files), r["errs"])
         return f"pas {r['p']} B {r['B']} F {round(r['F'] / 1000, 2)} kN, {len(files)} fisiere"
     chk("stanta progresiva", stanta_chk)
+
+    def piesa3d_chk():
+        p3 = load_piesa3d()
+        if p3 is None:
+            return "modulul nu este inclus (varianta fara 3D)"
+        n, t = p3.verificari(log=lambda s: None)
+        assert n == t, f"{n}/{t}"
+        return f"{n}/{t} verificari (extrudare, revolutie, STEP, imagine 3D)"
+    chk("piesa 3D (OpenCASCADE + VTK)", piesa3d_chk)
     chk("unire PDF (PyMuPDF)", lambda: (merge_pdfs([os.path.join(tmp, "a.pdf"), os.path.join(tmp, "n.pdf")],
                                                   os.path.join(tmp, "m.pdf")), "ok")[1])
 
