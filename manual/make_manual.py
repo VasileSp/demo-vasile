@@ -23,9 +23,10 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.57"
-DATA = "09.12.2026"
+VERSIUNE = "4.58"
+DATA = "10.12.2026"
 ISTORIC = [
+    ("4.58", "10.12.2026", "Profilele cu un varf dublat (segment de lungime zero) nu mai apar DESCHISE cu 0 capete libere. Inchidere profil reuneste si profilele care nu au fost separate (linii, arce si polilinii legate cap la cap -> o singura polilinie inchisa). Offset merge si pe axele X / Y: o paralela (5) sau doua simetrice (s5)."),
     ("4.57", "09.12.2026", "Eticheta cu proprietatile elementului de sub mouse se pune pe partea opusa casetei de langa cursor (nu mai e acoperita de ea)."),
     ("4.56", "09.12.2026", "Casetele de valori: Tab goleste campul in care intrati, mouse-ul nu mai rescrie campul in care scrieti, prima tasta inlocuieste valoarea veche (si in editorul cotei de pe desen); cifrele vechi nu mai raman."),
     ("4.55", "09.12.2026", "Editarea cotei pe desen: dublu-click pe cota = valoarea editabila peste text, cu sageti stanga / dreapta (sus / jos); sageata aleasa = partea care se muta, fara sageata = simetric; ⋯ = fereastra completa. Tutorial nou Editarea cotei pe desen."),
@@ -790,7 +791,10 @@ def continut():
                                 "profil separat: toate punctele de separare ale conturului dispar si bucatile se "
                                 "reunesc - polilinia redevine una singura (inchisa daca inelul se inchide), liniile "
                                 "de pe aceeasi dreapta si arcele de pe acelasi cerc se contopesc (arcele unui cerc "
-                                "separat redevin cercul). Ctrl+Z anuleaza."],
+                                "separat redevin cercul). Pe un profil care nu a fost separat (linii, arce si polilinii legate "
+                                "cap la cap, chiar pe straturi diferite), click pe orice bucata il face o singura "
+                                "polilinie, inchisa daca inelul se inchide, fara varfuri dublate (stratul si culoarea "
+                                "de la polilinie). Ctrl+Z anuleaza."],
            ["Prelungire", "click pe elementul de prelungit, langa capatul care trebuie sa creasca, apoi click pe "
                           "elementul limita. Daca limita e prea scurta, se foloseste prelungirea ei. Merge pe "
                           "linii, arce si capetele poliliniilor deschise; rezultatul se vede inainte de click. "
@@ -804,7 +808,9 @@ def continut():
                       "anuleaza impreuna cu Ctrl+Z). Apoi click pe "
                       "contur: se ia tot conturul legat (linii, arce, polilinii), iar copia se vede in timp real "
                       "inainte de click. Colturile raman ascutite, arcele isi schimba raza, tangentele raman "
-                      "tangente. Cerc: raza + distanta."],
+                      "tangente. Cerc: raza + distanta. Click pe o AXA (X sau Y, butonul Axe): paralela la "
+                      "axa, pe toata lungimea ei, ca linie normala pe stratul 0 (5 = in sus / la dreapta, -5 = in "
+                      "jos / la stanga, s5 = doua linii simetrice fata de axa); axa ramane neschimbata."],
            ["Uneste", "selectati segmentele: trageti o FEREASTRA (de la stanga la dreapta = doar elementele "
                       "cuprinse complet; de la dreapta la stanga = si cele atinse), sau click pe un element "
                       "(tot conturul legat de el), sau T + Enter (tot desenul). Se deschide fereastra Uneste: "
@@ -920,8 +926,8 @@ def continut():
     TABLE([["Caseta", "Efect"],
            ["Axe", "bifat = se deseneaza axele X si Y prin origine: linii punct-linie rosii pe stratul AXE, cu mult mai "
                    "lungi decat desenul. Se pot folosi la cote (originea si intersectiile axelor cu conturul sunt "
-                   "puncte de agatare), la oglindire, tangente, bisectoare. NU intra in Export profil DXF, Pocket, "
-                   "Offset, Uneste si nu taie la Trim. Debifat = liniile axelor se sterg; cotele raman. La "
+                   "puncte de agatare), la oglindire, tangente, bisectoare si ca baza pentru Offset (paralele la "
+                   "axa). NU intra in Export profil DXF, Pocket, Uneste si nu taie la Trim. Debifat = liniile axelor se sterg; cotele raman. La "
                    "deschiderea unui desen caseta arata daca el are axe."],
            ["Cote", "debifat = cotele se ascund pe ecran (raman in desen, in fisierul DXF si in PDF); bifat = se "
                     "vad din nou. Cand alegeti un instrument de cotare, cotele reapar singure."]], [2.4, 14])

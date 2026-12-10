@@ -12005,7 +12005,7 @@ HELP = {
               "cu explicatii, exemple, exercitii si valori de control.",
     "axes": "Axe\nBifat = se deseneaza axele X si Y prin origine (linii punct-linie pe stratul AXE).\n"
             "Se pot folosi la cote (agatare pe intersectii, ex. originea) si la oglindire / tangente,\n"
-            "dar NU intra in Export profil DXF, Pocket, Offset si nu taie la Trim. Debifat = axele se sterg.",
+            "si ca baza la Offset (paralele la axa), dar NU intra in Export profil DXF, Pocket si nu taie la Trim. Debifat = axele se sterg.",
     "dimshow": "Cote\nBifat = cotele se vad; debifat = cotele se ascund pe ecran (raman in desen si in PDF).\n"
                "Cand alegeti un instrument de cotare, cotele reapar automat.",
     "perp": "Perpendicular (sageata ▾ de langa Paralel)\n"
@@ -12069,7 +12069,7 @@ HELP = {
            "Dupa separare, Selectare alege doar bucata pe care se da click.",
     "sepjoin": "Inchidere profil (din ▾ de langa Trim) - inversul Separarii\nClick pe o bucata: toate punctele de "
                "separare ale conturului se desfiinteaza,\nbucatile se reunesc (polilinia redevine una, inchisa daca "
-               "inelul se inchide).",
+               "inelul se inchide).\nProfil neseparat (linii, arce, polilinii legate): devine o singura polilinie.",
     "troc": "Frezare trocoidala\nClick pe profil (deschis sau inchis). In fereastra: scula, latimea canalului,\n"
             "avansul pe bucla, pozitia canalului (exterior / interior / stanga / dreapta / centrat), adaosul.\n"
             "Rezulta o singura polilinie (bucle) pe stratul TROCOIDAL.",
@@ -12087,7 +12087,8 @@ HELP = {
     "offset": "Offset (paralela) pe tot conturul\nTastati distanta + Enter: 5 = spre exterior, -5 = spre interior,\n"
               "s5 (sau ±5, +-5) = simetric: o copie de fiecare parte, la 5 mm.\n"
               "Click pe contur (linie, arc, cerc, polilinie) - se ia tot conturul legat.\n"
-              "Contur deschis: exteriorul formei inchise imaginar intre capete; linie dreapta: + = sus / dreapta.",
+              "Contur deschis: exteriorul formei inchise imaginar intre capete; linie dreapta: + = sus / dreapta.\n"
+              "Click pe o axa X / Y: paralela la axa (s5 = doua linii simetrice fata de axa).",
     "join": "Uneste segmentele\nTrageti o fereastra peste segmente (stanga->dreapta = cuprinse complet,\n"
             "dreapta->stanga = si cele atinse), click pe un element (contur legat) sau T + Enter (tot desenul).\n"
             "In fereastra Uneste: toleranta pentru goluri, eliminarea suprapunerilor, rezultatul vazut pe desen.",
@@ -12148,7 +12149,7 @@ MODE_HINT = {
     "trim": "Trim: click pe portiunea de taiat (se taie pana la cele mai apropiate intersectii)",
     "brk": "Separare profil: click pe profilul de intrerupt",
     "brk2": "Click pe un punct al profilului sau pe o linie / alt profil care il intersecteaza;  Esc = alt profil",
-    "sepjoin": "Inchidere profil: click pe o bucata a profilului separat - bucatile se reunesc",
+    "sepjoin": "Inchidere profil: click pe o bucata a profilului - bucatile se reunesc intr-o singura polilinie",
     "extend": "Prelungire: click pe elementul de prelungit, langa capatul care trebuie sa creasca",
     "pocket": "Pocket: click pe conturul inchis de golit (insulele din interior se gasesc singure)",
     "troc": "Frezare trocoidala: click pe profilul de urmarit (linie, arc, polilinie, cerc)",

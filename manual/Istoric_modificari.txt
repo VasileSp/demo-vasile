@@ -1,6 +1,12 @@
 DXF Manager - istoricul modificarilor
 ======================================
-Versiunea curenta: 4.57 (09.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 4.58 (10.12.2026). Cele mai noi modificari sunt primele.
+
+v4.58  -  10.12.2026
+    Profilele cu un varf dublat (segment de lungime zero) nu mai apar DESCHISE cu 0 capete libere.
+    Inchidere profil reuneste si profilele care nu au fost separate (linii, arce si polilinii legate
+    cap la cap -> o singura polilinie inchisa). Offset merge si pe axele X / Y: o paralela (5) sau
+    doua simetrice (s5).
 
 v4.57  -  09.12.2026
     Eticheta cu proprietatile elementului de sub mouse se pune pe partea opusa casetei de langa

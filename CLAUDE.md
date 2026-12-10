@@ -188,6 +188,16 @@ din depozit nu tin de acest proiect - nu le atinge).
 - v4.57 (09.12.2026): `DynInput.side` (+1/-1 pe x si y: unde e caseta fata de cursor, setat in `place`); `hover_props`
   pune `_prop_lbl` pe partea opusa (`xyann`, ha/va); fara caseta ramane dreapta-jos. verificari_caseta 40/40 (suprapunere
   masurata in pixeli, la mijloc si langa margine).
+- v4.58 (10.12.2026, DESKTOP-E07CDQ5): caz real pc_FI_220_STANTA_s9.dxf - profil "DESCHIS (0 capete libere)": polilinia
+  avea un VARF DUBLAT (segment de lungime zero) -> 4 capete intr-un punct -> `order_segments` il lua drept ramificatie.
+  Acum `order_segments` sare segmentele cu K(s) == K(e) si `_prim_len` <= 1e-3; `chain_items` scoate segmentele de
+  lungime zero din polilinii (operatiile nu mai creeaza varfuri dublate). Inchidere profil: daca lantul nu are puncte de
+  separare -> `whole_join_plan(chain)` (join_many tol 1e-4 -> O polilinie, inchisa daca inelul se inchide, tipul si
+  atributele primei polilinii din lant, altfel LWPOLYLINE cu atributele primului element). Offset pe axe:
+  `is_axis_line(e)` (LINE pe AXES_LAYER) acceptat in `offset_plan` -> linie pe stratul 0 (atribute {}), toata lungimea
+  axei; s5 = doua linii. Verificare DXF "pvert" gaseste varfurile dublate (2 pe desenul de mai sus). Verificari:
+  `manual/verificari_profil.py` 10/10 (invizibil). Manual + proceduri refacute; PREZENTAREA NErefacuta (python-pptx
+  lipseste pe DESKTOP-E07CDQ5).
 - Lista procedurilor (06.12.2026): `manual/make_proceduri.py` + `manual/proceduri_text.py` -> `Proceduri_DXF_Manager.pdf` (80 pagini: 220 functii, 26 clase, 477 metode, grupate pe sectiunile "# ====" din program; fiecare cu semnatura, linia, descrierea si tabelul parametrilor: nume, implicit, explicatie). Toate procedurile au descriere si toti parametrii explicatie.
 - v4.32 (04.12.2026): Tabel gauri editabil - HoleDialog: `dec` Spinbox 0-8, `h` (marime text, A-/A+ = `scale_table(1/1.25 | 1.25)`), `on_format` -> `apply_to_table` (reface tabelul din desen pe loc, undo "replace"). `ovr` {(x, y) round 4: {"d"/"f": text}} = valori scrise de mana; `cell(i, col)`, `set_cell`, `edit_selected` (fereastra `edit_win`), `reset_selected`, dublu click / click dreapta in Treeview. XDATA titlu: dupa cele 6 valori vechi (1040, h) + (1000, "OVR|c|x|y|text"); `load_settings` le citeste. Celulele Ø/Filet se latesc dupa text. App: `hole_table_at(x, y)` - click dreapta (fara mod) pe LINE/TEXT din TABEL_GAURI deschide fereastra, numarul gaurii = randul selectat. Excel neschimbat (valori numerice).
 - v4.29 (02.12.2026): `_add_lwpolyline_any` inlocuieste global `BaseLayout.add_lwpolyline` (dupa importuri): in desen R12 (dxfversion <= AC1009) face `add_polyline2d` xyseb (atribute doar `_R12_ATTRIBS`). Cauza: c1jos.dxf (R12) - Dreptunghi dadea "LWPOLYLINE requires DXF R2000". Codul care citeste polilinii trebuie sa trateze si POLYLINE (`points()`, `is_closed`). Detectia canalului (`pl.dxftype() != "LWPOLYLINE"`) nu recunoaste canalele din R12.
