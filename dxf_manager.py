@@ -888,6 +888,35 @@ def _merge_oriented(a, b, tol=1e-6):
     return (s1, e2, math.tan(w / 4.0), w)
 
 
+def whole_join_plan(chain, tol=1e-4):
+    """Inchidere profil fara puncte de separare: toate elementele lantului (linii, arce, polilinii legate cap la
+    cap) -> O SINGURA polilinie (inchisa daca inelul se inchide), fara varfuri dublate. Atributele (strat, culoare)
+    se iau de la prima polilinie din lant, altfel de la primul element. -> (removed, items); ([], []) daca
+    lantul e deja o singura polilinie curata, are ramificatii sau nu formeaza un singur lant."""
+    ents = [o for o in chain if o.dxftype() in ("LINE", "ARC", "LWPOLYLINE", "POLYLINE")]
+    if not ents:
+        return [], []
+    prims = [P for o in ents for P in ent_prims(o)]
+    r = join_many(prims, tol)
+    if r["loose"] or r["branches"] or len(r["chains"]) != 1:
+        return [], []
+    ch, closed = r["chains"][0]
+    if len(ch) < 2:
+        return [], []
+    polys = [o for o in ents if o.dxftype() in ("LWPOLYLINE", "POLYLINE")]
+    if len(ents) == 1 and polys:
+        e = ents[0]
+        was = bool(e.closed) if e.dxftype() == "LWPOLYLINE" else bool(e.is_closed)
+        if len(prims) == len(ch) and was == closed:
+            return [], []                                # deja o polilinie, fara varfuri dublate
+    src = polys[0] if polys else ents[0]
+    typ = src.dxftype() if polys else "LWPOLYLINE"
+    ch = [list(q) for q in ch]
+    if closed:
+        ch[-1][1] = ch[0][0]
+    return ents, chain_items([[tuple(q) for q in ch]], typ, ent_attribs(src), tol)
+
+
 def sep_join_plan(chain, tol=1e-6):
     """Inchidere profil (inversul Separarii): bucatile din `chain` legate prin puncte de separare se reunesc.
     Liniile pe aceeasi dreapta / arcele pe acelasi cerc se contopesc in punctele de separare; daca grupul
@@ -1449,6 +1478,13 @@ def prims_to_chains(prims, tol=1e-6):
 
 
 # ------------------------------------------------------------ offset de contur (cu semn)
+def _prim_len(P):
+    """Lungimea primitivei L / A (cercul intreg = circumferinta)."""
+    if P[0] == "L":
+        return math.dist(P[1][:2], P[2][:2])
+    return P[2] * math.radians(360.0 if P[5] else _span(P))
+
+
 def order_segments(prims, nd=4):
     """Primitive (L / A, fara cercuri intregi) -> lant orientat [{'k','s','e','c','R','ccw'}], inchis?
     Returneaza None daca primitivele nu formeaza un singur lant simplu."""
@@ -1461,9 +1497,12 @@ def order_segments(prims, nd=4):
                 return None
             segs.append({"k": "A", "s": _pt_at(P, P[3]), "e": _pt_at(P, P[4]), "c": tuple(P[1][:2]),
                          "R": P[2], "ccw": True})
+    K = lambda q: _key(q, nd)
+    # segmente de lungime zero (varf dublat in polilinie, arc degenerat): nu conteaza - altfel in punctul lor
+    # se intalnesc 4 capete si conturul pare ramificat (DESCHIS cu 0 capete libere)
+    segs = [g for g, P in zip(segs, [P for P in prims]) if not (K(g["s"]) == K(g["e"]) and _prim_len(P) <= 1e-3)]
     if not segs:
         return None
-    K = lambda q: _key(q, nd)
     ends = {}
     for i, g in enumerate(segs):
         ends.setdefault(K(g["s"]), []).append(i)
@@ -1626,6 +1665,8 @@ def chain_items(chains, typ, attribs, tol=1e-6):
     from ezdxf.math import bulge_to_arc
     out = []
     for ch in chains:
+        if len(ch) > 1:                                   # fara varfuri dublate (segmente de lungime zero)
+            ch = [q for q in ch if math.dist(q[0], q[1]) > 1e-9] or ch[:1]
         if len(ch) == 1:
             s, e, b = ch[0]
             if abs(b) < 1e-12:
@@ -2183,6 +2224,11 @@ def geom_nodes(ents):
         except Exception:
             continue
     return out
+
+
+def is_axis_line(e):
+    """Linie de axa (stratul AXE, butonul Axe): referinta pentru Offset, nu face parte din profil."""
+    return e.dxftype() == "LINE" and e.dxf.get("layer", "0").upper() == AXES_LAYER
 
 
 def is_profile_entity(e):
@@ -15781,9 +15827,13 @@ class App(tk.Tk):
         chain = [o for o in chain_of(e, prof) if o.dxftype() in self.BRK_TYPES]
         removed, items, nk = sep_join_plan(chain)
         if not removed:
-            self.set_status("Inchidere profil: conturul ales nu are puncte de separare (nu a fost separat cu "
-                            "Separare profil).")
-            return
+            # fara puncte de separare: bucatile legate cap la cap (linii, arce, polilinii) -> o singura polilinie
+            removed, items = whole_join_plan(chain)
+            if not removed:
+                self.set_status("Inchidere profil: conturul ales este deja o singura polilinie (sau are "
+                                "ramificatii) - nu e nimic de reunit.")
+                return
+            nk = 0
         added = self.replace_entities(removed, items)
         self.sel = [o for o in chain if o not in removed] + added
         self.draw_selection()
@@ -16979,11 +17029,18 @@ class App(tk.Tk):
     def offset_plan(self, x, y, d=None):
         """Offset pentru conturul de sub (x, y): (entitati_sursa, primitive_noi_cu_atribute, segmente) sau text."""
         e = self.pick_entity(x, y, types=("LINE", "CIRCLE", "ARC", "LWPOLYLINE", "POLYLINE"),
-                             filt=is_profile_entity)
+                             filt=lambda o: is_profile_entity(o) or is_axis_line(o))
         if e is None:
             return None
         d = self.offset_dist if d is None else d
         at = ent_attribs(e)
+        if is_axis_line(e):
+            # paralela la o axa X / Y: linie normala de profil (strat 0, linie continua), pe toata lungimea axei
+            new = offset_chain([{"k": "L", "s": (e.dxf.start.x, e.dxf.start.y), "e": (e.dxf.end.x, e.dxf.end.y)}],
+                               False, d)
+            if isinstance(new, str):
+                return new
+            return [e], chain_items([[q] for q in segs_to_chain(new)], "LWPOLYLINE", {}), new
         if e.dxftype() == "CIRCLE":
             R = e.dxf.radius + d
             if R <= 1e-9:
