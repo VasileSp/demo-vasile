@@ -23,9 +23,10 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.59"
+VERSIUNE = "4.60"
 DATA = "10.12.2026"
 ISTORIC = [
+    ("4.60", "10.12.2026", "Cote fata de axe si fata de linii: click pe o axa (oriunde pe ea, fara agatare) = referinta, cota se masoara exact pana la axa (orizontala = pe X, verticala = pe Y, aliniata = perpendiculara). Inainte primul click pe axa dadea cota 0, iar al doilea masura pana la locul click-ului. Editarea simetrica a unei cote fata de axa / origine muta doar piesa (axa nu se misca)."),
     ("4.59", "10.12.2026", "Precizie: doua capete aflate la mai putin de 0,00005 mm unul de altul se considera mereu legate. Inainte, cand zgomotul numeric al unui desen importat cadea exact la pragul rotunjirii la 0,0001 mm, un colt putea aparea rupt si profilul DESCHIS (ex. 10,00004999 si 10,00005001). Golurile reale de 0,00006 mm si mai mari se arata in continuare."),
     ("4.58", "10.12.2026", "Profilele cu un varf dublat (segment de lungime zero) nu mai apar DESCHISE cu 0 capete libere. Inchidere profil reuneste si profilele care nu au fost separate (linii, arce si polilinii legate cap la cap -> o singura polilinie inchisa). Offset merge si pe axele X / Y: o paralela (5) sau doua simetrice (s5)."),
     ("4.57", "09.12.2026", "Eticheta cu proprietatile elementului de sub mouse se pune pe partea opusa casetei de langa cursor (nu mai e acoperita de ea)."),
@@ -913,6 +914,13 @@ def continut():
     TABLE([["Cota", "Pasi"],
            ["Orizontala / Verticala", "primul punct, al doilea punct, pozitia liniei de cota. Folositi agatarea."],
            ["Aliniata", "la fel; masoara distanta reala (oblica)."],
+           ["Cota fata de o axa / linie", "click pe o AXA (X sau Y), oriunde pe ea, sau pe o linie de constructie: "
+                                          "devine referinta; apoi click pe punctul de cotat si pozitia liniei de "
+                                          "cota. Si invers: intai punctul, apoi click pe axa sau pe orice linie "
+                                          "dreapta. Distanta se ia exact pana la dreapta, nu pana la locul "
+                                          "click-ului: orizontala = pe X, verticala = pe Y, aliniata = "
+                                          "perpendiculara pe linie. Cand editati o astfel de cota se muta doar "
+                                          "piesa; axa ramane pe loc (si la editarea simetrica)."],
            ["Click pe latura", "la toate trei: click pe o latura dreapta (nu pe un capat sau intersectie) = "
                                "capetele ei se iau automat; urmeaza doar click-ul pentru pozitia liniei de cota."],
            ["Diametru / Raza", "click pe conturul cercului/arcului; locul click-ului da directia cotei."],
@@ -935,7 +943,8 @@ def continut():
     STEPS([f"Placa: {K('Dreptunghi')} {K('20;10')} {K('@80;40')} si gaura: {K('Cerc')} {K('60;30')} {K('8')}.",
            f"Bifati {K('Axe')}.",
            f"{K('Orizontala')}: punctele {K('0;0')} (originea, intersectia axelor) si {K('60;30')}, pozitia "
-           f"{K('30;-15')}: cota 60 de la axa Y la centrul gaurii. La fel {K('Verticala')}: cota 30 de la axa X.",
+           f"{K('30;-15')}: cota 60 de la axa Y la centrul gaurii. La fel {K('Verticala')}: cota 30 de la axa X. "
+           f"Se poate si fara origine: click oriunde pe axa Y, apoi pe centrul gaurii.",
            f"Debifati {K('Cote')}: cotele dispar de pe ecran; bifati din nou: reapar."])
     IMG_("axe_cote.png", 9, "Axele X / Y si cotele centrului gaurii fata de axe.")
     H2("Editarea cotelor - desenul se recalculeaza")

@@ -2227,6 +2227,27 @@ def geom_nodes(ents):
     return out
 
 
+def dim_foot(m, p, line):
+    """Piciorul cotei pe dreapta line = (a, b), pornind din punctul p: cota orizontala -> punctul dreptei cu
+    acelasi Y, verticala -> cu acelasi X, aliniata -> piciorul perpendicularei. None daca dreapta e paralela
+    cu directia cotei (nu o intersecteaza)."""
+    (ax_, ay), (bx, by) = line
+    dx, dy = bx - ax_, by - ay
+    L = math.hypot(dx, dy)
+    if L < 1e-12:
+        return None
+    if m == "horiz":
+        if abs(dy) <= 1e-12 * L:
+            return None
+        return (ax_ + (p[1] - ay) / dy * dx, p[1])
+    if m == "vert":
+        if abs(dx) <= 1e-12 * L:
+            return None
+        return (p[0], ay + (p[0] - ax_) / dx * dy)
+    t = ((p[0] - ax_) * dx + (p[1] - ay) * dy) / (L * L)
+    return (ax_ + t * dx, ay + t * dy)
+
+
 def is_axis_line(e):
     """Linie de axa (stratul AXE, butonul Axe): referinta pentru Offset, nu face parte din profil."""
     return e.dxftype() == "LINE" and e.dxf.get("layer", "0").upper() == AXES_LAYER
@@ -11974,13 +11995,16 @@ HELP = {
                       "(electroeroziune, laser, CNC). Verifica si daca conturul e inchis.",
     "horiz": "Cota orizontala\n1) primul punct  2) al doilea punct  3) pozitia liniei de cota.\n"
              "Masoara doar distanta pe X. Punctele se pot da si tastat (X;Y).\n"
-             "Click pe o latura dreapta = capetele ei, direct.",
+             "Click pe o latura dreapta = capetele ei, direct.\n"
+             "Click pe o AXA (oriunde) sau, dupa primul punct, pe o linie = cota exact pana la ea.",
     "vert": "Cota verticala\n1) primul punct  2) al doilea punct  3) pozitia liniei de cota.\nMasoara doar distanta pe Y.\n"
-            "Click pe o latura dreapta = capetele ei, direct.",
+            "Click pe o latura dreapta = capetele ei, direct.\n"
+            "Click pe o AXA (oriunde) sau, dupa primul punct, pe o linie = cota exact pana la ea.",
     "aligned": "Cota aliniata\nMasoara distanta reala (oblica) dintre doua puncte.\n"
                "1) primul punct  2) al doilea punct  3) pozitia liniei de cota.\n"
                "Click pe o latura dreapta (nu pe un capat) = lungimea ei: capetele se iau automat, "
-               "ramane doar pozitia liniei de cota.",
+               "ramane doar pozitia liniei de cota.\n"
+               "Click pe o AXA sau, dupa primul punct, pe o linie = distanta perpendiculara pana la ea.",
     "diam": "Cota de diametru\nClick pe conturul unui cerc/arc; locul click-ului da directia textului.",
     "rad": "Cota de raza\nClick pe conturul unui cerc/arc.",
     "angle": "Cota unghiulara\n1) click pe prima linie  2) click pe a doua linie  3) click unde sa fie arcul cotei.\n"
@@ -13925,6 +13949,7 @@ class App(tk.Tk):
         self.chamfer_d = None
         self.fcorner = None
         self.offset_sel = None
+        self._dim_ref = None                         # cota fata de o axa / linie: dreapta de referinta (a, b)
         self.co = None                               # coincidenta: piesa aleasa si elementul ei
         self.pp = None                               # perpendicular: linia aleasa
         self.wc = None                               # copiere cu fereastra: obiecte, punct de baza, ultima tinta
@@ -15112,10 +15137,59 @@ class App(tk.Tk):
             return
         x, y, snapped = self.cursor_point(m, ev.xdata, ev.ydata)
         x, y = self.di.apply(x, y)                 # valorile fixate in caseta (lungime, unghi, raza...)
-        if m in DIM_LINEAR and not self.picks and (snapped is not True or getattr(self, "_snap_kind", None) == "Mid") \
-                and self.dim_on_segment(ev.xdata, ev.ydata):
+        if m in DIM_LINEAR and (snapped is not True or getattr(self, "_snap_kind", None) == "Mid") \
+                and self.dim_line_click(m, ev.xdata, ev.ydata):
             return
         self.add_point(m, x, y)
+
+    def dim_ref_line(self, x, y):
+        """Dreapta de sub click pentru cote fata de o linie: (a, b, axa?) - linie, latura de polilinie, axa X / Y
+        (stratul AXE), element de constructie sau linie infinita; None daca nu e nicio linie dreapta aici."""
+        e = self.pick_entity(x, y, types=("LINE", "LWPOLYLINE", "POLYLINE") + INF_TYPES)
+        if e is None:
+            return None
+        if e.dxftype() in INF_TYPES:
+            (px, py), (dx, dy) = xline_pd(e)
+            return (px, py), (px + dx, py + dy), True
+        prims = ent_prims(e)
+        if not prims:
+            return None
+        P = min(prims, key=lambda q: prim_dist(q, (x, y)))
+        if P[0] != "L" or math.dist(P[1][:2], P[2][:2]) < 1e-9:
+            return None
+        ref = is_axis_line(e) or is_cons_entity(e)
+        return (P[1][0], P[1][1]), (P[2][0], P[2][1]), ref
+
+    def dim_line_click(self, m, x, y):
+        """Cota liniara, click pe o linie (nu pe un punct agatat):
+        - primul click pe o AXA / linie de constructie = referinta: cota se da apoi de la un punct pana la ea;
+        - primul click pe o latura a profilului = lungimea laturii (capetele ei);
+        - al doilea click pe o linie (sau un punct / o linie dupa o referinta) = piciorul exact pe dreapta:
+          orizontala -> acelasi Y, verticala -> acelasi X, aliniata -> perpendiculara.  True daca s-a folosit."""
+        if len(self.picks) >= 2:
+            return False
+        r = self.dim_ref_line(x, y)
+        if r is None:
+            return False
+        a, b, ref = r
+        if not self.picks and self._dim_ref is None:
+            if not ref:
+                return self.dim_on_segment(x, y)
+            self._dim_ref = (a, b)
+            self.set_status("Referinta aleasa (axa / linie). Click pe punctul de cotat - distanta se masoara "
+                            "pana la referinta (Esc = renunta)")
+            return True
+        if self.picks:                                  # al doilea punct = piciorul pe linia atinsa
+            f = dim_foot(m, self.picks[0], (a, b))
+            if f is None:
+                self.set_status("Linia e paralela cu directia cotei - alegeti alta linie sau un punct")
+                return True
+            self.add_point(m, *f)
+            return True
+        # exista referinta: punctul de pe linia atinsa (cel mai apropiat de click) -> piciorul pe referinta
+        q = dim_foot("aligned", (x, y), (a, b))           # punctul liniei de sub click (si la linii infinite)
+        self.add_point(m, q[0], q[1])
+        return True
 
     def dim_on_segment(self, x, y):
         """Cota liniara cu click pe o latura dreapta (nu pe un punct): capetele laturii se iau automat,
@@ -17619,6 +17693,17 @@ class App(tk.Tk):
     def add_point(self, m, x, y):
         """Un punct dat (click sau tastat) pentru instrumentul curent."""
         if m in DIM_LINEAR:
+            if self._dim_ref is not None and not self.picks:
+                f = dim_foot(m, (x, y), self._dim_ref)
+                if f is None:
+                    self.set_status("Referinta e paralela cu directia cotei (ex. cota orizontala fata de axa X) - "
+                                    "folositi cota verticala sau alta referinta")
+                    return
+                self._dim_ref = None
+                self.picks = [f, (x, y)]
+                self.set_status(f"Distanta pana la referinta: {math.dist(f, (x, y)):.6g}. "
+                                "Click pentru pozitia liniei de cota (Esc = renunta)")
+                return
             self.picks.append((x, y))
             if len(self.picks) == 1:
                 self.set_status(MODE_HINT[m].split(" (sau")[0].replace("primul punct", "al doilea punct"))
@@ -18488,6 +18573,7 @@ class App(tk.Tk):
         return [p[0] for p in pts], [p[1] for p in pts], val
 
     def on_mode(self):
+        self._dim_ref = None
         self.dim_inline.close(redraw=False)
         self.stretch_cancel()
         self.thread_place = None
@@ -18581,6 +18667,7 @@ class App(tk.Tk):
             self.di.reset()
 
     def _cancel_pick(self):
+        self._dim_ref = None
         if getattr(self, "_sd", None):
             self.stretch_cancel()
             self.set_status("Intindere anulata.  " + MODE_HINT.get(self.mode.get(), ""))
@@ -19615,6 +19702,22 @@ class App(tk.Tk):
         return (f"alezaj Ø{f(N['d'])}, canal b = {f(N['b'])}, {k} = {f(N['d'] + N['depth'])}"
                 + (" (pana standard DIN 6885-1)" if std and role == "D" else ""))
 
+    def _dim_fixed_side(self, g, side):
+        """Cota liniara editata simetric: daca un capat NU sta pe geometria profilului (e pe o axa, in origine,
+        pe o linie de constructie sau in gol), el nu se poate muta -> se muta doar celalalt capat ("1" / "2").
+        Altfel side ramane neschimbat."""
+        prims = [P for e, ps in self._profile_items() for P in ps]
+        centers = [P[1] for P in prims if P[0] == "A"]
+
+        def on_prof(q):
+            return any(prim_dist(P, q) < 1e-6 for P in prims) or any(math.dist(c, q) < 1e-6 for c in centers)
+        a, b = on_prof(g["p1"]), on_prof(g["p2"])
+        if a and not b:
+            return "1"
+        if b and not a:
+            return "2"
+        return side
+
     def edit_dimension(self, dim, new_value=None, side="2", fmt=None, move_to=None, rmode="auto"):
         """Modifica o cota. Daca new_value e dat, desenul se recalculeaza:
         cote liniare -> intindere (stretch) a tot ce e dincolo de capatul mobil;
@@ -19631,6 +19734,8 @@ class App(tk.Tk):
             if new_value <= 0:
                 raise ValueError("valoarea trebuie > 0")
             rig_ = None
+            if g["linear"] and side not in ("1", "2"):
+                side = self._dim_fixed_side(g, side)         # cota fata de o axa / origine: se muta doar piesa
             if g["linear"] and side in ("1", "2"):          # cota spre un buzunar / gaura: il mutam intreg
                 rig_ = self._rigid_dim(dim, g, new_value, [side], removed, added, mapping)
             if g.get("angular"):

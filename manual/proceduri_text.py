@@ -340,6 +340,7 @@ GENERIC = {
 }
 
 SPECIAL = {
+    "dim_foot": {"line": "dreapta de referinta (a, b): doua puncte ale ei (axa, latura, linie infinita)"},
     "fresh_key": {"var": "variabila campului (se goleste)", "holder": "dict cu steagul 'fresh' (camp abia intrat)"},
     "App._fix_rollback": {"item": "operatia ('replace', scoase, adaugate) de anulat", "p": "punctul fix care s-ar fi mutat"},
     "App._fix_watch": {"item": "operatia ('replace', scoase, adaugate) abia facuta"},

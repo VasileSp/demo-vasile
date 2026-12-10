@@ -1,6 +1,13 @@
 DXF Manager - istoricul modificarilor
 ======================================
-Versiunea curenta: 4.59 (10.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 4.60 (10.12.2026). Cele mai noi modificari sunt primele.
+
+v4.60  -  10.12.2026
+    Cote fata de axe si fata de linii: click pe o axa (oriunde pe ea, fara agatare) = referinta,
+    cota se masoara exact pana la axa (orizontala = pe X, verticala = pe Y, aliniata =
+    perpendiculara). Inainte primul click pe axa dadea cota 0, iar al doilea masura pana la locul
+    click-ului. Editarea simetrica a unei cote fata de axa / origine muta doar piesa (axa nu se
+    misca).
 
 v4.59  -  10.12.2026
     Precizie: doua capete aflate la mai putin de 0,00005 mm unul de altul se considera mereu legate.

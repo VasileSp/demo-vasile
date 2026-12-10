@@ -135,6 +135,60 @@ xs = sorted(round(e.dxf.start.x, 9) for e in L)
 chk("Offset s12 pe axa Y: doua linii la X = -12 si X = 12", xs == [-12.0, 12.0], xs)
 chk("axele raman pe stratul AXE (neschimbate)", len(app.axes_ents()) == 2)
 
+
+# ---- cote fata de axe / linii (click-ul cade langa axa, nu pe un punct agatat)
+def dim_setup():
+    app.modified = False
+    app.new_drawing()
+    app.modified = False
+    if not app.show_axes.get():
+        app.show_axes.set(True)
+    mode("rect")
+    typ("30;20")
+    typ("@40;30")
+    app.remove_axes()
+    app.add_axes()
+    app.ax.set_xlim(-40, 120)
+    app.ax.set_ylim(-30, 90)
+    app.canvas.draw()
+    app.update()
+    app.collect_geometry()
+
+
+def dim_case(m, clicks):
+    dim_setup()
+    mode(m)
+    for c in clicks:
+        click(*c)
+        app.update()
+    D = list(app.doc.modelspace().query("DIMENSION"))
+    return [round(dm.dim_geom(d)["value"], 6) for d in D], D
+
+
+app.snap.set(True)
+for ortho in (False, True):
+    app.ortho.set(ortho)
+    o_ = " (orto)" if ortho else ""
+    for m, cl, exp, txt in (("horiz", [(-0.4, 45), (30, 20), (15, -15)], 30, "click langa axa Y, apoi coltul"),
+                            ("horiz", [(30, 20), (0.4, 45), (15, -15)], 30, "coltul, apoi click langa axa Y"),
+                            ("vert", [(55, -0.4), (30, 20), (80, 10)], 20, "click langa axa X, apoi coltul"),
+                            ("vert", [(30, 20), (55, 0.4), (80, 10)], 20, "coltul, apoi click langa axa X"),
+                            ("aligned", [(30, 20), (0.4, 45), (15, -15)], 30, "aliniata: perpendiculara pe axa Y"),
+                            ("horiz", [(30, 20), (70, 35.3), (50, -10)], 40, "coltul, apoi click pe latura dreapta")):
+        v, _D = dim_case(m, cl)
+        chk(f"cota {m} {txt}{o_} = {exp}", v == [exp], v)
+app.ortho.set(False)
+v, D = dim_case("horiz", [(-0.4, 45), (30, 20), (15, -15)])
+app.edit_dimension(D[0], 35, "sym")
+pl = [e for e in app.doc.modelspace() if e.dxftype() == "LWPOLYLINE"][0]
+xs = sorted({round(p[0], 6) for p in pl.get_points()})
+ax_ = [(round(e.dxf.start.x, 9), round(e.dxf.end.x, 9)) for e in app.axes_ents() if abs(e.dxf.start.x - e.dxf.end.x) < 1e-9]
+chk("editare simetrica 30 -> 35 fata de axa Y: piesa se muta (X 35..75), axa ramane la X = 0",
+    xs == [35.0, 75.0] and ax_ == [(0.0, 0.0)], (xs, ax_))
+v, D = dim_case("horiz", [(-0.4, 45), (30, 20), (15, -15)])
+v2, _ = dim_case("horiz", [(30, 20), (70, 50), (50, 70)])
+chk("cota intre doua colturi (fara axe) neschimbata = 40", v2 == [40.0], v2)
+
 app.destroy()
 ok = sum(r[0] for r in res)
 for r in res:
