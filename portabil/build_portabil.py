@@ -3,17 +3,10 @@
 Rulare (din folderul proiectului):
     python portabil\\build_portabil.py              varianta DOAR DXF (implicit; la fel ca --doar-dxf)
     python portabil\\build_portabil.py --complet    varianta COMPLETA: DXF Manager + Stanta (stanta.py)
-    python portabil\\build_portabil.py --3d         DXF Manager 2D + Piesa 3D (piesa3d.py, OpenCASCADE + VTK)
-    python portabil\\build_portabil.py --complet --3d   toate modulele
-    (--destinatie CALE = alt folder de iesire, de ex. pentru o proba; --fara-zip = fara arhiva)
 
 Rezultat:  Desktop\\DXF_Manager_Portabil\\           (doar DXF; + DXF_Manager_Portabil.zip langa el)
            Desktop\\DXF_Manager_Portabil_Complet\\   (complet; + .zip): in plus butonul Stanta,
                manual\\Manual_Stanta.pdf, manual\\Prezentare_Stanta.pptx, exemple\\exemplu_stanta.dxf
-           Desktop\\DXF_Manager_Portabil_3D\\        (cu --3d; + .zip): in plus butonul Piesa 3D,
-               manual\\Manual_Piesa3D.pdf, exemple\\flansa.p3d (~200-300 MB in plus: nucleul 3D)
-           Desktop\\DXF_Manager_Portabil_Complet_3D\\ (--complet --3d)
-Fara --3d se compileaza cu --exclude-module piesa3d (si nucleul 3D): butonul Piesa 3D nu apare (load_piesa3d()).
 Varianta doar DXF se compileaza cu --exclude-module stanta: programul vede ca modulul lipseste si nu arata
 butonul Stanta, nici tutorialul lui (load_stanta() in dxf_manager.py). Ambele variante din acelasi cod.
     DXF_Manager.exe          programul (dublu-click)
@@ -40,15 +33,8 @@ REPO = os.path.dirname(HERE)
 DESKTOP = os.path.join(os.path.expanduser("~"), "Desktop")
 LIVE = os.path.join(DESKTOP, "DXF_Manager")                # copia de lucru (programul + desenele utilizatorului)
 COMPLET = "--complet" in sys.argv                        # altfel: doar DXF (implicit / --doar-dxf)
-CU3D = "--3d" in sys.argv                                # modulul Piesa 3D (piesa3d.py + build123d + vtk)
-SUF = ("_Complet" if COMPLET else "") + ("_3D" if CU3D else "")
-DEST = os.path.join(DESKTOP, "DXF_Manager_Portabil" + SUF)
-if "--destinatie" in sys.argv:
-    DEST = os.path.abspath(sys.argv[sys.argv.index("--destinatie") + 1])
-WORK = os.path.join(os.path.dirname(REPO), "_build_portabil" + SUF.lower())   # intermediare (in afara git)
-# nucleul 3D si ce trage dupa el (excluse fara --3d, ca exe-ul 2D sa ramana mic)
-MOD_3D = ["piesa3d", "build123d", "OCP", "vtk", "vtkmodules", "pyvista", "IPython", "lib3mf", "ocpsvg",
-          "ocp_gordon", "bd_materials", "threejs_materials", "trianglesolver"]
+DEST = os.path.join(DESKTOP, "DXF_Manager_Portabil" + ("_Complet" if COMPLET else ""))
+WORK = os.path.join(os.path.dirname(REPO), "_build_portabil" + ("_complet" if COMPLET else ""))   # intermediare (in afara git)
 
 CITESTE = """DXF Manager - varianta portabila
 ================================
@@ -83,13 +69,6 @@ def run_pyinstaller():
            "--distpath", os.path.join(WORK, "dist"), "--workpath", os.path.join(WORK, "build"),
            "--specpath", WORK]
     cmd += ["--hidden-import", "stanta"] if COMPLET else ["--exclude-module", "stanta"]
-    if CU3D:
-        cmd += ["--hidden-import", "piesa3d", "--collect-all", "build123d", "--collect-all", "OCP",
-                "--collect-all", "lib3mf", "--collect-all", "ocpsvg", "--collect-all", "bd_materials",
-                "--collect-submodules", "vtkmodules", "--hidden-import", "vtk"]
-    else:
-        for m in MOD_3D:
-            cmd += ["--exclude-module", m]
     cmd.append(os.path.join(REPO, "dxf_manager.py"))
     print("PyInstaller ...")
     r = subprocess.run(cmd, cwd=WORK)
@@ -126,15 +105,12 @@ def assemble(built):
     docs = [("manual", "Manual_DXF_Manager.pdf"), ("manual", "Istoric_modificari.txt")]
     if COMPLET:
         docs += [("manual", "Manual_Stanta.pdf"), ("prezentare", "Prezentare_Stanta.pptx")]
-    if CU3D:
-        docs += [("manual", "Manual_Piesa3D.pdf")]
     for d, f in docs:
         p = os.path.join(REPO, d, f)
         if os.path.isfile(p):
             shutil.copy2(p, os.path.join(man, f))
-    for f, keep in (("Manual_Stanta.pdf", COMPLET), ("Prezentare_Stanta.pptx", COMPLET),
-                    ("Manual_Piesa3D.pdf", CU3D)):              # nu ramane din alta varianta
-        if not keep and os.path.isfile(os.path.join(man, f)):
+    for f in ("Manual_Stanta.pdf", "Prezentare_Stanta.pptx"):     # nu ramane din alta varianta
+        if not COMPLET and os.path.isfile(os.path.join(man, f)):
             os.remove(os.path.join(man, f))
     vsrc = os.path.join(REPO, "voce")                              # vocea tutorialelor (mp3, tutoriale_voce.py)
     if os.path.isdir(vsrc):
@@ -145,22 +121,12 @@ def assemble(built):
         p = os.path.join(REPO, f)
         if os.path.isfile(p):
             shutil.copy2(p, os.path.join(ex, f))
-    if CU3D:                                                     # piesa exemplu 3D (flansa)
-        sys.path.insert(0, REPO)
-        import piesa3d
-        piesa3d.save_project(os.path.join(ex, "flansa.p3d"), piesa3d.demo_features())
     if COMPLET:
         extra = ("\nVarianta COMPLETA: butonul Stanta (deasupra desenului, dreapta) proiecteaza stante progresive\n"
                  "de decupare plana. Manualul: manual\\Manual_Stanta.pdf; prezentarea: manual\\Prezentare_Stanta.pptx;\n"
                  "piesa de proba: exemple\\exemplu_stanta.dxf.\n")
     else:
-        extra = "\nVarianta fara modulul Stanta.\n"
-    if CU3D:
-        extra += ("\nCu modulul Piesa 3D: butonul Piesa 3D (deasupra desenului, dreapta) face piese solide din\n"
-                  "schitele DXF (extrudare, decupare, revolutie), export STEP / STL. Manualul: manual\\Manual_Piesa3D.pdf;\n"
-                  "piesa de proba: exemple\\flansa.p3d (Deschide... in fereastra Piesa 3D).\n")
-    else:
-        extra += "Varianta 2D (fara modulul Piesa 3D).\n"
+        extra = "\nVarianta DOAR DXF (fara modulul Stanta).\n"
     with open(os.path.join(DEST, "CITESTE.txt"), "w", encoding="utf-8", newline="\r\n") as f:
         f.write(CITESTE + extra)
 

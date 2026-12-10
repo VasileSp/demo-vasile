@@ -27,7 +27,7 @@ import sys
 REPO = os.path.dirname(os.path.abspath(__file__))
 LIVE = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager")
 STATE = os.path.join(REPO, ".sincronizare_stare.json")       # ultima stare sincronizata (local, in .gitignore)
-PROGRAM = ["dxf_manager.py", "piesa3d.py", "DXF_Manager.bat", "exemplu_flansa.dxf", "CITESTE.md",
+PROGRAM = ["dxf_manager.py", "DXF_Manager.bat", "exemplu_flansa.dxf", "CITESTE.md",
            os.path.join("manual", "Manual_DXF_Manager.pdf"), os.path.join("manual", "Istoric_modificari.txt")]
 DATA_FILES = ["desene.db"]
 DATA_DIRS = ["desene"]

@@ -23,10 +23,9 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.61"
+VERSIUNE = "4.60"
 DATA = "10.12.2026"
 ISTORIC = [
-    ("4.61", "10.12.2026", "Butonul Piesa 3D (deasupra desenului, dreapta) porneste modulul optional piesa3d.py - piese solide din schitele DXF (extrudare, decupare, revolutie, planuri de lucru, STEP / STL), cu manual separat (Manual_Piesa3D.pdf). Fara piesa3d.py sau fara nucleul 3D (build123d, vtk) butonul nu apare; varianta portabila se poate face 2D sau cu 3D (--3d)."),
     ("4.60", "10.12.2026", "Cote fata de axe si fata de linii: click pe o axa (oriunde pe ea, fara agatare) = referinta, cota se masoara exact pana la axa (orizontala = pe X, verticala = pe Y, aliniata = perpendiculara). Inainte primul click pe axa dadea cota 0, iar al doilea masura pana la locul click-ului. Editarea simetrica a unei cote fata de axa / origine muta doar piesa (axa nu se misca)."),
     ("4.59", "10.12.2026", "Precizie: doua capete aflate la mai putin de 0,00005 mm unul de altul se considera mereu legate. Inainte, cand zgomotul numeric al unui desen importat cadea exact la pragul rotunjirii la 0,0001 mm, un colt putea aparea rupt si profilul DESCHIS (ex. 10,00004999 si 10,00005001). Golurile reale de 0,00006 mm si mai mari se arata in continuare."),
     ("4.58", "10.12.2026", "Profilele cu un varf dublat (segment de lungime zero) nu mai apar DESCHISE cu 0 capete libere. Inchidere profil reuneste si profilele care nu au fost separate (linii, arce si polilinii legate cap la cap -> o singura polilinie inchisa). Offset merge si pe axele X / Y: o paralela (5) sau doua simetrice (s5)."),
@@ -471,7 +470,7 @@ def continut():
                         "textului cotelor, zecimale."],
            ["Stanga", "Panoul cu doua taburi: Baza desene (cautarea in baza, lista desenelor, butoanele Export "
                       "PDF si Nota de comanda) si Postprocesor (programul CNC Fidia). Panoul se ascunde / apare "
-                      "cu butoanele Baza desene si Postprocesor de deasupra desenului. Tot deasupra desenului, in dreapta: Verificare DXF si Curatare DXF; in varianta completa si Stanta (modul separat, cu manualul lui: Manual_Stanta.pdf), iar in varianta cu 3D si Piesa 3D (modul separat, cu manualul lui: Manual_Piesa3D.pdf)."],
+                      "cu butoanele Baza desene si Postprocesor de deasupra desenului. Tot deasupra desenului, in dreapta: Verificare DXF si Curatare DXF; in varianta completa si Stanta (modul separat, cu manualul lui: Manual_Stanta.pdf)."],
            ["Dreapta", "Desenul. Originea 0,0 este marcata cu simbolul de punct zero de la masinile unelte "
                        "(cerc cu doua cadrane negre) si sagetile axelor X si Y (doar pe ecran)."],
            ["Jos", "Bara de stare: va spune mereu ce urmeaza sa faceti si arata coordonatele cursorului."]],
