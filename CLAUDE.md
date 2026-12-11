@@ -55,7 +55,7 @@ din depozit nu tin de acest proiect - nu le atinge).
 - Varianta portabila are DOUA variante din acelasi cod (cerinta 08.12.2026): `python portabil/build_portabil.py`
   (= `--doar-dxf`, `--exclude-module stanta` -> Desktop\DXF_Manager_Portabil) si `--complet` (`--hidden-import stanta`,
   + Manual_Stanta.pdf, Prezentare_Stanta.pptx, exemplu_stanta.dxf -> Desktop\DXF_Manager_Portabil_Complet).
-  Varianta DOAR DXF reconstruita la v4.61 pe 11.12.2026 (DESKTOP-E07CDQ5, la cererea utilizatorului, cu butonul Forta stantare): autotest exe TOTAL OK,
+  Varianta DOAR DXF reconstruita la v4.62 pe 11.12.2026 (DESKTOP-E07CDQ5, la cererea utilizatorului, cu Forta stantare si Ordonare cote): autotest exe TOTAL OK,
   stanta neinclusa; datele vechi din date\ pastrate. Varianta --complet NEconstruita.
 - **Varianta portabila (.exe, fara Python) - FACUTA (v4.13), reconstruita la v4.48 pe 07.12.2026 (la fabrica, autotest exe TOTAL OK)**: `python portabil/build_portabil.py` -> PyInstaller
   onedir (`--contents-directory biblioteci`, `--collect-data/-submodules ezdxf`, intermediare in `..\_build_portabil`)
