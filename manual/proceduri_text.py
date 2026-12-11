@@ -341,6 +341,8 @@ GENERIC = {
 
 SPECIAL = {
     "cut_force": {"tau": "rezistenta la forfecare a materialului tau_f [N/mm2]"},
+    "dim_tiers": {"spans": "intinderea fiecarei cote (cu textul) de-a lungul liniei de cota: lista (inceput, sfarsit)",
+                  "gap": "distanta minima intre doua cote de pe acelasi rand [mm]"},
     "dim_foot": {"line": "dreapta de referinta (a, b): doua puncte ale ei (axa, latura, linie infinita)"},
     "fresh_key": {"var": "variabila campului (se goleste)", "holder": "dict cu steagul 'fresh' (camp abia intrat)"},
     "App._fix_rollback": {"item": "operatia ('replace', scoase, adaugate) de anulat", "p": "punctul fix care s-ar fi mutat"},

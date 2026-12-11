@@ -1,6 +1,12 @@
 DXF Manager - istoricul modificarilor
 ======================================
-Versiunea curenta: 4.61 (11.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 4.62 (11.12.2026). Cele mai noi modificari sunt primele.
+
+v4.62  -  11.12.2026
+    Buton nou Ordonare cote (deasupra desenului): cotele liniare (orizontale, verticale, aliniate)
+    se aseaza automat in afara piesei, pe randuri, fara suprapuneri; doar cele selectate, daca sunt.
+    Textul cotelor e mai mare: 5 mm la desen nou, iar la deschiderea unui desen inaltimea propusa e
+    diagonala / 50 (era / 70).
 
 v4.61  -  11.12.2026
     Buton nou Forta stantare (deasupra desenului): pentru contururile selectate (click = tot

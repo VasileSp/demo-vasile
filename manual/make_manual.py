@@ -23,9 +23,10 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.61"
+VERSIUNE = "4.62"
 DATA = "11.12.2026"
 ISTORIC = [
+    ("4.62", "11.12.2026", "Buton nou Ordonare cote (deasupra desenului): cotele liniare (orizontale, verticale, aliniate) se aseaza automat in afara piesei, pe randuri, fara suprapuneri; doar cele selectate, daca sunt. Textul cotelor e mai mare: 5 mm la desen nou, iar la deschiderea unui desen inaltimea propusa e diagonala / 50 (era / 70)."),
     ("4.61", "11.12.2026", "Buton nou Forta stantare (deasupra desenului): pentru contururile selectate (click = tot conturul, Ctrl+click = un element) se alege materialul (tabla electrotehnica, otel moale, tabla decapata) si se scrie grosimea; rezulta lungimea de taiere, forta F = L x s x tau_f pe fiecare contur si in total, in kN si tf, si forta presei recomandata 1,3 x F."),
     ("4.60", "10.12.2026", "Cote fata de axe si fata de linii: click pe o axa (oriunde pe ea, fara agatare) = referinta, cota se masoara exact pana la axa (orizontala = pe X, verticala = pe Y, aliniata = perpendiculara). Inainte primul click pe axa dadea cota 0, iar al doilea masura pana la locul click-ului. Editarea simetrica a unei cote fata de axa / origine muta doar piesa (axa nu se misca)."),
     ("4.59", "10.12.2026", "Precizie: doua capete aflate la mai putin de 0,00005 mm unul de altul se considera mereu legate. Inainte, cand zgomotul numeric al unui desen importat cadea exact la pragul rotunjirii la 0,0001 mm, un colt putea aparea rupt si profilul DESCHIS (ex. 10,00004999 si 10,00005001). Golurile reale de 0,00006 mm si mai mari se arata in continuare."),
@@ -906,8 +907,9 @@ def continut():
     # ---------------- 6 cotare
     H1("Cotare")
     H2("Punerea cotelor")
-    P("Inainte de cotare alegeti in randul 4: inaltimea textului, numarul de zecimale (implicit 7) si daca se "
-      "scriu zerourile finale.")
+    P("Inainte de cotare alegeti in randul 4: inaltimea textului (implicit 5 mm la un desen nou; la deschiderea "
+      "unui desen se propune o inaltime potrivita marimii lui, cam diagonala / 50), numarul de zecimale "
+      "(implicit 7) si daca se scriu zerourile finale.")
     BOX("Inaltimea textului, zecimalele si bifa Fara zerouri finale se aplica si cotelor deja desenate: cand "
         "le schimbati, toate cotele din desen se actualizeaza imediat (de ex. 120,0000000 devine 120,00 la 2 "
         "zecimale, sau 120 cu bifa; la text 5 cresc si sagetile si distantele). Schimbarea se anuleaza cu "
@@ -931,6 +933,25 @@ def continut():
         "sau oglindire se indreapta singura, fara sa i se schimbe valoarea.", "info")
     BOX("Cotati capetele laturilor drepte (punctele de tangenta ale racordarilor), nu mijlocul laturilor: "
         "liniile ajutatoare nu se suprapun peste contur, iar recalcularea pastreaza racordarile.", "tip")
+    H2("Ordonarea automata a cotelor")
+    P(f"Butonul {K('☰ Ordonare cote')} (in randul de deasupra desenului, dreapta) aseaza cotele liniare - "
+      "orizontale, verticale si aliniate - in afara piesei, ca sa nu se suprapuna peste contur si una peste alta:")
+    TABLE([["Regula", "Efect"],
+           ["Partea piesei", "fiecare cota ramane pe partea pe care era (sus / jos, stanga / dreapta); cota pusa "
+                             "peste piesa merge pe partea cea mai apropiata"],
+           ["Distanta", "primul rand la 3 x inaltimea textului de piesa (15 mm la text 5), urmatoarele la "
+                        "3 x textul (15 mm)"],
+           ["Randuri", "cele mai scurte cote langa piesa; o cota care s-ar suprapune cu alta (cu tot cu text) trece "
+                       "pe randul urmator, cotele in lant raman pe acelasi rand"],
+           ["Piese", "fiecare piesa din desen se ordoneaza separat (dupa conturul ei exterior)"],
+           ["Selectie", "cu cote selectate se ordoneaza doar ele; fara selectie - toate"],
+           ["Ce nu se muta", "valorile cotelor, punctele masurate si cotele de diametru, raza si unghi"]],
+          [3.4, 13])
+    STEPS([f"Placa 100 x 50 cu gaura Ø20 in {K('30;25')} si cinci cote puse la intamplare (cota 100 la 3 mm "
+           "deasupra placii, cota 30 a gaurii peste ea, o cota verticala in interiorul placii).",
+           f"{K('☰ Ordonare cote')}: cota 30 a gaurii vine la 15 mm deasupra placii, cota 100 pe randul al doilea "
+           "(30 mm), cota verticala 50 la 15 mm in dreapta, cota 25 a gaurii la 15 mm in stanga.",
+           f"{K('Ctrl+Z')} = cotele revin unde erau."])
     H2("Axe si cote fata de axe; ascunderea cotelor")
     P("In randul 4 al barei sunt doua casete cu bifa:")
     TABLE([["Caseta", "Efect"],

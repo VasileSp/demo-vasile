@@ -2380,6 +2380,29 @@ def dim_upright(d):
     return False
 
 
+DIM_ARR_FIRST = 3.0      # ordonare cote: prima linie de cota la 3 x inaltimea textului de piesa (10 mm la 3,5)
+DIM_ARR_STEP = 3.0       # ... si 3 x inaltimea textului intre randuri (textul afisat e mai inalt decat dimtxt)
+
+
+def dim_tiers(spans, gap):
+    """Randurile cotelor paralele de pe aceeasi parte a piesei. spans = [(lo, hi)] = intinderea fiecarei cote
+    (cu textul) de-a lungul liniei de cota. Cele mai scurte se pun primele, cat mai aproape de piesa; o cota
+    intra in primul rand in care nu atinge alta (la cel putin gap). -> lista de randuri (0 = langa piesa)."""
+    order = sorted(range(len(spans)), key=lambda i: (spans[i][1] - spans[i][0], spans[i][0]))
+    rows, tier = [], [0] * len(spans)
+    for i in order:
+        lo, hi = spans[i]
+        for k, row in enumerate(rows):
+            if all(hi + gap <= a or lo >= b + gap for a, b in row):
+                row.append((lo, hi))
+                tier[i] = k
+                break
+        else:
+            rows.append([(lo, hi)])
+            tier[i] = len(rows) - 1
+    return tier
+
+
 def dim_meas_points(d):
     """Punctele masurate ale unei cote (pe geometrie) - pentru a sti daca cota apartine unei piese."""
     t = d.dxf.get("dimtype", 0) & 7
@@ -12130,6 +12153,9 @@ HELP = {
     "stanta": "Stanta progresiva de decupare plana (max 6 pasi, fara indoire)\nPiesa = elementele selectate sau tot "
               "desenul. Calculeaza jocul la taiere, fortele, centrul de presiune, banda (pas, latime, punti) si "
               "pasii; scrie DXF pentru placa taietoare, placa de ghidare, poansoane, planul benzii si fisa PDF.",
+    "dimarr": "Ordonare automata a cotelor liniare (orizontale, verticale, aliniate)\nFiecare cota ramane pe "
+              "partea piesei pe care era; linia de cota se muta in afara piesei (3 x textul), randurile la 3 x "
+              "textul, cele mai scurte langa piesa.\nCu cote selectate: doar ele. Ctrl+Z = anuleaza",
     "force": "Forta de stantare\nSelectati contururile pe desen (click = tot conturul, Ctrl+click = un element), apoi\n"
              "alegeti materialul si scrieti grosimea tablei: F = L x s x tau_f si forta presei recomandata (1,3 F).\n"
              "Fereastra ramane deschisa: rezultatul se reface cand schimbati selectia.",
@@ -12824,6 +12850,15 @@ TUTORIALS = [
       ("Debifati Cote: cotele dispar de pe ecran (raman in desen).", [("check", "show_dims", False, "toggle_dims")]),
       ("Bifati Cote din nou: cotele reapar.", [("check", "show_dims", True, "toggle_dims")])],
      "Debifati Axe cand nu mai aveti nevoie de ele: liniile axelor se sterg, cotele raman."),
+    ("Cotare", "Ordonare automata a cotelor", (-40, 150, -40, 90), [("call", "arrange_dims")],
+     "Butonul ☰ Ordonare cote (deasupra desenului) aseaza cotele liniare in afara piesei, pe randuri, "
+     "ca sa nu se suprapuna.",
+     [("O placa 100 x 50 cu o gaura Ø20 si cinci cote puse la intamplare, unele peste piesa.",
+       [("call", "demo_dim_arrange")]),
+      ("Butonul ☰ Ordonare cote: fiecare cota ramane pe partea ei, la 3 x textul de piesa; "
+       "cota 100 trece pe al doilea rand, dupa cota 30.",
+       [("call", "arrange_dims")])],
+     "Cu cote selectate se ordoneaza doar ele. Ctrl+Z anuleaza. Cotele de diametru, raza si unghi nu se muta."),
     ("Cotare", "Diametru si raza", (-20, 120, -20, 70), [("tool", "diam")],
      "Cota de diametru / raza cu un singur click pe cerc sau arc.",
      [("Doua cercuri: 30;25 R15 si 90;25 R10.",
@@ -14108,7 +14143,7 @@ class App(tk.Tk):
         self.grid_on = tk.BooleanVar(value=True)
         self.grid_step_var = tk.StringVar(value="auto")
         self._grid_art, self._grid_cids, self._grid_s = [], [], None
-        self.txt_h = tk.StringVar(value="3.5")
+        self.txt_h = tk.StringVar(value="5")
         self.decimals = tk.IntVar(value=7)
         self.strip_zeros = tk.BooleanVar(value=False)
         self.ortho = tk.BooleanVar(value=False)
@@ -14416,7 +14451,8 @@ class App(tk.Tk):
         self.stanta_mod = load_stanta()           # None in varianta portabila "doar DXF"
         hdr_btns_ = [("🔍 Verificare DXF", self.open_dxf_check, "dxfcheck"),
                      ("✔ Curatare DXF", self.open_dxf_clean, "dxfclean"),
-                     ("⚖ Forta stantare", self.open_force, "force")]
+                     ("⚖ Forta stantare", self.open_force, "force"),
+                     ("☰ Ordonare cote", self.arrange_dims, "dimarr")]
         if self.stanta_mod is not None:
             hdr_btns_.append(("⚒ Stanta", self.open_stanta, "stanta"))
         for txt_, cmd_, key_ in hdr_btns_:
@@ -14680,7 +14716,7 @@ class App(tk.Tk):
         self.doc_path, self.current_id, self.modified = None, None, False
         self.added_dims, self.picks = [], []
         self.collect_geometry()
-        self._quiet_txt_h("3.5")
+        self._quiet_txt_h("5")
         self.render(keep_view=False)
         self.toolbar.update()
         self.mode.set("line")
@@ -14872,7 +14908,7 @@ class App(tk.Tk):
         if not ext.has_data:
             return
         diag = math.hypot(ext.size.x, ext.size.y)
-        target = diag / 70
+        target = diag / 50                       # text de cota ceva mai mare (era diag / 70)
         h = min(TEXT_HEIGHTS, key=lambda v: abs(math.log(v / target)) if target > 0 else 0)
         self._quiet_txt_h(f"{h:g}")
 
@@ -20914,6 +20950,159 @@ class App(tk.Tk):
             self.mode.set("")
             self.on_mode()
         self.force_dialog = ForceDialog(self)
+
+    def demo_dim_arrange(self):
+        """Desen demonstrativ: placa 100 x 50 cu o gaura Ø20 si cote liniare puse la intamplare (tutorial)."""
+        self.new_drawing()
+        msp = self.doc.modelspace()
+        for a, b in (((0, 0), (100, 0)), ((100, 0), (100, 50)), ((100, 50), (0, 50)), ((0, 50), (0, 0))):
+            msp.add_line(a, b)
+        msp.add_circle((30, 25), 10)
+        for m, p1, p2, p3 in (("horiz", (0, 50), (100, 50), (50, 53)), ("horiz", (0, 50), (30, 25), (15, 56)),
+                              ("horiz", (0, 0), (30, 25), (40, 4)), ("vert", (100, 0), (100, 50), (96, 25)),
+                              ("vert", (0, 0), (30, 25), (-2, 12))):
+            self.create_linear(m, p1, p2, p3)
+        self.collect_geometry()
+        self.render(keep_view=True)
+
+    def arrange_dims(self):
+        """Ordonare automata a cotelor liniare (orizontale, verticale, aliniate): fiecare cota ramane pe partea
+        piesei pe care era, linia de cota se muta in afara piesei la 3 x textul, randurile la 3 x textul; cele mai
+        scurte aproape de piesa, cele care s-ar suprapune pe randuri diferite. Doar cotele selectate, daca sunt;
+        altfel toate. Un singur Ctrl+Z. -> numarul de cote mutate."""
+        if self.doc is None:
+            return 0
+        from shapely.geometry import Polygon, Point
+        from shapely.validation import make_valid
+        msp = self.doc.modelspace()
+        chosen = [e for e in self.sel if e.dxftype() == "DIMENSION" and e.is_alive] if self.sel else []
+        dims = [d for d in (chosen or msp.query("DIMENSION")) if (d.dimtype & 7) in (0, 1)]
+        if not dims:
+            self.set_status("Ordonare cote: nu exista cote liniare (orizontale / verticale / aliniate).")
+            return 0
+        geo = [o for o in msp if is_profile_entity(o) and o.dxftype() in self.CO_GEO
+               and o.dxf.get("layer", "") not in (POCKET_LAYER, "TROCOIDAL")
+               and o.dxf.get("layer", "0").upper() != AXES_LAYER]
+        polys = []
+        for _ents, ring in closed_contours(geo):
+            try:
+                P_ = make_valid(Polygon(ring))
+            except Exception:
+                continue
+            if P_.area > 1e-9:
+                polys.append(P_)
+        polys.sort(key=lambda q: -q.area)
+        pieces = []                                    # contururile exterioare (nu sunt in alt contur)
+        for P_ in polys:
+            if not any(Q.buffer(1e-6).contains(P_) for Q in pieces):
+                pieces.append(P_)
+        if not pieces:
+            pts_ = [p for o in geo for P in ent_prims(o) for p in zip(*prim_xy(P, 24))]
+            if pts_:
+                from shapely.geometry import MultiPoint
+                pieces = [MultiPoint(pts_).envelope]
+
+        groups = {}
+        for d in dims:
+            try:
+                p, q = d.dxf.defpoint2, d.dxf.defpoint3
+                dp = d.dxf.defpoint
+            except Exception:
+                continue
+            if (d.dimtype & 7) == 0:
+                a = math.radians(d.dxf.get("angle", 0.0) or 0.0)
+                u = (math.cos(a), math.sin(a))
+            else:
+                L = math.hypot(q.x - p.x, q.y - p.y)
+                if L < 1e-9:
+                    continue
+                u = ((q.x - p.x) / L, (q.y - p.y) / L)
+            if u[0] < -1e-9 or (abs(u[0]) <= 1e-9 and u[1] < 0):
+                u = (-u[0], -u[1])
+            nv = (-u[1], u[0])
+            dot = lambda P, w: P[0] * w[0] + P[1] * w[1]
+            meas = [(p.x, p.y), (q.x, q.y)]
+            mid = ((p.x + q.x) / 2, (p.y + q.y) / 2)
+            pi = None
+            if pieces:
+                tol_ = lambda R: 1e-4 + 2e-3 * math.hypot(R.bounds[2] - R.bounds[0], R.bounds[3] - R.bounds[1])
+                inside = [k for k, R in enumerate(pieces)
+                          if all(R.buffer(tol_(R)).contains(Point(m_)) for m_ in meas)]
+                if not inside:
+                    inside = [k for k, R in enumerate(pieces)
+                              if any(R.buffer(tol_(R)).contains(Point(m_)) for m_ in meas)]
+                pi = inside[0] if inside else min(range(len(pieces)), key=lambda k: pieces[k].distance(Point(mid)))
+            if pi is not None:
+                R = pieces[pi]
+                xs, ys = R.exterior.xy if hasattr(R, "exterior") else R.envelope.exterior.xy
+                proj = [x_ * nv[0] + y_ * nv[1] for x_, y_ in zip(xs, ys)]
+            else:
+                proj = [dot(m_, nv) for m_ in meas]
+            nmin = min(proj + [dot(m_, nv) for m_ in meas])
+            nmax = max(proj + [dot(m_, nv) for m_ in meas])
+            cur = dot((dp.x, dp.y), nv)
+            side = 1 if cur >= (nmin + nmax) / 2 - 1e-9 else -1
+            try:
+                h = float(d.override().get("dimtxt", 0) or 0)
+            except Exception:
+                h = 0
+            if h <= 0:
+                try:
+                    h = float(str(self.txt_h.get()).replace(",", "."))
+                except ValueError:
+                    h = 3.5
+            lo, hi = sorted(dot(m_, u) for m_ in meas)
+            try:
+                val = abs(d.get_measurement())
+                dec = int(d.override().get("dimdec", 2) or 0)
+                w = (len(f"{val:.{dec}f}") * 0.8 + 1) * h
+            except Exception:
+                w = 5 * h
+            c = (lo + hi) / 2
+            span = (min(lo, c - w / 2), max(hi, c + w / 2))
+            key = (pi, round(math.degrees(math.atan2(u[1], u[0])), 1), side)
+            g = groups.setdefault(key, {"nv": nv, "base": nmax if side > 0 else nmin, "items": [], "h": h})
+            g["base"] = max(g["base"], nmax) if side > 0 else min(g["base"], nmin)
+            g["h"] = max(g["h"], h)
+            g["items"].append((d, span, cur))
+
+        removed, added = [], []
+        for (pi, _ang, side), g in groups.items():
+            h = g["h"]
+            tiers = dim_tiers([it[1] for it in g["items"]], h)
+            for (d, _span, cur), k in zip(g["items"], tiers):
+                target = g["base"] + side * (DIM_ARR_FIRST + DIM_ARR_STEP * k) * h
+                delta = target - cur
+                if abs(delta) < 1e-6:
+                    continue
+                n = d.copy()
+                msp.add_entity(n)
+                try:
+                    dp = d.dxf.defpoint
+                    n.dxf.defpoint = (dp.x + g["nv"][0] * delta, dp.y + g["nv"][1] * delta, 0.0)
+                    n.dxf.dimtype = n.dxf.dimtype & ~128          # textul la mijlocul liniei de cota
+                    n.override().render()
+                except Exception:
+                    msp.delete_entity(n)
+                    continue
+                removed.append(d)
+                added.append(n)
+        if not added:
+            self.set_status(f"Ordonare cote: cele {len(dims)} cote liniare sunt deja ordonate.")
+            return 0
+        for e in removed:
+            msp.unlink_entity(e)
+        self.added_dims.append(("replace", removed, added))
+        if self.sel:
+            ids = {id(e) for e in removed}
+            self.sel = [e for e in self.sel if id(e) not in ids] + (added if chosen else [])
+        self.modified = True
+        self.collect_geometry()
+        self.render(keep_view=True)
+        self.update_info()
+        self.set_status(f"Ordonare cote: {len(added)} cote mutate in afara piesei"
+                        f"{' (doar cele selectate)' if chosen else ''}.  Ctrl+Z = anuleaza")
+        return len(added)
 
     def open_stanta(self):
         """Fereastra Stanta (modulul stanta.py) pentru piesa din desenul curent (selectia sau tot desenul)."""
