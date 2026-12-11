@@ -215,6 +215,13 @@ din depozit nu tin de acest proiect - nu le atinge).
   Cauza: primul click pe axa lua capetele axei (cota 0), al doilea masura pana la locul click-ului. `_dim_fixed_side(g,
   side)`: la editarea simetrica a unei cote liniare, capatul care nu sta pe profil (axa, origine, gol) ramane fix ->
   side "1"/"2" (era 30 -> 35 sym = 32,5). verificari_profil 27/27, imagini.py 168/168 invizibil, restul neschimbate.
+- v4.61 (11.12.2026): FORTA DE STANTARE in DXF Manager (merge si fara stanta.py). Buton "⚖ Forta stantare" in antetul de
+  deasupra desenului (`hdr_btns_`, HELP["force"]) -> `App.open_force` (trece pe Selectare, `self.force_dialog`) ->
+  `ForceDialog` (nemodala; `v` = {"mat", "s"} pentru tutorial; `refresh` din `app.sel`: `profile_props` pe contururi,
+  `cut_length(ents)` = suma `_prim_len` din `profile_prims`, `cut_force(L, s, tau)`; `result` dict, `text`, `copy`).
+  `draw_selection` si `_post_doc_changed` apeleaza `force_dialog.refresh()`. `FORCE_MATERIALS` (cerinta utilizatorului:
+  tabla electrotehnica 360, otel moale 300, tabla decapata 320 N/mm2 - primele doua ca in stanta.MATERIALE),
+  `FORCE_PRESS_K` 1,3. Tutorial "Forta de stantare" (Tehnologie) + voce. verificari_forta.py 14/14 (invizibil).
 - Lista procedurilor (06.12.2026): `manual/make_proceduri.py` + `manual/proceduri_text.py` -> `Proceduri_DXF_Manager.pdf` (80 pagini: 220 functii, 26 clase, 477 metode, grupate pe sectiunile "# ====" din program; fiecare cu semnatura, linia, descrierea si tabelul parametrilor: nume, implicit, explicatie). Toate procedurile au descriere si toti parametrii explicatie.
 - v4.32 (04.12.2026): Tabel gauri editabil - HoleDialog: `dec` Spinbox 0-8, `h` (marime text, A-/A+ = `scale_table(1/1.25 | 1.25)`), `on_format` -> `apply_to_table` (reface tabelul din desen pe loc, undo "replace"). `ovr` {(x, y) round 4: {"d"/"f": text}} = valori scrise de mana; `cell(i, col)`, `set_cell`, `edit_selected` (fereastra `edit_win`), `reset_selected`, dublu click / click dreapta in Treeview. XDATA titlu: dupa cele 6 valori vechi (1040, h) + (1000, "OVR|c|x|y|text"); `load_settings` le citeste. Celulele Ø/Filet se latesc dupa text. App: `hole_table_at(x, y)` - click dreapta (fara mod) pe LINE/TEXT din TABEL_GAURI deschide fereastra, numarul gaurii = randul selectat. Excel neschimbat (valori numerice).
 - v4.29 (02.12.2026): `_add_lwpolyline_any` inlocuieste global `BaseLayout.add_lwpolyline` (dupa importuri): in desen R12 (dxfversion <= AC1009) face `add_polyline2d` xyseb (atribute doar `_R12_ATTRIBS`). Cauza: c1jos.dxf (R12) - Dreptunghi dadea "LWPOLYLINE requires DXF R2000". Codul care citeste polilinii trebuie sa trateze si POLYLINE (`points()`, `is_closed`). Detectia canalului (`pl.dxftype() != "LWPOLYLINE"`) nu recunoaste canalele din R12.

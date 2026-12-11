@@ -340,6 +340,7 @@ GENERIC = {
 }
 
 SPECIAL = {
+    "cut_force": {"tau": "rezistenta la forfecare a materialului tau_f [N/mm2]"},
     "dim_foot": {"line": "dreapta de referinta (a, b): doua puncte ale ei (axa, latura, linie infinita)"},
     "fresh_key": {"var": "variabila campului (se goleste)", "holder": "dict cu steagul 'fresh' (camp abia intrat)"},
     "App._fix_rollback": {"item": "operatia ('replace', scoase, adaugate) de anulat", "p": "punctul fix care s-ar fi mutat"},
@@ -695,6 +696,10 @@ SPECIAL = {
 }
 
 DESC = {
+    "ForceDialog.__init__": "Fereastra Forta de stantare: lista de materiale, grosimea, tabelul contururilor, rezultatul.",
+    "ForceDialog.tau": "Rezistenta la forfecare tau_f [N/mm2] a materialului ales in lista.",
+    "ForceDialog.copy": "Copiaza rezultatul calculului in clipboard.",
+    "ForceDialog.close": "Inchide fereastra (programul uita fereastra deschisa).",
     "DimInline.__init__": "Construieste editorul de cota de pe desen (camp, sageti, ⋯, indicatie); ascuns pana la open.",
     "DimInline.paint": "Coloreaza sageata aleasa (portocaliu) si scrie indicatia: simetric sau capatul care se muta.",
     "DimInline.place": "Pune editorul peste textul cotei (pixelii ferestrei desenului), in interiorul ei.",

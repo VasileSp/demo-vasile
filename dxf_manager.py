@@ -9648,6 +9648,163 @@ class DxfCheckDialog(tk.Toplevel):
         self.destroy()
 
 
+# ============================================================ forta de stantare (decupare / perforare)
+# rezistenta la forfecare tau_f [N/mm2], valori orientative (tau_f ~ 0,8 Rm)
+FORCE_MATERIALS = [
+    ("Tabla electrotehnica", 360.0),
+    ("Otel moale", 300.0),
+    ("Tabla decapata", 320.0),
+]
+FORCE_PRESS_K = 1.3              # rezerva pentru forta presei (uzura taisurilor, joc neuniform, extragere)
+
+
+def cut_length(ents):
+    """Lungimea de taiere [mm] a elementelor de profil din ents (fiecare element o data; cercul = 2 pi r,
+    SPLINE / ELIPSA aproximate cu abatere <= 0,001 mm)."""
+    seen, out = set(), []
+    for e in ents:
+        if id(e) in seen or not e.is_alive or not is_profile_entity(e):
+            continue
+        seen.add(id(e))
+        out.append(e)
+    return sum(_prim_len(P) for P in profile_prims(out))
+
+
+def cut_force(L, s, tau):
+    """Forta de taiere F = L x s x tau_f [N] (L = lungimea taiata [mm], s = grosimea [mm], tau_f [N/mm2])."""
+    return L * s * tau
+
+
+class ForceDialog(tk.Toplevel):
+    """Calculul fortei de stantare pentru contururile selectate pe desen: material din lista, grosimea tablei.
+    Fereastra nu blocheaza desenul: selectia se poate schimba (click = contur, Ctrl+click = un element) si
+    rezultatul se reface singur."""
+
+    def __init__(self, app):
+        super().__init__(app)
+        self.app = app
+        self.title("Forta de stantare")
+        self.transient(app)
+        self.resizable(False, False)
+        f = ttk.Frame(self, padding=12)
+        f.pack(fill="both", expand=True)
+        F = ("Segoe UI", 10)
+        self.v = {"mat": tk.StringVar(value=FORCE_MATERIALS[0][0]), "s": tk.StringVar(value="1")}
+        ttk.Label(f, text="Contururile: selectati-le pe desen (click = tot conturul, Ctrl+click = un element);\n"
+                          "rezultatul se reface singur cand schimbati selectia.",
+                  foreground="#555", justify="left").grid(row=0, column=0, columnspan=3, sticky="w")
+        ttk.Label(f, text="Material:", font=F).grid(row=1, column=0, sticky="w", pady=(10, 2))
+        self.cb = ttk.Combobox(f, textvariable=self.v["mat"], state="readonly", width=28, font=F,
+                               values=[m for m, _t in FORCE_MATERIALS])
+        self.cb.grid(row=1, column=1, sticky="w", padx=4, pady=(10, 2))
+        self.tau_lbl = ttk.Label(f, foreground="#555")
+        self.tau_lbl.grid(row=1, column=2, sticky="w", pady=(10, 2))
+        ttk.Label(f, text="Grosimea tablei s [mm]:", font=F).grid(row=2, column=0, sticky="w", pady=2)
+        self.e_s = ttk.Entry(f, textvariable=self.v["s"], width=10, font=("Consolas", 11))
+        self.e_s.grid(row=2, column=1, sticky="w", padx=4, pady=2)
+        cols = ("nr", "tip", "L", "F")
+        self.tree = ttk.Treeview(f, columns=cols, show="headings", height=7)
+        for c_, t_, w_ in zip(cols, ("Nr.", "Contur", "Lungime [mm]", "Forta [kN]"), (40, 110, 120, 110)):
+            self.tree.heading(c_, text=t_)
+            self.tree.column(c_, width=w_, anchor="e" if c_ in ("L", "F") else "w")
+        self.tree.grid(row=3, column=0, columnspan=3, sticky="we", pady=(10, 4))
+        self.res = tk.Text(f, width=74, height=7, font=("Consolas", 10), relief="solid", bd=1, padx=8, pady=6,
+                           background="#fbfcfe")
+        self.res.grid(row=4, column=0, columnspan=3, sticky="we")
+        self.res.tag_configure("b", font=("Consolas", 11, "bold"), foreground="#1f4e79")
+        self.res.tag_configure("n", foreground="#555")
+        self.res.tag_configure("r", foreground="#b00000")
+        b = ttk.Frame(f)
+        b.grid(row=5, column=0, columnspan=3, sticky="we", pady=(10, 0))
+        ttk.Button(b, text="Copiaza rezultatul", command=self.copy).pack(side="left")
+        ttk.Button(b, text="Inchide", command=self.close).pack(side="right")
+        for var in self.v.values():
+            var.trace_add("write", lambda *a: self.refresh())
+        self.protocol("WM_DELETE_WINDOW", self.close)
+        self.result = None
+        self.refresh()
+        self.e_s.focus_set()
+        self.e_s.select_range(0, "end")
+
+    def tau(self):
+        return dict(FORCE_MATERIALS).get(self.v["mat"].get(), FORCE_MATERIALS[0][1])
+
+    def thickness(self):
+        """Grosimea tastata (virgula sau punct, se accepta si expresii); None daca nu e un numar > 0."""
+        try:
+            v = calc(self.v["s"].get())
+        except Exception:
+            return None
+        return v if v > 0 else None
+
+    def refresh(self):
+        """Reface tabelul si rezultatul din selectia curenta a desenului."""
+        if not self.winfo_exists():
+            return
+        tau = self.tau()
+        self.tau_lbl.configure(text=f"tau_f = {tau:g} N/mm²")
+        ents = [e for e in self.app.sel if e.is_alive and is_profile_entity(e)]
+        s_ = self.thickness()
+        self.tree.delete(*self.tree.get_children())
+        self.res.configure(state="normal")
+        self.res.delete("1.0", "end")
+        self.result = None
+        if not ents:
+            self.res.insert("end", "Nu e niciun contur selectat.\n", "r")
+            self.res.insert("end", "Click pe un contur = il adauga; Ctrl+click = un singur element;\n"
+                                   "click pe un contur selectat = il scoate.", "n")
+            self.res.configure(state="disabled")
+            return
+        p = profile_props(ents)
+        loops = sorted(p["loops"], key=lambda q: -q["length"])
+        for i, lp in enumerate(loops, 1):
+            Fi = cut_force(lp["length"], s_, tau) / 1000.0 if s_ else None
+            self.tree.insert("", "end", values=(i, "inchis" if lp["closed"] else "DESCHIS",
+                                                f"{lp['length']:.3f}".replace(".", ","),
+                                                "-" if Fi is None else f"{Fi:.2f}".replace(".", ",")))
+        L = cut_length(ents)
+        nf = lambda v, d: f"{v:.{d}f}".replace(".", ",")
+        self.res.insert("end", f"Lungime de taiere L = {nf(L, 3)} mm  ({len(loops)} contur(uri))\n")
+        if s_ is None:
+            self.res.insert("end", "Scrieti grosimea tablei (un numar > 0).", "r")
+            self.res.configure(state="disabled")
+            return
+        Fn = cut_force(L, s_, tau)
+        Fp = FORCE_PRESS_K * Fn
+        self.result = dict(L=L, s=s_, tau=tau, mat=self.v["mat"].get(), F=Fn, Fpresa=Fp, n=len(loops))
+        self.res.insert("end", f"F = L x s x tau_f = {nf(L, 3)} x {s_:g} x {tau:g}\n".replace(".", ","), "n")
+        self.res.insert("end", f"Forta de taiere F = {nf(Fn / 1000, 2)} kN  (~{nf(Fn / 9806.65, 2)} tf)\n", "b")
+        self.res.insert("end", f"Forta presei recomandata {FORCE_PRESS_K:g} x F = {nf(Fp / 1000, 2)} kN  "
+                               f"(~{nf(Fp / 9806.65, 2)} tf)\n".replace("1.3", "1,3"), "b")
+        self.res.insert("end", "tau_f orientativ (~0,8 Rm); rezerva 1,3 = uzura taisurilor, joc neuniform, "
+                               "extragere.", "n")
+        if not p["closed"]:
+            self.res.insert("end", "\nATENTIE: un contur e DESCHIS - verificati selectia.", "r")
+        self.res.configure(state="disabled")
+
+    def text(self):
+        """Rezultatul ca text (pentru Copiaza)."""
+        r = self.result
+        if not r:
+            return ""
+        nf = lambda v, d: f"{v:.{d}f}".replace(".", ",")
+        return (f"Forta de stantare - {r['mat']} (tau_f = {r['tau']:g} N/mm2), s = {nf(r['s'], 3).rstrip('0').rstrip(',')} mm\n"
+                f"Lungime de taiere L = {nf(r['L'], 3)} mm ({r['n']} contur(uri))\n"
+                f"F = {nf(r['F'] / 1000, 2)} kN (~{nf(r['F'] / 9806.65, 2)} tf); "
+                f"forta presei recomandata = {nf(r['Fpresa'] / 1000, 2)} kN (~{nf(r['Fpresa'] / 9806.65, 2)} tf)")
+
+    def copy(self):
+        t = self.text()
+        if t:
+            self.clipboard_clear()
+            self.clipboard_append(t)
+            self.app.set_status("Forta de stantare: rezultatul a fost copiat.")
+
+    def close(self):
+        self.app.force_dialog = None
+        self.destroy()
+
+
 class ExportProfileDialog(tk.Toplevel):
     """Export DXF curat pentru masina (electroeroziune, laser, CNC): doar geometria profilului."""
 
@@ -11973,6 +12130,9 @@ HELP = {
     "stanta": "Stanta progresiva de decupare plana (max 6 pasi, fara indoire)\nPiesa = elementele selectate sau tot "
               "desenul. Calculeaza jocul la taiere, fortele, centrul de presiune, banda (pas, latime, punti) si "
               "pasii; scrie DXF pentru placa taietoare, placa de ghidare, poansoane, planul benzii si fisa PDF.",
+    "force": "Forta de stantare\nSelectati contururile pe desen (click = tot conturul, Ctrl+click = un element), apoi\n"
+             "alegeti materialul si scrieti grosimea tablei: F = L x s x tau_f si forta presei recomandata (1,3 F).\n"
+             "Fereastra ramane deschisa: rezultatul se reface cand schimbati selectia.",
     "dxfcheck": "Verificare DXF\nCauta problemele desenului (de obicei la DXF-uri importate): blocuri, elemente 3D "
                 "sau cu extrudare inversata, dubluri, suprapuneri, lungimi zero, goluri mici intre capete, contururi "
                 "deschise, spline, hasuri, straturi oprite, unitati. Problema aleasa se coloreaza pe desen.",
@@ -12758,6 +12918,20 @@ TUTORIALS = [
        [("set", "tol_dialog", "size", "80"), ("set", "tol_dialog", "fit", "h9"), ("set", "tol_dialog", "cls", "m")])],
      "Dupa ce puneti tolerantele pe cote, Tolerante ▾ -> Copie a desenului la media tolerantelor face un desen "
      "nou cu fiecare cota adusa la mijlocul tolerantei (pentru CNC). Originalul ramane neschimbat."),
+    ("Tehnologie", "Forta de stantare", (-20, 140, -40, 90), [("call", "open_force")],
+     "Forta de taiere pentru contururile alese: F = L x s x tau_f (L = lungimea taiata, s = grosimea tablei, "
+     "tau_f = rezistenta la forfecare a materialului) si forta presei recomandata 1,3 x F.",
+     [("Placa 100 x 50 cu o gaura Ø20.",
+       [("tool", "rect"), ("typ", "0;0"), ("typ", "@100;50"), ("tool", "circle"), ("typ", "30;25"),
+        ("typ", "d20"), ("tool", "")]),
+      ("Butonul ⚖ Forta stantare (deasupra desenului). Fereastra ramane deschisa langa desen.",
+       [("call", "open_force")]),
+      ("Click pe conturul placii, apoi Ctrl+click pe gaura: L = 300 + 62,832 mm.",
+       [("click", 50, 0), ("click", 40, 25, "control")]),
+      ("Materialul Otel moale, grosimea 2 mm: F = 362,832 x 2 x 300 = 217,70 kN; presa 283,01 kN.",
+       [("set", "force_dialog", "mat", "Otel moale"), ("set", "force_dialog", "s", "2")])],
+     "Cand schimbati selectia (click pe alt contur, click pe un contur ales = il scoate) rezultatul se reface "
+     "singur. Un contur DESCHIS e semnalat cu rosu: de obicei lipseste o bucata din selectie."),
     ("Macro", "Poligon regulat", (-60, 120, -75, 60), [("call", "open_polygon")],
      "Poligon cu n laturi: varfurile pe un cerc (cerc exterior) sau laturile tangente la un cerc (cerc interior).",
      [("Butonul Poligon (grupul Desenare): hexagon (n = 6) pe cercul exterior Ø50, centrul 0;0.",
@@ -14241,7 +14415,8 @@ class App(tk.Tk):
             self.panel_btns[key_] = b_
         self.stanta_mod = load_stanta()           # None in varianta portabila "doar DXF"
         hdr_btns_ = [("🔍 Verificare DXF", self.open_dxf_check, "dxfcheck"),
-                     ("✔ Curatare DXF", self.open_dxf_clean, "dxfclean")]
+                     ("✔ Curatare DXF", self.open_dxf_clean, "dxfclean"),
+                     ("⚖ Forta stantare", self.open_force, "force")]
         if self.stanta_mod is not None:
             hdr_btns_.append(("⚒ Stanta", self.open_stanta, "stanta"))
         for txt_, cmd_, key_ in hdr_btns_:
@@ -14426,6 +14601,8 @@ class App(tk.Tk):
         self.post_tab.refresh_program()
         if getattr(self, "dxf_dialog", None) is not None and self.dxf_dialog.winfo_exists():
             self.dxf_dialog.close()
+        if getattr(self, "force_dialog", None) is not None and self.force_dialog.winfo_exists():
+            self.force_dialog.refresh()
 
     def save_as(self):
         if not self.doc:
@@ -15233,6 +15410,12 @@ class App(tk.Tk):
         self.draw_selection()
 
     def draw_selection(self, draw=True):
+        fd_ = getattr(self, "force_dialog", None)
+        if fd_ is not None:
+            try:
+                fd_.refresh()                                 # forta de stantare urmareste selectia
+            except Exception:
+                pass
         for a in self._sel_art:
             try:
                 a.remove()
@@ -20716,6 +20899,21 @@ class App(tk.Tk):
             self.tut_dialog.lift()
             return
         self.tut_dialog = TutorialDialog(self)
+
+    def open_force(self):
+        """Fereastra Forta de stantare pentru contururile selectate (se reface la fiecare schimbare a selectiei)."""
+        if self.doc is None:
+            messagebox.showinfo("Forta de stantare", "Deschideti intai un desen.")
+            return
+        d = getattr(self, "force_dialog", None)
+        if d is not None and d.winfo_exists():
+            d.refresh()
+            d.lift()
+            return
+        if self.mode.get():                                  # selectia merge in modul Selectare
+            self.mode.set("")
+            self.on_mode()
+        self.force_dialog = ForceDialog(self)
 
     def open_stanta(self):
         """Fereastra Stanta (modulul stanta.py) pentru piesa din desenul curent (selectia sau tot desenul)."""

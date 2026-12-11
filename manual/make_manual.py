@@ -23,9 +23,10 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.60"
-DATA = "10.12.2026"
+VERSIUNE = "4.61"
+DATA = "11.12.2026"
 ISTORIC = [
+    ("4.61", "11.12.2026", "Buton nou Forta stantare (deasupra desenului): pentru contururile selectate (click = tot conturul, Ctrl+click = un element) se alege materialul (tabla electrotehnica, otel moale, tabla decapata) si se scrie grosimea; rezulta lungimea de taiere, forta F = L x s x tau_f pe fiecare contur si in total, in kN si tf, si forta presei recomandata 1,3 x F."),
     ("4.60", "10.12.2026", "Cote fata de axe si fata de linii: click pe o axa (oriunde pe ea, fara agatare) = referinta, cota se masoara exact pana la axa (orizontala = pe X, verticala = pe Y, aliniata = perpendiculara). Inainte primul click pe axa dadea cota 0, iar al doilea masura pana la locul click-ului. Editarea simetrica a unei cote fata de axa / origine muta doar piesa (axa nu se misca)."),
     ("4.59", "10.12.2026", "Precizie: doua capete aflate la mai putin de 0,00005 mm unul de altul se considera mereu legate. Inainte, cand zgomotul numeric al unui desen importat cadea exact la pragul rotunjirii la 0,0001 mm, un colt putea aparea rupt si profilul DESCHIS (ex. 10,00004999 si 10,00005001). Golurile reale de 0,00006 mm si mai mari se arata in continuare."),
     ("4.58", "10.12.2026", "Profilele cu un varf dublat (segment de lungime zero) nu mai apar DESCHISE cu 0 capete libere. Inchidere profil reuneste si profilele care nu au fost separate (linii, arce si polilinii legate cap la cap -> o singura polilinie inchisa). Offset merge si pe axele X / Y: o paralela (5) sau doua simetrice (s5)."),
@@ -1384,6 +1385,26 @@ def continut():
            "Copiaza toate proprietatile: tot textul meniului in clipboard. Deselecteaza: ca Esc."], bullet=True)
     BOX("Exemplu: placa 100 x 60 cu o gaura Ø20 - perimetru 382,831853 mm, arie neta 5685,840735 mm² "
         "(6000 - π·10²), aria conturului exterior 6000 mm².", "info")
+
+    H1("Forta de stantare")
+    P(f"Butonul {K('⚖ Forta stantare')} (randul de deasupra desenului, dreapta) calculeaza forta de taiere pentru "
+      "contururile selectate pe desen - conturul exterior al piesei si gaurile care se taie in aceeasi cursa.")
+    STEPS([f"Apasati {K('⚖ Forta stantare')}. Fereastra ramane deschisa langa desen (programul trece pe Selectare).",
+           "Selectati contururile: click pe un contur = tot conturul; Ctrl+click = un singur element; click pe un "
+           "contur deja selectat = il scoate. Tabelul si rezultatul se refac la fiecare schimbare.",
+           "Alegeti materialul din lista si scrieti grosimea tablei s [mm] (merge si cu virgula: 0,5).",
+           f"Rezultatul: lungimea de taiere L, forta pe fiecare contur, forta totala F in kN si tf si forta presei "
+           f"recomandata. {K('Copiaza rezultatul')} pune textul in clipboard."])
+    TABLE([["Material", "tau_f [N/mm²]"],
+           ["Tabla electrotehnica", "360"],
+           ["Otel moale", "300"],
+           ["Tabla decapata", "320"]], [8, 5])
+    P("Formula: <b>F = L x s x tau_f</b> (L = lungimea taiata in mm, s = grosimea in mm, tau_f = rezistenta la "
+      "forfecare, orientativ ~0,8 Rm). Forta presei recomandata = 1,3 x F (rezerva pentru uzura taisurilor, jocul "
+      "neuniform si extragerea benzii de pe poanson). 1 tf = 9,80665 kN. Un contur DESCHIS e semnalat cu rosu: de "
+      "obicei lipseste o bucata din selectie.")
+    BOX("Exemplu: placa 100 x 50 cu o gaura Ø20, otel moale, s = 2 mm: L = 300 + 62,832 = 362,832 mm, "
+        "F = 362,832 x 2 x 300 = 217,70 kN (~22,20 tf), forta presei recomandata 283,01 kN (~28,86 tf).", "info")
 
     H1("Export profil DXF pentru masina")
     P("Masinile (electroeroziune cu fir, laser, frezare CNC) au nevoie doar de geometrie, fara cote si texte.")
