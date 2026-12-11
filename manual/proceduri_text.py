@@ -340,6 +340,8 @@ GENERIC = {
 }
 
 SPECIAL = {
+    "ForceDialog.draw_cp": {"cp": "(x, y) centrul de presiune; None = cel din ultimul rezultat"},
+    "ForceDialog.loop_kind": {"lp": "bucla din profile_props (closed, depth, prims)"},
     "cut_force": {"tau": "rezistenta la forfecare a materialului tau_f [N/mm2]"},
     "dim_tiers": {"spans": "intinderea fiecarei cote (cu textul) de-a lungul liniei de cota: lista (inceput, sfarsit)",
                   "gap": "distanta minima intre doua cote de pe acelasi rand [mm]"},

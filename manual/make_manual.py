@@ -23,9 +23,10 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.62"
+VERSIUNE = "4.63"
 DATA = "11.12.2026"
 ISTORIC = [
+    ("4.63", "11.12.2026", "Forta de stantare: fereastra refacuta cu tabele (contururi cu tip, lungime, centru, forta + rand TOTAL; rezultate cu relatia de calcul), forta de extragere ke x F, forta presei 1,3 x (F + Fe), centrul de presiune calculat si aratat pe desen; Copiaza tabelul pentru Excel."),
     ("4.62", "11.12.2026", "Buton nou Ordonare cote (deasupra desenului): cotele liniare (orizontale, verticale, aliniate) se aseaza automat in afara piesei, pe randuri, fara suprapuneri; doar cele selectate, daca sunt. Textul cotelor e mai mare: 5 mm la desen nou, iar la deschiderea unui desen inaltimea propusa e diagonala / 50 (era / 70)."),
     ("4.61", "11.12.2026", "Buton nou Forta stantare (deasupra desenului): pentru contururile selectate (click = tot conturul, Ctrl+click = un element) se alege materialul (tabla electrotehnica, otel moale, tabla decapata) si se scrie grosimea; rezulta lungimea de taiere, forta F = L x s x tau_f pe fiecare contur si in total, in kN si tf, si forta presei recomandata 1,3 x F."),
     ("4.60", "10.12.2026", "Cote fata de axe si fata de linii: click pe o axa (oriunde pe ea, fara agatare) = referinta, cota se masoara exact pana la axa (orizontala = pe X, verticala = pe Y, aliniata = perpendiculara). Inainte primul click pe axa dadea cota 0, iar al doilea masura pana la locul click-ului. Editarea simetrica a unei cote fata de axa / origine muta doar piesa (axa nu se misca)."),
@@ -1407,25 +1408,43 @@ def continut():
     BOX("Exemplu: placa 100 x 60 cu o gaura Ø20 - perimetru 382,831853 mm, arie neta 5685,840735 mm² "
         "(6000 - π·10²), aria conturului exterior 6000 mm².", "info")
 
-    H1("Forta de stantare")
+    H1("Forta de stantare si centrul de presiune")
     P(f"Butonul {K('⚖ Forta stantare')} (randul de deasupra desenului, dreapta) calculeaza forta de taiere pentru "
-      "contururile selectate pe desen - conturul exterior al piesei si gaurile care se taie in aceeasi cursa.")
+      "contururile selectate pe desen - conturul exterior al piesei si gaurile care se taie in aceeasi cursa - si "
+      "centrul de presiune, punctul in care trebuie sa fie axa presei (cepul) ca stanta sa nu se incline.")
     STEPS([f"Apasati {K('⚖ Forta stantare')}. Fereastra ramane deschisa langa desen (programul trece pe Selectare).",
            "Selectati contururile: click pe un contur = tot conturul; Ctrl+click = un singur element; click pe un "
-           "contur deja selectat = il scoate. Tabelul si rezultatul se refac la fiecare schimbare.",
-           "Alegeti materialul din lista si scrieti grosimea tablei s [mm] (merge si cu virgula: 0,5).",
-           f"Rezultatul: lungimea de taiere L, forta pe fiecare contur, forta totala F in kN si tf si forta presei "
-           f"recomandata. {K('Copiaza rezultatul')} pune textul in clipboard."])
+           "contur deja selectat = il scoate. Tabelele si centrul de presiune se refac la fiecare schimbare.",
+           "In grupul Date: materialul din lista, grosimea tablei s [mm] (merge si cu virgula: 0,5) si coeficientul "
+           "de extragere ke (implicit 0,07; intre 0,02 si 0,12).",
+           f"{K('Copiaza tabelul')} pune ambele tabele in clipboard, cu coloanele despartite prin Tab (se lipesc direct "
+           "in Excel)."])
+    P("<b>Tabelul contururilor</b> are cate un rand pe contur si randul TOTAL:")
+    TABLE([["Coloana", "Continut"],
+           ["Nr., Contur", "Exterior, Gaura Ø.. (cerc), Gaura / decupare, Insula; DESCHIS cu rosu = lipseste o "
+                           "bucata din selectie"],
+           ["Lungime L [mm]", "lungimea taiata a conturului"],
+           ["Xc, Yc [mm]", "centrul de greutate al conturului (al liniei taiate, nu al suprafetei)"],
+           ["Forta F [kN]", "L x s x tau_f pentru conturul respectiv"],
+           ["TOTAL", "lungimea totala, centrul de presiune si forta totala"]], [4, 12.4])
+    P("<b>Tabelul rezultatelor</b> (cu relatia de calcul pe fiecare rand):")
+    TABLE([["Marime", "Relatia"],
+           ["Forta de taiere", "F = L x s x tau_f  (in kN si tf; 1 tf = 9,80665 kN)"],
+           ["Forta de extragere", "Fe = ke x F  (smulgerea benzii de pe poansoane)"],
+           ["Forta presei recomandata", "Fp = 1,3 x (F + Fe)  (rezerva: uzura taisurilor, joc neuniform)"],
+           ["Centrul de presiune X, Y", "X = suma(Li x Xi) / L,  Y = suma(Li x Yi) / L"]], [5.2, 11.2])
     TABLE([["Material", "tau_f [N/mm²]"],
            ["Tabla electrotehnica", "360"],
            ["Otel moale", "300"],
            ["Tabla decapata", "320"]], [8, 5])
-    P("Formula: <b>F = L x s x tau_f</b> (L = lungimea taiata in mm, s = grosimea in mm, tau_f = rezistenta la "
-      "forfecare, orientativ ~0,8 Rm). Forta presei recomandata = 1,3 x F (rezerva pentru uzura taisurilor, jocul "
-      "neuniform si extragerea benzii de pe poanson). 1 tf = 9,80665 kN. Un contur DESCHIS e semnalat cu rosu: de "
-      "obicei lipseste o bucata din selectie.")
-    BOX("Exemplu: placa 100 x 50 cu o gaura Ø20, otel moale, s = 2 mm: L = 300 + 62,832 = 362,832 mm, "
-        "F = 362,832 x 2 x 300 = 217,70 kN (~22,20 tf), forta presei recomandata 283,01 kN (~28,86 tf).", "info")
+    P("Centrul de presiune se calculeaza din liniile taiate, fiecare cu lungimea ei: linia = mijlocul ei, arcul = "
+      "centrul de greutate al arcului, cercul = centrul lui. Pe desen apare un cerc portocaliu cu cruce si "
+      "eticheta cu X si Y (doar pe ecran, nu intra in DXF); bifa <b>Arata centrul de presiune pe desen</b> il ascunde. "
+      "tau_f e orientativ (~0,8 Rm).")
+    BOX("Exemplu: placa 100 x 50 cu o gaura Ø20 in 30;25, otel moale, s = 2 mm: L = 300 + 62,832 = 362,832 mm, "
+        "F = 362,832 x 2 x 300 = 217,70 kN (~22,20 tf), Fe = 0,07 x F = 15,24 kN, forta presei 1,3 x (F + Fe) = "
+        "302,82 kN (~30,88 tf); centrul de presiune X = 46,537, Y = 25 (deplasat spre gaura fata de mijlocul "
+        "placii 50; 25).", "info")
 
     H1("Export profil DXF pentru masina")
     P("Masinile (electroeroziune cu fir, laser, frezare CNC) au nevoie doar de geometrie, fara cote si texte.")

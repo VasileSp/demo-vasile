@@ -1,6 +1,10 @@
 Stanta - istoricul modificarilor
 ================================
-Versiunea curenta: 1.3 (09.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 1.4 (11.12.2026). Cele mai noi modificari sunt primele.
+
+v1.4  -  11.12.2026
+    Centrul de presiune calculat cu aceeasi functie ca butonul Forta stantare din DXF Manager
+    (rezultate identice).
 
 v1.3  -  09.12.2026
     Oprirea benzii: treapta din rigla de spate mutata la capatul de IESIRE al cutitului de pas (X =

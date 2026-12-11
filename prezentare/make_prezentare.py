@@ -426,6 +426,57 @@ items(s, 7.4, 1.75, 5.4, [
     ("Raman pe loc", "si la Paralel, rotire, mutare: piesa se roteste in jurul punctului fix"),
 ], size=15, gap=0.98)
 
+# ================================================================ 8c. forta de stantare + centrul de presiune
+def desen_forta():
+    """Placa 100 x 50 cu gaura Ø20: centrul de presiune calculat de program (cut_center), desenat cu matplotlib."""
+    import math
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    sys.path.insert(0, REPO)
+    import dxf_manager as M
+    prims = [("L", (0, 0), (100, 0)), ("L", (100, 0), (100, 50)), ("L", (100, 50), (0, 50)), ("L", (0, 50), (0, 0)),
+             ("A", (30, 25), 10.0, 0.0, 360.0, True)]
+    cx, cy, L = M.cut_center(prims)
+    fig, ax = plt.subplots(figsize=(7.2, 4.4), dpi=150)
+    ax.fill([0, 100, 100, 0], [0, 0, 50, 50], color="#dbe9f7")
+    ax.plot([0, 100, 100, 0, 0], [0, 0, 50, 50, 0], color="#13293D", lw=2.4)
+    t = [i * 2 * math.pi / 120 for i in range(121)]
+    ax.fill([30 + 10 * math.cos(v) for v in t], [25 + 10 * math.sin(v) for v in t], color="white")
+    ax.plot([30 + 10 * math.cos(v) for v in t], [25 + 10 * math.sin(v) for v in t], color="#13293D", lw=2.4)
+    ax.plot([50], [25], marker="+", ms=14, mec="#8a96a3", mew=1.4)
+    ax.text(56, 16, "mijlocul placii", ha="left", va="top", fontsize=10, color="#8a96a3")
+    ax.plot([cx], [cy], marker="o", ms=17, mfc="white", mec="#d9480f", mew=2.2)
+    ax.plot([cx], [cy], marker="+", ms=28, mec="#d9480f", mew=1.8)
+    ax.annotate(f"Centrul de presiune\nX = {cx:.3f}   Y = {cy:.3f}".replace(".", ","), (cx, cy), xytext=(40, 30),
+                textcoords="offset points", fontsize=11, color="white", fontweight="bold",
+                bbox=dict(boxstyle="round,pad=0.35", fc="#d9480f", ec="none"),
+                arrowprops=dict(arrowstyle="-", color="#d9480f", lw=1.4))
+    ax.set_xlim(-8, 112)
+    ax.set_ylim(-8, 62)
+    ax.set_aspect("equal")
+    ax.axis("off")
+    os.makedirs(LUCRU, exist_ok=True)
+    out = os.path.join(LUCRU, "forta_cp.png")
+    fig.savefig(out, bbox_inches="tight", facecolor="white")
+    plt.close(fig)
+    return out
+
+
+s = new_slide(trans="push")
+header(s, "Forta de stantare", "Forta, presa si centrul de presiune")
+p_, _ = pic(s, desen_forta(), 0.6, 1.6, 6.4, 4.4)
+A.add(s, p_, "fade", trig="after", dur=700)
+c_ = caption(s, 0.6, 6.15, 6.4, "Gaura trage centrul de presiune spre ea: acolo vine axa presei")
+A.add(s, c_, "fade", trig="with", dur=500)
+items(s, 7.4, 1.75, 5.4, [
+    ("Selectati contururile", "click = tot conturul, Ctrl+click = un element; totul se reface singur"),
+    ("Tabel pe contururi", "tip, lungime, centrul fiecaruia, forta; randul TOTAL"),
+    ("Rezultate", "F = L x s x tau_f, extragere ke x F, presa 1,3 x (F + Fe), in kN si tf"),
+    ("Centrul de presiune", "media ponderata cu lungimile, aratat pe desen"),
+    ("Copiaza tabelul", "se lipeste direct in Excel"),
+], size=15, gap=0.98)
+
 # ================================================================ 9. pozitionare
 s = new_slide(trans="push")
 header(s, "Pozitionare", "Aseaza piesa unde trebuie")

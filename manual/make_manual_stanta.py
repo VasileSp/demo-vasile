@@ -14,9 +14,10 @@ from make_manual import (K, B, P, STEPS, BOX, TABLE, IMG_, S, story, PageBreak, 
 
 OUT = os.path.join(HERE, "Manual_Stanta.pdf")
 DESKTOP_DIR = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager")
-VERSIUNE = "1.3"
-DATA = "09.12.2026"
+VERSIUNE = "1.4"
+DATA = "11.12.2026"
 ISTORIC = [
+    ("1.4", "11.12.2026", "Centrul de presiune calculat cu aceeasi functie ca butonul Forta stantare din DXF Manager (rezultate identice)."),
     ("1.3", "09.12.2026", "Oprirea benzii: treapta din rigla de spate mutata la capatul de IESIRE al cutitului de pas "
                           "(X = +p/2) - inainte era la intrare si bloca banda; randul Oprirea benzii in fisa, opritorul "
                           "pe planul benzii; la stanta fara cutit pasul il da alimentatorul presei."),

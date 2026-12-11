@@ -221,22 +221,22 @@ def segs_offset(segs, d):
 
 
 def segs_centroid(segs):
-    """(Sx, Sy, L): momentele statice ale muchiilor (pentru centrul de presiune)."""
-    Sx = Sy = L = 0.0
+    """(Sx, Sy, L): momentele statice ale muchiilor (pentru centrul de presiune). Acelasi calcul ca butonul
+    Forta stantare din DXF Manager (`dm.cut_center`), si in varianta fara stanta."""
+    prims = []
     for g in segs:
         if g["k"] == "L":
-            w = math.dist(g["s"], g["e"])
-            mx, my = (g["s"][0] + g["e"][0]) / 2, (g["s"][1] + g["e"][1]) / 2
+            prims.append(("L", g["s"], g["e"]))
         else:
-            t = dm._arc_theta(g)
-            w = g["R"] * t
-            am = _ang(g["s"], g["c"]) + (t / 2 if g["ccw"] else -t / 2)
-            r = g["R"] * math.sin(t / 2) / (t / 2)
-            mx, my = g["c"][0] + r * math.cos(am), g["c"][1] + r * math.sin(am)
-        Sx += w * mx
-        Sy += w * my
-        L += w
-    return Sx, Sy, L
+            a1, a2 = math.degrees(_ang(g["s"], g["c"])), math.degrees(_ang(g["e"], g["c"]))
+            if not g["ccw"]:
+                a1, a2 = a2, a1
+            full = math.dist(g["s"], g["e"]) < 1e-9 and dm._arc_theta(g) > math.pi
+            prims.append(("A", g["c"], g["R"], a1 % 360, a2 % 360, full))
+    r = dm.cut_center(prims)
+    if r is None:
+        return 0.0, 0.0, 0.0
+    return r[0] * r[2], r[1] * r[2], r[2]
 
 
 def rect_segs(x0, y0, x1, y1):

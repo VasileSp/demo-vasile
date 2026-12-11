@@ -2785,7 +2785,7 @@ def profile_props(ents, nd=4):
         L = sum(plen(P) for P in ps)
         if len(ps) == 1 and ps[0][0] == "A" and ps[0][5]:
             c, r = ps[0][1], ps[0][2]
-            out["loops"].append(dict(closed=True, length=L, area=math.pi * r * r, ring=circle_ring(c, r), free=0))
+            out["loops"].append(dict(closed=True, length=L, area=math.pi * r * r, ring=circle_ring(c, r), free=0, prims=ps))
             continue
         fr = len(open_ends(ps, nd))
         res = order_segments(ps, nd)
@@ -2794,9 +2794,9 @@ def profile_props(ents, nd=4):
             ring = []
             for g in segs:
                 ring += list(zip(*segs_xy([g], 24)))[:-1] if g["k"] == "A" else [g["s"]]
-            out["loops"].append(dict(closed=True, length=L, area=abs(chain_area(segs)), ring=ring, free=0))
+            out["loops"].append(dict(closed=True, length=L, area=abs(chain_area(segs)), ring=ring, free=0, prims=ps))
         else:
-            out["loops"].append(dict(closed=False, length=L, area=None, ring=None, free=fr or 0))
+            out["loops"].append(dict(closed=False, length=L, area=None, ring=None, free=fr or 0, prims=ps))
     out["free"] = sum(lp["free"] for lp in out["loops"])
     out["closed"] = bool(out["loops"]) and all(lp["closed"] for lp in out["loops"])
     cl = [lp for lp in out["loops"] if lp["closed"]]
@@ -9678,7 +9678,8 @@ FORCE_MATERIALS = [
     ("Otel moale", 300.0),
     ("Tabla decapata", 320.0),
 ]
-FORCE_PRESS_K = 1.3              # rezerva pentru forta presei (uzura taisurilor, joc neuniform, extragere)
+FORCE_PRESS_K = 1.3              # rezerva pentru forta presei (uzura taisurilor, joc neuniform)
+FORCE_KE = 0.07                  # coeficientul fortei de extragere Fe = ke x F (0,02 - 0,12), ca in stanta
 
 
 def cut_length(ents):
@@ -9693,6 +9694,31 @@ def cut_length(ents):
     return sum(_prim_len(P) for P in profile_prims(out))
 
 
+def cut_center(prims):
+    """Centrul de presiune al taierii = centrul de greutate al liniilor taiate (ponderat cu lungimea):
+    linie = mijlocul ei, arc = centrul de greutate al arcului, cerc = centrul lui. -> (x, y, L) sau None."""
+    sx = sy = sl = 0.0
+    for P in prims:
+        if P[0] == "L":
+            a, b = P[1], P[2]
+            l = math.dist(a[:2], b[:2])
+            mx, my = (a[0] + b[0]) / 2, (a[1] + b[1]) / 2
+        else:
+            c, r = P[1], P[2]
+            th = math.radians(360.0 if P[5] else _span(P))
+            l = r * th
+            if P[5]:
+                mx, my = c[0], c[1]
+            else:
+                m = math.radians(P[3]) + th / 2
+                k = r * math.sin(th / 2) / (th / 2)
+                mx, my = c[0] + k * math.cos(m), c[1] + k * math.sin(m)
+        sx += l * mx
+        sy += l * my
+        sl += l
+    return (sx / sl, sy / sl, sl) if sl > 1e-12 else None
+
+
 def cut_force(L, s, tau):
     """Forta de taiere F = L x s x tau_f [N] (L = lungimea taiata [mm], s = grosimea [mm], tau_f [N/mm2])."""
     return L * s * tau
@@ -9700,51 +9726,82 @@ def cut_force(L, s, tau):
 
 class ForceDialog(tk.Toplevel):
     """Calculul fortei de stantare pentru contururile selectate pe desen: material din lista, grosimea tablei.
-    Fereastra nu blocheaza desenul: selectia se poate schimba (click = contur, Ctrl+click = un element) si
-    rezultatul se reface singur."""
+    Tabel pe contururi (tip, lungime, centrul fiecaruia, forta) + tabelul rezultatelor (F, extragere, forta presei,
+    centrul de presiune). Centrul de presiune se arata pe desen. Fereastra nu blocheaza desenul: selectia se
+    poate schimba (click = contur, Ctrl+click = un element) si rezultatul se reface singur."""
+    HEAD = "#1f3b57"
 
     def __init__(self, app):
         super().__init__(app)
         self.app = app
-        self.title("Forta de stantare")
+        self.title("Forta de stantare si centrul de presiune")
         self.transient(app)
         self.resizable(False, False)
+        self.configure(background="#f4f6f9")
+        st = ttk.Style(self)
+        st.configure("Force.Treeview", rowheight=24, font=("Segoe UI", 10))
+        st.configure("Force.Treeview.Heading", font=("Segoe UI Semibold", 10), foreground=self.HEAD)
+        hd = tk.Frame(self, background=self.HEAD)
+        hd.pack(fill="x")
+        tk.Label(hd, text="FORTA DE STANTARE", font=("Segoe UI Semibold", 13), background=self.HEAD,
+                 foreground="white", padx=14, pady=6).pack(side="left")
+        self.hd_r = tk.Label(hd, text="", font=("Segoe UI", 10), background=self.HEAD, foreground="#cfe3f7", padx=14)
+        self.hd_r.pack(side="right")
         f = ttk.Frame(self, padding=12)
         f.pack(fill="both", expand=True)
         F = ("Segoe UI", 10)
-        self.v = {"mat": tk.StringVar(value=FORCE_MATERIALS[0][0]), "s": tk.StringVar(value="1")}
-        ttk.Label(f, text="Contururile: selectati-le pe desen (click = tot conturul, Ctrl+click = un element);\n"
-                          "rezultatul se reface singur cand schimbati selectia.",
-                  foreground="#555", justify="left").grid(row=0, column=0, columnspan=3, sticky="w")
-        ttk.Label(f, text="Material:", font=F).grid(row=1, column=0, sticky="w", pady=(10, 2))
-        self.cb = ttk.Combobox(f, textvariable=self.v["mat"], state="readonly", width=28, font=F,
+        self.v = {"mat": tk.StringVar(value=FORCE_MATERIALS[0][0]), "s": tk.StringVar(value="1"),
+                  "ke": tk.StringVar(value=f"{FORCE_KE:g}".replace(".", ",")), "cp": tk.BooleanVar(value=True)}
+        dg = ttk.LabelFrame(f, text=" Date ", padding=(10, 6))
+        dg.grid(row=0, column=0, sticky="we")
+        ttk.Label(dg, text="Material:", font=F).grid(row=0, column=0, sticky="w", pady=2)
+        self.cb = ttk.Combobox(dg, textvariable=self.v["mat"], state="readonly", width=24, font=F,
                                values=[m for m, _t in FORCE_MATERIALS])
-        self.cb.grid(row=1, column=1, sticky="w", padx=4, pady=(10, 2))
-        self.tau_lbl = ttk.Label(f, foreground="#555")
-        self.tau_lbl.grid(row=1, column=2, sticky="w", pady=(10, 2))
-        ttk.Label(f, text="Grosimea tablei s [mm]:", font=F).grid(row=2, column=0, sticky="w", pady=2)
-        self.e_s = ttk.Entry(f, textvariable=self.v["s"], width=10, font=("Consolas", 11))
-        self.e_s.grid(row=2, column=1, sticky="w", padx=4, pady=2)
-        cols = ("nr", "tip", "L", "F")
-        self.tree = ttk.Treeview(f, columns=cols, show="headings", height=7)
-        for c_, t_, w_ in zip(cols, ("Nr.", "Contur", "Lungime [mm]", "Forta [kN]"), (40, 110, 120, 110)):
-            self.tree.heading(c_, text=t_)
-            self.tree.column(c_, width=w_, anchor="e" if c_ in ("L", "F") else "w")
-        self.tree.grid(row=3, column=0, columnspan=3, sticky="we", pady=(10, 4))
-        self.res = tk.Text(f, width=74, height=7, font=("Consolas", 10), relief="solid", bd=1, padx=8, pady=6,
-                           background="#fbfcfe")
-        self.res.grid(row=4, column=0, columnspan=3, sticky="we")
-        self.res.tag_configure("b", font=("Consolas", 11, "bold"), foreground="#1f4e79")
-        self.res.tag_configure("n", foreground="#555")
-        self.res.tag_configure("r", foreground="#b00000")
+        self.cb.grid(row=0, column=1, sticky="w", padx=6, pady=2)
+        self.tau_lbl = ttk.Label(dg, foreground="#555", font=F)
+        self.tau_lbl.grid(row=0, column=2, sticky="w", padx=(6, 0))
+        ttk.Label(dg, text="Grosimea tablei s [mm]:", font=F).grid(row=1, column=0, sticky="w", pady=2)
+        self.e_s = ttk.Entry(dg, textvariable=self.v["s"], width=10, font=("Consolas", 11))
+        self.e_s.grid(row=1, column=1, sticky="w", padx=6, pady=2)
+        ttk.Label(dg, text="Coeficient de extragere ke:", font=F).grid(row=2, column=0, sticky="w", pady=2)
+        ttk.Entry(dg, textvariable=self.v["ke"], width=10, font=("Consolas", 11)).grid(row=2, column=1, sticky="w",
+                                                                                     padx=6, pady=2)
+        ttk.Label(dg, text="(0,02 - 0,12)", foreground="#777").grid(row=2, column=2, sticky="w", padx=(6, 0))
+        ttk.Label(f, text="Contururile taiate - selectati-le pe desen (click = tot conturul, Ctrl+click = un element)",
+                  foreground="#555").grid(row=1, column=0, sticky="w", pady=(10, 2))
+        cols = ("nr", "tip", "L", "x", "y", "F")
+        self.tree = ttk.Treeview(f, columns=cols, show="headings", height=7, style="Force.Treeview")
+        for c_, t_, w_ in zip(cols, ("Nr.", "Contur", "Lungime L [mm]", "Xc [mm]", "Yc [mm]", "Forta F [kN]"),
+                              (44, 150, 120, 100, 100, 110)):
+            self.tree.heading(c_, text=t_, anchor="w" if c_ == "tip" else "e")
+            self.tree.column(c_, width=w_, anchor="w" if c_ == "tip" else "e", stretch=False)
+        self.tree.tag_configure("odd", background="#f3f6fa")
+        self.tree.tag_configure("tot", background="#dfe9f5", font=("Segoe UI Semibold", 10))
+        self.tree.tag_configure("open", foreground="#b00000")
+        self.tree.grid(row=2, column=0, sticky="we")
+        ttk.Label(f, text="Rezultate", font=("Segoe UI Semibold", 10), foreground=self.HEAD).grid(
+            row=3, column=0, sticky="w", pady=(10, 2))
+        cols2 = ("m", "f", "v")
+        self.rt = ttk.Treeview(f, columns=cols2, show="headings", height=7, style="Force.Treeview")
+        for c_, t_, w_ in zip(cols2, ("Marime", "Relatia", "Valoare"), (230, 210, 184)):
+            self.rt.heading(c_, text=t_, anchor="e" if c_ == "v" else "w")
+            self.rt.column(c_, width=w_, anchor="e" if c_ == "v" else "w", stretch=False)
+        self.rt.tag_configure("odd", background="#f3f6fa")
+        self.rt.tag_configure("key", background="#fff4e0", font=("Segoe UI Semibold", 10), foreground="#7a3e00")
+        self.rt.grid(row=4, column=0, sticky="we")
+        self.msg = ttk.Label(f, text="", foreground="#555", wraplength=620, justify="left")
+        self.msg.grid(row=5, column=0, sticky="w", pady=(6, 0))
         b = ttk.Frame(f)
-        b.grid(row=5, column=0, columnspan=3, sticky="we", pady=(10, 0))
-        ttk.Button(b, text="Copiaza rezultatul", command=self.copy).pack(side="left")
+        b.grid(row=6, column=0, sticky="we", pady=(10, 0))
+        ttk.Checkbutton(b, text="Arata centrul de presiune pe desen", variable=self.v["cp"]).pack(side="left")
         ttk.Button(b, text="Inchide", command=self.close).pack(side="right")
+        ttk.Button(b, text="Copiaza tabelul", command=self.copy).pack(side="right", padx=6)
         for var in self.v.values():
             var.trace_add("write", lambda *a: self.refresh())
         self.protocol("WM_DELETE_WINDOW", self.close)
         self.result = None
+        self.rows = []
+        self._cp_arts = []
         self.refresh()
         self.e_s.focus_set()
         self.e_s.select_range(0, "end")
@@ -9760,70 +9817,146 @@ class ForceDialog(tk.Toplevel):
             return None
         return v if v > 0 else None
 
+    def ke(self):
+        """Coeficientul de extragere tastat; None daca nu e intre 0 si 0,5."""
+        try:
+            v = calc(self.v["ke"].get())
+        except Exception:
+            return None
+        return v if 0 <= v <= 0.5 else None
+
+    @staticmethod
+    def loop_kind(lp):
+        """Denumirea conturului: Exterior / Gaura (Ø la cerc) / Insula / DESCHIS."""
+        if not lp["closed"]:
+            return "DESCHIS"
+        ps = lp.get("prims") or []
+        dep = lp.get("depth", 0)
+        if len(ps) == 1 and ps[0][0] == "A" and ps[0][5]:
+            d = f"Ø {2 * ps[0][2]:.3f}".rstrip("0").rstrip(".").replace(".", ",")
+            return ("Gaura " if dep % 2 else "Cerc ") + d
+        return "Exterior" if dep == 0 else ("Gaura / decupare" if dep % 2 else "Insula")
+
     def refresh(self):
-        """Reface tabelul si rezultatul din selectia curenta a desenului."""
+        """Reface tabelele, rezultatul si centrul de presiune de pe desen din selectia curenta a desenului."""
         if not self.winfo_exists():
             return
         tau = self.tau()
         self.tau_lbl.configure(text=f"tau_f = {tau:g} N/mm²")
         ents = [e for e in self.app.sel if e.is_alive and is_profile_entity(e)]
-        s_ = self.thickness()
+        s_, ke = self.thickness(), self.ke()
         self.tree.delete(*self.tree.get_children())
-        self.res.configure(state="normal")
-        self.res.delete("1.0", "end")
-        self.result = None
+        self.rt.delete(*self.rt.get_children())
+        self.result, self.rows = None, []
+        nf = lambda v, d: f"{v:.{d}f}".replace(".", ",")
+        self.hd_r.configure(text=f"{self.v['mat'].get()}   s = {self.v['s'].get()} mm")
         if not ents:
-            self.res.insert("end", "Nu e niciun contur selectat.\n", "r")
-            self.res.insert("end", "Click pe un contur = il adauga; Ctrl+click = un singur element;\n"
-                                   "click pe un contur selectat = il scoate.", "n")
-            self.res.configure(state="disabled")
+            self.msg.configure(text="Nu e niciun contur selectat. Click pe un contur = il adauga; Ctrl+click = un singur "
+                                    "element; click pe un contur selectat = il scoate.", foreground="#b00000")
+            self.draw_cp()
             return
         p = profile_props(ents)
-        loops = sorted(p["loops"], key=lambda q: -q["length"])
+        loops = sorted(p["loops"], key=lambda q: (q.get("depth", 0) if q["closed"] else 99, -q["length"]))
         for i, lp in enumerate(loops, 1):
+            c_ = cut_center(lp.get("prims") or [])
             Fi = cut_force(lp["length"], s_, tau) / 1000.0 if s_ else None
-            self.tree.insert("", "end", values=(i, "inchis" if lp["closed"] else "DESCHIS",
-                                                f"{lp['length']:.3f}".replace(".", ","),
-                                                "-" if Fi is None else f"{Fi:.2f}".replace(".", ",")))
+            row = (i, self.loop_kind(lp), nf(lp["length"], 3), nf(c_[0], 3) if c_ else "-", nf(c_[1], 3) if c_ else "-",
+                   "-" if Fi is None else nf(Fi, 2))
+            self.rows.append(row)
+            tags = ("odd",) if i % 2 == 0 else ()
+            self.tree.insert("", "end", values=row, tags=tags + (("open",) if not lp["closed"] else ()))
+        prims = [P for lp in loops for P in (lp.get("prims") or [])]
+        cp = cut_center(prims)
         L = cut_length(ents)
-        nf = lambda v, d: f"{v:.{d}f}".replace(".", ",")
-        self.res.insert("end", f"Lungime de taiere L = {nf(L, 3)} mm  ({len(loops)} contur(uri))\n")
-        if s_ is None:
-            self.res.insert("end", "Scrieti grosimea tablei (un numar > 0).", "r")
-            self.res.configure(state="disabled")
+        Ft = cut_force(L, s_, tau) / 1000.0 if s_ else None
+        tot = ("", f"TOTAL ({len(loops)})", nf(L, 3), nf(cp[0], 3) if cp else "-", nf(cp[1], 3) if cp else "-",
+               "-" if Ft is None else nf(Ft, 2))
+        self.rows.append(tot)
+        self.tree.insert("", "end", values=tot, tags=("tot",))
+        self.tree.configure(height=min(max(len(loops) + 1, 3), 10))
+        if s_ is None or ke is None:
+            self.msg.configure(text="Scrieti grosimea tablei (un numar > 0)." if s_ is None else
+                               "Coeficientul de extragere ke trebuie sa fie intre 0 si 0,5.", foreground="#b00000")
+            self.draw_cp(cp)
             return
         Fn = cut_force(L, s_, tau)
-        Fp = FORCE_PRESS_K * Fn
-        self.result = dict(L=L, s=s_, tau=tau, mat=self.v["mat"].get(), F=Fn, Fpresa=Fp, n=len(loops))
-        self.res.insert("end", f"F = L x s x tau_f = {nf(L, 3)} x {s_:g} x {tau:g}\n".replace(".", ","), "n")
-        self.res.insert("end", f"Forta de taiere F = {nf(Fn / 1000, 2)} kN  (~{nf(Fn / 9806.65, 2)} tf)\n", "b")
-        self.res.insert("end", f"Forta presei recomandata {FORCE_PRESS_K:g} x F = {nf(Fp / 1000, 2)} kN  "
-                               f"(~{nf(Fp / 9806.65, 2)} tf)\n".replace("1.3", "1,3"), "b")
-        self.res.insert("end", "tau_f orientativ (~0,8 Rm); rezerva 1,3 = uzura taisurilor, joc neuniform, "
-                               "extragere.", "n")
+        Fe = ke * Fn
+        Fp = FORCE_PRESS_K * (Fn + Fe)
+        tf = lambda v: nf(v / 9806.65, 2)
+        self.result = dict(L=L, s=s_, tau=tau, mat=self.v["mat"].get(), F=Fn, Fe=Fe, ke=ke, Fpresa=Fp, n=len(loops),
+                           cx=cp[0] if cp else None, cy=cp[1] if cp else None)
+        rows2 = [("Lungimea totala de taiere", "L = suma contururilor", f"{nf(L, 3)} mm"),
+                 ("Rezistenta la forfecare", "tau_f ~ 0,8 Rm", f"{tau:g} N/mm²"),
+                 ("Forta de taiere", f"F = L x s x tau_f", f"{nf(Fn / 1000, 2)} kN  ({tf(Fn)} tf)"),
+                 ("Forta de extragere", f"Fe = ke x F  (ke = {nf(ke, 3).rstrip('0').rstrip(',')})",
+                  f"{nf(Fe / 1000, 2)} kN"),
+                 ("Forta presei recomandata", f"Fp = 1,3 x (F + Fe)", f"{nf(Fp / 1000, 2)} kN  ({tf(Fp)} tf)")]
+        if cp:
+            rows2 += [("Centrul de presiune  X", "suma(Li x Xi) / L", f"{nf(cp[0], 3)} mm"),
+                      ("Centrul de presiune  Y", "suma(Li x Yi) / L", f"{nf(cp[1], 3)} mm")]
+        self.result["rows2"] = rows2
+        for i, r_ in enumerate(rows2):
+            key = r_[0].startswith("Forta presei") or r_[0].startswith("Centrul")
+            self.rt.insert("", "end", values=r_, tags=("key",) if key else (("odd",) if i % 2 else ()))
+        self.rt.configure(height=len(rows2))
+        m = ("Centrul de presiune = centrul de greutate al liniilor taiate; axa presei (cepul) se aseaza in el, ca "
+             "stanta sa nu se incline. tau_f orientativ; rezerva 1,3 = uzura taisurilor, joc neuniform.")
         if not p["closed"]:
-            self.res.insert("end", "\nATENTIE: un contur e DESCHIS - verificati selectia.", "r")
-        self.res.configure(state="disabled")
+            m = "ATENTIE: un contur e DESCHIS - verificati selectia.  " + m
+        self.msg.configure(text=m, foreground="#b00000" if not p["closed"] else "#555")
+        self.draw_cp(cp)
+
+    def draw_cp(self, cp=None):
+        """Centrul de presiune pe desen: cerc cu cruce (simbolul de centru de greutate) + eticheta cu X, Y.
+        Doar pe ecran (nu intra in DXF)."""
+        a = self.app
+        for art in self._cp_arts:
+            try:
+                art.remove()
+            except Exception:
+                pass
+        self._cp_arts = []
+        if cp is None and self.result and self.result.get("cx") is not None:
+            cp = (self.result["cx"], self.result["cy"])
+        self._cp = cp
+        if cp is not None and self.v["cp"].get():
+            x, y = cp[0], cp[1]
+            ax = a.ax
+            col = "#d9480f"
+            self._cp_arts += ax.plot([x], [y], marker="o", ms=16, mfc="white", mec=col, mew=2, zorder=1e5,
+                                     scalex=False, scaley=False)
+            self._cp_arts += ax.plot([x], [y], marker="+", ms=26, mec=col, mew=1.6, zorder=1e5 + 1,
+                                     scalex=False, scaley=False)
+            nf = lambda v: f"{v:.3f}".replace(".", ",")
+            self._cp_arts.append(ax.annotate(f"Centrul de presiune\nX = {nf(x)}   Y = {nf(y)}", (x, y), xytext=(18, 18),
+                                             textcoords="offset points", fontsize=9, color="white", zorder=1e5 + 2,
+                                             fontweight="bold",
+                                             bbox=dict(boxstyle="round,pad=0.35", fc=col, ec="none"),
+                                             arrowprops=dict(arrowstyle="-", color=col, lw=1.2)))
+        a.canvas.draw_idle()
 
     def text(self):
-        """Rezultatul ca text (pentru Copiaza)."""
+        """Tabelele ca text (pentru Copiaza), cu tab intre coloane (se lipesc direct in Excel)."""
         r = self.result
         if not r:
             return ""
-        nf = lambda v, d: f"{v:.{d}f}".replace(".", ",")
-        return (f"Forta de stantare - {r['mat']} (tau_f = {r['tau']:g} N/mm2), s = {nf(r['s'], 3).rstrip('0').rstrip(',')} mm\n"
-                f"Lungime de taiere L = {nf(r['L'], 3)} mm ({r['n']} contur(uri))\n"
-                f"F = {nf(r['F'] / 1000, 2)} kN (~{nf(r['F'] / 9806.65, 2)} tf); "
-                f"forta presei recomandata = {nf(r['Fpresa'] / 1000, 2)} kN (~{nf(r['Fpresa'] / 9806.65, 2)} tf)")
+        out = [f"Forta de stantare - {r['mat']} (tau_f = {r['tau']:g} N/mm2), "
+               f"s = {f'{r[chr(115)]:.3f}'.rstrip('0').rstrip('.').replace('.', ',')} mm",
+               "Nr.\tContur\tLungime L [mm]\tXc [mm]\tYc [mm]\tForta F [kN]"]
+        out += ["\t".join(str(v) for v in row) for row in self.rows]
+        out += ["", "Marime\tRelatia\tValoare"] + ["\t".join(row) for row in r["rows2"]]
+        return "\n".join(out)
 
     def copy(self):
         t = self.text()
         if t:
             self.clipboard_clear()
             self.clipboard_append(t)
-            self.app.set_status("Forta de stantare: rezultatul a fost copiat.")
+            self.app.set_status("Forta de stantare: tabelul a fost copiat (se poate lipi in Excel).")
 
     def close(self):
+        self.v["cp"].set(False)
+        self.draw_cp()
         self.app.force_dialog = None
         self.destroy()
 
@@ -12157,7 +12290,8 @@ HELP = {
               "partea piesei pe care era; linia de cota se muta in afara piesei (3 x textul), randurile la 3 x "
               "textul, cele mai scurte langa piesa.\nCu cote selectate: doar ele. Ctrl+Z = anuleaza",
     "force": "Forta de stantare\nSelectati contururile pe desen (click = tot conturul, Ctrl+click = un element), apoi\n"
-             "alegeti materialul si scrieti grosimea tablei: F = L x s x tau_f si forta presei recomandata (1,3 F).\n"
+             "alegeti materialul si scrieti grosimea tablei: tabel pe contururi, F = L x s x tau_f, extragerea,\n"
+             "forta presei 1,3 (F + Fe) si centrul de presiune (aratat pe desen - acolo vine axa presei).\n"
              "Fereastra ramane deschisa: rezultatul se reface cand schimbati selectia.",
     "dxfcheck": "Verificare DXF\nCauta problemele desenului (de obicei la DXF-uri importate): blocuri, elemente 3D "
                 "sau cu extrudare inversata, dubluri, suprapuneri, lungimi zero, goluri mici intre capete, contururi "
@@ -12955,7 +13089,7 @@ TUTORIALS = [
      "nou cu fiecare cota adusa la mijlocul tolerantei (pentru CNC). Originalul ramane neschimbat."),
     ("Tehnologie", "Forta de stantare", (-20, 140, -40, 90), [("call", "open_force")],
      "Forta de taiere pentru contururile alese: F = L x s x tau_f (L = lungimea taiata, s = grosimea tablei, "
-     "tau_f = rezistenta la forfecare a materialului) si forta presei recomandata 1,3 x F.",
+     "tau_f = rezistenta la forfecare a materialului), extragerea, forta presei si centrul de presiune.",
      [("Placa 100 x 50 cu o gaura Ø20.",
        [("tool", "rect"), ("typ", "0;0"), ("typ", "@100;50"), ("tool", "circle"), ("typ", "30;25"),
         ("typ", "d20"), ("tool", "")]),
@@ -12963,8 +13097,10 @@ TUTORIALS = [
        [("call", "open_force")]),
       ("Click pe conturul placii, apoi Ctrl+click pe gaura: L = 300 + 62,832 mm.",
        [("click", 50, 0), ("click", 40, 25, "control")]),
-      ("Materialul Otel moale, grosimea 2 mm: F = 362,832 x 2 x 300 = 217,70 kN; presa 283,01 kN.",
-       [("set", "force_dialog", "mat", "Otel moale"), ("set", "force_dialog", "s", "2")])],
+      ("Materialul Otel moale, grosimea 2 mm: F = 362,832 x 2 x 300 = 217,70 kN; presa 1,3 x (F + Fe) = 302,82 kN.",
+       [("set", "force_dialog", "mat", "Otel moale"), ("set", "force_dialog", "s", "2")]),
+      ("Centrul de presiune apare pe desen: X = 46,537, Y = 25 - deplasat spre gaura. Acolo se pune axa presei.",
+       [])],
      "Cand schimbati selectia (click pe alt contur, click pe un contur ales = il scoate) rezultatul se reface "
      "singur. Un contur DESCHIS e semnalat cu rosu: de obicei lipseste o bucata din selectie."),
     ("Macro", "Poligon regulat", (-60, 120, -75, 60), [("call", "open_polygon")],
@@ -15005,6 +15141,10 @@ class App(tk.Tk):
         self.ax.set_autoscale_on(False)
         self.draw_cons()
         self.draw_fixed()
+        fd_ = getattr(self, "force_dialog", None)
+        if fd_ is not None and fd_.winfo_exists():
+            fd_._cp_arts = []
+            fd_.draw_cp(getattr(fd_, "_cp", None))
         # originea 0,0 – marcata permanent pe ecran (nu intra in DXF)
         self.draw_origin()
         # cotele impuse – eticheta rosie (doar pe ecran)

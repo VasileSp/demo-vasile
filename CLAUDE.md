@@ -230,6 +230,15 @@ din depozit nu tin de acest proiect - nu le atinge).
   DIM_ARR_FIRST 3 x h + k x DIM_ARR_STEP 3 x h (2 x era prea strans pe ecran); copii + defpoint mutat + bitul 128 sters,
   un undo "replace". `demo_dim_arrange` + tutorial (Cotare). Text cote: desen nou 5 mm (era 3,5), `auto_text_height`
   diag / 50 (era / 70). verificari_ordonare.py 20/20; imagini.py 168/168 (Tutoriale 50/50), restul neschimbate.
+- v4.63 (11.12.2026): FORTA DE STANTARE refacuta (cerinta: "tabelul e urit, fa-l profesional, sub forma tabelara, calculeaza
+  si indica grafic centrul de presiune"; venita prin sesiunea principala). `cut_center(prims)` (modul) = centrul liniilor
+  taiate ponderat cu lungimea (linie = mijloc, arc = c + r sin(t/2)/(t/2) pe bisectoare, cerc = centru) -> (x, y, L).
+  `profile_props` pune si `prims` pe fiecare bucla. `ForceDialog`: antet inchis, LabelFrame Date (mat, s, ke = `FORCE_KE`
+  0,07), Treeview "Force.Treeview" contururi (Nr, Contur = `loop_kind`: Exterior / Gaura Ø / Gaura / decupare / Insula /
+  DESCHIS, L, Xc, Yc, F) + rand TOTAL (tag "tot"), Treeview rezultate (Marime, Relatia, Valoare; `result["rows2"]`), Fe =
+  ke F, Fpresa = 1,3 (F + Fe) (era 1,3 F), `result` cu cx, cy, Fe, ke; `draw_cp(cp)` = cerc + cruce + eticheta (`_cp_arts`,
+  doar ecran; `render` le reface dupa ax.clear), bifa `v["cp"]`; `text()` cu Tab (Excel). verificari_forta 23/23
+  (fereastra de forta alpha 0 in test). Prezentare: slide 8c (desen_forta, matplotlib). Stanta (stanta.py) NEschimbata.
 - Lista procedurilor (06.12.2026): `manual/make_proceduri.py` + `manual/proceduri_text.py` -> `Proceduri_DXF_Manager.pdf` (80 pagini: 220 functii, 26 clase, 477 metode, grupate pe sectiunile "# ====" din program; fiecare cu semnatura, linia, descrierea si tabelul parametrilor: nume, implicit, explicatie). Toate procedurile au descriere si toti parametrii explicatie.
 - v4.32 (04.12.2026): Tabel gauri editabil - HoleDialog: `dec` Spinbox 0-8, `h` (marime text, A-/A+ = `scale_table(1/1.25 | 1.25)`), `on_format` -> `apply_to_table` (reface tabelul din desen pe loc, undo "replace"). `ovr` {(x, y) round 4: {"d"/"f": text}} = valori scrise de mana; `cell(i, col)`, `set_cell`, `edit_selected` (fereastra `edit_win`), `reset_selected`, dublu click / click dreapta in Treeview. XDATA titlu: dupa cele 6 valori vechi (1040, h) + (1000, "OVR|c|x|y|text"); `load_settings` le citeste. Celulele Ø/Filet se latesc dupa text. App: `hole_table_at(x, y)` - click dreapta (fara mod) pe LINE/TEXT din TABEL_GAURI deschide fereastra, numarul gaurii = randul selectat. Excel neschimbat (valori numerice).
 - v4.29 (02.12.2026): `_add_lwpolyline_any` inlocuieste global `BaseLayout.add_lwpolyline` (dupa importuri): in desen R12 (dxfversion <= AC1009) face `add_polyline2d` xyseb (atribute doar `_R12_ATTRIBS`). Cauza: c1jos.dxf (R12) - Dreptunghi dadea "LWPOLYLINE requires DXF R2000". Codul care citeste polilinii trebuie sa trateze si POLYLINE (`points()`, `is_closed`). Detectia canalului (`pl.dxftype() != "LWPOLYLINE"`) nu recunoaste canalele din R12.
