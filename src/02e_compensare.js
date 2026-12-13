@@ -42,7 +42,7 @@ def('RFP','Regulator automat de factor de putere (6 trepte)','Compensare','A',[[
 // treapta de condensatoare (3 condensatoare in triunghi, rezistente de descarcare incluse)
 const placi=(g,x1,x2,y,f)=>{const m=(x1+x2)/2,w=g.w;g.line(x1,y,m-.8,y);g.line(m+.8,y,x2,y);if(f)g.rect(m-.8,y-2.4,1.6,4.8,f);g.w=.6;g.line(m-.8,y-2.6,m-.8,y+2.6);g.line(m+.8,y-2.6,m+.8,y+2.6);g.w=w};
 const parCap=[P('Q','Putere reactiva [kvar]',10),P('U','Tensiune nominala [V]',400),P('p','Bobina de dezacord [%]',0,'sel',[0,5.67,7,14]),P('td','Timp de descarcare [s]',10)];
-function stampCap(S,c,Q,U,p){const B=Q*1000/(3*U*U),g=B*(p?.006:.0005);for(const[i,j]of [[0,1],[1,2],[2,0]])S.ram(c,i,j,[g,B],null,0,'',1e-9)}
+function stampCap(S,c,Q,U,p){const B=Q*1000/(3*U*U),g=B*(p?.006:.0005);for(const[i,j]of [[0,1],[1,2],[2,0]]){S.ram(c,i,j,[g,B],null,0,'',1e-9);S.R[S.R.length-1].det=p/100}}
 function updCap(S,c,dt,U){const s=S.s(c),u=S.u(c,0,1).ac,era=s.act;s.act=u>.5*U;s.I=S.imax(c);const B=num(c.par.Q,10)*1000/(3*U*U);s.Qr=B*(u*u+S.u(c,1,2).ac**2+S.u(c,2,0).ac**2);
   if(s.act&&!era){if((s.rez||0)>.1)S.ev('def',`${c.tag}: reconectata inainte de descarcare (inca ${fmt(s.rez*U,0)} V pe condensatoare)! Curent de soc mare: asteptati descarcarea.`);S.ev('is',`${c.tag} conectata: ${fmt(s.Qr/1000,1)} kvar capacitiv, ${fmt(s.I,1)} A`)}
   if(!s.act&&era)S.ev('is',`${c.tag} deconectata, condensatoarele se descarca prin rezistente`);

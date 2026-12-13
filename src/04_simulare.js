@@ -28,7 +28,7 @@ class Sim{
       r.ir=r.y[0]*u-r.y[1]*w;r.ii=r.y[0]*w+r.y[1]*u;r.id=cc?r.ydc*((r.a>=0?this.Vd[r.a]:0)-(r.b>=0?this.Vd[r.b]:0)-r.edc):0;
       add(r.c,r.i,r.ir,r.ii,r.id);if(r.j!=null&&r.j>=0)add(r.c,r.j,-r.ir,-r.ii,-r.id)}
     for(const t of this.TR){let u=0,w=0;t.k.forEach((k,i)=>{u+=t.v[i]*this.Vr[k];w+=t.v[i]*this.Vi[k]});t.k.forEach((k,i)=>add(t.c,i,t.g*u*t.v[i],t.g*w*t.v[i],0))}
-    this._vii();this._curFir=null}
+    this._vii();this._curFir=null;if(this.armonici)this.armonici()}
   _lu(n,dc){const A=Array.from({length:n},()=>new Float64Array(n)),B=dc?null:Array.from({length:n},()=>new Float64Array(n)),x=new Float64Array(n),z=new Float64Array(n);
     for(let i=0;i<n;i++)A[i][i]=1e-7;
     for(const r of this.R){const g=dc?r.ydc:r.y[0],b=dc?0:r.y[1],p=r.a,q=r.b;A[p][p]+=g;if(b)B[p][p]+=b;if(q>=0){A[q][q]+=g;A[p][q]-=g;A[q][p]-=g;if(b){B[q][q]+=b;B[p][q]-=b;B[q][p]-=b}}

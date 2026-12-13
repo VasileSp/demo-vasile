@@ -1,6 +1,6 @@
 // ---------- biblioteca de simboluri (IEC 60617) ----------
 // pini: [nume, x, y, directie]; toate pe grila de 5 mm. S = simularea
-const CULORI_CAT={Alimentare:'#8a4b08',Protectii:'#c2410c',Bobine:'#1d4ed8',Contacte:'#6d28d9',Supraveghere:'#be185d',Masura:'#4d7c0f',Compensare:'#0e7490',Automatizari:'#7c3aed',Actionari:'#b45309',Comanda:'#0f766e',Semnalizare:'#a16207',Sarcini:'#0369a1',Diverse:'#374151'};
+const CULORI_CAT={Alimentare:'#8a4b08',Protectii:'#c2410c',Bobine:'#1d4ed8',Contacte:'#6d28d9',Supraveghere:'#be185d',Masura:'#4d7c0f',Compensare:'#0e7490',Automatizari:'#7c3aed',Actionari:'#b45309',Comanda:'#0f766e',Semnalizare:'#a16207',Sarcini:'#0369a1',Componente:'#475569',Diverse:'#374151'};
 const CATEG=Object.keys(CULORI_CAT);
 const ACTIV='#e11d2e';
 const DEF={};
@@ -199,8 +199,8 @@ doi('FRANA','Frana electromagnetica','Sarcini','Y',parU(40),[-6,-10,9,10],(g,c,s
 def('CLEMA','Clema (sir de cleme)','Diverse','X1:',[['',0,0]],[-2,-2,2,2],{draw(g){g.circle(0,0,1.2,'#ffffff')},stamp(){},clema:1});
 def('POT','Eticheta de potential (trimitere intre pagini)','Diverse','',[['',0,0]],[-5,-6,5,0],{faraTag:1,eticheta:1,par:[P('nume','Nume potential','A','txt')],
   draw(g,c){const w=latText(c.par.nume||'?',2.6,1)/2+1.6;if(g.r%180){g.poly([[0,0],[-2,-1.6],[-2,-1.6-2*w],[2,-1.6-2*w],[2,-1.6]],true,g.mono?null:'#fff7d6');g.text(c.par.nume||'?',0,-1.6-w,2.6,{b:1});return}g.poly([[0,0],[-1.6,-1.6],[-w,-1.6],[-w,-5.6],[w,-5.6],[w,-1.6],[1.6,-1.6]],true,g.mono?null:'#fff7d6');g.text(c.par.nume||'?',0,-3.6,2.6,{b:1})},bx(c){const w=latText(c.par.nume||'?',2.6,1)/2+1.6;return c.r%180?[-2,-1.6-2*w,2,0]:[-w,-5.6,w,0]},stamp(){}});
-doi('RZ','Rezistor','Diverse','R',[P('R','Rezistenta [ohm]',1000)],[-3,-10,3,10],g=>{g.line(0,-10,0,-5);g.line(0,10,0,5);g.rect(-1.8,-5,3.6,10)},{stamp(S,c){S.ram(c,0,1,[1/Math.max(1e-3,num(c.par.R,1000)),0])},upd:null});
-doi('CND','Condensator','Diverse','C',[P('C','Capacitate [µF]',10)],[-4,-10,4,10],g=>{g.line(0,-10,0,-1);g.line(0,10,0,1);g.w=.6;g.line(-3.5,-1,3.5,-1);g.line(-3.5,1,3.5,1);g.w=.35},{stamp(S,c){S.ram(c,0,1,[1e-6,314.16e-6*num(c.par.C,10)],null,0,'',1e-9)},upd:null});
+doi('RZ','Rezistor','Componente','R',[P('R','Rezistenta [ohm]',1000)],[-3,-10,3,10],g=>{g.line(0,-10,0,-5);g.line(0,10,0,5);g.rect(-1.8,-5,3.6,10)},{stamp(S,c){S.ram(c,0,1,[1/Math.max(1e-3,num(c.par.R,1000)),0])},upd:null});
+doi('CND','Condensator','Componente','C',[P('C','Capacitate [µF]',10)],[-4,-10,4,10],g=>{g.line(0,-10,0,-1);g.line(0,10,0,1);g.w=.6;g.line(-3.5,-1,3.5,-1);g.line(-3.5,1,3.5,1);g.w=.35},{stamp(S,c){S.ram(c,0,1,[1e-6,314.16e-6*num(c.par.C,10)],null,0,'',1e-9)},upd:null});
 doi('DIODA','Dioda','Diverse','V',[],[-4,-10,4,10],g=>{g.line(0,-10,0,10);g.poly([[-2.8,-2.5],[2.8,-2.5],[0,2.5]],true);g.line(-2.8,2.5,2.8,2.5)},{stamp(S,c){if(S.s(c).cd)S.ram(c,0,1,[50,0],null,0,'pol')},upd(S,c){const s=S.s(c),v=S.dcs(c,0,1);s.cd=s.cd?v>-.001:v>.5}});
 def('TEXT','Text','Diverse','',[],[0,-3,20,3],{faraTag:1,text:1,par:[P('txt','Text','Text','multi'),P('h','Inaltime [mm]',3.5),P('b','Ingrosat',false,'bool'),P('cul','Culoare','#111827','culoare')],
   draw(g,c){const h=num(c.par.h,3.5);g.c=g.mono?'#000':c.par.cul;String(c.par.txt).split('\n').forEach((t,i)=>g.text(t,0,i*h*1.5,h,{al:'l',b:c.par.b===true}))},
