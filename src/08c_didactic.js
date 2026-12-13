@@ -15,6 +15,7 @@ const numeC=(S,x)=>{const b=S.B.get(x.c.id)||[];return(x.c.tag||DEF[x.c.tip].n)+
 function motiv(S,c){const d=DEF[c.tip],t=c.tag;if(d.iesiri){const s=S.s(c);return'iesirea regulatorului este deschisa: '+(!s.act?'regulatorul nu are tensiune de masura':s.man?'regulatorul este oprit manual':s.urm||'cos φ este deja la tinta, treapta nu este necesara')}if(d.master=='sig')return'siguranta este arsa (clic pe ea = inlocuire)';if(d.master=='aut')return'intrerupatorul este deschis sau a declansat (clic = inchidere)';
   if(d.master=='cmd')return d.k=='nc'?'butonul este apasat':'butonul nu este apasat';const m=S.master[t];if(!m)return`nu exista bobina sau buton cu eticheta ${t}`;
   const a=S.actc(c),md=DEF[m.tip].master,st=md=='bobina'?(a?`bobina ${t} este alimentata`:`bobina ${t} nu este alimentata`):md=='cmd'?(a?`${t} este apasat`:`${t} nu este apasat`):md=='termic'?(a?`releul termic ${t} a declansat`:`${t} nu a declansat`):a?`${t} este actionat`:`${t} nu este actionat`;
+  if(d.timp&&['TON','TOFF','TIMP','SCARA'].includes(m.tip)){const k=stareT(m.tip,m,S.s(m),S.dev[t]);if(k.faza=='numara')return`contact temporizat, releul ${t} numara: mai sunt ${fmt(k.rest,1)} s din ${fmt(k.t,1)} s pana comuta`;if(m.tip=='TON'&&!a)return`contact temporizat NO deschis: bobina ${t} nu este alimentata (temporizarea porneste abia cand bobina primeste tensiune)`}
   return(a?'contact NC deschis, ':'contact NO deschis, ')+st}
 function explica(S,c){const d=DEF[c.tip];if(d.contact||d.np||d.pins.length!=2||!(d.master=='bobina'||['Semnalizare','Sarcini'].includes(d.cat)))return null;
   const a=drum(S,S.nod(c,0)),b=drum(S,S.nod(c,1)),on=d.master=='bobina'?!!S.s(c).ali:!!S.s(c).act,br=S.B.get(c.id)||['1','2'],sw=x=>comutator(DEF[x.c.tip])&&DEF[x.c.tip].cat!='Masura';
@@ -26,11 +27,12 @@ function explica(S,c){const d=DEF[c.tip];if(d.contact||d.np||d.pins.length!=2||!
   return{t,ids,ok}}
 // etichete cu tensiunea si curentul langa consumatori, marcarea contactelor care blocheaza
 function didactic(i){const S=E.sim,F=E.doc.foi[i],tm=performance.now()/1000;cx.setLineDash([]);cx.textBaseline='middle';cx.textAlign='left';
-  for(const c of F.comps){const d=DEF[c.tip],s=S.s(c);let L=null,on=0;
+  for(const c of F.comps){const d=DEF[c.tip],s=S.s(c);let L=null,on=0,tim=0;
     if(d.motor){if(s.act||(s.I||0)>.05){L=[fmt(s.I||0,1)+' A',Math.round(Math.abs(s.w||0)*ns(num(c.par.n,1450)))+' rot/min'];on=1}}
     else if(c.tip=='BCAP3'||c.tip=='RL3'){const u=S.u(c,0,1).ac;if(u>1){const I=S.imax(c);L=[fmt(u,0)+' V',fmt(I,1)+' A',c.tip=='BCAP3'?fmt((s.Qr||0)/1000,1)+' kvar':fmt(I*u*S3*num(c.par.cos,.75)/1000,1)+' kW'];on=1}}
-    else if(!d.contact&&!d.np&&d.pins.length==2&&(d.master=='bobina'||['Semnalizare','Sarcini'].includes(d.cat))){const u=S.u(c,0,1).t;if(u>1){const I=S.imax(c);L=[fmt(u,0)+' V',I<1?fmt(I*1000,0)+' mA':fmt(I,1)+' A'];on=d.master=='bobina'?s.ali:s.act}}
-    if(L){cx.font='bold 2.3px SchemaFont';const b=cutie(c),w=Math.max(...L.map(x=>cx.measureText(x).width))+1.6,h=L.length*2.8+.8,jos=d.pins.length>2,x=jos?(b[0]+b[2]-w)/2:b[2]+1.4,y=jos?b[3]+1.2:(b[1]+b[3])/2-h/2;
+    else if(!d.contact&&!d.np&&d.pins.length==2&&(d.master=='bobina'||['Semnalizare','Sarcini'].includes(d.cat))){const u=S.u(c,0,1).t;if(u>1){const I=S.imax(c);L=[fmt(u,0)+' V',I<1?fmt(I*1000,0)+' mA':fmt(I,1)+' A'];on=d.master=='bobina'?s.ali:s.act}
+      if(['TON','TOFF','TIMP','SCARA'].includes(c.tip)){const k=stareT(c.tip,c,s,S.dev[c.tag]);(L??=[]).push(k.faza=='numara'?`numara: ${fmt(k.t*k.f,1)} / ${fmt(k.t,1)} s`:k.faza=='gata'?'timp scurs: contacte comutate':k.faza=='excitat'?'contacte comutate':`repaus (t = ${fmt(k.t,1)} s)`);tim=1}}
+    if(L){cx.font='bold 2.3px SchemaFont';const b=cutie(c),w=Math.max(...L.map(x=>cx.measureText(x).width))+1.6,h=L.length*2.8+.8,jos=d.pins.length>2,x=jos?(b[0]+b[2]-w)/2:b[2]+1.4+(tim?3:0),y=jos?b[3]+1.2:(b[1]+b[3])/2-h/2;
       cx.fillStyle='#ffffffee';cx.strokeStyle=on?'#16a34a':'#94a3b8';cx.lineWidth=.22;cx.beginPath();cx.roundRect(x,y,w,h,.8);cx.fill();cx.stroke();cx.fillStyle=on?'#14532d':'#64748b';L.forEach((t,k)=>cx.fillText(t,x+.8,y+.4+1.4+k*2.8))}
     if(E.expl&&E.expl.fi==i){const b=cutie(c);if(E.expl.ids.has(c.id)){cx.strokeStyle=`rgba(220,38,38,${.55+.45*Math.sin(tm*7)})`;cx.lineWidth=.7;cx.beginPath();cx.roundRect(b[0]-2.2,b[1]-2.2,b[2]-b[0]+4.4,b[3]-b[1]+4.4,2);cx.stroke()}
       else if(E.expl.ok.has(c.id)){cx.strokeStyle='#16a34a';cx.lineWidth=.45;cx.setLineDash([1.2,.8]);cx.beginPath();cx.roundRect(b[0]-1.8,b[1]-1.8,b[2]-b[0]+3.6,b[3]-b[1]+3.6,1.6);cx.stroke();cx.setLineDash([])}}}}

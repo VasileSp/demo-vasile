@@ -187,6 +187,17 @@ H2("Modul didactic")
 P("Bifa <b>Mod didactic</b> afiseaza pe plansa tensiunea si curentul fiecarui aparat, marcheaza drumul curentului si contactul care "
   "intrerupe un circuit, iar la fiecare eveniment explica ce s-a intamplat (de exemplu: bobina KM1 alimentata, contactele NO se inchid). "
   "Este gandit pentru invatarea electricitatii.")
+H2("Releele de timp in simulare")
+P("Cat timp un releu de timp numara, temporizarea se vede direct pe plansa:")
+B("in bobina releului (KT) timpul ramas scade secunda cu secunda, cu cifre portocalii, iar bara de langa bobina se umple; "
+  "cand timpul s-a scurs, bara devine verde si contactele temporizate comuta;",
+  "langa fiecare contact temporizat al releului apar timpul ramas si o bara de progres, pe orice plansa s-ar afla contactul;",
+  "jurnalul spune cand incepe temporizarea si dupa cat timp comuta contactele, de exemplu: <i>KT1 excitat, incepe temporizarea de 4 s</i>;",
+  "in modul didactic, eticheta bobinei arata <i>numara: 2 / 4 s</i>, iar explicatia unui circuit oprit de un contact temporizat spune "
+  "cate secunde mai sunt pana comuta.")
+P("Releul cu intarziere la actionare (TON) incepe sa numere cand bobina primeste tensiune; releul cu intarziere la revenire (TOFF) "
+  "comuta contactele imediat si numara dupa ce bobina pierde tensiunea. Pe exemplul <b>Pornire stea-triunghi</b> din Generator se vede "
+  "trecerea din stea in triunghi dupa timpul reglat.")
 
 H1("4. Dimensionare automata si cabluri")
 P("La un motor (M3, M6) se scriu puterea, tensiunea, cos φ si randamentul. Cand bifa <b>Actualizeaza circuitul la schimbarea motorului</b> "

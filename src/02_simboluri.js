@@ -102,7 +102,18 @@ const simplu=(S,c,s,d)=>{d.on=d.q=s.ali};
 bob('BOB','Bobina contactor','KM',[],null,simplu);
 bob('BOBR','Bobina releu intermediar','K',[],null,simplu);
 const parT=[P('t','Timp [s]',5)];
-const aratT=(g,c,s)=>g.text((s&&s.st.rest>0?fmt(s.st.rest,1):fmt(num(c.par.t,5),1))+'s',1.8,0,2.3);
+// starea unui releu de timp in simulare: faza (repaus / numara / gata / excitat), fractiunea scursa si timpul ramas
+function stareT(tip,c,st,dv){const t=Math.max(1e-6,num(c.par.t,tip=='SCARA'?10:5)),q=!!dv?.q;let f=0,faza='repaus',rest=0;
+  if(tip=='TON'){if(st.ali&&!q){faza='numara';f=(st.tm||0)/t}else if(st.ali){faza='gata';f=1}}
+  else if(tip=='TOFF'){if(st.ali)faza='excitat';else if(q){faza='numara';f=(st.tm||0)/t}}
+  else if((st.rest||0)>1e-6){faza='numara';f=1-st.rest/t}
+  f=Math.min(1,Math.max(0,f));if(faza=='numara')rest=t*(1-f);return{t,f,faza,rest,tip}}
+const aratT=(g,c,s)=>{const k=s&&stareT(c.tip,c,s.st,{q:s.q}),q=g.c,m=g.mono;
+  if(!k){g.text(fmt(num(c.par.t,5),1)+'s',1.8,0,2.3);return}
+  const nr=k.faza=='numara',cul=m?'#000':nr?'#c2410c':k.faza=='gata'?'#15803d':q;
+  g.c=cul;g.text((nr?fmt(k.rest,1):fmt(k.t,1))+'s',1.8,0,nr?2.8:2.3,{b:nr});
+  // bara de progres langa bobina: se umple cat timp releul numara
+  const w=g.w;g.st('#94a3b8',.2);g.rect(7,-4,1.6,8,'#fff');if(k.f>0){g.st(cul,.01);g.rect(7,4-8*k.f,1.6,8*k.f,cul)}g.st(q,w)}
 bob('TON','Releu de timp, intarziere la actionare','KT',parT,(g,c,s)=>{g.line(-2.6,-4,-2.6,4);g.line(-6,-4,-2.6,4);g.line(-6,4,-2.6,-4);aratT(g,c,s)},
   (S,c,s,d,dt)=>{d.on=s.ali;s.tm=s.ali?(s.tm||0)+dt:0;d.q=s.ali&&s.tm>=num(c.par.t,5)-1e-6;s.rest=s.ali&&!d.q?num(c.par.t,5)-s.tm:0});
 bob('TOFF','Releu de timp, intarziere la revenire','KT',parT,(g,c,s)=>{g.rect(-6,-4,3.4,8,g.c);aratT(g,c,s)},
@@ -112,7 +123,9 @@ bob('CLIP','Releu intermitent (clipitor)','KC',[P('t','Timp inchis [s]',1),P('t2
 bob('IMP','Releu pas cu pas (impuls)','KI',[],g=>g.poly([[-3,2],[-3,-2],[0,-2],[0,2],[3,2]]),(S,c,s,d,dt,era)=>{if(s.ali&&!era)d.on=d.q=!d.on});
 // ---- Contacte ----
 const contact=(id,n,cat,pre,k,org,x={})=>def(id,n,cat,pre,[['1',0,-10],['2',0,10]],[org?(org=='limita'?-5:-10.5):-5,-10,k=='nc'?6:3,10],Object.assign({k,org,contact:1,
-  draw(g,c,s){const a=!!(s&&s.act),o=org=='timp'?(g.toff?'toff':'ton'):org;pol(g,0,k,a,x.q);if(o)ORG[o](g,mij(k,a),k)},
+  draw(g,c,s){const a=!!(s&&s.act),o=org=='timp'?(g.toff?'toff':'ton'):org;pol(g,0,k,a,x.q);if(o)ORG[o](g,mij(k,a),k);
+    // contact temporizat in simulare: cat timp releul numara, arata timpul ramas langa contact
+    if(s?.kt?.faza=='numara'){const q=g.c,w=g.w,cu=g.mono?'#000':'#c2410c',x0=k=='nc'?7:4.5;g.c=cu;g.text(fmt(s.kt.rest,1)+'s',x0,-1,2.4,{al:'l',b:1});g.st('#94a3b8',.15);g.rect(x0,1.4,6,1.1,'#fff');g.st(cu,.01);g.rect(x0,1.4,6*s.kt.f,1.1,cu);g.st(q,w)}},
   stamp(S,c){const a=S.actc(c);if(k=='nc'?!a:a)S.ram(c,0,1,[1000,0],null,0,'pol')}},x));
 contact('NO','Contact normal deschis (NO)','Contacte','KM','no');contact('NC','Contact normal inchis (NC)','Contacte','KM','nc');
 contact('TNO','Contact temporizat NO','Contacte','KT','no','timp',{timp:1});contact('TNC','Contact temporizat NC','Contacte','KT','nc','timp',{timp:1});

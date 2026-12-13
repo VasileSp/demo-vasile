@@ -94,7 +94,7 @@ function deseneazaPlansa(g,doc,fi,o){
   deseneazaCadru(g,doc,fi,W,H,o.faraInd);
   const comp=c=>{const d=DEF[c.tip];g.loc(c.x,c.y,c.r,c.m).st(mono||!CULORI_CAT[d.cat]?'#000':CULORI_CAT[d.cat],.35);
     g.toff=d.timp&&!!T[c.tag]?.master.some(m=>m[0].tip=='TOFF');
-    let s=null;if(S){const dv=S.dev[c.tag],st=S.st[c.id]||{};s={st,act:d.contact?S.actc(c):['aut','sig','termic','cmd'].includes(d.master)?!!dv?.on:!!st.act,poz:dv?.poz||0}}
+    let s=null;if(S){const dv=S.dev[c.tag],st=S.st[c.id]||{};s={st,act:d.contact?S.actc(c):['aut','sig','termic','cmd'].includes(d.master)?!!dv?.on:!!st.act,poz:dv?.poz||0,q:!!dv?.q};const mt=d.timp&&S.master[c.tag];if(mt&&['TON','TOFF','TIMP','SCARA'].includes(mt.tip))s.kt=stareT(mt.tip,mt,S.st[mt.id]||{},dv)}
     d.draw(g,c,s)};
   F.comps.filter(c=>DEF[c.tip].zona).forEach(comp);
   for(const f of F.fire){const n=N.L[N.fir.get(f.id)];let c=culoareNet(n,o),w=.45;if(S){const v=S.viu(n.i);if(v)w=.7;else c=n.pe?c:'#b9c0c9'}deseneazaFir(g,f,n,c,w,mono)}
