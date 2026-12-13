@@ -1,0 +1,11 @@
+Schema Relee - sincronizare intre calculatoare (acasa / fabrica)
+
+Prima data, pe calculatorul de la fabrica (in folderul dorit):
+  git clone -b schema-relee https://github.com/VasileSp/demo-vasile.git Schema_Relee
+
+Dupa aceea, ca sa iei ultima versiune:
+  git pull
+
+Programul: deschide SchemaRelee.html in Chrome (merge direct, fara instalare).
+Varianta portabila cu exe (daca e Python instalat):  python construieste.py --portabil
+Verificare:  python schema_relee.py --autotest raport.txt
