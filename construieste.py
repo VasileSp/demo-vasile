@@ -34,6 +34,7 @@ Programul se deschide in fereastra proprie prin Microsoft Edge (inclus in Window
   biblioteci\\          fisierele programului - nu le mutati
   date\\                ultima lucrare, salvata automat
   exemple\\             proiecte de proba (.schr): se deschid din program cu butonul Deschide
+  Manual_Schema_Relee.pdf  manualul (cu capitol extins despre analiza armonicilor)
 
 Proiectele se salveaza in fisiere .schr, unde doriti. F1 in program = comenzi si taste.
 """
@@ -93,6 +94,9 @@ def portabil():
     if os.path.isdir(ex):
         shutil.copytree(ex, os.path.join(DEST, "exemple"), dirs_exist_ok=True)
     open(os.path.join(DEST, "CITESTE.txt"), "w", encoding="utf8").write(CITESTE)
+    man = os.path.join(HERE, "manual", "Manual_Schema_Relee.pdf")
+    if os.path.exists(man):
+        shutil.copy2(man, DEST)
     with zipfile.ZipFile(DEST + ".zip", "w", zipfile.ZIP_DEFLATED) as z:
         for rad, _, fis in os.walk(DEST):
             if os.path.basename(rad) == "date":
