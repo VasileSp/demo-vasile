@@ -50,6 +50,11 @@ const BLK = {
   notone: { cat: 'comp', f: ['oprește sunetul pe pinul', { pin: 'pin' }], nou: () => ({ pin: 'D8' }) },
   servo: { cat: 'comp', f: ['servomotorul de pe pinul', { pin: 'pin' }, 'la unghiul', { ex: 'a' }, '°'], nou: () => ({ pin: 'D9', a: { e: 'num', v: 90 } }) },
   shift: { cat: 'comp', f: ['trimite octetul', { ex: 'v' }, 'la 74HC595: date', { pin: 'd' }, 'ceas', { pin: 'c' }, 'latch', { pin: 'l' }], nou: () => ({ v: { e: 'num', v: 255 }, d: 'D11', c: 'D12', l: 'D8' }), ajutor: 'Aprinde cele 8 ieșiri ale registrului după biții octetului (255 = toate, 1 = doar QA).' },
+  lcdinit: { cat: 'comp', f: ['ecran LCD 16×2 pe pinii  RS', { pin: 'rs' }, 'E', { pin: 'en' }, 'D4', { pin: 'd4' }, 'D5', { pin: 'd5' }, 'D6', { pin: 'd6' }, 'D7', { pin: 'd7' }], nou: () => ({ rs: 'D12', en: 'D11', d4: 'D5', d5: 'D4', d6: 'D3', d7: 'D2' }),
+    ajutor: 'Pornește afișajul LCD (biblioteca LiquidCrystal). Pune-l în LA PORNIRE. Pinii trebuie să fie cei la care ai legat RS, E și D4-D7 ale afișajului.' },
+  lcdprint: { cat: 'comp', f: ['scrie pe LCD', { ex: 'v' }, 'coloana', { ex: 'c' }, 'rândul', { ex: 'r' }], nou: () => ({ v: { e: 'text', v: 'Salut!' }, c: { e: 'num', v: 0 }, r: { e: 'num', v: 0 } }),
+    ajutor: 'Scrie text sau o valoare pe ecran. Coloana 0-15 (de la stânga), rândul 0 (sus) sau 1 (jos). Ce era scris rămâne; scrie spații peste ce vrei să ștergi.' },
+  lcdclear: { cat: 'comp', f: ['șterge ecranul LCD'], nou: () => ({}), ajutor: 'Șterge tot textul și duce cursorul în colțul din stânga sus (durează ~2 ms).' },
   comment: { cat: 'control', f: ['//', { txt: 't' }], nou: () => ({ t: 'notă' }) },
   mxdraw: { cat: 'matrice', f: ['afișează pe matrice', { sel: 'd', opts: DESENE_NUME }], nou: () => ({ d: 'inima' }), ajutor: 'Desenează pe matricea de 12×8 LED-uri roșii a plăcii UNO R4 WiFi.' },
   mxpix: { cat: 'matrice', f: ['pixelul matricei  coloana', { ex: 'x' }, 'rândul', { ex: 'y' }, { sel: 'v', opts: [['1', 'aprins'], ['0', 'stins']] }], nou: () => ({ x: { e: 'num', v: 0 }, y: { e: 'num', v: 0 }, v: '1' }), ajutor: 'Coloana 0-11 (de la stânga), rândul 0-7 (de sus).' },
@@ -114,15 +119,18 @@ function genCpp(prog) {
     if (s.k === 'shift') { used.out.add(s.d); used.out.add(s.c); used.out.add(s.l); }
     if (s.k === 'print') used.serial = true;
     if (s.k === 'servo') used.servo.add(s.pin);
+    if (s.k === 'lcdinit' && !used.lcd) used.lcd = s;
   }, (e) => { if (e.e === 'dist') { used.dist = true; used.out.add(e.t); } if (e.e === 'rand') used.rand = true; });
   const E = (e) => exprCpp(e);
   const L = (t, s) => { if (s) lineOf[s.id] = lines.length + 1; lines.push(t); };
   L('// Program generat de NOVA Studio din blocuri');
   if (used.servo.size && !used.inc.includes('Servo.h')) L('#include <Servo.h>');
+  if (used.lcd && !used.inc.includes('LiquidCrystal.h')) L('#include <LiquidCrystal.h>');
   for (const h of used.inc) L(`#include <${h}>`);
   if (used.mx) L('#include "Arduino_LED_Matrix.h"');
   L('');
   for (const p of used.servo) L(`Servo servo${cpin(p)};`);
+  if (used.lcd) { const q = used.lcd; L(`LiquidCrystal lcd(${[q.rs, q.en, q.d4, q.d5, q.d6, q.d7].map(cpin).join(', ')});   // RS, E, D4, D5, D6, D7`); }
   for (const [o, s] of used.objs) L(`${s.cls} ${o}${s.args.trim() ? '(' + s.args.trim() + ')' : ''};`);
   if (used.mx) {
     L('ArduinoLEDMatrix matrice;'); L('uint8_t cadru[8][12];      // imaginea afisata pe matrice');
@@ -157,6 +165,9 @@ function genCpp(prog) {
       case 'tone': L(`${I}tone(${cpin(s.pin)}, ${E(s.f)});`, s); break;
       case 'notone': L(`${I}noTone(${cpin(s.pin)});`, s); break;
       case 'servo': L(`${I}servo${cpin(s.pin)}.write(${E(s.a)});`, s); break;
+      case 'lcdinit': L(`${I}lcd.begin(16, 2);          // pornește afișajul: 16 coloane, 2 rânduri`, s); break;
+      case 'lcdprint': L(`${I}lcd.setCursor(${E(s.c)}, ${E(s.r)});`, s); L(`${I}lcd.print(${E(s.v)});`); break;
+      case 'lcdclear': L(`${I}lcd.clear();`, s); break;
       case 'shift': L(`${I}digitalWrite(${cpin(s.l)}, LOW);`, s); L(`${I}shiftOut(${cpin(s.d)}, ${cpin(s.c)}, MSBFIRST, ${E(s.v)});`); L(`${I}digitalWrite(${cpin(s.l)}, HIGH);`); break;
       case 'comment': L(`${I}// ${s.t}`, s); break;
       case 'mxdraw': L(`${I}memcpy(cadru, DESEN_${s.d.toUpperCase()}, sizeof(cadru));`, s); L(`${I}matrice.renderBitmap(cadru, 8, 12);`); break;
@@ -202,7 +213,7 @@ function walk(prog, fs, fe) {
 class Runtime {
   constructor(prog, io) { this.prog = prog; this.io = io; this.reset(); }
   reset() {
-    this.vars = {}; for (const v of this.prog.vars) this.vars[v] = 0; this.servos = {};
+    this.vars = {}; for (const v of this.prog.vars) this.vars[v] = 0; this.servos = {}; this.lcds = {};
     this.wake = 0; this.gen = this._main(); this.cur = null; this.done = false; this.err = null; this.started = false;
   }
   *_main() {
@@ -237,7 +248,12 @@ class Runtime {
       case 'shift': io.shiftOut(s.d, s.c, s.l, E(s.v) & 255); yield { dt: 150e-6 }; break;
       case 'mxdraw': io.matrix(DESENE[s.d].join('')); yield { dt: 60e-6 }; break;
       case 'mxpix': io.matrixPixel(E(s.x), E(s.y), +s.v); yield { dt: 60e-6 }; break;
-      case 'libuse': if (s.cls === 'Servo') this.servos[s.obj] = null; yield { dt: 1e-6 }; break;
+      case 'libuse': if (s.cls === 'Servo') this.servos[s.obj] = null; if (s.cls === 'LiquidCrystal') this.lcds[s.obj] = this._lcdNew(s.obj, s.args); yield { dt: 1e-6 }; break;
+      case 'lcdinit': this.lcds.lcd = { obj: 'lcd', pins: { rs: s.rs, en: s.en, d: [s.d4, s.d5, s.d6, s.d7] } }; yield { dt: io.lcd(this.lcds.lcd, 'begin', [16, 2]) }; break;
+      case 'lcdprint': { const o = this.lcds.lcd; if (!o) { this.err = 'Blocul „scrie pe LCD” are nevoie întâi de „ecran LCD 16×2 pe pinii…” în LA PORNIRE.'; this.done = true; return; }
+        const v = s.v.e === 'text' ? String(s.v.v) : this._fmt(s.v, E(s.v));
+        yield { dt: io.lcd(o, 'setCursor', [E(s.c), E(s.r)]) + io.lcd(o, 'print', [v]) }; break; }
+      case 'lcdclear': if (this.lcds.lcd) yield { dt: io.lcd(this.lcds.lcd, 'clear', []) }; else yield { dt: 1e-6 }; break;
       case 'libcall': yield { dt: this._libcall(s.fn, s.args) }; break;
       case 'cpp': io.libNote('cod C++'); yield { dt: 5e-6 }; break;
     }
@@ -254,6 +270,35 @@ class Runtime {
       try { return Function('return (' + x + ')')(); } catch (e) { return NaN; }
     });
   }
+  // LiquidCrystal(rs, en, d4..d7) / (rs, rw, en, d4..d7) / (rs, en, d0..d7) / (rs, rw, en, d0..d7)
+  _lcdNew(obj, args) {
+    const pin = (x) => (typeof x === 'string' ? x : x >= 14 && x <= 19 ? 'A' + (x - 14) : 'D' + x);
+    const a = this._args(args).map(pin), n = a.length;
+    if (![6, 7, 10, 11].includes(n) || a.some((x) => /NaN/.test(x))) { this.io.libNote(obj + ' (LiquidCrystal cu pinii „' + args + '”)'); return null; }
+    const rw = n === 7 || n === 11;
+    return { obj, pins: { rs: a[0], rw: rw ? a[1] : null, en: a[rw ? 2 : 1], d: a.slice(rw ? 3 : 2) } };
+  }
+  // argumentele unui print: "text", 'c', F("text"), numere si variabile, cu baza optionala (HEX, BIN...)
+  _vals(t) {
+    const parts = []; let d = 0, q = null, cur = '';
+    for (const ch of String(t || '')) {
+      if (q) { cur += ch; if (ch === q && cur[cur.length - 2] !== '\\') q = null; continue; }
+      if (ch === '"' || ch === "'") q = ch; else if (ch === '(') d++; else if (ch === ')') d--; else if (ch === ',' && d === 0) { parts.push(cur.trim()); cur = ''; continue; }
+      cur += ch;
+    }
+    if (cur.trim()) parts.push(cur.trim());
+    const base = { DEC: 10, HEX: 16, OCT: 8, BIN: 2 }[parts[1]];
+    return parts.map((x, i) => {
+      if (i === 1 && base) return base;
+      const m = /^F?\(?\s*"((?:[^"\\]|\\.)*)"\s*\)?$/.exec(x) || /^'(.)'$/.exec(x);
+      if (m) return m[1].replace(/\\n/g, '\n').replace(/\\(.)/g, '$1');
+      const v = this._args(x)[0];
+      if (typeof v === 'string') return v;
+      if (!isFinite(v)) return null;
+      if (i === 0 && base) return Math.trunc(v).toString(base).toUpperCase();
+      return Number.isInteger(v) ? String(v) : v.toFixed(/\b\d+\.\d/.test(x) || !Number.isInteger(v) ? 2 : 0);
+    });
+  }
   // functiile de biblioteca: Servo se simuleaza real, restul ruleaza doar pe placa
   _libcall(fn, args) {
     const io = this.io, [o, m] = String(fn || '').split('.');
@@ -263,6 +308,11 @@ class Runtime {
       if (m === 'write' && this.servos[o] && isFinite(a[0])) { io.servo(this.servos[o], a[0]); return 10e-6; }
       if (m === 'writeMicroseconds' && this.servos[o] && isFinite(a[0])) { io.servo(this.servos[o], (a[0] - 544) / (2400 - 544) * 180); return 10e-6; }
       if (m === 'detach' && this.servos[o]) { io.pinMode(this.servos[o], 'INPUT'); this.servos[o] = null; return 10e-6; }
+    }
+    if (m && this.lcds && this.lcds[o]) {
+      const v = this._vals(args);
+      if (v.some((x) => x == null)) { io.libNote(fn + '(' + args + ')'); return 20e-6; }
+      return io.lcd(this.lcds[o], m, m === 'print' || m === 'write' || m === 'println' ? v : v.map((x) => +x));
     }
     io.libNote(fn || 'funcție de bibliotecă');
     return 20e-6;

@@ -27,6 +27,14 @@ window.NOVA_AUTOTEST = async function () {
     chk('R4: LED 220 ohm -> avertizare 8 mA', [...N.alertLog.keys()].filter((k) => k.startsWith('pin:D13')).length, 1, 1);
     N.loadProj(N.EXEMPLE.bibservo()); N.runFor(1); chk('biblioteca Servo.h simulata', byName('SRV1').target, 88, 92, '°');
     chk('C++ cu biblioteca Servo', /Servo motor;[\s\S]*motor\.attach\(9\)[\s\S]*motor\.write\(unghi\)/.test(PROG.genCpp(N.proj.prog).code) ? 1 : 0, 1, 1);
+    const lcdRows = () => { const c = N.sim.mcuInst && [...N.insts.values()].find((i) => i.lcd).ctl; return [0, 0x40].map((b) => String.fromCharCode(...c.dd.slice(b, b + 16))); };
+    N.loadProj(N.EXEMPLE.lcd()); N.runFor(0.4); let rr = lcdRows();
+    chk('LCD 16x2: randul 1 "NOVA Studio"', rr[0].trim() === 'NOVA Studio' ? 1 : 0, 1, 1); chk('LCD 16x2: tensiunea A0 afisata', rr[1].startsWith('A0 = 2.50 V') ? 1 : 0, 1, 1);
+    chk('LCD: C++ cu LiquidCrystal', /LiquidCrystal lcd\(12, 11, 5, 4, 3, 2\)[\s\S]*lcd\.begin\(16, 2\)[\s\S]*lcd\.setCursor\(5, 1\);\s*lcd\.print\(\(analogRead\(A0\)/.test(PROG.genCpp(N.proj.prog).code) ? 1 : 0, 1, 1);
+    { const p = N.EXEMPLE.lcd(), L = p.parts.find((q) => q.name === 'LCD1').id, w4 = p.wires.find((w) => w.a.part === L && w.a.pin === 'D4'), w5 = p.wires.find((w) => w.a.part === L && w.a.pin === 'D5'); [w4.b.pin, w5.b.pin] = [w5.b.pin, w4.b.pin];
+      N.loadProj(p); N.runFor(0.4); chk('LCD: fire D4/D5 inversate -> text stricat + avertizare', lcdRows()[0].trim() !== 'NOVA Studio' && [...N.alertLog.keys()].some((k) => k.startsWith('lcdw')) ? 1 : 0, 1, 1); }
+    { const p = N.EXEMPLE.lcd(); p.wires = p.wires.filter((w) => w.a.pin !== 'RW'); N.loadProj(p); N.runFor(0.4); chk('LCD: RW in aer -> nu primeste nimic', lcdRows()[0].trim() === '' && [...N.alertLog.keys()].some((k) => k.startsWith('lcdrw')) ? 1 : 0, 1, 1); }
+    N.loadProj(N.EXEMPLE.lcdbib()); N.runFor(1.05); rr = lcdRows(); chk('LCD prin biblioteca LiquidCrystal: contor', rr[0].startsWith('Numar:') ? +rr[1].trim() : -1, 8, 11);
     N.loadProj(N.EXEMPLE.servo());
     const g = PROG.genCpp(N.proj.prog).code; chk('C++ generat contine Servo', /servo9\.write/.test(g) && /distantaCm\(7, 6\)/.test(g) ? 1 : 0, 1, 1);
   } catch (e) { out.push('ERR  exceptie: ' + e.stack); }

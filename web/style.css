@@ -281,3 +281,9 @@ select { background: #081426; border: 1px solid var(--line2); border-radius: 3px
 .blk input.txt.args { font-family: Consolas, monospace; min-width: 6ch; }
 .blk input.txt.wide { width: 34ch; font-family: Consolas, monospace; }
 .blk select.fn-sel, .blk select.lib-sel { max-width: 26ch; font-family: Consolas, monospace; }
+/* afisaj LCD 16x2 */
+.lcd-pcb { fill: #0d5a2a; stroke: #0a3d1d; } .lcd-hole { fill: #c9a227; stroke: #7a6010; }
+.lcd-frame { fill: #111; stroke: #000; }
+.lcd-glass { fill: color-mix(in srgb, var(--bg1) calc(var(--b, 0) * 100%), var(--bg0)); filter: drop-shadow(0 0 calc(var(--b, 0) * 8px) var(--bg1)); }
+.lcd-cell { fill: var(--ghost); opacity: 0; } .lcd-cell.blk { fill: var(--ink); }
+.lcd-ch { fill: var(--ink); font: 700 15px var(--mono); opacity: 0; } .lcd-ch.cur { text-decoration: underline; }

@@ -595,6 +595,125 @@ def({
   live(inst, g, ck, sim) { for (const k in inst.segs) ledLive(g, inst, inst.segs[k], `[data-v="s${k}"]`, sim); },
 });
 
+// ================================================================ AFISAJ LCD 16x2 (controler HD44780)
+// Controlerul primeste instructiuni si caractere prin pinii RS, RW, E, D0-D7 ca unul real:
+// porneste in modul 8 biti, intra in 4 biti la comanda, deci un fir gresit da caractere gresite sau nimic.
+const HD_E0 = 'αäβεμσρg√¹jˣ¢£ñöpqθ∞ΩüΣπx̄y千万円÷ █';
+function hdChar(b) {       // ROM-ul de caractere A00 (cel de pe modulele obisnuite)
+  if (b < 8) return '▒';                                  // caractere proprii (CGRAM)
+  if (b < 0x20 || (b >= 0x80 && b < 0xa1)) return ' ';
+  if (b === 0x5c) return '¥'; if (b === 0x7e) return '→'; if (b === 0x7f) return '←';
+  if (b < 0x80) return String.fromCharCode(b);
+  if (b < 0xe0) return String.fromCharCode(0xff61 + b - 0xa1);   // katakana (JIS X 0201)
+  return HD_E0[b - 0xe0] || ' ';
+}
+function hdNew() { return { init: false, mode8: true, half: null, dd: new Uint8Array(128).fill(0x20), ac: 0, inc: 1, sh: 0, autoSh: false, disp: false, cur: false, blink: false, lines: 1, cg: false }; }
+function hdExec(c, rs, b) {
+  const wrap = (a) => (c.lines === 2 ? ((a & 0x40) | ((a & 0x3f) % 40)) : a % 80);
+  if (rs) {
+    if (c.cg) return;                                       // scriere in CGRAM (caractere proprii) - neafisata
+    c.dd[c.ac & 0x7f] = b;
+    c.ac = c.lines === 2 ? ((c.ac & 0x40) | (((c.ac & 0x3f) + c.inc + 40) % 40)) : (c.ac + c.inc + 80) % 80;
+    if (c.autoSh) c.sh += c.inc;
+    return;
+  }
+  if (b & 0x80) { c.ac = wrap(b & 0x7f); c.cg = false; }
+  else if (b & 0x40) c.cg = true;
+  else if (b & 0x20) { c.mode8 = !!(b & 0x10); c.lines = b & 0x08 ? 2 : 1; c.init = true; }
+  else if (b & 0x10) { const r = b & 0x04 ? 1 : -1; if (b & 0x08) c.sh -= r; else c.ac = c.lines === 2 ? ((c.ac & 0x40) | (((c.ac & 0x3f) + r + 40) % 40)) : (c.ac + r + 80) % 80; }
+  else if (b & 0x08) { c.disp = !!(b & 4); c.cur = !!(b & 2); c.blink = !!(b & 1); }
+  else if (b & 0x04) { c.inc = b & 2 ? 1 : -1; c.autoSh = !!(b & 1); }
+  else if (b & 0x02) { c.ac = 0; c.sh = 0; c.cg = false; }
+  else if (b & 0x01) { c.dd.fill(0x20); c.ac = 0; c.sh = 0; c.inc = 1; c.cg = false; }
+}
+// un front de E: pinii D4-D7 (si D0-D3 in modul 8 biti) sunt cititi in acel moment
+function hdStrobe(c, rs, hi, lo) {
+  if (c.mode8) { hdExec(c, rs, (hi << 4) | lo); c.half = null; return; }
+  if (c.half == null) { c.half = hi; c.hrs = rs; return; }
+  const b = (c.half << 4) | hi; c.half = null; hdExec(c, c.hrs, b);
+}
+const LCD_PINI = ['VSS', 'VDD', 'V0', 'RS', 'RW', 'E', 'D0', 'D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'A', 'K'];
+const LCD_TIP = {
+  albastru: { led: 'alb', bg0: '#0c1a3a', bg1: '#1f5fff', ink: '#e8f2ff', ghost: '#3d7bff' },
+  verde: { led: 'verde', bg0: '#3a4a1a', bg1: '#b6e03a', ink: '#14200a', ghost: '#8fb52a' },
+};
+def({
+  type: 'lcd1602', nume: 'Afișaj LCD 16×2 (HD44780)', cat: 'Ieșiri', w: 220, h: 110,
+  descriere: 'Ecran de 2 rânduri × 16 caractere cu controler HD44780 (biblioteca LiquidCrystal). VSS = GND, VDD = 5 V, V0 = contrast (potențiometru 10 kΩ: capete la 5 V și GND, cursorul la V0, sau rezistență ~1-2 kΩ spre GND). RW la GND. Mod 4 biți: RS, E, D4-D7 la placă. A/K = lumina de fundal (A prin ~220 Ω la 5 V, K la GND).',
+  pins: LCD_PINI.map((n, i) => ({ n, x: 30 + i * 10, y: 110 })),
+  params: [{ k: 'fundal', nume: 'Culoare', tip: 'sel', def: 'albastru', opts: ['albastru', 'verde'] }],
+  svg(p) {
+    const T = LCD_TIP[p.fundal] || LCD_TIP.albastru;
+    let s = `<rect class="lcd-pcb" x="0" y="0" width="220" height="100" rx="4"/>
+      ${[[8, 8], [212, 8], [8, 92], [212, 92]].map(([x, y]) => `<circle class="lcd-hole" cx="${x}" cy="${y}" r="3"/>`).join('')}
+      <rect class="lcd-frame" x="14" y="8" width="192" height="68" rx="3"/>
+      ${this.pins.map((q) => `<line class="leg" x1="${q.x}" y1="100" x2="${q.x}" y2="110"/>`).join('')}
+      <rect class="lcd-glass" data-v="glass" x="20" y="14" width="180" height="56" rx="2" style="--bg0:${T.bg0};--bg1:${T.bg1};--ink:${T.ink};--ghost:${T.ghost}"/>`;
+    for (let r = 0; r < 2; r++) for (let c = 0; c < 16; c++) {
+      const x = 25 + c * 10.75, y = 20 + r * 24;
+      s += `<rect class="lcd-cell" data-c="${r * 16 + c}" x="${x}" y="${y}" width="9.5" height="18" style="--ghost:${T.ghost}"/>`;
+      s += `<text class="lcd-ch" data-t="${r * 16 + c}" x="${x + 4.75}" y="${y + 14}" text-anchor="middle" style="--ink:${T.ink}"></text>`;
+    }
+    s += LCD_PINI.map((n, i) => `<text class="pin-ic" x="${30 + i * 10}" y="${i % 2 ? 96 : 88}" text-anchor="middle" ${n.length > 2 ? 'font-size="5"' : ''}>${n}</text>`).join('');
+    return s + this.pins.map(pinSvg).join('');
+  },
+  build(ck, N, p, inst) {
+    const T = LCD_TIP[p.fundal] || LCD_TIP.albastru;
+    const vdd = N('VDD'), vss = N('VSS'), v0 = N('V0');
+    inst.vdd = vdd; inst.vss = vss; inst.v0 = v0; inst.lcd = true;
+    inst.sup = ck.add(new Resistor(vdd, vss, 4000, { label: inst.nume + ' consum' }));     // ~1,2 mA la 5 V
+    ck.add(new Resistor(vdd, v0, 12000));                                                    // divizorul intern de polarizare
+    for (const n of ['RS', 'RW', 'D0', 'D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7']) { S.inputClamp(ck, N(n), vdd, vss, inst.nume + ' ' + n); ck.add(new Resistor(N(n), vdd, 75000)); }   // pull-up interne (HD44780)
+    S.inputClamp(ck, N('E'), vdd, vss, inst.nume + ' E'); ck.add(new Resistor(N('E'), vss, 1e8));
+    inst.bl = ck.add(makeLED(N('A'), N('K'), T.led, { label: inst.nume + ' lumina de fundal' }));
+    if (!inst.ctl) inst.ctl = hdNew();
+    ck.add({ t: [], id: S.nid('lcd'), stamp() {}, preStep(V) {
+      const u = V[vdd] - V[vss];
+      if (u < 2.7) { if (inst.ctl.init || inst.ctl.dd[0] !== 0x20) inst.ctl = hdNew(); inst.pw = false; return; }
+      inst.pw = true;
+      if (u > 7) ck.alert('lcdv:' + inst.id, 'pericol', `${inst.nume}: alimentare ${u.toFixed(1)} V — maxim 7 V, controlerul se distruge.`, null);
+      if (u > 4 && u - (V[v0] - V[vss]) < 3.3) ck.alert('lcdc:' + inst.id, 'atentie', `${inst.nume}: contrast prea mic (VDD−V0 = ${(u - V[v0] + V[vss]).toFixed(1)} V) — textul nu se vede. Leagă V0 la cursorul unui potențiometru de 10 kΩ (capetele la 5 V și GND) sau printr-o rezistență de ~1-2 kΩ la GND.`, null);
+      if (V[v0] - V[vss] < -0.3) ck.alert('lcdv0:' + inst.id, 'atentie', `${inst.nume}: V0 e sub GND — contrast prea mare, apar dreptunghiuri pline.`, null);
+    } });
+  },
+  // nivelul logic pe care il vede LCD-ul pe un pin (fata de propria alimentare)
+  level(inst, V, pin) { const n = inst.nodes[pin], u = V[inst.vdd] - V[inst.vss]; return (V[n] - V[inst.vss]) > 0.6 * u ? 1 : 0; },
+  live(inst, g, ck) {
+    const V = ck.V, c = inst.ctl, glass = g.querySelector('[data-v="glass"]');
+    const u = inst.pw ? V[inst.vdd] - V[inst.vss] : 0, vl = u - (V[inst.v0] - V[inst.vss]);
+    const ink = inst.pw ? Math.max(0, Math.min(1, (vl - 3.1) / 1.1)) : 0;          // contrastul: tensiunea VDD-V0
+    const ghost = inst.pw ? Math.max(0, Math.min(1, (vl - 4.6) / 0.8)) * 0.7 : 0;
+    const bl = inst.bl.dead ? 0 : Math.min(1, inst.bl.avgB != null ? inst.bl.avgB : inst.bl.brightness());
+    if (glass) glass.style.setProperty('--b', bl.toFixed(3));
+    const blinkOn = Math.floor(Date.now() / 500) % 2 === 0;
+    let key = [ink.toFixed(2), ghost.toFixed(2), c.disp, c.init, c.sh, c.cur, c.blink && blinkOn, c.ac, c.lines].join('|');
+    const txtC = [];
+    for (let r = 0; r < 2; r++) for (let col = 0; col < 16; col++) {
+      let ch = ' ', a = -1;
+      if (c.init && c.disp && (r === 0 || c.lines === 2)) { a = c.lines === 2 ? r * 0x40 + (((col + c.sh) % 40) + 40) % 40 : (((col + c.sh) % 80) + 80) % 80; ch = hdChar(c.dd[a]); }
+      txtC.push([ch, a]);
+    }
+    key += txtC.map((x) => x[0]).join('');
+    if (inst._k === key) return; inst._k = key;
+    g.querySelectorAll('[data-c]').forEach((e) => {
+      const i = +e.dataset.c, [ch, a] = txtC[i];
+      // controler neinitializat: primul rand apare ca dreptunghiuri pline (semnul clasic „nu primeste comenzi”)
+      const full = !c.init && i < 16 && inst.pw;
+      const isCur = c.init && c.disp && a === c.ac;
+      e.style.opacity = (full ? Math.max(ink, ghost) : (isCur && c.blink && blinkOn ? ink : ghost)).toFixed(3);
+      e.classList.toggle('blk', full || (isCur && c.blink && blinkOn));
+      const t = g.querySelector(`[data-t="${i}"]`);
+      if (t) { t.textContent = full ? '' : ch + (isCur && c.cur ? '' : ''); t.style.opacity = ink.toFixed(3); t.classList.toggle('cur', isCur && c.cur); }
+    });
+  },
+  info(inst, V) {
+    if (!inst.pw) return 'Nealimentat (VDD la 5 V, VSS la GND).';
+    const vl = V[inst.vdd] - V[inst.v0], c = inst.ctl;
+    return `Contrast VDD−V0 = ${vl.toFixed(2)} V (bun: 4,2-5 V) · fundal ${fmt(inst.bl.Id, 'A')} · ` + (c.init ? (c.mode8 ? 'mod 8 biți' : 'mod 4 biți') + `, ${c.lines} rânduri` + (c.disp ? '' : ', ecran oprit') : 'neinițializat (nicio comandă primită)');
+  },
+});
+PARTS.lcd1602.hd = { strobe: hdStrobe, nou: hdNew };
+
 // ================================================================ CIRCUITE LOGICE 74HC
 // pini DIP: 1..n/2 jos (stanga->dreapta), n/2+1..n sus (dreapta->stanga)
 function dipPins(n, names) {

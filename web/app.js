@@ -380,7 +380,7 @@ function buildCircuit(opt = {}) {
   for (const part of proj.parts) {
     const d = PARTS[part.type];
     let inst = store.get(part.id); if (!inst) { inst = { id: part.id }; store.set(part.id, inst); }
-    for (const k of Object.keys(inst)) if (!['id', 'pressed', 'pos', 'ang', 'target', 'on', 'matrix'].includes(k)) delete inst[k];
+    for (const k of Object.keys(inst)) if (!['id', 'pressed', 'pos', 'ang', 'target', 'on', 'matrix', 'ctl'].includes(k)) delete inst[k];
     inst.p = part.p; inst.nume = part.name; inst.inputsToCheck = []; inst.nodes = {};
     const N = (pin) => {
       const key = f(part.id + ':' + pin);
@@ -486,6 +486,83 @@ Object.assign(io, {
   libNote(fn) { alertOnce('lib', 'info', `Funcțiile bibliotecilor (ex. ${fn}) nu se simulează electric — pe placa reală rulează normal. Simularea le sare. (Servo se simulează.)`); },
   servoAngle(n) { const sv = [...insts.values()].find((i) => i.sigN != null && i.sigN === nodeOf(sim.mcuInst.id, n)); return sv ? Math.round(sv.target || 0) : 0; },
 });
+// ---------------------------------------------------------------- biblioteca LiquidCrystal, simulata pe fire
+// programul trimite nibble-uri pe pinii sai exact ca biblioteca reala; fiecare LCD vede ce ajunge efectiv la pinii lui
+Object.assign(io, {
+  lcd(o, m, a) {
+    const m0 = sim.mcuInst; if (!m0) return 1e-4;
+    const lcds = [...insts.values()].filter((i) => i.lcd);
+    const P = o.pins, lib = o.lv || (o.lv = {});
+    const all = [P.rs, P.rw, P.en].concat(P.d).filter(Boolean);
+    const nodeLib = new Map(); for (const n of all) nodeLib.set(nodeOf(m0.id, n), n);
+    let dt = 0;
+    const put = (n, v) => { if (!n) return; lib[n] = v; setPin(n, { mode: 'out', level: v, wave: null }); };
+    if (!o.checked) {
+      o.checked = true;
+      for (const n of all) put(n, 0);
+      if (!lcds.length) alertOnce('lcd0', 'atentie', 'LiquidCrystal: în montaj nu e niciun afișaj LCD. Adaugă „Afișaj LCD 16×2” din Ieșiri.');
+      const target = lcds.find((i) => i.nodes.E === nodeOf(m0.id, P.en));
+      if (lcds.length && !target) alertOnce('lcdE', 'atentie', `LiquidCrystal: pinul E al afișajului trebuie legat la ${P.en} (al doilea număr din ${o.obj}(...)). Fără impulsuri pe E, LCD-ul nu primește nimic.`);
+      if (target) {
+        const want = { RS: P.rs, E: P.en }; const dn = P.d.length === 8 ? ['D0', 'D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7'] : ['D4', 'D5', 'D6', 'D7'];
+        dn.forEach((x, i) => { want[x] = P.d[i]; });
+        if (P.rw) want.RW = P.rw;
+        const gresite = Object.entries(want).filter(([x, n]) => target.nodes[x] !== nodeOf(m0.id, n)).map(([x, n]) => `${x} → ${n}`);
+        if (gresite.length) alertOnce('lcdw:' + target.id, 'atentie', `${target.nume}: legăturile nu corespund cu programul ${o.obj}(...). Trebuie: ${gresite.join(', ')}. Așa cum e cablat, afișajul primește biți amestecați.`);
+        if (!P.rw && sim.ck.V[target.nodes.RW] - sim.ck.V[target.vss] > 1) alertOnce('lcdrw:' + target.id, 'atentie', `${target.nume}: pinul RW nu e la GND, deci afișajul e în modul citire și ignoră tot ce primește. Leagă RW la GND.`);
+      }
+    }
+    const strobe = (rsV, hiV, loV) => {
+      // nivelurile puse de program pe pini, apoi un impuls pe E
+      put(P.rs, rsV); if (P.rw) put(P.rw, 0);
+      if (P.d.length === 8) P.d.forEach((n, i) => put(n, (((hiV << 4) | loV) >> i) & 1)); else P.d.forEach((n, i) => put(n, (hiV >> i) & 1));
+      const V = sim.ck.V;
+      for (const L of lcds) {
+        if (V[L.vdd] - V[L.vss] < 2.7 || L.nodes.E !== nodeOf(m0.id, P.en)) continue;
+        L.pw = true;
+        const lv = (pin) => { const src = nodeLib.get(L.nodes[pin]); return src != null ? lib[src] : PARTS.lcd1602.level(L, V, pin); };
+        if (lv('RW')) continue;                                   // modul citire: scrierea nu are efect
+        const b = (pins) => pins.reduce((s, p, i) => s | (lv(p) << i), 0);
+        PARTS.lcd1602.hd.strobe(L.ctl, lv('RS'), b(['D4', 'D5', 'D6', 'D7']), b(['D0', 'D1', 'D2', 'D3']));
+      }
+      put(P.en, 0); dt += 100e-6;                                 // pulseEnable: ~100 us dupa fiecare impuls
+    };
+    const send = (rs, v) => { if (P.d.length === 8) strobe(rs, v >> 4, v & 15); else { strobe(rs, v >> 4, 0); strobe(rs, v & 15, 0); } };
+    const cmd = (v, extra = 0) => { send(0, v); dt += extra; };
+    const text = (s) => { for (const b of new TextEncoder().encode(s)) send(1, b); if (/[^\x00-\x7e]/.test(s)) alertOnce('lcdutf', 'info', 'LCD: caracterele românești (ă, î, ș, ț) și alte semne speciale nu există în memoria afișajului; apar semne ciudate, exact ca pe placa reală.'); };
+    const num = (x) => (Number.isInteger(x) ? x : +x);
+    switch (m) {
+      case 'begin': {
+        o.cols = num(a[0]) || 16; o.rows = num(a[1]) || 1;
+        o.fn = (P.d.length === 8 ? 0x10 : 0) | (o.rows > 1 ? 0x08 : 0);
+        dt += 0.05;                                                // asteapta 50 ms dupa alimentare
+        if (P.d.length === 8) { cmd(0x30 | o.fn, 4.5e-3); cmd(0x30 | o.fn, 150e-6); cmd(0x30 | o.fn); }
+        else { strobe(0, 3, 0); dt += 4.5e-3; strobe(0, 3, 0); dt += 4.5e-3; strobe(0, 3, 0); dt += 150e-6; strobe(0, 2, 0); }
+        cmd(0x20 | o.fn); o.ctrl = 0x04; cmd(0x08 | o.ctrl); cmd(0x01, 2e-3); o.mode = 0x02; cmd(0x04 | o.mode);
+        break;
+      }
+      case 'clear': cmd(0x01, 2e-3); break;
+      case 'home': cmd(0x02, 2e-3); break;
+      case 'setCursor': { const c = num(a[0]) || 0, r = Math.max(0, Math.min((o.rows || 2) - 1, num(a[1]) || 0)); cmd(0x80 | (c + [0, 0x40, o.cols || 16, 0x40 + (o.cols || 16)][r])); break; }
+      case 'print': case 'write': text(a[0] == null ? '' : String(a[0])); break;
+      case 'println': text((a[0] == null ? '' : String(a[0])) + '\r\n'); break;
+      case 'display': o.ctrl |= 4; cmd(0x08 | o.ctrl); break;
+      case 'noDisplay': o.ctrl &= ~4; cmd(0x08 | o.ctrl); break;
+      case 'cursor': o.ctrl |= 2; cmd(0x08 | o.ctrl); break;
+      case 'noCursor': o.ctrl &= ~2; cmd(0x08 | o.ctrl); break;
+      case 'blink': o.ctrl |= 1; cmd(0x08 | o.ctrl); break;
+      case 'noBlink': o.ctrl &= ~1; cmd(0x08 | o.ctrl); break;
+      case 'scrollDisplayLeft': cmd(0x18); break;
+      case 'scrollDisplayRight': cmd(0x1c); break;
+      case 'leftToRight': o.mode |= 2; cmd(0x04 | o.mode); break;
+      case 'rightToLeft': o.mode &= ~2; cmd(0x04 | o.mode); break;
+      case 'autoscroll': o.mode |= 1; cmd(0x04 | o.mode); break;
+      case 'noAutoscroll': o.mode &= ~1; cmd(0x04 | o.mode); break;
+      default: alertOnce('lcdfn:' + m, 'info', `LiquidCrystal.${m}: nu se simulează (pe placa reală rulează).`); dt += 20e-6;
+    }
+    return dt || 20e-6;
+  },
+});
 function alertOnce(k, nivel, text) { if (sim.ck) sim.ck.alert(k, nivel, text, null); }
 
 // ================================================================ monitor serial
@@ -511,7 +588,7 @@ function pauseSim(why) { sim.running = false; $('#bRun').classList.remove('activ
 function stopSim() {
   pauseSim();
   sim.t = 0; sim.ck = null; sim.rt = null; pinState = {}; sim.boot = 0; alertLog.clear(); seenAl.clear();
-  for (const i of insts.values()) { delete i.ang; delete i.target; delete i.on; if (i.matrix) i.matrix.fill(0); }
+  for (const i of insts.values()) { delete i.ang; delete i.target; delete i.on; delete i.ctl; delete i._k; if (i.matrix) i.matrix.fill(0); }
   scopeBuf.n = 0; logicBuf.n = 0;
   editor.highlight(null); highlightCode(null);
   renderAll(); renderAlerts(); updateClock(); refreshPropsValues();
@@ -994,6 +1071,16 @@ const EXEMPLE = {
     [['SRV1.SIG', 'UNO.D9', '#ff8a14'], ['SRV1.VCC', 'UNO.5V', '#ff3b3b', [[290, 150], [520, 150], [520, 560], [230, 560]]], ['SRV1.GND', 'UNO.GND1', '#3a4652'], ['RV1.A', 'UNO.5V', '#ff3b3b'], ['RV1.W', 'UNO.A0', '#38ff6a'], ['RV1.B', 'UNO.GND2', '#3a4652']],
     { vars: ['unghi'], setup: [S_('libuse', { h: 'Servo.h', cls: 'Servo', obj: 'motor', args: '' }), S_('libcall', { fn: 'motor.attach', args: '9' })],
       loop: [S_('set', { n: 'unghi', v: { e: 'map', x: { e: 'aread', pin: 'A0' }, a1: NUM(0), b1: NUM(1023), a2: NUM(0), b2: NUM(180) } }), S_('libcall', { fn: 'motor.write', args: 'unghi' }), S_('delay', { ms: NUM(20) })] }),
+  lcd: () => ex([['UNO', 'uno', 0, 200], ['LCD1', 'lcd1602', 140, 10, { fundal: 'albastru' }], ['R1', 'rezistor', 440, 150, { R: 100 }], ['G1', 'gnd', 590, 150], ['RV1', 'pot', 310, 580]],
+    [['LCD1.VSS', 'UNO.GND1', '#3a4652'], ['LCD1.VDD', 'UNO.5V', '#ff3b3b', [[180, 130], [-30, 130], [-30, 560], [230, 560]]], ['LCD1.V0', 'UNO.GND1', '#3a4652', [[190, 140], [170, 140]]],
+     ['LCD1.RS', 'UNO.D12', '#ffd21f', [[200, 190], [210, 190]]], ['LCD1.RW', 'UNO.GND1', '#3a4652', [[210, 150], [170, 150]]], ['LCD1.E', 'UNO.D11', '#c77dff', [[220, 200], [230, 200]]],
+     ['LCD1.D4', 'UNO.D5', '#00e5ff', [[270, 180], [370, 180]]], ['LCD1.D5', 'UNO.D4', '#00e5ff', [[280, 170], [390, 170]]], ['LCD1.D6', 'UNO.D3', '#00e5ff', [[290, 160], [410, 160]]], ['LCD1.D7', 'UNO.D2', '#00e5ff', [[300, 150], [430, 150]]],
+     ['LCD1.A', 'R1.1', '#ff3b3b', [[310, 140], [440, 140]]], ['R1.2', 'UNO.5V', '#ff3b3b', [[540, 160], [540, 570], [230, 570]]], ['LCD1.K', 'G1.GND', '#3a4652', [[320, 130], [600, 130]]],
+     ['RV1.A', 'UNO.5V', '#ff3b3b'], ['RV1.W', 'UNO.A0', '#38ff6a'], ['RV1.B', 'UNO.GND2', '#3a4652']],
+    { vars: [], setup: [S_('lcdinit', { rs: 'D12', en: 'D11', d4: 'D5', d5: 'D4', d6: 'D3', d7: 'D2' }), S_('lcdprint', { v: { e: 'text', v: 'NOVA Studio' }, c: NUM(2), r: NUM(0) })],
+      loop: [S_('lcdprint', { v: { e: 'text', v: 'A0 =' }, c: NUM(0), r: NUM(1) }), S_('lcdprint', { v: { e: 'volt', pin: 'A0' }, c: NUM(5), r: NUM(1) }), S_('lcdprint', { v: { e: 'text', v: ' V' }, c: NUM(9), r: NUM(1) }), S_('delay', { ms: NUM(200) })] }),
+  lcdbib: () => { const o = EXEMPLE.lcd(); o.prog = PROG.ensureIds({ vars: ['n'], setup: [S_('libuse', { h: 'LiquidCrystal.h', cls: 'LiquidCrystal', obj: 'ecran', args: '12, 11, 5, 4, 3, 2' }), S_('libcall', { fn: 'ecran.begin', args: '16, 2' }), S_('libcall', { fn: 'ecran.print', args: '"Numar:"' })],
+      loop: [S_('libcall', { fn: 'ecran.setCursor', args: '0, 1' }), S_('libcall', { fn: 'ecran.print', args: 'n' }), S_('change', { n: 'n', v: NUM(1) }), S_('delay', { ms: NUM(100) })] }); return o; },
   greseala: () => ex([['UNO', 'uno', 0, 200], ['LED1', 'led', 180, 40, { culoare: 'rosu' }]],
     [['UNO.D13', 'LED1.A', '#00e5ff'], ['LED1.K', 'UNO.GND1', '#3a4652']],
     { vars: [], setup: [], loop: [S_('dwrite', { pin: 'D13', v: HL(1) }), S_('delay', { ms: NUM(1000) }), S_('dwrite', { pin: 'D13', v: HL(0) }), S_('delay', { ms: NUM(1000) })] }),
