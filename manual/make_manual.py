@@ -198,6 +198,10 @@ B("in bobina releului (KT) timpul ramas scade secunda cu secunda, cu cifre porto
 P("Releul cu intarziere la actionare (TON) incepe sa numere cand bobina primeste tensiune; releul cu intarziere la revenire (TOFF) "
   "comuta contactele imediat si numara dupa ce bobina pierde tensiunea. Pe exemplul <b>Pornire stea-triunghi</b> din Generator se vede "
   "trecerea din stea in triunghi dupa timpul reglat.")
+P("<b>Atentie la tipul releului.</b> La stea-triunghi trebuie releu cu <b>intarziere la actionare</b>. Cu un releu cu intarziere la "
+  "revenire, contactul temporizat NO se inchide imediat si contactorul de triunghi intra odata cu cel de retea. Tipul se schimba fara "
+  "a sterge releul: selectati bobina KT si alegeti in proprietati <b>Tip releu de timp</b>; sub lista este explicat cum se comporta "
+  "tipul ales. Daca un releu cu intarziere la revenire are si contact temporizat NO si contact temporizat NC, Verificarea avertizeaza.")
 
 H1("4. Dimensionare automata si cabluri")
 P("La un motor (M3, M6) se scriu puterea, tensiunea, cos φ si randamentul. Cand bifa <b>Actualizeaza circuitul la schimbarea motorului</b> "

@@ -190,6 +190,8 @@ function verifica(doc){const R=[],N=retele(doc),T=aparate(doc);const add=(g,t,c,
     if(a.contacte.length&&!a.master.length)add('er',`${t}: contact fara bobina sau element de comanda`,a.contacte[0][0],a.contacte[0][1]);
     if(m.some(x=>DEF[x[0].tip].cat=='Bobine')&&!a.contacte.length)add('in',`${t}: bobina fara contacte folosite`,m[0][0],m[0][1])}
   // aparate subdimensionate fata de motorul pe care il alimenteaza
+  // releu cu intarziere la revenire folosit ca la stea-triunghi (are si contact temporizat NO si NC): comuta imediat, nu temporizeaza la pornire
+  for(const t in T){const m=T[t].master.find(x=>x[0].tip=='TOFF');if(!m)continue;const k=T[t].contacte.map(x=>x[0].tip);if(k.includes('TNO')&&k.includes('TNC'))add('at',`${t}: este releu cu intarziere la REVENIRE - contactele temporizate comuta imediat la alimentare. Pentru stea-triunghi / pornire temporizata alegeti in proprietati "Tip releu de timp: intarziere la actionare"`,m[0],m[1])}
   for(const[c,L]of aparatajMotoare(doc)){const I=L.reduce((s,[k,f])=>s+InM(k.par)*f,0);if(['KP3','SIG3','MCB3','MCB4','SEP3','RCD','VFD','SOFT','RT','DISJ'].includes(c.tip)&&num(c.par.In)<I*.95){add('at',`${c.tag}: ${fmt(num(c.par.In))} A este prea mic, ${L.map(x=>x[0].tag).join(' + ')} cere ${fmt(I,1)} A`,c,N.comp.get(c.id)[1]);R[R.length-1].mot=L[0][0]}}
   // releele de supraveghere stau anclansate cand totul este corect
   for(const t in T){const m=T[t].master.find(x=>['RSF','RAS','RTU3','RTU1','RPTC'].includes(x[0].tip)),k=T[t].contacte;if(m&&k.length&&k.every(x=>DEF[x[0].tip].k=='nc'))add('at',`${t}: contactul NC este deschis cand totul e corect; pentru a permite pornirea folositi un contact NO`,k[0][0],k[0][1])}
