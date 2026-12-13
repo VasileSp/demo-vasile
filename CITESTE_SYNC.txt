@@ -1,0 +1,14 @@
+NOVA Studio - sincronizare intre calculatoare (acasa / fabrica)
+
+Prima data, pe calculatorul de la fabrica (in folderul dorit):
+  git clone -b nova-studio https://github.com/VasileSp/demo-vasile.git Arduino_Studio
+
+Dupa aceea, ca sa iei ultima versiune:
+  git pull
+
+Pornire:  Porneste_NovaStudio.bat   (sau: python nova_studio.py)
+Varianta portabila cu exe:  python construieste.py --portabil
+Verificare:  python nova_studio.py --autotest raport.txt
+
+Placa reala: e nevoie de Arduino IDE 2 instalat (arduino-cli din el) sau de folderul portabil.
+Folderul date\ (ultima lucrare salvata automat) ramane local pe fiecare calculator.

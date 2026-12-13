@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="ro"><head><meta charset="utf-8"><title>Test motor circuit</title>
+<style>body{background:#05080f;color:#cfe;font:14px Consolas,monospace;padding:16px}.ok{color:#3f8}.err{color:#f46}</style></head>
+<body><pre id="o"></pre>
+<script src="circuit.js"></script>
+<script>
+const { Circuit, Resistor, VSource, Switch, Capacitor, Inductor, Diode, makeLED, BJT, MOSFET, OpAmp, DCMotor } = SIM;
+const out = []; let nerr = 0;
+function check(nume, val, lo, hi, u = '') {
+  const ok = val >= lo && val <= hi; if (!ok) nerr++;
+  out.push((ok ? 'OK   ' : 'ERR  ') + nume + ': ' + (+val).toPrecision(5) + ' ' + u + '  [' + lo + ' .. ' + hi + ']');
+}
+function run(c, T, h) { for (let t = 0; t < T - 1e-12; t += h) c.step(h); }
+
+{ // divizor
+  const c = new Circuit(), a = c.node(), m = c.node();
+  c.add(new VSource(a, 0, 5, 1e-3)); c.add(new Resistor(a, m, 1000)); c.add(new Resistor(m, 0, 1000));
+  c.dc(); check('divizor 1k/1k', c.V[m], 2.49, 2.51, 'V');
+}
+{ // LED rosu + 220
+  const c = new Circuit(), a = c.node(), m = c.node();
+  c.add(new VSource(a, 0, 5, 1e-3)); c.add(new Resistor(a, m, 220)); const d = c.add(SIM.makeLED(m, 0, 'rosu'));
+  c.dc(); check('LED rosu + 220 ohm: curent', d.Id * 1000, 12.5, 15, 'mA'); check('LED rosu: Vf', c.V[m], 1.8, 2.05, 'V');
+  run(c, 1, 1e-3); check('LED rosu: fara alerta', c.alerts.size, 0, 0);
+}
+{ // LED albastru direct la 5V prin 10 ohm -> se arde
+  const c = new Circuit(), a = c.node(), m = c.node();
+  c.add(new VSource(a, 0, 5, 1e-3)); c.add(new Resistor(a, m, 10)); const d = c.add(SIM.makeLED(m, 0, 'albastru'));
+  run(c, 3, 1e-3); check('LED fara rezistenta: ars', d.dead ? 1 : 0, 1, 1);
+}
+{ // RC
+  const c = new Circuit(), a = c.node(), m = c.node();
+  c.add(new VSource(a, 0, 5, 1e-3)); c.add(new Resistor(a, m, 1000)); const C = c.add(new Capacitor(m, 0, 100e-6));
+  run(c, 0.1, 1e-4); check('RC dupa tau (1k, 100uF, 100 ms)', c.V[m], 3.12, 3.20, 'V');
+}
+{ // NPN comutator
+  const c = new Circuit(), v = c.node(), b = c.node(), col = c.node();
+  c.add(new VSource(v, 0, 5, 1e-3)); c.add(new Resistor(v, b, 1000)); c.add(new Resistor(v, col, 220)); const q = c.add(new BJT(col, b, 0, { BF: 200 }));
+  c.dc(); check('NPN saturat: Vce', c.V[col], 0.0, 0.25, 'V'); check('NPN saturat: Ic', q.Ic * 1000, 21, 23, 'mA'); check('NPN saturat: Vbe', c.V[b], 0.6, 0.8, 'V');
+}
+{ // NPN activ
+  const c = new Circuit(), v = c.node(), b = c.node(), col = c.node();
+  c.add(new VSource(v, 0, 5, 1e-3)); c.add(new Resistor(v, b, 470e3)); c.add(new Resistor(v, col, 1000)); const q = c.add(new BJT(col, b, 0, { BF: 200 }));
+  c.dc(); check('NPN activ: Ic = beta*Ib', q.Ic / q.Ib, 190, 201); check('NPN activ: Vc', c.V[col], 3.0, 3.4, 'V');
+}
+{ // PNP comutator pe partea de plus
+  const c = new Circuit(), v = c.node(), b = c.node(), col = c.node();
+  c.add(new VSource(v, 0, 5, 1e-3)); c.add(new Resistor(b, 0, 1000)); c.add(new Resistor(col, 0, 220)); const q = c.add(new BJT(col, b, v, { pnp: true }));
+  c.dc(); check('PNP saturat: Vc', c.V[col], 4.75, 5, 'V');
+}
+{ // NMOS
+  const c = new Circuit(), v = c.node(), g = c.node(), d = c.node();
+  c.add(new VSource(v, 0, 5, 1e-3)); c.add(new VSource(g, 0, 5, 1)); c.add(new Resistor(v, d, 100)); const m = c.add(new MOSFET(d, g, 0, { Vth: 2.1, K: 0.2 }));
+  c.dc(); check('NMOS deschis: Vds', c.V[d], 0, 0.3, 'V');
+  m.ckt.els[1].E = 0; c.dc(); check('NMOS blocat: Vds', c.V[d], 4.99, 5.01, 'V');
+}
+{ // AO neinversor, castig 2
+  const c = new Circuit(), v = c.node(), i = c.node(), n = c.node(), o = c.node();
+  c.add(new VSource(v, 0, 9, 1e-3)); c.add(new VSource(i, 0, 1, 1e-3));
+  c.add(new OpAmp(i, n, o, v, 0)); c.add(new Resistor(o, n, 10e3)); c.add(new Resistor(n, 0, 10e3));
+  c.dc(); check('AO neinversor x2 (1 V)', c.V[o], 1.99, 2.01, 'V');
+  c.els[1].E = 5; c.dc(); check('AO saturat la Vcc-1.5', c.V[o], 7.3, 7.6, 'V');
+}
+{ // bobina de releu fara dioda: supratensiune la blocare
+  for (const cuDioda of [false, true]) {
+    const c = new Circuit(), v = c.node(), b = c.node(), col = c.node();
+    const vs = c.add(new VSource(v, 0, 5, 1e-3)); const vb = c.add(new VSource(b, 0, 5, 1000));
+    c.add(new Inductor(v, col, 0.05, { R: 70 })); const q = c.add(new BJT(col, b, 0));
+    if (cuDioda) c.add(new Diode(col, v, { Is: 7e-9, N: 1.8, Rs: 0.04, BV: 1000 }));
+    run(c, 0.05, 2e-5); vb.E = 0;
+    let vmax = 0; for (let t = 0; t < 0.01; t += 2e-5) { c.step(2e-5); vmax = Math.max(vmax, c.V[col]); }
+    if (!cuDioda) { check('releu fara dioda: varf Vce', vmax, 40, 1000, 'V'); check('releu fara dioda: alerta', [...c.alerts.keys()].some(k => k.startsWith('vce:')) ? 1 : 0, 1, 1); }
+    else check('releu cu dioda: varf Vce', vmax, 5, 6.2, 'V');
+  }
+}
+{ // rezistor 10 ohm / 0,25 W la 5 V -> se arde
+  const c = new Circuit(), v = c.node();
+  c.add(new VSource(v, 0, 5, 1e-3)); const r = c.add(new Resistor(v, 0, 10, { P: 0.25 }));
+  run(c, 5, 1e-3); check('rezistor 2,5 W pe 0,25 W: ars', r.burnt ? 1 : 0, 1, 1);
+}
+{ // motor
+  const c = new Circuit(), v = c.node();
+  c.add(new VSource(v, 0, 5, 0.1)); const m = c.add(new DCMotor(v, 0));
+  run(c, 2, 1e-4); check('motor 5 V: turatie stabila', m.rpm(), 3000, 15000, 'rpm'); check('motor: curent de mers in gol', m.i * 1000, 5, 200, 'mA');
+}
+out.push(nerr ? '\n' + nerr + ' ERORI' : '\nTOATE TESTELE AU TRECUT');
+document.getElementById('o').innerHTML = out.map(l => '<span class="' + (l.startsWith('ERR') ? 'err' : 'ok') + '">' + l + '</span>').join('\n');
+window.REZULTAT = out.join('\n');
+</script></body></html>

@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<title>NOVA Studio — mediu Arduino</title>
+<link rel="stylesheet" href="style.css">
+<!--API-->
+</head>
+<body>
+<header id="top">
+  <div class="logo"><span class="logo-mark">◆</span> NOVA<span class="logo-s">STUDIO</span></div>
+  <nav class="tabs">
+    <button class="tab on" data-view="build">⬡ CONSTRUIEȘTE</button>
+    <button class="tab" data-view="prog">⌘ PROGRAMEAZĂ</button>
+    <button class="tab" data-view="code">{ } COD C++</button>
+  </nav>
+  <div class="simbar">
+    <button id="bRun" class="sb run" title="Pornește simularea (F5)">▶</button>
+    <button id="bPause" class="sb" title="Pauză (F6)">❚❚</button>
+    <button id="bStep" class="sb" title="Execută următorul bloc al programului și se oprește (F10)">⤼</button>
+    <button id="bStop" class="sb" title="Oprește și resetează (Shift+F5)">■</button>
+    <div class="simclock"><span id="simT">0.000 s</span><small id="simRate">oprită</small></div>
+    <label class="speed" title="Viteza simulării față de timpul real">viteză
+      <select id="speed"><option value="0.01">×0.01</option><option value="0.1">×0.1</option><option value="0.25">×0.25</option><option value="1" selected>×1</option><option value="2">×2</option></select></label>
+  </div>
+  <div class="hwbar">
+    <span id="hwBoard" class="hw-dot" title="Placa detectată pe USB">placă: —</span>
+    <button id="bCompile" class="hb" title="Verifică programul cu compilatorul Arduino și arată memoria folosită">✓ VERIFICĂ</button>
+    <button id="bUpload" class="hb hot" title="Încarcă programul pe placa reală">⬆ ÎNCARCĂ</button>
+    <button id="bLibs" class="hb" title="Bibliotecile Arduino: caută, instalează, vezi funcțiile și exemplele">📚 BIBLIOTECI</button>
+    <button id="bSafe" class="hb" title="Safe-Boot: încarcă un program gol, pinii devin intrări — placa revine într-o stare sigură">⛨ SAFE-BOOT</button>
+  </div>
+  <div class="filebar">
+    <button id="bMenu" class="hb">☰ PROIECT</button>
+  </div>
+</header>
+
+<main id="main">
+  <aside id="left">
+    <div class="pane-h">BIBLIOTECĂ COMPONENTE</div>
+    <input id="libSearch" class="search" placeholder="caută: led, rezistor, 555, senzor…">
+    <div id="lib"></div>
+    <div id="palette" class="hidden"></div>
+  </aside>
+
+  <section id="center">
+    <div id="buildView" class="view">
+      <svg id="ws" tabindex="0">
+        <defs>
+          <pattern id="gridS" width="10" height="10" patternUnits="userSpaceOnUse"><path d="M10 0H0V10" class="grid-s"/></pattern>
+          <pattern id="gridL" width="100" height="100" patternUnits="userSpaceOnUse"><rect width="100" height="100" fill="url(#gridS)"/><path d="M100 0H0V100" class="grid-l"/></pattern>
+          <filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+          <radialGradient id="smoke"><stop offset="0" stop-color="#555" stop-opacity=".8"/><stop offset="1" stop-color="#222" stop-opacity="0"/></radialGradient>
+        </defs>
+        <g id="vp">
+          <rect id="gridRect" x="-5000" y="-5000" width="10000" height="10000" fill="url(#gridL)"/>
+          <g id="lParts"></g>
+          <g id="lWires"></g>
+          <g id="lOver"></g>
+        </g>
+      </svg>
+      <div id="hint" class="hint"></div>
+      <div id="tools" class="tools">
+        <button id="tRot" title="Rotește componenta selectată (R)">⟳</button>
+        <button id="tDel" title="Șterge selecția (Delete)">🗑</button>
+        <button id="tUndo" title="Anulează (Ctrl+Z)">↶</button>
+        <button id="tFit" title="Arată tot circuitul">⤢</button>
+        <span class="sep"></span>
+        <span class="lbl-t">fir</span>
+        <span id="wireCols"></span>
+      </div>
+      <div id="tip" class="tip"></div>
+    </div>
+    <div id="progView" class="view hidden">
+      <div id="blocks"></div>
+      <div id="cppSide"><div class="pane-h">C++ GENERAT ÎN TIMP REAL <button id="bCopy" class="mini" title="Copiază codul">⧉</button></div><pre id="cppLive"></pre></div>
+    </div>
+    <div id="codeView" class="view hidden">
+      <div class="code-h">
+        <span>Codul exact care se încarcă pe placă (generat din blocuri). Poți să-l și modifici aici pentru încărcare pe placa reală — simularea rulează mereu blocurile.</span>
+        <label class="chk"><input type="checkbox" id="codeManual"> cod editat manual</label>
+      </div>
+      <div class="code-wrap"><pre id="codeHl" aria-hidden="true"></pre><textarea id="codeEd" spellcheck="false"></textarea></div>
+      <div id="codeErr" class="code-err"></div>
+    </div>
+  </section>
+
+  <aside id="right">
+    <div class="pane-h">PROPRIETĂȚI</div>
+    <div id="props"><div class="dim">Selectează o componentă sau un fir.</div></div>
+    <div class="pane-h">MULTIMETRU</div>
+    <div id="mm" class="mm">
+      <div class="mm-disp"><span id="mmVal">—.——</span><small id="mmUnit">V</small></div>
+      <div class="mm-row">
+        <button id="mmRed" class="probe red" title="Apoi dă click pe un pin">● sonda +</button>
+        <button id="mmBlk" class="probe blk" title="Apoi dă click pe un pin (implicit GND)">● sonda −</button>
+      </div>
+      <div class="mm-row"><select id="mmMode"><option value="V">Tensiune (V)</option><option value="R">Rezistență (Ω) — circuit oprit</option></select></div>
+      <div id="mmInfo" class="dim small"></div>
+    </div>
+  </aside>
+</main>
+
+<footer id="dock">
+  <div class="dock-tabs">
+    <button class="dt on" data-dock="alerts">⚠ VERIFICARE ELECTRICĂ <b id="nAl">0</b></button>
+    <button class="dt" data-dock="serial">▤ MONITOR SERIAL</button>
+    <button class="dt" data-dock="scope">∿ OSCILOSCOP</button>
+    <button class="dt" data-dock="logic">⊓⊔ ANALIZOR LOGIC</button>
+    <button class="dt" data-dock="hw">⬡ PLACA REALĂ</button>
+    <span class="dock-sp"></span>
+    <label class="chk small" title="Oprește simularea la prima avertizare gravă, ca să vezi problema înainte să o repeți pe placa reală"><input type="checkbox" id="stopOnDanger" checked> oprește la pericol</label>
+    <label class="chk small"><input type="checkbox" id="soundOn" checked> sunet</label>
+  </div>
+  <div class="dock-body">
+    <div id="d-alerts" class="dpane"><div id="alerts"></div></div>
+    <div id="d-serial" class="dpane hidden"><pre id="serialOut"></pre><div class="ser-row"><button id="serClr" class="btn-sm">curăță</button><label class="chk small"><input type="checkbox" id="serAuto" checked> derulare automată</label><span class="dim small">9600 baud</span></div></div>
+    <div id="d-scope" class="dpane hidden scope-wrap">
+      <canvas id="scope"></canvas>
+      <div class="scope-ctl">
+        <button id="ch1" class="ch c1">CH1: —</button><button id="ch2" class="ch c2">CH2: —</button>
+        <label>timp/div <select id="tdiv"><option>0.0005</option><option>0.001</option><option>0.002</option><option selected>0.005</option><option>0.01</option><option>0.05</option><option>0.1</option><option>0.5</option><option>1</option></select> s</label>
+        <label>V/div <select id="vdiv"><option>0.1</option><option>0.5</option><option selected>1</option><option>2</option><option>5</option></select></label>
+        <span id="scopeMeas" class="dim small"></span>
+      </div>
+    </div>
+    <div id="d-logic" class="dpane hidden"><canvas id="logic"></canvas></div>
+    <div id="d-hw" class="dpane hidden hw-pane"><div id="hwInfo"></div><pre id="hwLog"></pre></div>
+  </div>
+</footer>
+
+<div id="menu" class="popmenu hidden">
+  <div class="mi" data-cmd="nou">Proiect nou</div>
+  <div class="mi" data-cmd="deschide">Deschide…</div>
+  <div class="mi" data-cmd="salveaza">Salvează</div>
+  <div class="mi" data-cmd="salveazaCa">Salvează ca…</div>
+  <div class="mi-sep">EXEMPLE</div>
+  <div class="mi" data-cmd="ex:blink">LED care clipește (cu rezistență)</div>
+  <div class="mi" data-cmd="ex:buton">Buton + LED (INPUT_PULLUP)</div>
+  <div class="mi" data-cmd="ex:pwm">Potențiometru → luminozitate LED (PWM)</div>
+  <div class="mi" data-cmd="ex:lumina">Lampă automată cu fotorezistor</div>
+  <div class="mi" data-cmd="ex:releu">Releu comandat prin tranzistor</div>
+  <div class="mi" data-cmd="ex:servo">Servomotor + distanță HC-SR04</div>
+  <div class="mi" data-cmd="ex:555">NE555 astabil (fără Arduino)</div>
+  <div class="mi" data-cmd="ex:bibservo">Servo cu biblioteca Servo.h + potențiometru</div>
+  <div class="mi" data-cmd="ex:r4matrice">UNO R4 WiFi: matricea LED + buton</div>
+  <div class="mi" data-cmd="ex:r4dac">UNO R4 Minima: rampă de tensiune pe DAC (A0)</div>
+  <div class="mi" data-cmd="ex:greseala">Greșeală: LED fără rezistență</div>
+  <div class="mi-sep">EXPORT</div>
+  <div class="mi" data-cmd="exportIno">Exportă programul .ino</div>
+  <div class="mi" data-cmd="exportPng">Exportă imaginea montajului (PNG)</div>
+</div>
+<input type="file" id="fileIn" accept=".nova,.json" class="hidden">
+
+<div id="libModal" class="modal hidden">
+  <div class="modal-box lib-box">
+    <div class="modal-h"><b>📚 BIBLIOTECI ARDUINO</b><button id="bLibClose" class="mini">×</button></div>
+    <div class="lib-cols">
+      <div class="lib-col">
+        <div class="lib-ct">INSTALATE <span class="dim small">— click pe una: funcțiile, exemplele, „folosește în blocuri”</span></div>
+        <div id="libInst" class="lib-list"></div>
+      </div>
+      <div class="lib-col">
+        <div class="lib-ct">CAUTĂ ȘI INSTALEAZĂ <span class="dim small">(din catalogul Arduino, cu internet)</span></div>
+        <div class="lib-search"><input id="libQ" type="text" placeholder="ex: DHT, LiquidCrystal I2C, NeoPixel, OLED…"><button id="bLibSearch" class="btn-sm">Caută</button><button id="bLibZip" class="btn-sm" title="Instalează o bibliotecă descărcată ca fișier .zip">din .zip…</button></div>
+        <div id="libRes" class="lib-list"></div>
+      </div>
+    </div>
+  </div>
+</div>
+<script src="circuit.js"></script>
+<script src="parts.js"></script>
+<script src="program.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+raport*.txt
+_tmp*
+date/
