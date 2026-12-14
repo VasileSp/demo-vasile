@@ -1,6 +1,13 @@
 DXF Manager - istoricul modificarilor
 ======================================
-Versiunea curenta: 4.64 (14.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 4.65 (14.12.2026). Cele mai noi modificari sunt primele.
+
+v4.65  -  14.12.2026
+    Simulator 3D Fidia: butonul Simulator 3D din tab-ul Postprocesor deschide in browser simularea
+    programului (masina cu masa X Y si cap Z, scula, indepartarea materialului, traiectoria, rulare
+    pe blocuri, alarme: rapid in material, ax oprit, I J gresite, gaura strapunsa, paralele, curse);
+    programul, sculele si semifabricatul vin direct din DXF Manager printr-un server local. Pentru
+    Fermat WFT 13 butonul deschide simulatorul Fermat.
 
 v4.64  -  14.12.2026
     Postprocesor Fermat WFT 13 (masina orizontala de alezat-frezat, Heidenhain TNC 640): in tab-ul

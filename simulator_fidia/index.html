@@ -1,0 +1,565 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Simulator 3D Fidia</title>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+<style>
+:root{color-scheme:dark;--bg:#13171c;--pn:#1c2229;--pn2:#232b33;--ln:#313b46;--ink:#e9eef3;--mu:#97a5b3;--acc:#ff7a1a;--feed:#38d3c0;--rap:#ff5c6c;--ok:#6ad38a;--bad:#ff5c6c;--warn:#ffd23f}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:13px/1.4 "Segoe UI",system-ui,sans-serif}
+button,select,input{font:inherit;color:var(--ink);background:var(--pn2);border:1px solid var(--ln);border-radius:5px;padding:4px 9px}
+button{cursor:pointer}button:hover{border-color:var(--acc)}button.on{background:var(--acc);color:#111;border-color:var(--acc);font-weight:600}
+input[type=number]{width:84px;padding:3px 6px}
+header{display:flex;align-items:center;gap:14px;padding:8px 14px;border-bottom:1px solid var(--ln);background:var(--pn);flex-wrap:wrap}
+header h1{font-size:16px;margin:0;font-weight:700}header h1 span{color:var(--acc)}
+#pname{color:var(--mu);flex:1;min-width:160px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wrap{display:grid;grid-template-columns:380px 1fr;height:calc(100% - 49px)}
+aside{display:flex;flex-direction:column;border-right:1px solid var(--ln);background:var(--pn);min-height:0}
+.tabs{display:flex;border-bottom:1px solid var(--ln)}
+.tabs button{flex:1;border:0;border-radius:0;background:none;padding:8px 4px;color:var(--mu)}
+.tabs button.on{color:var(--ink);background:var(--pn2);box-shadow:inset 0 -2px var(--acc);font-weight:600}
+.pane{flex:1;overflow:auto;min-height:0;display:none}.pane.on{display:block}
+#code{font:12px/1.55 Consolas,"Cascadia Mono",monospace;padding:4px 0}
+#code div{padding:0 8px 0 0;white-space:pre;cursor:pointer;display:flex}
+#code div i{font-style:normal;color:#5d6b79;width:46px;text-align:right;padding-right:8px;flex:none}
+#code div.c{color:#7f8c99}#code div.cur{background:#3a2b1b;color:#fff}#code div.cur i{color:var(--acc)}
+#code div.al{box-shadow:inset 3px 0 var(--bad)}#code div:hover{background:#26303a}
+.set{padding:10px 12px}.set h3{margin:12px 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--mu)}
+.set h3:first-child{margin-top:0}
+.g2{display:grid;grid-template-columns:1fr auto;gap:5px 10px;align-items:center}
+.set label.ck{display:flex;gap:6px;align-items:center;margin:4px 0}
+.set .note{color:var(--mu);font-size:12px;margin:6px 0}
+#tools table{width:100%;border-collapse:collapse}#tools td,#tools th{padding:3px 4px;text-align:left;border-bottom:1px solid var(--ln)}
+#tools input{width:64px}#tools select{padding:2px 4px}
+#alarms div{padding:7px 12px;border-bottom:1px solid var(--ln);cursor:pointer}#alarms div:hover{background:#26303a}
+#alarms b{color:var(--bad)}#alarms .w b{color:var(--warn)}#alarms .okm{color:var(--ok);cursor:default}
+main{display:flex;flex-direction:column;min-width:0;min-height:0}
+.vw{position:relative;flex:1;min-height:0;background:#161b21}
+#cv{width:100%;height:100%;display:block}
+#msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--mu);font-size:15px;pointer-events:none;text-align:center;padding:20px}
+.vbtn{position:absolute;top:8px;right:8px;display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end}
+.vbtn button{padding:3px 8px;background:#1c2229cc}
+.vbtn label{display:flex;gap:4px;align-items:center;background:#1c2229cc;border:1px solid var(--ln);border-radius:5px;padding:3px 8px}
+#leg{position:absolute;left:10px;bottom:8px;color:var(--mu);font-size:12px;display:flex;gap:12px}
+#leg b{display:inline-block;width:14px;height:3px;vertical-align:middle;margin-right:4px}
+.dro{display:grid;grid-template-columns:repeat(4,1fr) repeat(4,auto);gap:4px 14px;padding:7px 14px;border-top:1px solid var(--ln);background:var(--pn);align-items:baseline}
+.dro div{white-space:nowrap}.dro span{color:var(--mu);font-size:11px;margin-right:5px}
+.dro b{font:600 16px Consolas,monospace}.dro .ax b{font-size:19px;color:#fff}
+.ctl{display:flex;gap:6px;align-items:center;padding:7px 14px;border-top:1px solid var(--ln);background:var(--pn)}
+.ctl input[type=range]{flex:1;accent-color:var(--acc)}
+#play{min-width:96px;background:var(--acc);color:#111;font-weight:700;border-color:var(--acc)}
+#tm{font:12px Consolas,monospace;color:var(--mu);min-width:120px;text-align:right}
+#paste{position:fixed;inset:0;background:#000a;display:none;align-items:center;justify-content:center;z-index:9}
+#paste>div{background:var(--pn);border:1px solid var(--ln);border-radius:8px;padding:14px;width:min(760px,94vw)}
+#paste textarea{width:100%;height:55vh;background:#10141a;color:var(--ink);border:1px solid var(--ln);font:12px Consolas,monospace}
+#drop{position:fixed;inset:0;border:4px dashed var(--acc);display:none;z-index:8;pointer-events:none}
+</style>
+</head>
+<body>
+<header>
+ <h1>Simulator 3D <span>Fidia</span> <small style="color:var(--mu);font-weight:400">centru vertical 3 axe</small></h1>
+ <div id="pname"></div>
+ <button id="bOpen" title="Deschide un program .nc (sau trageti fisierul peste fereastra)">Deschide .nc</button>
+ <button id="bPaste">Lipeste program</button>
+ <button id="bDemo">Exemplu</button>
+ <input type="file" id="file" accept=".nc,.iso,.txt,.NC" hidden>
+</header>
+<div class="wrap">
+<aside>
+ <div class="tabs"><button class="on" data-t="prog">Program</button><button data-t="set">Setari</button><button data-t="al" id="tAl">Alarme</button></div>
+ <div class="pane on" id="p-prog"><div id="code"></div></div>
+ <div class="pane" id="p-set"><div class="set">
+  <h3>Semifabricat (cote program)</h3>
+  <div class="g2">
+   <span>X minim / maxim</span><span><input type="number" id="sx0" step="1"> <input type="number" id="sx1" step="1"></span>
+   <span>Y minim / maxim</span><span><input type="number" id="sy0" step="1"> <input type="number" id="sy1" step="1"></span>
+   <span>Z sus (fata piesei)</span><span><input type="number" id="stop" step="0.5"></span>
+   <span>Grosime</span><span><input type="number" id="sth" step="1" min="1"></span>
+  </div>
+  <div class="note">Gauri strapunse: grosimea trebuie sa fie mai mica decat adancimea gaurii.</div>
+  <h3>Comanda Fidia</h3>
+  <label class="ck"><input type="checkbox" id="incr"> R / E incrementale (CLFINCR = ON)</label>
+  <label class="ck"><input type="checkbox" id="ijincr"> I J incrementale (SWCNC1 IC = ON)</label>
+  <div class="g2">
+   <span>Avans rapid G00 [mm/min]</span><input type="number" id="rapid" step="1000">
+   <span>Schimbare scula M06 [s]</span><input type="number" id="tchg" step="1">
+  </div>
+  <h3>Masina (curse) si asezarea piesei</h3>
+  <div class="g2">
+   <span>Curse X / Y / Z [mm]</span><span><input type="number" id="cx" style="width:62px"> <input type="number" id="cy" style="width:62px"> <input type="number" id="cz" style="width:62px"></span>
+   <span>Originea piesei fata de centrul mesei X / Y</span><span><input type="number" id="ox" style="width:62px"> <input type="number" id="oy" style="width:62px"></span>
+   <span>Inaltime paralele sub piesa</span><input type="number" id="par" step="5">
+  </div>
+  <div class="note">Curse orientative - se completeaza cu datele reale ale masinii Fidia.</div>
+  <h3>Scule</h3>
+  <div id="tools"></div>
+  <p><button id="bApply" class="on">Aplica si reia simularea</button></p>
+ </div></div>
+ <div class="pane" id="p-al"><div id="alarms"></div></div>
+</aside>
+<main>
+ <div class="vw"><canvas id="cv"></canvas><div id="msg">Se incarca...</div>
+  <div class="vbtn">
+   <button data-v="iso">Izometric</button><button data-v="top">Sus</button><button data-v="front">Fata</button><button data-v="part">Piesa</button>
+   <label><input type="checkbox" id="vMach" checked> Masina</label>
+   <label><input type="checkbox" id="vPath" checked> Traiectorie</label>
+  </div>
+  <div id="leg"><span><b style="background:var(--rap)"></b>rapid G00</span><span><b style="background:var(--feed)"></b>avans</span><span>trage: rotire &middot; clic dreapta: deplasare &middot; rotita: zoom</span></div>
+ </div>
+ <div class="dro">
+  <div class="ax"><span>X</span><b id="dX">0.000</b></div><div class="ax"><span>Y</span><b id="dY">0.000</b></div><div class="ax"><span>Z</span><b id="dZ">0.000</b></div>
+  <div><span>Bloc</span><b id="dN">-</b></div>
+  <div><span>Scula</span><b id="dT">-</b></div><div><span>S</span><b id="dS">0</b></div><div><span>F</span><b id="dF">0</b></div><div><span>Ax</span><b id="dM">M05</b></div>
+ </div>
+ <div class="ctl">
+  <button id="bStart" title="La inceput">&#9198;</button><button id="bPrev" title="Blocul anterior">&#9664; bloc</button>
+  <button id="play">&#9654; Ruleaza</button>
+  <button id="bNext" title="Blocul urmator">bloc &#9654;</button><button id="bEnd" title="La sfarsit (piesa finala)">&#9197;</button>
+  <input type="range" id="scrub" min="0" max="1000" value="0">
+  <select id="speed" title="Viteza simularii"><option value="1">1x</option><option value="2">2x</option><option value="5" selected>5x</option><option value="10">10x</option><option value="25">25x</option><option value="100">100x</option><option value="500">500x</option></select>
+  <span id="tm">0:00 / 0:00</span>
+ </div>
+</main>
+</div>
+<div id="paste"><div><b>Lipiti programul Fidia (.nc)</b><textarea id="pasteT" spellcheck="false"></textarea>
+ <p style="text-align:right;margin:8px 0 0"><button id="pCancel">Renunta</button> <button id="pOk" class="on">Incarca</button></p></div></div>
+<div id="drop"></div>
+
+<script type="module">
+import * as THREE from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+
+const $=s=>document.querySelector(s);
+const TOOL_TYPES={drill:'Burghiu',tap:'Tarod',ream:'Alezor',bore:'Bara alezat',mill:'Freza',center:'Centruitor'};
+const NONE_T={D:10,type:'mill'};
+
+/* ======================================================= citirea programului */
+function parseNC(text){
+ const out=[];
+ text.replace(/\r/g,'').split('\n').forEach((raw,i)=>{
+  let com='';const body=raw.replace(/\(([^)]*)\)?/g,(m,c)=>{com+=(com?' ':'')+c;return ' '}).replace(/;.*$/,'');
+  const w={},G=[],M=[];let bad='';
+  const re=/([A-Za-z])\s*([-+]?(?:\d+\.?\d*|\.\d+))?/g;let m;
+  while((m=re.exec(body))){const L=m[1].toUpperCase(),v=m[2];
+   if(v===undefined){bad+=L;continue}
+   if(L=='G')G.push(+v);else if(L=='M')M.push(+v);else w[L]=+v}
+  out.push({i,raw,com,w,G,M,bad,empty:!body.trim()});
+ });
+ return out;
+}
+/* setari citite din comentariile programului facut de DXF Manager */
+function headerInfo(blocks){
+ const info={tools:{},incr:null,ij:null,z0:null,name:''};
+ for(const b of blocks){const c=(b.com||'').toUpperCase();if(!c)continue;
+  let m;
+  if((m=c.match(/FIDIA CENTRU VERTICAL - (.*)$/)))info.name=m[1].trim();
+  if((m=c.match(/Z0 = SUPRAFATA PIESEI \(?\s*([-\d.]+)/)))info.z0=parseFloat(m[1]);
+  if(/CLFINCR=ON/.test(c))info.incr=true;else if(/CLFINCR=OF/.test(c))info.incr=false;
+  if(/IC=ON/.test(c))info.ij=true;else if(/IC=OF/.test(c))info.ij=false;
+  if((m=c.match(/^OP \d+: (G8\d)?.*?SCULA T(\d+) (FREZA )?D([\d.]+)/))){
+   const cyc=m[1],T=m[2],D=parseFloat(m[4]);
+   const type=m[3]?'mill':cyc=='G84'?'tap':cyc=='G85'?'ream':cyc=='G86'?'bore':cyc?'drill':'mill';
+   if(!info.tools[T])info.tools[T]={D,type};
+   const p=c.match(/ M(\d+(?:\.\d+)?)X(\d+(?:\.\d+)?)/);if(p&&type=='tap')info.tools[T].P=parseFloat(p[2]);
+  }
+ }
+ return info;
+}
+
+/* ======================================================= interpretor -> miscari */
+function interpret(blocks,cfg){
+ const segs=[],al=[],lineSeg={};
+ const st={x:0,y:0,z:0,mot:0,cyc:null,cp:{},F:0,S:0,spin:'M05',T:0,cool:false,inc:false,t:0,end:false};
+ let zmax=-1e9;for(const b of blocks)if('Z' in b.w)zmax=Math.max(zmax,b.w.Z);st.z=zmax>-1e9?zmax:100;
+ const warn=(b,txt,lvl='e')=>al.push({line:b.i,txt,lvl});
+ const add=(k,b,a,c,extra)=>{const d=Math.hypot(c[0]-a[0],c[1]-a[1],c[2]-a[2]);if(d<1e-9&&k!='w')return;
+  let dur;if(k=='r')dur=d/cfg.rapid*60;else if(k=='w')dur=extra.dur;else{let F=st.F;if(!(F>0)){if(!st.noF){warn(b,'Avans F lipsa la miscare cu avans');st.noF=1}F=100}dur=d/F*60}
+  const s={k,a:a.slice(),b:c.slice(),t0:st.t,t1:st.t+dur,line:b.i,T:st.T,F:k=='r'?0:st.F,S:st.S,spin:st.spin,...(extra||{})};
+  st.t+=dur;segs.push(s);if(!(b.i in lineSeg))lineSeg[b.i]=segs.length-1;st.x=c[0];st.y=c[1];st.z=c[2]};
+ const P=()=>[st.x,st.y,st.z];
+ const mv=(k,b,x,y,z)=>add(k,b,P(),[x,y,z]);
+ const arc=(b,ex,ey,ez,cx,cy,ccw,full)=>{
+  const r0=Math.hypot(st.x-cx,st.y-cy),r1=Math.hypot(ex-cx,ey-cy);
+  if(Math.abs(r0-r1)>0.01)warn(b,`Arc: raza la inceput ${r0.toFixed(3)} difera de raza la sfarsit ${r1.toFixed(3)} (verificati I J)`);
+  const a0=Math.atan2(st.y-cy,st.x-cx);let a1=Math.atan2(ey-cy,ex-cx),sw;
+  if(full!=null)sw=full;else{sw=a1-a0;if(ccw){while(sw<=1e-9)sw+=2*Math.PI}else{while(sw>=-1e-9)sw-=2*Math.PI}
+   if(Math.hypot(ex-st.x,ey-st.y)<1e-6)sw=ccw?2*Math.PI:-2*Math.PI}
+  const r=(r0+r1)/2,n=Math.max(2,Math.ceil(Math.abs(sw)/(Math.PI/36)),Math.ceil(Math.abs(sw)*r/2));
+  const z0=st.z;
+  for(let k=1;k<=n;k++){const a=a0+sw*k/n,rr=r0+(r1-r0)*k/n;
+   const p=k==n&&full==null?[ex,ey,ez]:[cx+rr*Math.cos(a),cy+rr*Math.sin(a),z0+(ez-z0)*k/n];add('f',b,P(),p)}};
+ for(const b of blocks){
+  if(st.end)break;
+  if(b.empty)continue;
+  const w=b.w;
+  if(b.bad)warn(b,`Cuvant fara valoare: ${b.bad}`,'w');
+  for(const g of b.G)if(![0,1,2,3,17,23,80,82,83,84,85,86,90,91].includes(g))warn(b,`G${g} nu e simulat`,'w');
+  if(b.G.includes(90))st.inc=false;if(b.G.includes(91))st.inc=true;
+  if('F' in w)st.F=w.F;
+  if('S' in w)st.S=w.S;
+  if(b.M.includes(6)){if(!('T' in w))warn(b,'M06 fara T');else{st.T=w.T;if(!cfg.tools[st.T])cfg.tools[st.T]={...NONE_T,auto:1};
+   add('w',b,P(),P(),{dur:cfg.tchg,tc:1})}}
+  else if('T' in w&&!b.M.length)st.T=w.T;
+  if(b.M.includes(3))st.spin='M03';if(b.M.includes(4))st.spin='M04';if(b.M.includes(5))st.spin='M05';if(b.M.includes(19))st.spin='M19';
+  if(b.M.includes(8))st.cool=true;if(b.M.includes(9))st.cool=false;
+  for(const m of b.M)if(![3,4,5,6,8,9,19,30,2,0,1].includes(m))warn(b,`M${m} nu e simulat`,'w');
+  if(b.M.includes(30)||b.M.includes(2)){st.end=true}
+  if(b.G.includes(80))st.cyc=null;
+  const cyc=b.G.find(g=>g>=82&&g<=86);
+  const tx=v=>v,X=('X' in w)?(st.inc?st.x+w.X:w.X):st.x,Y=('Y' in w)?(st.inc?st.y+w.Y:w.Y):st.y,Z=('Z' in w)?(st.inc?st.z+w.Z:w.Z):st.z;
+  const mot=b.G.find(g=>g<=3||g==23);
+  if(cyc){st.cyc=cyc;st.cp={};for(const k of 'ZREDHL')if(k in w)st.cp[k]=w[k];
+   if(!('Z' in w)||!('R' in w)||!('E' in w))warn(b,`G${cyc}: lipsesc Z, R sau E`);
+   if(st.spin=='M05')warn(b,`G${cyc} cu axul oprit (lipseste M03)`);
+   if(cyc==84&&st.spin=='M19'&&!('L' in w))warn(b,'G84 rigid (M19) fara L = pasul','w');
+   cycle(b,X,Y);continue}
+  if(st.cyc&&mot==null&&('X' in w||'Y' in w)){cycle(b,X,Y);continue}
+  if(mot!=null)st.mot=mot==23?1:mot;
+  const m=mot!=null?mot:st.mot;
+  if(!('X' in w)&&!('Y' in w)&&!('Z' in w))continue;
+  if(m==0)mv('r',b,X,Y,Z);
+  else if(m==1)mv('f',b,X,Y,Z);
+  else if(m==2||m==3){if(!('I' in w)||!('J' in w)){warn(b,`G0${m} fara I J`);mv('f',b,X,Y,Z);continue}
+   const cx=cfg.ij?st.x+w.I:w.I,cy=cfg.ij?st.y+w.J:w.J;arc(b,X,Y,Z,cx,cy,m==3,null)}
+  else if(m==23){if(!('I' in w)||!('J' in w)||!('P' in w)){warn(b,'G23 fara I J P');mv('f',b,X,Y,Z);continue}
+   const cx=cfg.ij?st.x+w.I:w.I,cy=cfg.ij?st.y+w.J:w.J;arc(b,X,Y,Z,cx,cy,true,w.P*Math.PI/180);
+   if(Math.hypot(st.x-X,st.y-Y)>0.01)warn(b,'G23: punctul final X Y nu e pe elice','w')}
+ }
+ function cycle(b,x,y){
+  const c=st.cp,Zp=c.Z,cy=st.cyc;if(Zp==null||c.R==null||c.E==null)return;
+  let R=c.R,E=c.E;if(cfg.incr){R=Zp-c.R;E=R-c.E}
+  if(!(E<R&&R<=Zp))warn(b,`G${cy}: ordinea cotelor gresita (trebuie E < R <= Z): Z${Zp} R${R} E${E}`);
+  if(st.z<Zp)mv('r',b,st.x,st.y,Zp);
+  mv('r',b,x,y,st.z);if(st.z!=Zp)mv('r',b,x,y,Zp);
+  mv('r',b,x,y,R);
+  const H=c.H||0,dw=s=>s>0&&add('w',b,P(),P(),{dur:s});
+  if(cy==82){mv('f',b,x,y,E);dw(H);mv('r',b,x,y,Zp)}
+  else if(cy==83){const D=c.D>0?c.D:(R-E);let d=R,first=true;
+   if(!(c.D>0))warn(b,'G83 fara D (ciupire)','w');
+   while(d>E+1e-9){const nx=Math.max(E,d-D);
+    if(H>0){mv('f',b,x,y,nx);if(nx>E)dw(H)}
+    else{if(!first)mv('r',b,x,y,Math.min(R,d+1.5));mv('f',b,x,y,nx);if(nx>E+1e-9)mv('r',b,x,y,R)}
+    d=nx;first=false}
+   mv('r',b,x,y,Zp)}
+  else if(cy==84){const sp=st.spin;mv('f',b,x,y,E);st.spin=sp=='M19'?'M19':'M04';mv('f',b,x,y,R);st.spin=sp;mv('r',b,x,y,Zp)}
+  else if(cy==85){mv('f',b,x,y,E);dw(H);mv('f',b,x,y,R);mv('r',b,x,y,Zp)}
+  else if(cy==86){mv('f',b,x,y,E);const sp=st.spin;st.spin='M05';dw(H>0?H:5);mv('r',b,x,y,Zp);st.spin=sp}
+ }
+ if(!st.end)al.push({line:blocks.length-1,txt:'Programul nu se termina cu M30',lvl:'w'});
+ return {segs,al,lineSeg,total:st.t};
+}
+
+/* ======================================================= material (harta de inaltimi) */
+class HMap{
+ constructor(s){this.s=s;const w=s.x1-s.x0,h=s.y1-s.y0;this.cs=Math.max(0.15,Math.max(w,h)/320);
+  this.nx=Math.max(2,Math.round(w/this.cs));this.ny=Math.max(2,Math.round(h/this.cs));this.cx=w/this.nx;this.cy=h/this.ny;
+  this.H=new Float32Array(this.nx*this.ny);this.reset()}
+ reset(){this.H.fill(this.s.top);this.through=0;this.dirty=true}
+ /* scula cu varful in (x,y,z): intoarce cat material a luat */
+ stamp(x,y,z,tl){const r=tl.D/2,s=this.s,H=this.H,nx=this.nx;
+  if(z>=s.top)return 0;
+  const i0=Math.max(0,Math.floor((x-r-s.x0)/this.cx)),i1=Math.min(nx-1,Math.floor((x+r-s.x0)/this.cx));
+  const j0=Math.max(0,Math.floor((y-r-s.y0)/this.cy)),j1=Math.min(this.ny-1,Math.floor((y+r-s.y0)/this.cy));
+  const cone=(tl.type=='drill'||tl.type=='center')?1/Math.tan(((tl.type=='center'?90:118)/2)*Math.PI/180):0;
+  let cut=0;
+  for(let j=j0;j<=j1;j++){const yy=s.y0+(j+.5)*this.cy-y;for(let i=i0;i<=i1;i++){const xx=s.x0+(i+.5)*this.cx-x,d=Math.hypot(xx,yy);
+   if(d>r)continue;let zc=z+d*cone;const k=j*nx+i;
+   if(H[k]>zc+1e-4){if(zc<=s.bot){zc=s.bot;if(H[k]>s.bot)this.through++}cut=Math.max(cut,H[k]-zc);H[k]=zc;this.dirty=true}}}
+  return cut}
+}
+
+/* ======================================================= stare */
+let CFG=null,BL=[],SIM=null,HM=null,cur={si:0,t:0},TIME=0,playing=false,curLine=-1,src=null;
+const LS='fidiaSim.';
+const num=id=>parseFloat($('#'+id).value);
+const parW=()=>Math.min(25,(CFG.stock.y1-CFG.stock.y0)*0.15);   /* latimea unei paralele (doua, pe marginile Y) */
+function defaults(){return{rapid:15000,tchg:6,cx:1000,cy:600,cz:600,ox:0,oy:0,par:30}}
+
+/* semifabricatul din traiectorie, daca nu vine de la DXF Manager */
+function autoStock(segs,tools,z0){let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9,zmin=z0;
+ for(const s of segs){if(s.k!='f')continue;const r=(tools[s.T]||NONE_T).D/2;
+  for(const p of[s.a,s.b]){if(p[2]>=z0)continue;x0=Math.min(x0,p[0]-r);x1=Math.max(x1,p[0]+r);y0=Math.min(y0,p[1]-r);y1=Math.max(y1,p[1]+r);zmin=Math.min(zmin,p[2])}}
+ if(x0>x1){x0=-50;x1=50;y0=-50;y1=50}
+ const m=5;return{x0:Math.floor(x0-m),y0:Math.floor(y0-m),x1:Math.ceil(x1+m),y1:Math.ceil(y1+m),top:z0,th:Math.max(10,Math.ceil(z0-zmin+5))}}
+
+function load(data){
+ src=data;
+ const text=data.nc.join('\n');BL=parseNC(text);
+ const hi=headerInfo(BL),d=defaults(),saved=JSON.parse(localStorage.getItem(LS+'cfg')||'{}');
+ const tools={};for(const[k,v]of Object.entries(hi.tools))tools[k]={...v};for(const[k,v]of Object.entries(data.tools||{}))tools[k]={...v};
+ CFG={...d,...saved,tools,incr:data.incr??hi.incr??false,ij:data.ij_incr??hi.ij??false,z0:data.z0??hi.z0??0};
+ const pre=interpret(BL,{...CFG,tools:CFG.tools});
+ let st=data.stock;
+ const auto=autoStock(pre.segs,CFG.tools,CFG.z0);
+ if(st&&st.x1>st.x0&&st.y1>st.y0)CFG.stock={x0:st.x0,y0:st.y0,x1:st.x1,y1:st.y1,top:CFG.z0,th:st.th||auto.th};
+ else CFG.stock=auto;
+ const key=LS+'stock.'+(data.name||hi.name||'');const ks=JSON.parse(localStorage.getItem(key)||'null');
+ if(ks&&!data.fresh)CFG.stock.th=ks.th;
+ $('#pname').textContent=(data.name||hi.name||'program')+(data.piece?'  -  '+data.piece:'')+'   ('+BL.length+' linii)';
+ fillSettings();build();
+}
+function fillSettings(){const s=CFG.stock;
+ for(const[k,v]of[['sx0',s.x0],['sx1',s.x1],['sy0',s.y0],['sy1',s.y1],['stop',s.top],['sth',s.th],['rapid',CFG.rapid],['tchg',CFG.tchg],['cx',CFG.cx],['cy',CFG.cy],['cz',CFG.cz],['ox',CFG.ox],['oy',CFG.oy],['par',CFG.par]])$('#'+k).value=+(+v).toFixed(3);
+ $('#incr').checked=CFG.incr;$('#ijincr').checked=CFG.ij;
+ const T=Object.keys(CFG.tools).sort((a,b)=>a-b);
+ $('#tools').innerHTML=T.length?'<table><tr><th>T</th><th>Diametru</th><th>Tip</th></tr>'+T.map(t=>{const tl=CFG.tools[t];
+  return `<tr><td>T${t}</td><td><input type="number" step="0.1" data-t="${t}" data-k="D" value="${tl.D}"></td><td><select data-t="${t}" data-k="type">${Object.entries(TOOL_TYPES).map(([k,v])=>`<option value="${k}"${k==tl.type?' selected':''}>${v}</option>`).join('')}</select>${tl.auto?' <span style="color:var(--warn)">?</span>':''}</td></tr>`}).join('')+'</table>':'<div class="note">Nicio scula in program.</div>';
+}
+function readSettings(){
+ CFG.stock={x0:num('sx0'),x1:num('sx1'),y0:num('sy0'),y1:num('sy1'),top:num('stop'),th:Math.max(0.5,num('sth'))};
+ for(const k of['rapid','tchg','cx','cy','cz','ox','oy','par'])CFG[k]=num(k);
+ CFG.rapid=Math.max(100,CFG.rapid);CFG.incr=$('#incr').checked;CFG.ij=$('#ijincr').checked;
+ document.querySelectorAll('#tools [data-t]').forEach(e=>{const tl=CFG.tools[e.dataset.t];if(e.dataset.k=='D')tl.D=Math.max(0.1,+e.value);else tl.type=e.value;delete tl.auto});
+ const{rapid,tchg,cx,cy,cz,ox,oy,par}=CFG;localStorage.setItem(LS+'cfg',JSON.stringify({rapid,tchg,cx,cy,cz,ox,oy,par}));
+ localStorage.setItem(LS+'stock.'+(src.name||''),JSON.stringify({th:CFG.stock.th}));
+}
+
+function build(){
+ const s=CFG.stock;s.bot=s.top-s.th;
+ SIM=interpret(BL,CFG);HM=new HMap(s);
+ /* trecere completa: alarmele de material si piesa finala */
+ const al=SIM.al.slice(),seen=new Set(),mlim={x:[-CFG.cx/2,CFG.cx/2],y:[-CFG.cy/2,CFG.cy/2]};
+ const sub={};
+ const flag=(line,txt,lvl='e')=>{const k=line+'|'+txt;if(seen.has(k))return;seen.add(k);al.push({line,txt,lvl})};
+ for(const sg of SIM.segs){
+  if(sg.k=='w')continue;
+  const tl=CFG.tools[sg.T]||NONE_T;
+  const cut=stampSeg(sg,0,1);
+  if(cut>0.02){
+   if(sg.k=='r')flag(sg.line,`Rapid G00 in material (${cut.toFixed(2)} mm) - COLIZIUNE`);
+   else if(!sg.T)flag(sg.line,'Taiere fara scula (lipseste M06 T)');
+   else if(sg.spin=='M05')flag(sg.line,'Taiere cu axul oprit');
+  }
+  for(const p of[sg.a,sg.b]){
+   if(p[2]<s.bot-0.05){const z=p[2];if(!(sub[sg.line]<=z))sub[sg.line]=z;
+    const pw=parW(),r=tl.D/2;
+    if(z<s.bot-0.05&&[s.y0+pw/2,s.y1-pw/2].some(yc=>Math.abs(p[1]-yc)<r+pw/2))flag(sg.line,'Scula loveste PARALELA de sub piesa - mutati paralelele sau gaura');
+    if(z<s.bot-CFG.par)flag(sg.line,`Scula ajunge in MASA (Z${z.toFixed(2)}, sub paralele)`)}
+   const mx=CFG.ox+p[0],my=CFG.oy+p[1];
+   if(mx<mlim.x[0]||mx>mlim.x[1])flag(sg.line,`Depasire cursa X (${mx.toFixed(1)})`);
+   if(my<mlim.y[0]||my>mlim.y[1])flag(sg.line,`Depasire cursa Y (${my.toFixed(1)})`);
+   const zt=p[2]-s.bot+CFG.par;if(zt>CFG.cz)flag(sg.line,`Depasire cursa Z (varful sculei la ${zt.toFixed(0)} mm peste masa)`,'w');
+  }
+ }
+ for(const[l,z]of Object.entries(sub))flag(+l,`Scula iese prin fundul piesei cu ${(s.bot-z).toFixed(2)} mm (Z${z.toFixed(2)}) - gaura strapunsa: piesa trebuie sa stea pe paralele`,'w');
+ HM.final=HM.H.slice();HM.finalThrough=HM.through;
+ SIM.alarms=al.sort((a,b)=>a.line-b.line);
+ renderCode();renderAlarms();
+ G3.rebuild();
+ cur={si:0,t:0};HM.reset();
+ seek(SIM.total,true);
+}
+/* scula pe portiunea [f0,f1] din segment */
+function stampSeg(sg,f0,f1){if(sg.k=='w'||f1<=f0)return 0;const tl=CFG.tools[sg.T]||NONE_T,a=sg.a,b=sg.b;
+ const L=Math.hypot(b[0]-a[0],b[1]-a[1])*(f1-f0),step=Math.max(0.05,Math.min(HM.cx*0.5,tl.D/4)),n=Math.max(1,Math.ceil(L/step));
+ let cut=0;
+ if(L<1e-6){const f=a[2]<b[2]?f0:f1;return HM.stamp(a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f,a[2]+(b[2]-a[2])*f,tl)}
+ for(let k=0;k<=n;k++){const f=f0+(f1-f0)*k/n;cut=Math.max(cut,HM.stamp(a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f,a[2]+(b[2]-a[2])*f,tl))}
+ return cut}
+function advanceTo(t){
+ if(t<cur.t-1e-9){HM.reset();cur={si:0,t:0}}
+ const S=SIM.segs;
+ while(cur.si<S.length&&S[cur.si].t0<=t){const sg=S[cur.si],d=sg.t1-sg.t0;
+  const fa=d>0?Math.max(0,(cur.t-sg.t0)/d):0,fb=d>0?Math.min(1,(t-sg.t0)/d):1;
+  stampSeg(sg,fa,fb);
+  if(t>=sg.t1){cur.si++;cur.t=Math.max(cur.t,sg.t1)}else{cur.t=t;break}}
+ cur.t=Math.max(cur.t,t);
+}
+function posAt(t){const S=SIM.segs;if(!S.length)return null;
+ let lo=0,hi=S.length-1;while(lo<hi){const m=(lo+hi+1)>>1;if(S[m].t0<=t)lo=m;else hi=m-1}
+ const s=S[lo],d=s.t1-s.t0,f=d>0?Math.min(1,Math.max(0,(t-s.t0)/d)):1;
+ return{s,i:lo,p:[s.a[0]+(s.b[0]-s.a[0])*f,s.a[1]+(s.b[1]-s.a[1])*f,s.a[2]+(s.b[2]-s.a[2])*f]}}
+
+/* ======================================================= interfata */
+const fmtT=t=>{t=Math.round(t);const h=Math.floor(t/3600),m=Math.floor(t/60)%60,s=t%60;return(h?h+':'+String(m).padStart(2,'0'):m)+':'+String(s).padStart(2,'0')};
+const f3=v=>(v<0?'-':' ')+Math.abs(v).toFixed(3);
+function renderCode(){const bad=new Set(SIM.alarms.filter(a=>a.lvl=='e').map(a=>a.line));
+ $('#code').innerHTML=BL.map(b=>`<div data-l="${b.i}" class="${b.empty&&b.com?'c':''}${bad.has(b.i)?' al':''}"><i>${b.i+1}</i>${esc(b.raw)||' '}</div>`).join('');curLine=-1}
+const esc=s=>s.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+function renderAlarms(){const A=SIM.alarms,e=A.filter(a=>a.lvl=='e').length;
+ $('#tAl').textContent=A.length?`Alarme (${A.length})`:'Alarme';$('#tAl').style.color=e?'var(--bad)':A.length?'var(--warn)':'';
+ $('#alarms').innerHTML=A.length?A.map(a=>`<div class="${a.lvl=='w'?'w':''}" data-l="${a.line}"><b>${a.lvl=='w'?'Atentie':'Eroare'}</b> linia ${a.line+1}: ${esc(a.txt)}<br><small style="color:var(--mu)">${esc(BL[a.line]?.raw||'')}</small></div>`).join('')
+  :'<div class="okm">Nicio alarma: fara rapid in material, fara taiere cu axul oprit, curse in limite.</div>';
+ const ttot=SIM.total;$('#tm').dataset.tot=fmtT(ttot)}
+function seek(t,force){TIME=Math.max(0,Math.min(SIM.total,t));advanceTo(TIME);if(!playing||force)$('#scrub').value=SIM.total?TIME/SIM.total*1000:0;updUI()}
+function updUI(){const P=posAt(TIME);
+ $('#tm').textContent=fmtT(TIME)+' / '+fmtT(SIM.total);
+ if(P){const s=P.s,tl=CFG.tools[s.T];
+  $('#dX').textContent=f3(P.p[0]);$('#dY').textContent=f3(P.p[1]);$('#dZ').textContent=f3(P.p[2]);
+  $('#dN').textContent=BL[s.line]?.w.N!=null?'N'+BL[s.line].w.N:'#'+(s.line+1);
+  $('#dT').textContent=s.T?`T${s.T} D${tl?tl.D:'?'}`:'-';$('#dS').textContent=s.S||0;$('#dF').textContent=s.k=='r'?'RAPID':s.F;
+  $('#dM').textContent=s.spin;$('#dM').style.color=s.spin=='M05'?'var(--mu)':'var(--ok)';
+  if(s.line!=curLine){const o=$('#code .cur');o&&o.classList.remove('cur');const n=$(`#code [data-l="${s.line}"]`);
+   if(n){n.classList.add('cur');const c=$('#p-prog'),top=n.offsetTop-c.offsetTop;if(top<c.scrollTop+20||top>c.scrollTop+c.clientHeight-40)c.scrollTop=top-c.clientHeight/3}curLine=s.line}}
+ G3.upd(P)}
+
+let last=0;function loop(ts){if(playing){const dt=Math.min(0.1,(ts-last)/1000);TIME+=dt*+$('#speed').value;
+  if(TIME>=SIM.total){TIME=SIM.total;setPlay(false)}advanceTo(TIME);$('#scrub').value=TIME/SIM.total*1000;updUI()}
+ last=ts;requestAnimationFrame(loop)}
+function setPlay(v){if(v&&TIME>=SIM.total-1e-6){HM.reset();cur={si:0,t:0};TIME=0}playing=v;$('#play').innerHTML=v?'&#10074;&#10074; Pauza':'&#9654; Ruleaza'}
+function lineStarts(){return[...new Set(SIM.segs.map(s=>s.line))].map(l=>SIM.segs[SIM.lineSeg[l]].t0).sort((a,b)=>a-b)}
+$('#play').onclick=()=>setPlay(!playing);
+$('#bStart').onclick=()=>{setPlay(false);seek(0)};$('#bEnd').onclick=()=>{setPlay(false);seek(SIM.total)};
+$('#bNext').onclick=()=>{setPlay(false);const L=lineStarts(),t=L.find(v=>v>TIME+1e-6);seek(t!=null?t:SIM.total)};
+$('#bPrev').onclick=()=>{setPlay(false);const L=lineStarts().filter(v=>v<TIME-1e-6);seek(L.length?L[L.length-1]:0)};
+$('#scrub').oninput=e=>{seek(e.target.value/1000*SIM.total,true)};
+const goLine=l=>{let i=SIM.lineSeg[l];if(i==null){for(let k=l;k<BL.length;k++)if(SIM.lineSeg[k]!=null){i=SIM.lineSeg[k];break}}if(i!=null){setPlay(false);seek(SIM.segs[i].t0+1e-6,true)}};
+$('#code').onclick=e=>{const d=e.target.closest('[data-l]');if(d)goLine(+d.dataset.l)};
+$('#alarms').onclick=e=>{const d=e.target.closest('[data-l]');if(d){tab('prog');goLine(+d.dataset.l)}};
+const tab=t=>{document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t==t));document.querySelectorAll('.pane').forEach(p=>p.classList.toggle('on',p.id=='p-'+t))};
+document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>tab(b.dataset.t));
+$('#bApply').onclick=()=>{readSettings();setPlay(false);build()};
+$('#bOpen').onclick=()=>$('#file').click();
+const openText=(text,name)=>{load({nc:text.replace(/\r/g,'').split('\n'),name:name.replace(/\.[^.]*$/,''),fresh:false});setPlay(false)};
+$('#file').onchange=e=>{const f=e.target.files[0];if(f)f.text().then(t=>openText(t,f.name));e.target.value=''};
+$('#bPaste').onclick=()=>{$('#paste').style.display='flex';$('#pasteT').focus()};
+$('#pCancel').onclick=()=>$('#paste').style.display='none';
+$('#pOk').onclick=()=>{$('#paste').style.display='none';openText($('#pasteT').value,'program lipit')};
+$('#bDemo').onclick=()=>fetch('exemplu.json').then(r=>r.json()).then(d=>{load(d);setPlay(false)});
+addEventListener('dragover',e=>{e.preventDefault();$('#drop').style.display='block'});
+addEventListener('dragleave',e=>{if(!e.relatedTarget)$('#drop').style.display='none'});
+addEventListener('drop',e=>{e.preventDefault();$('#drop').style.display='none';const f=e.dataTransfer.files[0];if(f)f.text().then(t=>openText(t,f.name))});
+addEventListener('keydown',e=>{if(e.target.tagName=='INPUT'||e.target.tagName=='TEXTAREA')return;
+ if(e.code=='Space'){e.preventDefault();setPlay(!playing)}else if(e.code=='ArrowRight')$('#bNext').click();else if(e.code=='ArrowLeft')$('#bPrev').click()});
+
+/* ======================================================= 3D */
+const G3=(()=>{
+ const cv=$('#cv'),ren=new THREE.WebGLRenderer({canvas:cv,antialias:true});ren.setPixelRatio(Math.min(2,devicePixelRatio||1));
+ const sc=new THREE.Scene();sc.background=new THREE.Color('#161b21');
+ const cam=new THREE.PerspectiveCamera(35,1,5,50000);cam.up.set(0,0,1);
+ const ctl=new OrbitControls(cam,cv);ctl.enableDamping=false;
+ sc.add(new THREE.HemisphereLight('#e4edf5','#2a2620',1.5));
+ const dl=new THREE.DirectionalLight('#ffffff',1.7);dl.position.set(-1500,-2500,4000);sc.add(dl);
+ const dl2=new THREE.DirectionalLight('#9fb4c8',0.6);dl2.position.set(3000,2000,1000);sc.add(dl2);
+ const M=(c,o={})=>new THREE.MeshStandardMaterial({color:c,metalness:o.m??0.3,roughness:o.r??0.6,transparent:o.t!=null,opacity:o.t??1});
+ const mat={frame:M('#d9dde1',{m:.15,r:.7}),dark:M('#3c444d'),blue:M('#1f5f9e',{m:.2,r:.55}),table:M('#8a939c',{m:.55,r:.4}),slot:M('#2c3137'),
+  steel:M('#9aa6b1',{m:.7,r:.3}),hold:M('#5b6670',{m:.6,r:.35}),tool:M('#ff7a1a',{m:.4,r:.4}),tap:M('#e8c04a',{m:.5,r:.35}),
+  stock:new THREE.MeshStandardMaterial({vertexColors:true,metalness:.35,roughness:.45,side:THREE.DoubleSide}),par:M('#556270')};
+ const box=(w,d,h,m,x=0,y=0,z=0,par)=>{const o=new THREE.Mesh(new THREE.BoxGeometry(w,d,h),m);o.position.set(x,y,z);par&&par.add(o);return o};
+ const cyl=(r1,r2,h,m,par,z=0,seg=40)=>{const o=new THREE.Mesh(new THREE.CylinderGeometry(r1,r2,h,seg),m);o.rotation.x=Math.PI/2;o.position.z=z;par&&par.add(o);return o};
+ const G=()=>new THREE.Group();
+ /* lant cinematic: batiu fix -> sanie Y -> masa X -> piesa ;  coloana fixa -> cap Z -> ax -> scula */
+ const N={mach:G(),sad:G(),tab:G(),part:G(),head:G(),tool:G(),path:G()};
+ sc.add(N.mach);N.mach.add(N.sad);N.sad.add(N.tab);N.tab.add(N.part);N.mach.add(N.head);N.head.add(N.tool);N.part.add(N.path);
+ const machParts=[];let dims=null,stockMesh=null,pathObj=null,toolKey='';
+ function buildMachine(){
+  for(const o of machParts)o.parent.remove(o);machParts.length=0;
+  const s=CFG.stock,W=s.x1-s.x0,Hh=s.y1-s.y0;
+  const TL=Math.max(800,Math.ceil(Math.max(W*1.5,CFG.cx*0.8)/100)*100),TW=Math.max(450,Math.ceil(Math.max(Hh*1.5,CFG.cy*0.75)/50)*50),TH=80;
+  dims={TL,TW,TH};
+  const add=(o,p)=>{p.add(o);machParts.push(o);return o};
+  /* batiu */
+  add(box(TL*0.9,CFG.cy+TW,300,mat.frame,0,0,-TH-260-150),N.mach);
+  add(box(TL*0.55,CFG.cy+TW*0.9,40,mat.dark,0,0,-TH-260+20),N.mach);
+  for(const sx of[-1,1])add(box(60,CFG.cy+TW*0.9,40,mat.steel,sx*TL*0.18,0,-TH-260+60),N.mach);
+  /* sanie (Y) */
+  add(box(TL*0.5,TW*0.95,110,mat.blue,0,0,-TH-150-55+5),N.sad);
+  for(const sy of[-1,1])add(box(TL*0.5+40,50,40,mat.steel,0,sy*TW*0.3,-TH-20-20+5),N.sad);
+  /* masa (X) cu canale T */
+  add(box(TL,TW,TH,mat.table,0,0,-TH/2),N.tab);
+  const ns=Math.max(3,Math.floor(TW/100));for(let k=0;k<ns;k++){const y=-TW/2+TW*(k+.5)/ns;add(box(TL,18,2,mat.slot,0,y,0.6),N.tab)}
+  /* coloana in spate (+Y), cap si ax */
+  const cy0=CFG.cy/2+TW/2+260,colH=CFG.cz+TH+900;
+  add(box(700,520,colH+300,mat.frame,0,cy0+120,-TH-260-300+(colH+300)/2+60),N.mach);
+  add(box(560,40,colH,mat.dark,0,cy0-160,-TH-180+colH/2),N.mach);
+  add(box(420,cy0-60,420,mat.frame,0,(cy0-60)/2-60+20,330),N.head);
+  add(box(300,260,260,mat.blue,0,-20,620),N.head);
+  add(cyl(130,130,140,mat.frame,N.head,190),N.head);
+  add(cyl(95,95,60,mat.steel,N.head,90),N.head);
+  add(cyl(70,70,60,mat.dark,N.head,30),N.head);
+  /* paralele sub piesa */
+  if(CFG.par>0)for(const sy of[-1,1]){const pw=parW(),p=box(W*1.02,pw,CFG.par,mat.par,(s.x0+s.x1)/2,sy*(Hh/2-pw/2)+(s.y0+s.y1)/2,s.bot-CFG.par/2);add(p,N.part)}
+  N.part.position.set(CFG.ox,CFG.oy,CFG.par-s.bot);
+ }
+ function buildStock(){
+  if(stockMesh){N.part.remove(stockMesh);stockMesh.geometry.dispose()}
+  const{nx,ny}=HM,s=CFG.stock,nT=nx*ny,per=2*(nx+ny),pos=new Float32Array((nT+2*per)*3),col=new Float32Array((nT+2*per)*3);
+  for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){const v=(j*nx+i)*3;pos[v]=s.x0+(i+.5)*HM.cx;pos[v+1]=s.y0+(j+.5)*HM.cy}
+  /* perimetru: lista de celule de margine, in ordine */
+  const ring=[];for(let i=0;i<nx;i++)ring.push([i,0,s.x0+(i+.5)*HM.cx,s.y0]);for(let j=0;j<ny;j++)ring.push([nx-1,j,s.x1,s.y0+(j+.5)*HM.cy]);
+  for(let i=nx-1;i>=0;i--)ring.push([i,ny-1,s.x0+(i+.5)*HM.cx,s.y1]);for(let j=ny-1;j>=0;j--)ring.push([0,j,s.x0,s.y0+(j+.5)*HM.cy]);
+  ring.forEach((r,k)=>{const a=(nT+k)*3,b=(nT+per+k)*3;pos[a]=pos[b]=r[2];pos[a+1]=pos[b+1]=r[3];pos[b+2]=s.bot;col.set([.45,.5,.56],a);col.set([.45,.5,.56],b)});
+  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(pos,3));g.setAttribute('color',new THREE.BufferAttribute(col,3));
+  g.userData={ring,nT,per};
+  /* fund */
+  stockMesh=new THREE.Mesh(g,mat.stock);stockMesh.frustumCulled=false;N.part.add(stockMesh);setIndex(g);updStock(true);
+ }
+ function setIndex(g){const{nx,ny}=HM,{nT,per}=g.userData,idx=[],H=HM.H,b=CFG.stock.bot+1e-4;
+  for(let j=0;j<ny-1;j++)for(let i=0;i<nx-1;i++){const a=j*nx+i,c=a+nx;if(H[a]<=b&&H[a+1]<=b&&H[c]<=b&&H[c+1]<=b)continue;idx.push(a,a+1,c+1,a,c+1,c)}
+  for(let k=0;k<per;k++){const k2=(k+1)%per;idx.push(nT+k,nT+per+k,nT+per+k2,nT+k,nT+per+k2,nT+k2)}
+  /* fundul: doua triunghiuri pe colturi */
+  const c0=nT+per,c1=nT+per+nx-1,c2=nT+per+nx+ny-1,c3=nT+per+2*nx+ny-1;idx.push(c0,c2,c1,c0,c3,c2);
+  g.setIndex(nT+2*per>65535?new THREE.Uint32BufferAttribute(idx,1):new THREE.Uint16BufferAttribute(idx,1));g.userData.thr=HM.through}
+ function updStock(force){if(!stockMesh||!(HM.dirty||force))return;HM.dirty=false;
+  const g=stockMesh.geometry,P=g.attributes.position.array,C=g.attributes.color.array,H=HM.H,s=CFG.stock,nT=HM.nx*HM.ny,Hs=Math.max(1,s.th);
+  for(let k=0;k<nT;k++){const z=H[k],v=k*3;P[v+2]=z;const t=(s.top-z)/Hs;
+   if(t<0.002){C[v]=.78;C[v+1]=.81;C[v+2]=.85}else if(z<=s.bot+1e-4){C[v]=.12;C[v+1]=.14;C[v+2]=.17}
+   else{const u=Math.min(1,t)**0.6;C[v]=(120-80*u)/255;C[v+1]=(190-90*u)/255;C[v+2]=(205-50*u)/255}}
+  g.userData.ring.forEach((r,k)=>{P[(nT+k)*3+2]=H[r[1]*HM.nx+r[0]]});
+  if(g.userData.thr!==HM.through)setIndex(g);
+  g.attributes.position.needsUpdate=true;g.attributes.color.needsUpdate=true;g.computeVertexNormals()}
+ function buildPath(){
+  if(pathObj){N.path.remove(pathObj);pathObj.children.forEach(c=>c.geometry.dispose())}
+  const P=[],C=[],cnt=new Int32Array(SIM.segs.length+1),cr=[1,.36,.42],cf=[.22,.83,.75];let n=0;
+  SIM.segs.forEach((s,i)=>{cnt[i]=n;if(s.k=='w')return;P.push(...s.a,...s.b);const c=s.k=='r'?cr:cf;C.push(...c,...c);n++});cnt[SIM.segs.length]=n;
+  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(P,3));g.setAttribute('color',new THREE.Float32BufferAttribute(C,3));
+  const dim=new THREE.LineBasicMaterial({vertexColors:true,transparent:true,opacity:.22}),bri=new THREE.LineBasicMaterial({vertexColors:true});
+  const a=new THREE.LineSegments(g,dim),b=new THREE.LineSegments(g,bri);a.frustumCulled=b.frustumCulled=false;
+  pathObj=G();pathObj.add(a,b);pathObj.userData={cnt,b};N.path.add(pathObj);pathObj.visible=$('#vPath').checked}
+ function buildTool(T){
+  N.tool.clear();const tl=CFG.tools[T];if(!T||!tl)return 0;
+  const d=tl.D,HL=90,g=N.tool;
+  cyl(62,62,25,mat.hold,g,-12.5);cyl(45,Math.max(d/2+6,20),HL-25,mat.hold,g,-25-(HL-25)/2);
+  const lc=Math.min(260,Math.max(40,d*4,(CFG.stock.th+15)));
+  const m=tl.type=='tap'?mat.tap:tl.type=='mill'?mat.tool:mat.steel;
+  let tip=0;if(tl.type=='drill'||tl.type=='center')tip=d/2/Math.tan(((tl.type=='center'?90:118)/2)*Math.PI/180);
+  if(tl.type=='bore'){cyl(Math.max(4,d*0.3),Math.max(4,d*0.3),lc,mat.steel,g,-HL-lc/2);box(d/2,6,8,mat.tool,d/4,0,-HL-lc+4,g)}
+  else{cyl(d/2,d/2,lc-tip,m,g,-HL-(lc-tip)/2,32);
+   if(tip>0){const c=new THREE.Mesh(new THREE.ConeGeometry(d/2,tip,32),m);c.rotation.x=-Math.PI/2;c.position.z=-HL-lc+tip/2;g.add(c)}
+   if(tl.type=='mill')for(let k=0;k<3;k++){const f=box(d*0.12,d*1.01,Math.min(lc*0.8,d*2.5),mat.dark,0,0,-HL-lc+Math.min(lc*0.8,d*2.5)/2,g);f.rotation.z=k*Math.PI/3}
+   if(tl.type=='tap')for(let k=1;k<lc/3;k++)cyl(d/2+0.3,d/2+0.3,0.8,mat.dark,g,-HL-lc+k*3)}
+  return HL+lc}
+ let TLEN=0;
+ function rebuild(){buildMachine();buildStock();buildPath();toolKey='';view(lastView||'iso')}
+ function upd(P){
+  updStock();
+  const s=CFG.stock;let p=P?P.p:[(s.x0+s.x1)/2,(s.y0+s.y1)/2,s.top+100];
+  const T=P?P.s.T:0,tk=T+':'+JSON.stringify(CFG.tools[T]||'');
+  if(tk!==toolKey){TLEN=buildTool(T);toolKey=tk}
+  /* masa: punctul piesei sub ax */
+  N.tab.position.x=-(CFG.ox+p[0]);N.sad.position.y=-(CFG.oy+p[1]);N.tab.position.y=0;
+  const zw=p[2]-s.bot+CFG.par;N.head.position.set(0,0,zw+TLEN);N.tool.position.z=0;
+  if(pathObj){const{cnt,b}=pathObj.userData;let i=0;if(P){i=P.i;if(P.s.t1<=TIME)i++}b.geometry.setDrawRange(0,2*cnt[Math.max(0,i)])}
+  render()}
+ function render(){ren.render(sc,cam)}
+ let lastView=null;
+ function view(v){lastView=v;const s=CFG.stock,c=new THREE.Vector3((s.x0+s.x1)/2,(s.y0+s.y1)/2,(s.top+s.bot)/2),R=Math.max(s.x1-s.x0,s.y1-s.y0,60);
+  N.part.localToWorld(c);
+  if(v=='part'){ctl.target.copy(c);cam.position.copy(c).add(new THREE.Vector3(-1.15*R,-1.75*R,1.45*R))}
+  else if(v=='top'){ctl.target.copy(c);cam.position.copy(c).add(new THREE.Vector3(0,-0.001,2.2*R+400))}
+  else if(v=='front'){ctl.target.set(c.x,c.y,c.z+250);cam.position.set(c.x,c.y-Math.max(2600,R*4),c.z+350)}
+  else{const L=Math.max(dims.TL,1200);ctl.target.set(c.x,c.y+150,c.z+300);cam.position.set(c.x-L*1.3,c.y-L*1.9,c.z+L*1.25)}
+  ctl.update();render()}
+ ctl.addEventListener('change',render);
+ new ResizeObserver(()=>{const w=cv.clientWidth,h=cv.clientHeight;if(!w||!h)return;ren.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();render()}).observe(cv);
+ document.querySelectorAll('.vbtn [data-v]').forEach(b=>b.onclick=()=>view(b.dataset.v));
+ $('#vMach').onchange=e=>{for(const o of machParts)if(o.parent!==N.part)o.visible=e.target.checked;N.head.visible=true;render()};
+ $('#vPath').onchange=e=>{if(pathObj)pathObj.visible=e.target.checked;render()};
+ return{rebuild,upd,render,view};
+})();
+
+/* ======================================================= pornire */
+(async()=>{
+ let d=null;
+ try{const r=await fetch('/program.json',{cache:'no-store'});if(r.ok){d=await r.json();if(!d||!d.nc||!d.nc.length)d=null;else d.fresh=true}}catch(e){}
+ if(!d){try{d=await(await fetch('exemplu.json')).json()}catch(e){}}
+ if(!d){$('#msg').textContent='Nu am gasit niciun program. Deschideti un fisier .nc (sau porniti simulatorul cu Simulator_Fidia.bat / din DXF Manager).';return}
+ $('#msg').textContent='';load(d);requestAnimationFrame(loop);
+ /* ?vedere=iso|top|front|part&timp=0..1 (capturi pentru manual) */
+ const q=new URLSearchParams(location.search);if(q.get('timp'))seek(+q.get('timp')*SIM.total,true);if(q.get('vedere'))G3.view(q.get('vedere'));
+})().catch(e=>{$('#msg').textContent='Eroare: '+e.message;console.error(e)});
+</script>
+</body>
+</html>

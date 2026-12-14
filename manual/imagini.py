@@ -1691,6 +1691,19 @@ def main():
     a.post_tab.set_machine("fidia"); a.update()
     check(f"Fermat -> Fidia: programul G-code revine, S max {a.post_tab.v['smax'].get()}",
           a.post_tab.v["smax"].get() == "8000" and all(not l_.startswith("0 BEGIN") for l_ in a.post_tab.lines))
+    # Simulator 3D Fidia: datele trimise prin serverul local (program.json) = programul din fereastra
+    import json as _json, urllib.request as _ur
+    url_ = a.post_tab.sim3d(open_browser=False)
+    sd_ = _json.loads(_ur.urlopen(url_.split("/simulator_fidia/")[0] + "/program.json", timeout=5).read())
+    pg_ = _ur.urlopen(url_, timeout=5).status
+    no_src_ = False
+    try:
+        _ur.urlopen(url_.split("/simulator_fidia/")[0] + "/dxf_manager.py", timeout=5)
+    except Exception:
+        no_src_ = True
+    check(f"Simulator 3D Fidia: server local {url_.split('/simulator_fidia/')[0]}, {len(sd_['nc'])} linii, scule "
+          f"{sorted(sd_['tools'])}, semifabricat {sd_['stock'] and (sd_['stock']['x1'] - sd_['stock']['x0'])} mm",
+          sd_["nc"] == a.post_tab.lines and pg_ == 200 and no_src_ and sd_["tools"] and sd_["stock"])
     a.post_new_program(); a.left_nb.select(0); a.modified = False
 
     # ---------------- Frezare contur exterior cu semifabricat si zona de restrictie (capturi)

@@ -340,6 +340,8 @@ GENERIC = {
 }
 
 SPECIAL = {
+    "PostTab.sim3d": {"open_browser": "True = deschide pagina in browser; False = doar porneste serverul si intoarce adresa (teste)"},
+    "fidia_sim_data": {"extents": "(xmin, ymin, xmax, ymax) gabaritul piesei in coordonatele desenului; None = semifabricatul din traiectorie"},
     "ForceDialog.draw_cp": {"cp": "(x, y) centrul de presiune; None = cel din ultimul rezultat"},
     "ForceDialog.loop_kind": {"lp": "bucla din profile_props (closed, depth, prims)"},
     "cut_force": {"tau": "rezistenta la forfecare a materialului tau_f [N/mm2]"},

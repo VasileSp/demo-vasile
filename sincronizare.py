@@ -94,6 +94,16 @@ def main():
             if os.path.isfile(src) and sha(src) != sha(dst):
                 copy(src, dst)
                 msgs.append(f"program actualizat pe Desktop: {os.path.basename(rel)}")
+        for sd in ("simulator_fidia", "simulator_fermat"):        # simulatoarele 3D (butonul Simulator 3D)
+            ssrc = os.path.join(REPO, sd)
+            if not os.path.isdir(ssrc):
+                continue
+            for f in os.listdir(ssrc):
+                src, dst = os.path.join(ssrc, f), os.path.join(LIVE, sd, f)
+                if os.path.isfile(src) and not f.endswith(".pyc") and sha(src) != sha(dst):
+                    os.makedirs(os.path.dirname(dst), exist_ok=True)
+                    copy(src, dst)
+                    msgs.append(f"simulator actualizat pe Desktop: {sd}/{f}")
         vsrc, vdst, nv = os.path.join(REPO, "voce"), os.path.join(LIVE, "voce"), 0   # vocea tutorialelor
         if os.path.isdir(vsrc):
             os.makedirs(vdst, exist_ok=True)

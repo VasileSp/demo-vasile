@@ -7413,6 +7413,7 @@ class DrillDialog(tk.Toplevel):
         return dict(cycle=cyc, tool=self.tool.get(), mat=self.mat.get(), T=T, D=D, thr=thr, P=P, pts=pts, zs=zs,
                     r=r, depth=depth, tip=self.tip.get() and cyc in ("G82", "G83"), H=H, peck=peck, S=S, F=F,
                     rigid=self.rigid.get() and cyc == "G84", origin=self.origin_text, doc_id=id(self.app.doc),
+                    o=((rows[0][1] - rows[0][4], rows[0][2] - rows[0][5]) if rows else (0.0, 0.0)),
                     piece=self.app.post_tab.piece(),
                     hole_d=sorted({round(rr[3], 4) for rr in rows}))
 
@@ -8266,6 +8267,99 @@ class MillDialog(tk.Toplevel):
         self.destroy()
 
 
+# ======================================================================= simulator 3D (pagini web locale)
+# simulator_fidia/index.html (three.js) citeste programul Fidia (.nc: G00 / G01 / G02 / G03 / G23, ciclurile G82-G86)
+# si arata masina, scula si indepartarea materialului, cu alarme (rapid in material, ax oprit, curse).
+# Programul, sculele si semifabricatul vin de la /program.json, servit de un server HTTP local (127.0.0.1) pornit de
+# butonul "Simulator 3D" din tab-ul Postprocesor. simulator_fermat/ = simulatorul Fermat WFT 13 (doar se deschide).
+SIM_DIRS = ("simulator_fidia", "simulator_fermat")
+SIM_PORT = 8614
+SIM_TOOL_TYPE = {"G82": "drill", "G83": "drill", "G84": "tap", "G85": "ream", "G86": "bore"}
+_SIM = {"srv": None, "data": None}
+
+
+def fidia_sim_data(ops, s, extents=None):
+    """Datele pentru simulatorul 3D Fidia: programul (lista de linii), sculele {T: D, tip, pas}, semifabricatul.
+    extents = (xmin, ymin, xmax, ymax) al piesei in coordonatele DESENULUI (None = se ia din traiectorie);
+    se muta in coordonatele programului cu originea primei operatii care o are."""
+    lines = fidia_program(ops, s)
+    tools, deep, ext_depth, margin = {}, 0.0, 0.0, 0.0
+    for op in ops:
+        if op.get("kind") in MILL_KIND:
+            typ = "mill"
+            deep = max(deep, op["depth"])
+            if op["kind"] == "ext":                    # semifabricatul iese din piesa: conturul are ce taia
+                ext_depth = max(ext_depth, op["depth"])
+                margin = max(margin, round(0.8 * op["D"], 1))
+        else:
+            typ = SIM_TOOL_TYPE.get(op["cycle"], "drill")
+            deep = max(deep, op["depth"])
+        t = dict(D=float(op["D"]), type=typ)
+        if op.get("P"):
+            t["P"] = float(op["P"])
+        tools.setdefault(str(op["T"]), t)
+    th = ext_depth if ext_depth > 0 else math.ceil(deep) + 5.0
+    stock = None
+    if extents:
+        o = next((op["o"] for op in ops if op.get("o") is not None), (0.0, 0.0))
+        x0, y0, x1, y1 = extents[0] - margin, extents[1] - margin, extents[2] + margin, extents[3] + margin
+        stock = dict(x0=round(x0 - o[0], 4), y0=round(y0 - o[1], 4), x1=round(x1 - o[0], 4), y1=round(y1 - o[1], 4),
+                     th=round(max(th, 1.0), 3))
+    return dict(machine="fidia", name=s.get("name", "PROGRAM"), piece=s.get("piece", ""), nc=lines,
+                z0=float(s.get("z0", 0.0)), incr=bool(s.get("incr")), ij_incr=bool(s.get("ij_incr")),
+                tools=tools, stock=stock)
+
+
+def sim_server(base=None):
+    """Porneste (o singura data) serverul local al simulatoarelor; intoarce portul. Serveste doar folderele
+    SIM_DIRS de langa program si /program.json (datele din _SIM["data"])."""
+    import http.server
+    import threading
+    import json
+    if _SIM["srv"] is not None:
+        return _SIM["srv"].server_address[1]
+    root = base or BASE
+
+    class H(http.server.SimpleHTTPRequestHandler):
+        def __init__(self, *a, **k):
+            super().__init__(*a, directory=root, **k)
+
+        def end_headers(self):
+            self.send_header("Cache-Control", "no-store")
+            super().end_headers()
+
+        def do_GET(self):
+            p = self.path.split("?")[0]
+            if p.endswith("/program.json"):
+                if not _SIM["data"]:
+                    self.send_error(404)
+                    return
+                b = json.dumps(_SIM["data"]).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(b)))
+                self.end_headers()
+                self.wfile.write(b)
+                return
+            if not any(p.startswith(f"/{d}/") for d in SIM_DIRS) or ".." in p:
+                self.send_error(404)
+                return
+            super().do_GET()
+
+        def log_message(self, *a):
+            pass
+
+    for port in (SIM_PORT, 0):
+        try:
+            srv = http.server.ThreadingHTTPServer(("127.0.0.1", port), H)
+            break
+        except OSError:
+            continue
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    _SIM["srv"] = srv
+    return srv.server_address[1]
+
+
 class PostTab(ttk.Frame):
     """Tab-ul Postprocesor (in stanga, langa Baza desene): masina (Fidia centru vertical sau Fermat WFT 13 cu
     Heidenhain TNC 640), setarile programului, lista operatiilor si programul generat."""
@@ -8377,6 +8471,11 @@ class PostTab(ttk.Frame):
         bb.pack(fill="x", pady=(4, 0))
         ttk.Button(bb, text="💾 Salveaza programul…", command=self.save).pack(side="left")
         ttk.Button(bb, text="📋 Copiaza", command=self.copy).pack(side="left", padx=4)
+        b = ttk.Button(bb, text="🧊 Simulator 3D", command=self.sim3d)
+        b.pack(side="left")
+        Tooltip(b, "Fidia: simularea 3D a programului in browser - masina, scula, indepartarea materialului, alarme "
+                   "(rapid in material, ax oprit, curse). Fermat WFT 13: deschide simulatorul Fermat. "
+                   "Biblioteca 3D (three.js) se incarca de pe internet.")
         self.lines = []
         for var in list(self.v.values()) + [self.coolant, self.comments, self.incr, self.nnum, self.ij_incr,
                                             self.B, self.head]:
@@ -8549,6 +8648,44 @@ class PostTab(ttk.Frame):
             messagebox.showerror("Postprocesor", f"Nu pot scrie fisierul:\n{p}\n\n{ex}")
             return
         self.app.set_status(f"Program salvat: {p} ({len(self.lines)} linii)")
+
+    def sim_data(self):
+        """Datele simulatorului Fidia pentru operatiile din program (None daca nu exista program)."""
+        ops = self.app.post_ops
+        if not ops:
+            return None
+        st = self.settings()
+        ext = None
+        doc = self.app.doc
+        if doc is not None and any(op.get("doc_id") in (None, id(doc)) for op in ops):
+            try:
+                bb = bbox.extents([e for e in doc.modelspace() if is_profile_entity(e)])
+                if bb.has_data:
+                    ext = (bb.extmin.x, bb.extmin.y, bb.extmax.x, bb.extmax.y)
+            except Exception:
+                ext = None
+        return fidia_sim_data(ops, st, ext)
+
+    def sim3d(self, open_browser=True):
+        """Butonul Simulator 3D: porneste serverul local si deschide simulatorul masinii alese in browser.
+        Intoarce adresa paginii."""
+        fermat = self.machine_key() == "fermat"
+        folder = SIM_DIRS[1] if fermat else SIM_DIRS[0]
+        if not os.path.isfile(os.path.join(BASE, folder, "index.html")):
+            messagebox.showerror("Simulator 3D", f"Lipseste simulatorul: {os.path.join(BASE, folder)}")
+            return None
+        try:
+            _SIM["data"] = None if fermat else self.sim_data()
+        except ValueError as ex:
+            messagebox.showerror("Simulator 3D", str(ex))
+            return None
+        url = f"http://127.0.0.1:{sim_server()}/{folder}/index.html?t={int(time.time())}"
+        if open_browser:
+            import webbrowser
+            webbrowser.open(url)
+            self.app.set_status("Simulator 3D deschis in browser" + ("" if fermat or _SIM["data"] else
+                                                                       " (fara program: se arata exemplul)") + f": {url}")
+        return url
 
     def copy(self):
         if self.lines:
@@ -21852,7 +21989,12 @@ def autotest(report):
         assert h[0] == "0 BEGIN PGM T MM" and h[-1].endswith("END PGM T MM"), (h[0], h[-1])
         assert any("CYCL DEF 203" in t for t in h) and any(" CP IPA" in t for t in h), "cicluri TNC"
         assert not [t for t in h if "NETRADUS" in t or not t.isascii()], "blocuri netraduse"
-        return f"pocket D8, Fidia {n} linii, Fermat TNC 640 {len(h)} linii"
+        sd = fidia_sim_data([drl, op], dict(name="T", z0=0, zend=100), (0, 0, 100, 60))
+        assert sd["tools"] == {"2": {"D": 8.5, "type": "drill"}, "1": {"D": 8, "type": "mill"}}, sd["tools"]
+        assert sd["stock"]["x1"] == 100 and sd["stock"]["th"] == 25, sd["stock"]
+        sim = os.path.isfile(os.path.join(BASE, SIM_DIRS[0], "index.html"))
+        return (f"pocket D8, Fidia {n} linii, Fermat TNC 640 {len(h)} linii, simulator 3D "
+                + ("prezent" if sim else "LIPSESTE (folderul simulator_fidia)"))
     chk("frezare contur / pocket (Fidia + Fermat)", mill)
     chk("filet / tolerante", lambda: (thread_data(*thread_parse("M10"))["drill"], iso_fit("H7", 25)))
     chk("cota", lambda: (app.doc.modelspace().add_linear_dim(base=(50, -10), p1=(0, 0), p2=(100, 0),

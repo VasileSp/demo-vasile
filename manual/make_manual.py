@@ -23,9 +23,10 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.64"
+VERSIUNE = "4.65"
 DATA = "14.12.2026"
 ISTORIC = [
+    ("4.65", "14.12.2026", "Simulator 3D Fidia: butonul Simulator 3D din tab-ul Postprocesor deschide in browser simularea programului (masina cu masa X Y si cap Z, scula, indepartarea materialului, traiectoria, rulare pe blocuri, alarme: rapid in material, ax oprit, I J gresite, gaura strapunsa, paralele, curse); programul, sculele si semifabricatul vin direct din DXF Manager printr-un server local. Pentru Fermat WFT 13 butonul deschide simulatorul Fermat."),
     ("4.64", "14.12.2026", "Postprocesor Fermat WFT 13 (masina orizontala de alezat-frezat, Heidenhain TNC 640): in tab-ul Postprocesor se alege masina (Fidia sau Fermat); aceleasi operatii de gaurire si frezare dau programul Klartext .H. Gaurirea cu ciclurile TNC 200 / 203 / 201 / 202 / 206 / 207 si M99 pe fiecare gaura, frezarea cu L / CC / C / CP (elice). Setari noi: masa B, capul de lucru (ax D130 3400 rot/min sau UHM 30 3000 rot/min); avertisment in program peste turatia / avansul maxim."),
     ("4.63", "11.12.2026", "Forta de stantare: fereastra refacuta cu tabele (contururi cu tip, lungime, centru, forta + rand TOTAL; rezultate cu relatia de calcul), forta de extragere ke x F, forta presei 1,3 x (F + Fe), centrul de presiune calculat si aratat pe desen; Copiaza tabelul pentru Excel."),
     ("4.62", "11.12.2026", "Buton nou Ordonare cote (deasupra desenului): cotele liniare (orizontale, verticale, aliniate) se aseaza automat in afara piesei, pe randuri, fara suprapuneri; doar cele selectate, daca sunt. Textul cotelor e mai mare: 5 mm la desen nou, iar la deschiderea unui desen inaltimea propusa e diagonala / 50 (era / 70)."),
@@ -1272,6 +1273,38 @@ def continut():
       "total) IZ (adancimea) DR+.")
     BOX("Verificati programul in simularea grafica a TNC 640 inainte de prima piesa: originea (presetul), Z0, "
         "pozitia mesei B si Ø frezei din tabelul de scule. Programul nu foloseste compensarea razei (R0).", "warn")
+
+    # ---------------- 7e simulator 3D
+    H1("Simulator 3D (Fidia si Fermat)")
+    P("Butonul <b>🧊 Simulator 3D</b> (tab-ul Postprocesor, sub programul generat) deschide in browser simularea "
+      "programului. Pentru <b>Fidia</b> se trimite programul din fereastra, cu sculele (diametru, tip) si "
+      "semifabricatul (gabaritul piesei din desen; la contur exterior cu 0,8 x Ø frezei in plus pe fiecare parte). "
+      "Pentru <b>Fermat WFT 13</b> se deschide simulatorul Fermat (cicluri TNC cu parametri Q, modelul real al "
+      "masinii). Programul DXF Manager porneste un server local (adresa 127.0.0.1, doar pe acest calculator) care "
+      "serveste numai cele doua simulatoare. Biblioteca 3D (three.js) se incarca de pe internet.")
+    IMG_("simulator_fidia.png", 16, "Simulatorul Fidia: programul cu blocul curent (stanga), masina cu piesa "
+         "prelucrata (dreapta), cotele X Y Z, scula, S, F si comenzile de rulare.")
+    P("Simulatorul Fidia citeste programul G-code exact ca in fisierul .nc: G00 / G01, arcele G02 / G03 cu I J "
+      "(absolute sau incrementale), elicea G23 (I J P), ciclurile fixe modale G82 / G83 (cu ciupire D, retragere la "
+      "R sau temporizare H) / G84 / G85 / G86 cu Z R E (absolute sau incrementale, CLFINCR), G80, M06 T, S, M03 / "
+      "M05 / M19, M08 / M09, M30. Masina: masa se misca in X si Y, capul in Z; piesa sta pe doua paralele.")
+    TABLE([["Comanda", "Ce face"],
+           ["Ruleaza / Pauza (tasta Spatiu)", "animatia cu viteza aleasa (1x ... 500x); timpul se calculeaza din F, "
+                                                "avansul rapid si schimbarile de scula"],
+           ["◀ bloc / bloc ▶ (sagetile)", "blocul anterior / urmator; click pe o linie a programului = salt la ea"],
+           ["Bara de timp", "orice moment al prelucrarii; ⏮ inceputul, ⏭ piesa finala"],
+           ["Izometric / Sus / Fata / Piesa", "vederi; mouse: trage = rotire, click dreapta = deplasare, rotita = zoom"],
+           ["Masina / Traiectorie", "ascunde masina (ramane piesa cu scula) / traiectoria (rosu = rapid, verde = avans)"],
+           ["Deschide .nc / Lipeste program", "simuleaza un program salvat mai demult (si prin tragere cu mouse-ul)"],
+           ["Setari", "semifabricatul, grosimea, R/E si I J incrementale, avansul rapid, cursele, pozitia piesei pe "
+                      "masa, inaltimea paralelelor, diametrul si tipul fiecarei scule"]], [5.5, 11])
+    P("Tab-ul <b>Alarme</b> arata, cu linia programului: rapid G00 in material (coliziune), taiere cu axul oprit "
+      "sau fara scula, F lipsa, arc cu raza diferita la capete (I J gresite), ordinea gresita Z R E la cicluri, "
+      "scula care iese prin fundul piesei (gaura strapunsa), scula care loveste o paralela sau masa, depasirea "
+      "curselor. Liniile cu eroare sunt marcate cu rosu in program.")
+    BOX("Cursele si dimensiunile masinii Fidia din Setari sunt orientative: completati-le cu datele reale. "
+        "Simulatorul se poate porni si fara DXF Manager: dublu-clic pe simulator_fidia\\Simulator_Fidia.bat "
+        "(arata un exemplu; programele se deschid cu Deschide .nc).", "warn")
 
     # ---------------- 8 roata
     H1("Macro: roata dintata")

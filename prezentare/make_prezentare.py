@@ -655,6 +655,20 @@ b = txt(s, 0.6, 6.0, 12.1, 0.8,
         size=15, color=GRAY, align=PP_ALIGN.CENTER)
 A.add(s, b, "fade", trig="after", dur=600)
 
+# ================================================================ 14b. simulator 3D
+s = new_slide(trans="fade")
+header(s, "Postprocesor CNC", "Simulator 3D: programul verificat inainte de masina")
+p, _ = pic(s, img("simulator_fidia"), 0.5, 1.6, 8.2, 4.75)
+A.add(s, p, "zoom", trig="after", dur=700)
+items(s, 8.95, 1.7, 4.1, [
+    ("Un buton", "Simulator 3D: programul, sculele si piesa trec direct in browser"),
+    ("Masina Fidia", "masa X Y, cap Z, paralele; materialul se ia pe masura ce merge scula"),
+    ("Pe blocuri", "rulare 1x-500x, bloc cu bloc, salt la orice linie, timp de prelucrare"),
+    ("Alarme", "rapid in material, ax oprit, I J gresite, gaura strapunsa, curse"),
+], size=14, gap=0.62)
+c = caption(s, 0.5, 6.45, 8.2, "Fermat WFT 13: acelasi buton deschide simulatorul Fermat cu modelul real al masinii")
+A.add(s, c, "fade", trig="after", dur=500)
+
 # ================================================================ 15. tutoriale si manual
 s = new_slide(trans="push")
 header(s, "Ajutor", "Tutoriale animate si manual PDF")
