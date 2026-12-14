@@ -23,9 +23,10 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.65"
+VERSIUNE = "4.66"
 DATA = "14.12.2026"
 ISTORIC = [
+    ("4.66", "14.12.2026", "Simulator 3D Fidia: masina desenata ca PORTAL (masa fixa, portal pe X pe stalpi laterali, carucior pe traversa Y, berbec Z); cursele implicite 2000 / 1500 / 800 mm."),
     ("4.65", "14.12.2026", "Simulator 3D Fidia: butonul Simulator 3D din tab-ul Postprocesor deschide in browser simularea programului (masina cu masa X Y si cap Z, scula, indepartarea materialului, traiectoria, rulare pe blocuri, alarme: rapid in material, ax oprit, I J gresite, gaura strapunsa, paralele, curse); programul, sculele si semifabricatul vin direct din DXF Manager printr-un server local. Pentru Fermat WFT 13 butonul deschide simulatorul Fermat."),
     ("4.64", "14.12.2026", "Postprocesor Fermat WFT 13 (masina orizontala de alezat-frezat, Heidenhain TNC 640): in tab-ul Postprocesor se alege masina (Fidia sau Fermat); aceleasi operatii de gaurire si frezare dau programul Klartext .H. Gaurirea cu ciclurile TNC 200 / 203 / 201 / 202 / 206 / 207 si M99 pe fiecare gaura, frezarea cu L / CC / C / CP (elice). Setari noi: masa B, capul de lucru (ax D130 3400 rot/min sau UHM 30 3000 rot/min); avertisment in program peste turatia / avansul maxim."),
     ("4.63", "11.12.2026", "Forta de stantare: fereastra refacuta cu tabele (contururi cu tip, lungime, centru, forta + rand TOTAL; rezultate cu relatia de calcul), forta de extragere ke x F, forta presei 1,3 x (F + Fe), centrul de presiune calculat si aratat pe desen; Copiaza tabelul pentru Excel."),
@@ -1287,7 +1288,9 @@ def continut():
     P("Simulatorul Fidia citeste programul G-code exact ca in fisierul .nc: G00 / G01, arcele G02 / G03 cu I J "
       "(absolute sau incrementale), elicea G23 (I J P), ciclurile fixe modale G82 / G83 (cu ciupire D, retragere la "
       "R sau temporizare H) / G84 / G85 / G86 cu Z R E (absolute sau incrementale, CLFINCR), G80, M06 T, S, M03 / "
-      "M05 / M19, M08 / M09, M30. Masina: masa se misca in X si Y, capul in Z; piesa sta pe doua paralele.")
+      "M05 / M19, M08 / M09, M30.")
+    P("Masina Fidia este de tip PORTAL: masa sta pe loc (piesa pe doua paralele), portalul se misca pe X pe ghidajele de pe stalpii laterali, caruciorul pe traversa pe Y, iar berbecul cu axul pe Z. Butonul Izometric arata toata masina, Piesa apropie vederea de piesa.")
+    IMG_("simulator_fidia_masina.png", 16, "Masina portal: stalpii cu ghidajele X, traversa cu caruciorul Y si berbecul Z deasupra mesei fixe.")
     TABLE([["Comanda", "Ce face"],
            ["Ruleaza / Pauza (tasta Spatiu)", "animatia cu viteza aleasa (1x ... 500x); timpul se calculeaza din F, "
                                                 "avansul rapid si schimbarile de scula"],
