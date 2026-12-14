@@ -1714,67 +1714,6 @@ def main():
           sd_["nc"] == a.post_tab.lines and pg_ == 200 and no_src_ and sd_["tools"] and sd_["stock"])
     a.post_new_program(); a.left_nb.select(0); a.modified = False
 
-    # ---------------- Directive 3D: piesa ceruta -> operatii automate (capturi)
-    D.new(); D.view(-15, 175, -15, 115)
-    for t_, ps_ in (("rect", ("0;0", "@160;100")), ("rect", ("20;30", "@60;40")), ("circle", ("50;50", "d16")),
-                    ("circle", ("120;30", "d8.5")), ("circle", ("120;70", "d8.5")), ("circle", ("140;50", "d8.5"))):
-        D.tool(t_)
-        for p_ in ps_:
-            D.typ(p_)
-    D.tool("")
-    a.open_feat(); fd_ = a.feat_dialog
-    D.click(80, 0); fd_.v["kind"].set("extr"); fd_.v["th"].set("20"); fd_.v["zf"].set("1"); a.feat_apply()
-    D.click(50, 30); fd_.v["kind"].set("pock"); fd_.v["d_pock"].set("8"); a.feat_apply()
-    D.click(124.25, 30); D.click(124.25, 70, "control"); fd_.v["kind"].set("gaura"); fd_.v["tip"].set("strapunsa")
-    fd_.v["tes"].set("0.5"); a.feat_apply()
-    D.click(144.25, 50); fd_.v["tip"].set("infundata"); fd_.v["d"].set("18"); fd_.v["fil"].set("M10")
-    fd_.v["fd"].set("12"); fd_.v["tes"].set("0"); a.feat_apply()
-    a.update()
-    D.screen_fig(os.path.join(IMG, "directive_desen.png"))
-    fd_.view3d(); a.update()
-    D.grab(fd_, os.path.join(IMG, "directive_dialog.png"))
-    tg_ = M.feat_target(a.doc, 0.0)
-    check(f"Directive 3D: piesa 160 x 100 x 20, buzunar Z-8 cu insula, {len(tg_['holes'])} gauri (tinta pentru simulator)",
-          tg_["outline"] and tg_["pockets"][0]["z"] == -8.0 and len(tg_["pockets"][0]["holes"]) == 1
-          and len(tg_["holes"]) == 3)
-    a.feat_ops_open(); od_ = a.feat_ops_dialog; a.update()
-    D.grab(od_, os.path.join(IMG, "directive_operatii.png"))
-    k_ = [op_.get("kind") or op_.get("cycle") for op_ in od_.ops_]
-    check("Directive 3D -> operatii automate: " + " | ".join(op_["label"] for op_ in od_.ops_),
-          k_[0] == "face" and "pocket" in k_ and "G84" in k_ and k_[-1] == "ext")
-    od_.add(); a.update()
-    check(f"Directive 3D: {len(a.post_ops)} operatii in Postprocesor, program {len(a.post_tab.lines)} linii",
-          len(a.post_ops) == len(od_.ops_) and a.post_tab.lines[-1].endswith("M30"))
-    # sectiune A-A pe o linie la Y50 (buzunar, insula, gaura M10)
-    D.tool("line"); D.typ("-10;50"); D.typ("@180;0"); D.tool("")
-    D.click(165, 50); a.open_section(); sd_ = a.sec_dialog; a.sec_apply(); a.update()
-    pr_ = M.section_profile(a.doc, M.sec_orient(M.sec_path_pts(M.sec_entities(a.doc, "A", "path")[0])))
-    check(f"Sectiune A-A din directive: adancimi {[round(-z_, 3) for z_ in pr_['levels']]}, "
-          f"{len(M.sec_entities(a.doc, 'A', 'geo'))} elemente in desen",
-          pr_["levels"] == [-8.0, -12.0, -18.0])
-    D.view(-25, 185, -85, 115)
-    D.screen_fig(os.path.join(IMG, "sectiune_desen.png"))
-    D.grab(sd_, os.path.join(IMG, "sectiune_dialog.png"))
-    sd_.close()
-    # bride: una pe marginea de jos, una peste gaura M10 -> ocolire, gaura scoasa
-    fd_.v["L"].set("60"); fd_.v["W"].set("24"); fd_.v["H"].set("30")
-    a.feat_place_clamp(); D.click(70, 5)
-    fd_.v["L"].set("24"); fd_.v["W"].set("40"); fd_.v["H"].set("25")
-    a.feat_place_clamp(); D.click(150, 50)
-    a.update()
-    D.view(-25, 185, -20, 115)
-    D.screen_fig(os.path.join(IMG, "bride_desen.png"))
-    D.grab(fd_, os.path.join(IMG, "bride_dialog.png"))
-    a.feat_ops_open(); ob_ = a.feat_ops_dialog; a.update()
-    D.grab(ob_, os.path.join(IMG, "bride_operatii.png"))
-    check("Bride: Z siguranta " + ", ".join(sorted({M.ro_num(op_["zs"]) for op_ in ob_.ops_})) + "; "
-          + " | ".join(n_ for n_ in M.feat_ops(a.doc, dict(z0=0.0, zend=100.0, smax=8000, zs=25),
-                                                  M.PIECE_MATERIALS[0])[1] if "brid" in n_),
-          all(op_["zs"] == 35.0 for op_ in ob_.ops_) and not any(op_.get("cycle") == "G84" for op_ in ob_.ops_))
-    ob_.destroy()
-    fd_.close()
-    a.post_new_program(); a.left_nb.select(0); a.modified = False
-
     # ---------------- Frezare contur exterior cu semifabricat si zona de restrictie (capturi)
     D.new(); D.view(-25, 125, -25, 85)
     D.tool("rect"); D.typ("0;0"); D.typ("@100;60"); D.tool("")

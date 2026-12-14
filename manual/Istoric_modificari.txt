@@ -1,6 +1,11 @@
 DXF Manager - istoricul modificarilor
 ======================================
-Versiunea curenta: 4.73 (15.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 4.74 (15.12.2026). Cele mai noi modificari sunt primele.
+
+v4.74  -  15.12.2026
+    Directivele 3D (Extrudare, Buzunar, Gauri, Brida), operatiile automate, vizualizarea si
+    sectiunea pe traseu scoase din DXF Manager: lucrul 3D se face in aplicatia separata Atelier 3D
+    (calc3d.py + atelier3d.py), care foloseste postprocesoarele si simulatoarele din DXF Manager.
 
 v4.73  -  15.12.2026
     Vizualizare 3D a piesei tinte in fereastra Directive 3D (rotire cu mouse-ul, bride); buzunar

@@ -336,6 +336,28 @@ din depozit nu tin de acest proiect - nu le atinge).
   pe fiecare freza (mare -> mica), nota "Buzunar k DESCHIS"; `_sharp_corners(..., part)` numara doar colturile din piesa.
   `sim_server`: `allow_reuse_address = False` (pe Windows al doilea program se lega pe acelasi port 8614 si primea datele
   primului). verificari_directive 40/40 (verificare independenta a buzunarului deschis).
+- v4.74 (15.12.2026): 3D SCOS DIN DXF MANAGER (cerinta: "nu arata bine; pastreaza calculele 3D pentru un program separat si
+  sterge totul 3D"; alegere: doar directivele - postprocesorul 2D si simulatoarele raman). Sterse: FeatureDialog,
+  FeatOpsDialog, ToolLibDialog, SectionDialog, butonul Directive 3D, draw_feats, preview3d, tutorialele Directive / Bride /
+  Sectiune, capitolul din manual, slide-urile 14c/14c2/14d, verificari_directive.py. RAMAN in dxf_manager (postprocesor):
+  `_clamp_guard`, `_mill_face_blocks`, BRIDE_LAYER / CLAMP_*, sim_stock cu s["blank3d"], fidia/fermat_sim_data cu
+  s["target3d"] / clamps, simulatoarele cu Tinta / Abateri / bride. Calculele (feat_*, tool_lib, pocket_open_*, sectiune,
+  feat_zgrid) sunt in `calc3d.py`.
+- ATELIER 3D (15.12.2026, aplicatie separata in acelasi folder / depozit; cerinta: "aplicatie care preia DXF-uri si le
+  proceseaza 3D, piesa vazuta in timp real, gen FreeCAD dar mai simplu ca meniu; apoi postprocesare si simulare; axata STRICT
+  pe prelucrari: Fidia vertical 3 axe, Fermat orizontal 4 axe = doar indexarea mesei; pornesti de la un paralelipiped de
+  metal"). `calc3d.py` (fara interfata; `from dxf_manager import *`): proiect dict (bloc L W H, masina, material, B pe fete,
+  schite, ops), fete `FACES` / `MACHINE_FACES` (fidia: sus; fermat: fata/dreapta/spate/stanga), `face_frame` (originea =
+  colt stanga-jos al fetei FINITE vazute din afara, n spre afara), `finished_box` (dupa planari), `raw_face_box`,
+  `rect_segs` / `slot_segs` / `segs_move` / `seg_circle`, `sketch_from_dxf`, `op_contours` / `op_holes` / `op_hole_dir`,
+  `face_doc` (desen ezdxf al fetei cu directivele XDATA + `doc.a3d_blank` citit de feat_blank) -> `face_ops` (feat_ops; fara
+  contur exterior cand fata = dreptunghiul blocului), solid build123d: `build_solid`, `_b3d_prism`, `_b3d_hole`
+  (feat_hole_elems), `solid_mesh`, `solid_edges`. `atelier3d.py` (PySide6 + pyvistaqt QtInteractor): meniu Fisier / Operatii /
+  CAM / Vedere, bara, arbore (Bloc -> Fete -> schite + operatii; fata nepermisa = rosu), proprietati (FIELDS, refacere cu
+  QTimer 350 ms), panoul Program CNC (cam_generate / cam_save / cam_simulate: UN PROGRAM PE FATA, Fermat cu B-ul fetei),
+  proiect .a3d (JSON, folderul piese3d\), Export STEP / STL. Muchiile vizibile: polygon offset pe mapper. Pornire
+  `Atelier3D.bat`; `requirements_atelier3d.txt`. Verificari `manual/verificari_atelier3d.py` 17/17. Fara manual / prezentare
+  proprii inca. Prima incercare 3D (piesa3d.py in Tk, 10.12) a fost respinsa: arata captura devreme, intreaba.
 - Lista procedurilor (06.12.2026): `manual/make_proceduri.py` + `manual/proceduri_text.py` -> `Proceduri_DXF_Manager.pdf` (80 pagini: 220 functii, 26 clase, 477 metode, grupate pe sectiunile "# ====" din program; fiecare cu semnatura, linia, descrierea si tabelul parametrilor: nume, implicit, explicatie). Toate procedurile au descriere si toti parametrii explicatie.
 - v4.32 (04.12.2026): Tabel gauri editabil - HoleDialog: `dec` Spinbox 0-8, `h` (marime text, A-/A+ = `scale_table(1/1.25 | 1.25)`), `on_format` -> `apply_to_table` (reface tabelul din desen pe loc, undo "replace"). `ovr` {(x, y) round 4: {"d"/"f": text}} = valori scrise de mana; `cell(i, col)`, `set_cell`, `edit_selected` (fereastra `edit_win`), `reset_selected`, dublu click / click dreapta in Treeview. XDATA titlu: dupa cele 6 valori vechi (1040, h) + (1000, "OVR|c|x|y|text"); `load_settings` le citeste. Celulele Ø/Filet se latesc dupa text. App: `hole_table_at(x, y)` - click dreapta (fara mod) pe LINE/TEXT din TABEL_GAURI deschide fereastra, numarul gaurii = randul selectat. Excel neschimbat (valori numerice).
 - v4.29 (02.12.2026): `_add_lwpolyline_any` inlocuieste global `BaseLayout.add_lwpolyline` (dupa importuri): in desen R12 (dxfversion <= AC1009) face `add_polyline2d` xyseb (atribute doar `_R12_ATTRIBS`). Cauza: c1jos.dxf (R12) - Dreptunghi dadea "LWPOLYLINE requires DXF R2000". Codul care citeste polilinii trebuie sa trateze si POLYLINE (`points()`, `is_closed`). Detectia canalului (`pl.dxftype() != "LWPOLYLINE"`) nu recunoaste canalele din R12.
