@@ -1,6 +1,11 @@
 DXF Manager - istoricul modificarilor
 ======================================
-Versiunea curenta: 4.72 (14.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 4.73 (15.12.2026). Cele mai noi modificari sunt primele.
+
+v4.73  -  15.12.2026
+    Vizualizare 3D a piesei tinte in fereastra Directive 3D (rotire cu mouse-ul, bride); buzunar
+    deschis (latura pe conturul piesei): freza iese din piesa pe latura libera; serverul
+    simulatorului nu mai imparte portul cu alt program deschis.
 
 v4.72  -  15.12.2026
     Directiva Brida (dreptunghi pe stratul BRIDE, inaltime peste Z0; plasare cu click): Z de

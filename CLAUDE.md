@@ -326,6 +326,16 @@ din depozit nu tin de acest proiect - nu le atinge).
   `sim_clamps(ops)` -> program.json "clamps". Simulator Fidia: CL, boxe rosii mat.clamp, alarma "COLIZIUNE cu BRIDA";
   Fermat: verificare in ctx.add -> mesaj in lista operatiei. verificari_directive.py 37/37 (cu verificare independenta a
   programului si test negativ fara ocolire). Tutoriale "Bride (zone de interdictie)", "Sectiune pe traseu".
+- v4.73 (15.12.2026): VIZUALIZARE 3D in FeatureDialog (cerinta: "directivele 3D sa-mi dea si o vizualizare acolo"):
+  coloana din dreapta `build_view` (Figure 3D + FigureCanvasTkAgg, `vax`, `vinfo`), `view3d` (programat din `refresh` cu
+  after 150 ms, pastreaza elev/azim) pe `feat_zgrid(doc, n)` (grila vectorizata cu shapely.contains_xy, aceeasi geometrie ca
+  sec_zfun / simulatoarele); celulele plane vecine unite pe rand (max 6) intr-un Poly3DCollection (0,2 s; plot_surface
+  era 1-1,8 s), bride = bar3d rosu. BUZUNAR DESCHIS (cerinta: "perete de grosime zero -> freza poate iesi din semifabricat
+  daca nu loveste o brida"): `pocket_open_flags(segs, part)` (latura pe conturul piesei de Extrudare), `pocket_open_ext(segs,
+  part, e)` (laturile libere mutate in afara cu e = R + 1, peretii exacti; rezerva poligon shapely), in `feat_ops` incercat
+  pe fiecare freza (mare -> mica), nota "Buzunar k DESCHIS"; `_sharp_corners(..., part)` numara doar colturile din piesa.
+  `sim_server`: `allow_reuse_address = False` (pe Windows al doilea program se lega pe acelasi port 8614 si primea datele
+  primului). verificari_directive 40/40 (verificare independenta a buzunarului deschis).
 - Lista procedurilor (06.12.2026): `manual/make_proceduri.py` + `manual/proceduri_text.py` -> `Proceduri_DXF_Manager.pdf` (80 pagini: 220 functii, 26 clase, 477 metode, grupate pe sectiunile "# ====" din program; fiecare cu semnatura, linia, descrierea si tabelul parametrilor: nume, implicit, explicatie). Toate procedurile au descriere si toti parametrii explicatie.
 - v4.32 (04.12.2026): Tabel gauri editabil - HoleDialog: `dec` Spinbox 0-8, `h` (marime text, A-/A+ = `scale_table(1/1.25 | 1.25)`), `on_format` -> `apply_to_table` (reface tabelul din desen pe loc, undo "replace"). `ovr` {(x, y) round 4: {"d"/"f": text}} = valori scrise de mana; `cell(i, col)`, `set_cell`, `edit_selected` (fereastra `edit_win`), `reset_selected`, dublu click / click dreapta in Treeview. XDATA titlu: dupa cele 6 valori vechi (1040, h) + (1000, "OVR|c|x|y|text"); `load_settings` le citeste. Celulele Ø/Filet se latesc dupa text. App: `hole_table_at(x, y)` - click dreapta (fara mod) pe LINE/TEXT din TABEL_GAURI deschide fereastra, numarul gaurii = randul selectat. Excel neschimbat (valori numerice).
 - v4.29 (02.12.2026): `_add_lwpolyline_any` inlocuieste global `BaseLayout.add_lwpolyline` (dupa importuri): in desen R12 (dxfversion <= AC1009) face `add_polyline2d` xyseb (atribute doar `_R12_ATTRIBS`). Cauza: c1jos.dxf (R12) - Dreptunghi dadea "LWPOLYLINE requires DXF R2000". Codul care citeste polilinii trebuie sa trateze si POLYLINE (`points()`, `is_closed`). Detectia canalului (`pl.dxftype() != "LWPOLYLINE"`) nu recunoaste canalele din R12.

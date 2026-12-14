@@ -1731,6 +1731,7 @@ def main():
     fd_.v["fd"].set("12"); fd_.v["tes"].set("0"); a.feat_apply()
     a.update()
     D.screen_fig(os.path.join(IMG, "directive_desen.png"))
+    fd_.view3d(); a.update()
     D.grab(fd_, os.path.join(IMG, "directive_dialog.png"))
     tg_ = M.feat_target(a.doc, 0.0)
     check(f"Directive 3D: piesa 160 x 100 x 20, buzunar Z-8 cu insula, {len(tg_['holes'])} gauri (tinta pentru simulator)",

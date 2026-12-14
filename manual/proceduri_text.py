@@ -340,6 +340,7 @@ GENERIC = {
 }
 
 SPECIAL = {
+    "feat_zgrid": {"lib": "tabelul de scule (None = cel salvat)"},
     "clamp_rect": {"W": "latimea bridei (pe Y) [mm]", "H": "inaltimea bridei peste Z0 [mm]"},
     "SectionDialog._build": {"path_e": "traseul (LINE / polilinie)", "letter": "litera sectiunii",
                              "flip": "True = privire din partea opusa", "origin": "coltul (s = 0, Z0) al sectiunii; None = sub piesa"},

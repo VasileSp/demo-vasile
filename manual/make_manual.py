@@ -23,9 +23,10 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.72"
-DATA = "14.12.2026"
+VERSIUNE = "4.73"
+DATA = "15.12.2026"
 ISTORIC = [
+    ("4.73", "15.12.2026", "Vizualizare 3D a piesei tinte in fereastra Directive 3D (rotire cu mouse-ul, bride); buzunar deschis (latura pe conturul piesei): freza iese din piesa pe latura libera; serverul simulatorului nu mai imparte portul cu alt program deschis."),
     ("4.72", "15.12.2026", "Directiva Brida (dreptunghi pe stratul BRIDE, inaltime peste Z0; plasare cu click): Z de siguranta peste bride, gauri de sub brida scoase, filtru de zona pe frezari (ocolire pe sus, Fidia + Fermat); bridele in simulatoare + alarma COLIZIUNE cu BRIDA. Cotele sectiunii fara zerouri la coada."),
     ("4.71", "14.12.2026", "Sectiune pe traseu ales (linie / polilinie) din directivele 3D: contur, hasura, titlu A-A, cote adancimi, linie de sectiune cu sageti; in desen, PDF si nota de comanda; Reface toate / Sterge. Adancimile scrise cu minus sunt acceptate; Export profil: totul la Z0."),
     ("4.70", "14.12.2026", "Directive 3D pe desenul 2D (Extrudare piesa, Buzunar, Gauri cu filet / H7 / lamaj / tesitura) in XDATA; operatii automate cu tabel de scule (planare, buzunare, centruire, gaurire, alezare, lamare, tarodare, contur exterior); piesa tinta in simulatoare: Tinta / Abateri (material ramas / taiat in plus)."),
@@ -1351,7 +1352,11 @@ def continut():
       "acelasi lucru). Doar adaosul de planare sta deasupra Z0 (semifabricatul brut), si se scoate pana la Z0.")
     IMG_("directive_desen.png", 15, "Placa 160 x 100 x 20 cu planare 1 mm, buzunar adanc 8 cu o insula Ø16, doua gauri "
          "Ø8,5 strapunse cu tesitura si o gaura M10 infundata.")
-    IMG_("directive_dialog.png", 12, "Fereastra Directive 3D: directiva aleasa, valorile ei si lista directivelor.")
+    IMG_("directive_dialog.png", 16, "Fereastra Directive 3D: directiva aleasa, valorile ei, lista directivelor si "
+         "vizualizarea 3D a piesei.")
+    P("In dreapta ferestrei, <b>Vizualizare 3D</b> arata piesa ceruta din directive (aceeasi geometrie ca in "
+      "simulatoare: grosimea, buzunarele, gaurile cu varful burghiului si tesiturile) si bridele (rosu). Se reface la "
+      "fiecare directiva pusa sau stearsa; trageti cu mouse-ul pe ea = rotire. Sub ea: grosimea si cel mai adanc Z.")
     H2("Operatii automate")
     P("<b>⚙ Operatii automate...</b> propune programul complet, in ordinea de lucru: planarea fetei (freza frontala, "
       "treceri dus-intors pe X), buzunarele (cea mai mare freza care incape in colturile rotunjite si in buzunar, "
@@ -1363,7 +1368,10 @@ def continut():
     IMG_("directive_operatii.png", 15, "Operatiile propuse din directive, cu scula, turatia si avansul fiecareia.")
     P("Daca o scula lipseste din tabel, fereastra spune ce lipseste (ex. alezorul Ø10 H7). O gaura fara burghiu in "
       "tabel se frezeaza (interpolare circulara, fund plat). Un buzunar cu colturi ascutite primeste o nota: in "
-      "colturi ramane raza frezei - simulatorul le arata ca material ramas. <b>🔧 Scule...</b> deschide tabelul de "
+      "colturi ramane raza frezei - simulatorul le arata ca material ramas. Un buzunar cu o latura pe conturul piesei "
+      "(perete de grosime zero) este <b>deschis</b>: pe latura aceea freza iese in afara piesei cu raza ei + 1 mm, "
+      "deci se poate lua o freza mai mare si colturile dinspre margine ies drepte; peretii adevarati raman exacti, "
+      "iar bridele se ocolesc ca la orice frezare (nota DESCHIS in lista). <b>🔧 Scule...</b> deschide tabelul de "
       "scule (T, tip, Ø, material, dinti, pas la tarozi): Modifica / Adauga / Sterge, Salveaza (fisierul "
       "scule_3d.json langa program), Implicit = tabelul initial.")
     H2("Verificarea in simulator")

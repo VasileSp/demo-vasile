@@ -291,6 +291,60 @@ chk("Ctrl+Z: bridele revin", len(dm.feat_clamps(app.doc)) == 2)
 app.sel = [e for e, d in dm.feat_entities(app.doc) if d["t"] == "pock"]
 fd.remove()
 chk("Sterge directiva de pe selectie", not any(d["t"] == "pock" for _e, d in dm.feat_entities(app.doc)))
+# ---- vizualizarea 3D din fereastra
+fd.view3d(); app.update()
+chk("Vizualizare 3D in fereastra: piesa tinta desenata (poligoane), textul cu grosimea",
+    len(fd.vax.collections) >= 1 and "Grosime 20" in fd.vinfo.cget("text"), fd.vinfo.cget("text"))
+# ---- buzunar DESCHIS (latura pe conturul piesei): freza iese din piesa, nu taie materialul ramas
+from shapely.geometry import Polygon, Point
+d2 = ezdxf.new("R2000"); m2 = d2.modelspace()
+dm.feat_set(d2, m2.add_lwpolyline([(0, 0), (100, 0), (100, 60), (0, 60)], close=True), dict(t="extr", th=20.0, m=5.0, zf=0.0))
+dm.feat_set(d2, m2.add_lwpolyline([(30, 40), (60, 40), (60, 60), (30, 60)], close=True), dict(t="pock", d=8.0))
+dm.feat_set(d2, m2.add_lwpolyline([(85, 20), (100, 20), (100, 30), (85, 30)], close=True), dict(t="pock", d=5.0))
+s2 = dict(z0=0.0, zend=100.0, smax=8000, zs=25)
+o2, n2 = dm.feat_ops(d2, s2, dm.PIECE_MATERIALS[0])
+pk2 = [o for o in o2 if o["kind"] == "pocket"]
+chk("Buzunare deschise: recunoscute (nota), fanta de 10 deschisa cu Ø8, buzunarul 30 x 20 cu Ø20",
+    sum("DESCHIS" in n for n in n2) == 2 and sorted(o["D"] for o in pk2) == [8.0, 20.0], " | ".join(n2))
+L2 = dm.fidia_program(o2, s2)
+M2 = Polygon([(0, 0), (100, 0), (100, 60), (0, 60)]).difference(Polygon([(30, 40), (60, 40), (60, 60), (30, 60)])) \
+    .difference(Polygon([(85, 20), (100, 20), (100, 30), (85, 30)]))
+
+
+def pocket_moves(lines, ops):
+    import re as _re
+    x = y = z = None
+    Dt = kind = g = None
+    for l in lines:
+        if l.startswith("("):
+            continue
+        m = _re.search(r"M06 T(\d+)", l)
+        if m:
+            o = next(o for o in ops if o["T"] == int(m.group(1)))
+            Dt, kind = o["D"], o["kind"]
+        w = dict(_re.findall(r"([GXYZIJ])([+-]?\d+\.?\d*)", l))
+        if "G" in w:
+            g = int(float(w["G"]))
+        if not any(k in w for k in "XYZ"):
+            continue
+        nx = float(w.get("X", x or 0)); ny = float(w.get("Y", y or 0)); nz = float(w.get("Z", z if z is not None else 100))
+        if x is not None and kind == "pocket" and g in (0, 1, 2, 3):
+            if g in (2, 3) and "I" in w:
+                cx, cy = float(w["I"]), float(w["J"])
+                a0, a1 = math.atan2(y - cy, x - cx), math.atan2(ny - cy, nx - cx)
+                sw = (a1 - a0) % (2 * math.pi) if g == 3 else -((a0 - a1) % (2 * math.pi))
+                R = math.hypot(x - cx, y - cy)
+                yield from ((cx + R * math.cos(a0 + sw * k / 64), cy + R * math.sin(a0 + sw * k / 64), nz, Dt) for k in range(65))
+            else:
+                yield from ((x + (nx - x) * k / 40, y + (ny - y) * k / 40, z + (nz - z) * k / 40, Dt) for k in range(41))
+        x, y, z = nx, ny, nz
+
+
+pm = [(px, py, pz, D_) for px, py, pz, D_ in pocket_moves(L2, o2) if pz < -0.01]
+worst = min(M2.distance(Point(px, py)) - D_ / 2 for px, py, pz, D_ in pm)
+outs = sum(1 for px, py, pz, D_ in pm if py > 60 + 1e-6 or px > 100 + 1e-6)
+chk("Buzunar deschis: freza nu intra in materialul ramas (verificare independenta) si iese pe latura libera",
+    worst > -1e-3 and outs > 0, f"rezerva minima {worst:.4f} mm, {outs} puncte in afara piesei")
 ok = sum(r[0] for r in res)
 for r in res:
     print(("OK   " if r[0] else "GRESIT ") + r[1] + (f"  [{r[2]}]" if r[2] else ""))

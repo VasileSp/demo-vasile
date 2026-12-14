@@ -678,9 +678,10 @@ p2, _ = pic(s, img("simulator_abateri"), 6.8, 1.6, 6.0, 3.5)
 A.add(s, p2, "fade", trig="after", dur=600)
 items(s, 0.6, 5.65, 12.2, [
     ("Pe desen", "Extrudare piesa, Buzunar, Gauri (filet, H7, lamaj, tesitura) - salvate in DXF"),
-    ("Operatii automate", "planare, buzunare, centruire, gaurire, alezare, tarodare, contur - scule din tabel"),
+    ("Vizualizare 3D", "piesa ceruta direct in fereastra Directive 3D, rotita cu mouse-ul"),
+    ("Operatii automate", "planare, buzunare (si deschise spre margine), gaurire, alezare, tarodare, contur"),
     ("Abateri", "simulatorul coloreaza materialul ramas (galben) si taiat in plus (rosu)"),
-], size=13, gap=0.42)
+], size=13, gap=0.36)
 
 # ================================================================ 14c2. bride
 s = new_slide(trans="fade")

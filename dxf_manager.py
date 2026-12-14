@@ -8693,15 +8693,109 @@ def _concave_rmin(segs, poly, inside):
     return min(rs) if rs else None
 
 
-def _sharp_corners(segs, inside):
-    """Colturi ascutite pe care freza nu le poate face (pocket: colturile convexe ale conturului)."""
+def _sharp_corners(segs, inside, part=None):
+    """Colturi ascutite pe care freza nu le poate face (pocket: colturile convexe ale conturului). part = piesa:
+    se numara doar colturile din interiorul ei (buzunar deschis: colturile din aer nu conteaza)."""
+    from shapely.geometry import Point
     n = 0
     for a, b in zip(segs, segs[1:] + segs[:1]):
+        if part is not None and part.exterior.distance(Point(a["e"])) < 1e-6 or \
+                part is not None and not part.contains(Point(a["e"])):
+            continue
         u, v = seg_dir(a, True), seg_dir(b, False)
         cr = u[0] * v[1] - u[1] * v[0]
         if abs(cr) > 0.02 and float(np.dot(u, v)) < 0.999:
             n += 1
     return n
+
+
+def _seg_samples(g, n=4):
+    """Puncte pe element (capete incluse)."""
+    if g["k"] == "L":
+        return [tuple(np.add(g["s"], np.multiply(np.subtract(g["e"], g["s"]), k / n))) for k in range(n + 1)]
+    th = _arc_theta(g)
+    a0 = math.atan2(g["s"][1] - g["c"][1], g["s"][0] - g["c"][0])
+    sg = 1 if g["ccw"] else -1
+    return [(g["c"][0] + g["R"] * math.cos(a0 + sg * th * k / n), g["c"][1] + g["R"] * math.sin(a0 + sg * th * k / n))
+            for k in range(n + 1)]
+
+
+def pocket_open_flags(segs, part, tol=1e-3):
+    """Laturile buzunarului care stau pe conturul piesei (perete de grosime zero) -> [True / False] pe element."""
+    ex = part.exterior
+    from shapely.geometry import Point
+    return [all(ex.distance(Point(q)) <= tol for q in _seg_samples(g)) for g in segs]
+
+
+def pocket_open_ext(segs, part, e):
+    """Buzunar DESCHIS: laturile de pe conturul piesei se muta in afara cu e (freza iese din piesa acolo), peretii
+    reali raman exacti. -> (segs noi, numar de laturi libere) sau None daca buzunarul e inchis."""
+    from shapely.geometry import Polygon, Point
+    from shapely.validation import make_valid
+    fl = pocket_open_flags(segs, part)
+    if not any(fl) or all(fl):
+        return None
+    eps = 1e-3
+
+    def outward(g, q):
+        if g["k"] == "L":
+            d = np.subtract(g["e"], g["s"])
+            n = np.array((-d[1], d[0])) / max(float(np.hypot(*d)), 1e-12)
+        else:
+            n = np.subtract(q, g["c"]) / g["R"]
+        return n if not part.contains(Point(np.add(q, n * eps))) else -n
+
+    def offset(g):
+        if g["k"] == "L":
+            mid = tuple(np.add(g["s"], g["e"]) / 2)
+            n = outward(g, mid) * e
+            return {"k": "L", "s": tuple(np.add(g["s"], n)), "e": tuple(np.add(g["e"], n))}
+        mid = _seg_samples(g, 2)[1]
+        sg = 1.0 if float(np.dot(outward(g, mid), np.subtract(mid, g["c"]))) > 0 else -1.0
+        R2 = g["R"] + sg * e
+        if R2 <= 1e-6:
+            raise ValueError
+        k = R2 / g["R"]
+        f = lambda q: (g["c"][0] + (q[0] - g["c"][0]) * k, g["c"][1] + (q[1] - g["c"][1]) * k)
+        return dict(g, s=f(g["s"]), e=f(g["e"]), R=R2)
+
+    n = len(segs)
+    st = next(i for i in range(n) if not fl[i])
+    order = [(segs[(st + i) % n], fl[(st + i) % n]) for i in range(n)]
+    out, run = [], []
+
+    def flush():
+        if not run:
+            return
+        offs = [offset(g) for g in run]
+        out.append({"k": "L", "s": tuple(run[0]["s"]), "e": offs[0]["s"]})
+        for a, b in zip(offs, offs[1:] + [None]):
+            out.append(a)
+            if b is not None and math.dist(a["e"], b["s"]) > 1e-9:
+                out.append({"k": "L", "s": a["e"], "e": b["s"]})
+        out.append({"k": "L", "s": offs[-1]["e"], "e": tuple(run[-1]["e"])})
+        run.clear()
+    try:
+        for g, o in order:
+            if o:
+                run.append(g)
+            else:
+                flush()
+                out.append(g)
+        flush()
+        pk = make_valid(Polygon(segs_ring(segs)))
+        rest = part.difference(pk)
+        npoly = Polygon(segs_ring(out))
+        if npoly.is_valid and npoly.area > pk.area and npoly.intersection(rest).area < 0.01:
+            return out, sum(fl)
+    except (ValueError, ZeroDivisionError):
+        pass
+    # rezerva: zona din jurul buzunarului fara materialul ramas (poligon)
+    g = make_valid(Polygon(segs_ring(segs)))
+    P = g.buffer(e, join_style=2, mitre_limit=2.0).difference(part.difference(g))
+    P = max(getattr(P, "geoms", [P]), key=lambda q: q.intersection(g).area if q.geom_type == "Polygon" else -1)
+    ring = list(P.exterior.coords)[:-1]
+    return [{"k": "L", "s": tuple(ring[i]), "e": tuple(ring[(i + 1) % len(ring)])} for i in range(len(ring))], sum(fl)
 
 
 def _pick_mill(lib, region, segs, inside, kind, contours, blank=None, dmax=None):
@@ -8856,16 +8950,36 @@ def feat_ops(doc, s, mat, lib=None):
                              "dupa planare.")
         else:
             notes.append("Planare: nu exista freza frontala sau cilindro-frontala in tabel.")
-    # 2. buzunare
+    # 2. buzunare (deschise = cu laturi pe conturul piesei: freza iese din piesa pe acolo)
+    part = Polygon(F["extr"][1]).buffer(0) if F["extr"] else None
     for k, (segs, ring, d, isl) in enumerate(F["pock"], 1):
-        region = pocket_region(ring, [i[1] for i in isl])
-        cont = [(segs, "outer")] + [(i[0], "island") for i in isl]
-        t, plan, nt = _pick_mill(lib, region, segs, True, "pocket", cont)
         depth = d["d"] if th is None else min(d["d"], th)
+        t = None
+        nopen = 0
+        if part is not None and any(pocket_open_flags(segs, part)):
+            for tt in sorted((x for x in lib if x["kind"] == "mill"), key=lambda x: -x["D"]):
+                ex = pocket_open_ext(segs, part, tt["D"] / 2 + 1.0)
+                if ex is None:
+                    break
+                s2, nopen = ex
+                region = pocket_region(segs_ring(s2), [i[1] for i in isl])
+                cont = [(s2, "outer")] + [(i[0], "island") for i in isl]
+                t, plan, nt = _pick_mill([tt], region, s2, True, "pocket", cont)
+                if t is not None:
+                    segs, ring = s2, segs_ring(s2)
+                    break
+        if t is None:
+            region = pocket_region(ring, [i[1] for i in isl])
+            cont = [(segs, "outer")] + [(i[0], "island") for i in isl]
+            t, plan, nt = _pick_mill(lib, region, segs, True, "pocket", cont)
+            nopen = 0
         if t is None:
             notes.append(f"Buzunar {k}: {nt}")
             continue
-        n = _sharp_corners(segs, True)
+        if nopen:
+            notes.append(f"Buzunar {k} DESCHIS ({nopen} {'latura' if nopen == 1 else 'laturi'} pe conturul piesei): freza Ø{ro_num(t['D'])} iese "
+                         f"pe acolo cu {ro_num(t['D'] / 2 + 1)} mm in afara piesei.")
+        n = _sharp_corners(segs, True, part if nopen else None)
         if n and _concave_rmin(segs, Polygon(ring), True) is None:
             notes.append(f"Buzunar {k}: {n} colturi ascutite - raman colturi cu raza frezei R{ro_num(t['D'] / 2)}.")
         mills.append(mill_op(f"Buzunar {k} adancime {ro_num(depth)}" + (f", {len(isl)} insule" if isl else ""),
@@ -9126,6 +9240,40 @@ def sec_zfun(doc, z0=0.0, lib=None):
                     v = min(v, ze - k * (r - d))
         return max(v, bot)
     return z, tg, segs
+
+
+def feat_zgrid(doc, n=110, z0=0.0, lib=None):
+    """Piesa tinta pe o grila (vectorizat, pentru vizualizarea 3D): (X, Y, Z, inauntru, piesa tinta) sau None."""
+    import shapely
+    from shapely.geometry import Polygon
+    tg = feat_target(doc, z0, lib)
+    if tg is None:
+        return None
+    if tg.get("outline"):
+        x0, y0, x1, y1 = Polygon(tg["outline"]).bounds
+    else:
+        b = feat_target_box(tg, 0.0)
+        x0, y0, x1, y1 = b["x0"], b["y0"], b["x1"], b["y1"]
+    m = 0.03 * max(x1 - x0, y1 - y0, 1.0)
+    x0, y0, x1, y1 = x0 - m, y0 - m, x1 + m, y1 + m
+    h = max(x1 - x0, y1 - y0) / n
+    X, Y = np.meshgrid(np.linspace(x0, x1, max(2, int(round((x1 - x0) / h)) + 1)),
+                       np.linspace(y0, y1, max(2, int(round((y1 - y0) / h)) + 1)))
+    top, bot = tg["top"], tg["bot"]
+    ins = shapely.contains_xy(Polygon(tg["outline"]).buffer(0), X, Y) if tg.get("outline") else np.ones(X.shape, bool)
+    Z = np.full(X.shape, float(top))
+    for p in tg["pockets"]:
+        c = shapely.contains_xy(Polygon(p["ring"]).buffer(0), X, Y)
+        for i in p["holes"]:
+            c &= ~shapely.contains_xy(Polygon(i).buffer(0), X, Y)
+        Z = np.where(c, np.minimum(Z, p["z"]), Z)
+    for hh in tg["holes"]:
+        d = np.hypot(X - hh["x"], Y - hh["y"])
+        for r, ze, k in hh["e"]:
+            Z = np.where(d <= r + 1e-9, np.minimum(Z, ze - k * (r - d)), Z)
+    Z = np.maximum(Z, bot)
+    Z = np.where(ins, Z, bot)
+    return X, Y, Z, ins, tg
 
 
 def section_profile(doc, pts, z0=0.0, lib=None, n_cone=24):
@@ -9485,9 +9633,12 @@ def sim_server(base=None):
         def log_message(self, *a):
             pass
 
+    class Srv(http.server.ThreadingHTTPServer):
+        allow_reuse_address = False      # pe Windows SO_REUSEADDR lasa doua programe pe acelasi port (datele altuia)
+
     for port in (SIM_PORT, 0):
         try:
-            srv = http.server.ThreadingHTTPServer(("127.0.0.1", port), H)
+            srv = Srv(("127.0.0.1", port), H)
             break
         except OSError:
             continue
@@ -9893,8 +10044,11 @@ class FeatureDialog(tk.Toplevel):
                  padx=14, pady=6).pack(side="left")
         tk.Label(hd, text="piesa ceruta -> operatii -> simulare", font=("Segoe UI", 10), background=self.HEAD,
                  foreground="#cfe3f7", padx=14).pack(side="right")
-        f = ttk.Frame(self, padding=10)
-        f.pack(fill="both", expand=True)
+        body = ttk.Frame(self)
+        body.pack(fill="both", expand=True)
+        f = ttk.Frame(body, padding=10)
+        f.pack(side="left", fill="y")
+        self.build_view(body)
         ttk.Label(f, text="1. Selectati pe desen conturul (click = tot conturul) sau cercurile (Ctrl+click adauga).\n"
                           "2. Alegeti directiva si valorile.   3. Pune pe selectie.   Adancimile se masoara de la Z0 "
                           "(fata finita).", foreground="#444", justify="left").pack(anchor="w")
@@ -10124,6 +10278,104 @@ class FeatureDialog(tk.Toplevel):
             cnt = f"{n} gauri" if d["t"] == "gaura" else (f"{n} bride" if d["t"] == "brida" else f"{n} el.")
             self.tree.insert("", "end", iid=str(k), values=(k, FEAT_NAMES[d["t"]], feat_text(d), cnt))
             self.rows[str(k)] = ents
+        if self._vjob:
+            self.after_cancel(self._vjob)
+        self._vjob = self.after(150, self.view3d)
+
+    def build_view(self, parent):
+        """Coloana din dreapta: piesa tinta in 3D (matplotlib), rotita cu mouse-ul; se reface la fiecare schimbare."""
+        from matplotlib.figure import Figure
+        self._vjob = None
+        vf = ttk.LabelFrame(parent, text=" Vizualizare 3D - piesa tinta ", padding=4)
+        vf.pack(side="left", fill="both", expand=True, padx=(0, 10), pady=10)
+        self.vfig = Figure(figsize=(4.8, 4.6), dpi=96, facecolor="#f4f6f9")
+        self.vax = self.vfig.add_axes((0, 0, 1, 1), projection="3d")
+        self.vcan = FigureCanvasTkAgg(self.vfig, master=vf)
+        self.vcan.get_tk_widget().pack(fill="both", expand=True)
+        self.vcan.get_tk_widget().configure(width=460, height=440)
+        self.vinfo = ttk.Label(vf, text="Trageti cu mouse-ul = rotire. Rosu = bride.", foreground="#555")
+        self.vinfo.pack(anchor="w")
+        self.vstate = None
+
+    def view3d(self):
+        """Deseneaza piesa tinta din directive (aceeasi geometrie ca simulatoarele) + bridele."""
+        self._vjob = None
+        ax = self.vax
+        el, az = (ax.elev, ax.azim) if self.vstate else (32, -58)
+        ax.clear()
+        ax.set_axis_off()
+        try:
+            G = feat_zgrid(self.app.doc, n=90) if self.app.doc is not None else None
+        except Exception as ex:
+            G = None
+            self.vinfo.configure(text=f"Vizualizare 3D: {ex}")
+        if G is None:
+            ax.text2D(0.5, 0.5, "Fara directive 3D\n(Extrudare piesa / Buzunar / Gauri)", ha="center", va="center",
+                      transform=ax.transAxes, color="#777")
+            self.vstate = None
+            self.vcan.draw_idle()
+            return
+        X, Y, Z, ins, tg = G
+        top, bot = tg["top"], tg["bot"]
+        rng = max(top - bot, 1e-6)
+        # fetele: celulele plane vecine de pe acelasi rand se unesc (mult mai putine poligoane = rotire fluenta)
+        from mpl_toolkits.mplot3d.art3d import Poly3DCollection
+        fin = ins[:-1, :-1] | ins[1:, :-1] | ins[:-1, 1:] | ins[1:, 1:]
+        z4 = np.stack((Z[:-1, :-1], Z[:-1, 1:], Z[1:, 1:], Z[1:, :-1]))
+        flat = (np.ptp(z4, axis=0) < 1e-9) & fin
+        c_top, c_low = np.array((0.80, 0.84, 0.89)), np.array((0.20, 0.38, 0.64))
+        polys, cols = [], []
+
+        def col(zz, nz):
+            t = min(max((top - zz) / rng, 0.0), 1.0)
+            c = (1 - t) * c_top + t * c_low
+            return tuple(np.clip(c * (0.62 + 0.38 * nz), 0, 1)) + (1.0,)
+        ny, nx = fin.shape
+        for i in range(ny):
+            j = 0
+            while j < nx:
+                if not fin[i, j]:
+                    j += 1
+                    continue
+                if flat[i, j]:
+                    k = j
+                    while k + 1 < nx and k - j < 5 and flat[i, k + 1] and abs(Z[i, k + 1] - Z[i, j]) < 1e-9:
+                        k += 1
+                    zz = float(Z[i, j])
+                    polys.append([(X[i, j], Y[i, j], zz), (X[i, k + 1], Y[i, k + 1], zz),
+                                  (X[i + 1, k + 1], Y[i + 1, k + 1], zz), (X[i + 1, j], Y[i + 1, j], zz)])
+                    cols.append(col(zz, 1.0))
+                    j = k + 1
+                    continue
+                q = [(X[i, j], Y[i, j], Z[i, j]), (X[i, j + 1], Y[i, j + 1], Z[i, j + 1]),
+                     (X[i + 1, j + 1], Y[i + 1, j + 1], Z[i + 1, j + 1]), (X[i + 1, j], Y[i + 1, j], Z[i + 1, j])]
+                v = np.cross(np.subtract(q[2], q[0]), np.subtract(q[3], q[1]))
+                nz = abs(v[2]) / max(float(np.linalg.norm(v)), 1e-12)
+                polys.append(q)
+                cols.append(col(float(np.mean([p_[2] for p_ in q])), 0.35 + 0.65 * nz))
+                j += 1
+        ax.add_collection3d(Poly3DCollection(polys, facecolors=cols, edgecolors=cols, linewidths=0.5))
+        if tg.get("outline"):
+            o = np.array(tg["outline"] + [tg["outline"][0]])
+            ax.plot(o[:, 0], o[:, 1], np.full(len(o), top), color="#14924a", lw=1.2)
+            ax.plot(o[:, 0], o[:, 1], np.full(len(o), bot), color="#14924a", lw=0.8, alpha=0.6)
+        ncl = 0
+        for c in feat_clamps(self.app.doc, 0.0):
+            ax.bar3d(c["x0"], c["y0"], top, c["x1"] - c["x0"], c["y1"] - c["y0"], max(c["top"] - top, 0.5),
+                     color="#c62828", alpha=0.85, shade=True)
+            ncl += 1
+        dx, dy = float(X.max() - X.min()), float(Y.max() - Y.min())
+        dz = max(top - bot, 0.08 * max(dx, dy))
+        ax.set_xlim(X.min(), X.max())
+        ax.set_ylim(Y.min(), Y.max())
+        zt = max([c["top"] for c in feat_clamps(self.app.doc, 0.0)] + [top])
+        ax.set_zlim(bot, max(zt, bot + dz))
+        ax.set_box_aspect((dx, dy, max(zt, bot + dz) - bot), zoom=0.92)
+        ax.view_init(elev=el, azim=az)
+        self.vstate = True
+        self.vinfo.configure(text=f"Grosime {ro_num(round(top - bot, 3))} mm, cel mai adanc Z{ro_num(round(float(Z[ins].min()) if ins.any() else bot, 2))}"
+                                  + (f", {ncl} bride" if ncl else "") + ".   Trageti cu mouse-ul = rotire.")
+        self.vcan.draw_idle()
 
     def on_row(self, _e=None):
         s = self.tree.selection()
