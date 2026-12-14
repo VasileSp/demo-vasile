@@ -1677,6 +1677,20 @@ def main():
     check(f"Gaurire G8x: CLFINCR=ON -> {g83i_}", " R23. E29.55 " in g83i_)
     a.post_tab.incr.set(False); a.update()
     D.grab(a.post_tab, os.path.join(IMG, "postprocesor_tab.png"))
+    # Fermat WFT 13 / TNC 640: aceleasi operatii -> cicluri Heidenhain
+    a.post_tab.set_machine("fermat"); a.update()
+    H_ = a.post_tab.lines
+    c200_ = H_.index(next(l_ for l_ in H_ if "CYCL DEF 200" in l_))
+    q_ = dict(l_.split(";")[0].strip().split("=") for l_ in H_[c200_ + 1:c200_ + 10] if l_.startswith("  Q"))
+    check(f"Fermat TNC 640: G83 -> CYCL DEF 200, Q201={q_.get('Q201')} Q202={q_.get('Q202')} "
+          f"Q206={q_.get('Q206')}, S max {a.post_tab.v['smax'].get()}",
+          q_.get("Q201") == "-25" and q_.get("Q206") == "168" and a.post_tab.v["smax"].get() == "3400")
+    check("Fermat TNC 640: BEGIN PGM ... END PGM, 207 / 206 la G84, M99 pe fiecare gaura",
+          " BEGIN PGM " in " " + H_[0] and H_[-1].endswith(" MM") and " END PGM " in H_[-1]
+          and any("CYCL DEF 20" in l_ for l_ in H_) and sum(l_.endswith("M99") for l_ in H_) >= 5)
+    a.post_tab.set_machine("fidia"); a.update()
+    check(f"Fermat -> Fidia: programul G-code revine, S max {a.post_tab.v['smax'].get()}",
+          a.post_tab.v["smax"].get() == "8000" and all(not l_.startswith("0 BEGIN") for l_ in a.post_tab.lines))
     a.post_new_program(); a.left_nb.select(0); a.modified = False
 
     # ---------------- Frezare contur exterior cu semifabricat si zona de restrictie (capturi)

@@ -252,7 +252,7 @@ CARDS = [
     ("Pozitionare", "Coincidenta, Paralel, Perpendicular: piesa se aseaza dupa un punct sau o latura."),
     ("Tehnologie", "Filete puse pe desen, tabel de gauri, roti dintate, alezaj cu pana."),
     ("Baza de desene", "Cod, denumire, destinatie; cautare, export PDF, nota de comanda."),
-    ("Programe CNC", "Postprocesor: gaurire G82-G86, frezare contur, pocket, trocoidal."),
+    ("Programe CNC", "Postprocesor Fidia (G-code) si Fermat WFT 13 (Heidenhain TNC 640): gaurire, contur, pocket."),
 ]
 for i, (tt, dd) in enumerate(CARDS):
     x = 0.6 + (i % 3) * 4.1
@@ -634,8 +634,9 @@ p1, _ = pic(s, img("postprocesor_tab"), 0.6, 1.6, 4.9, 5.1)
 p2, _ = pic(s, img("gaurire_dialog"), 5.8, 1.6, 7.0, 4.0)
 A.add(s, p1, "fade", trig="after", dur=600)
 A.add(s, p2, "fly", trig="after", dur=700, dir="r")
-items(s, 5.9, 5.85, 6.9, [
+items(s, 5.9, 5.75, 6.9, [
     ("Cicluri G82-G86", "gaurire, gaurire adanca, tarodare, alezare; scule si regimuri calculate"),
+    ("Doua masini", "Fidia (G-code .nc) sau Fermat WFT 13 orizontala (TNC 640 Klartext .H, cicluri 200-207)"),
 ], size=15, gap=0.5)
 
 # ================================================================ 14. frezare

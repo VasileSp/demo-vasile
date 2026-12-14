@@ -1,6 +1,13 @@
 DXF Manager - istoricul modificarilor
 ======================================
-Versiunea curenta: 4.63 (11.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 4.64 (14.12.2026). Cele mai noi modificari sunt primele.
+
+v4.64  -  14.12.2026
+    Postprocesor Fermat WFT 13 (masina orizontala de alezat-frezat, Heidenhain TNC 640): in tab-ul
+    Postprocesor se alege masina (Fidia sau Fermat); aceleasi operatii de gaurire si frezare dau
+    programul Klartext .H. Gaurirea cu ciclurile TNC 200 / 203 / 201 / 202 / 206 / 207 si M99 pe
+    fiecare gaura, frezarea cu L / CC / C / CP (elice). Setari noi: masa B, capul de lucru (ax D130
+    3400 rot/min sau UHM 30 3000 rot/min); avertisment in program peste turatia / avansul maxim.
 
 v4.63  -  11.12.2026
     Forta de stantare: fereastra refacuta cu tabele (contururi cu tip, lungime, centru, forta + rand

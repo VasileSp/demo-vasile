@@ -4661,6 +4661,194 @@ def fidia_mill_blocks(k, op, s, blk, com):
     blk("M05")
 
 
+# ======================================================================= postprocesor Fermat WFT 13 (Heidenhain TNC 640)
+# Masina de alezat-frezat ORIZONTALA Fermat WFT 13 (S/N F-01-0557), comanda Heidenhain TNC 640, program Klartext (.H).
+# Axul sculei este Z (orizontal); desenul DXF = fata piesei vazuta dinspre ax: X+ la dreapta, Y+ in sus.
+# Gaurire: ciclurile Fidia se scriu ca cicluri TNC (manualul TNC 640 "Programarea ciclurilor de prelucrare", RO 01/2021):
+#   G82 -> 200 GAURIRE (o trecere), G83 -> 200 cu pas Q202 (H = 0) sau 203 GAURIRE UNIVERSALA cu rupere span (H > 0),
+#   G84 rigid -> 207 FILETARE GS, G84 cu mandrina compensatoare -> 206 FILETARE, G85 -> 201 ALEZARE ORIFICII,
+#   G86 -> 202 BORING; fiecare gaura: L X Y R0 FMAX M99.
+# Frezare: acelasi traseu al centrului frezei ca la Fidia (fara compensare), tradus bloc cu bloc: G00 -> L .. R0 FMAX,
+#   G01 -> L .. R0 F, G02 / G03 -> CC X Y + C X Y DR- / DR+, intrare elicoidala G23 -> CC + CP IPA IZ DR+.
+FERMAT_SMAX = {"ax": 3400, "uhm": 3000}       # ax principal D130 / cap universal UHM 30 [rot/min]
+FERMAT_FMAX = 8000                            # avans maxim de lucru [mm/min]
+MACHINES = [("fidia", "Fidia - centru vertical (G-code, G8x)"),
+            ("fermat", "Fermat WFT 13 - Heidenhain TNC 640 (Klartext .H)")]
+MACHINE = dict(MACHINES)
+TNC_CYCLE_NAME = {200: "GAURIRE", 201: "ALEZARE ORIFICII", 202: "BORING", 203: "GAURIRE UNIVERSALA",
+                  206: "FILETARE", 207: "FILETARE GS"}
+TNC_Q_COMMENT = {"Q200": "DIST. DE SIGURANTA", "Q201": "ADANCIME", "Q202": "ADANCIME PLONJARE",
+                 "Q203": "COORDONATA SUPRAFATA", "Q204": "DIST. DE SIGURANTA 2", "Q205": "ADANCIME PLONJ. MIN.",
+                 "Q206": "VIT. AVANS PLONJARE", "Q208": "VIT. AVANS RETRAGERE", "Q210": "TEMPOR. PARTEA SUP.",
+                 "Q211": "TEMPOR. LA ADANCIME", "Q212": "MARIME ADAOS", "Q213": "NUMAR RUPERI SPAN",
+                 "Q214": "DIRECTIE DECUPLARE", "Q239": "PAS FILET", "Q256": "DIST. FARAM. ASCHII",
+                 "Q336": "UNGHI BROSA", "Q395": "REFERINCA ADANCIME"}
+TNC_SIGNED = {"Q201", "Q203", "Q239"}
+
+
+def tnc_num(v, dec=4):
+    """Cota in format Heidenhain: +15 / -23.5 / +0 (semn obligatoriu, fara zerouri la coada)."""
+    v = round(float(v), dec) + 0.0
+    s = f"{abs(v):.{dec}f}".rstrip("0").rstrip(".")
+    return ("-" if v < 0 else "+") + (s or "0")
+
+
+def tnc_cycle(op, z0):
+    """(numar ciclu TNC, parametri Q in ordinea din manual) pentru o operatie de gaurire Fidia."""
+    cyc, H = op["cycle"], int(op.get("H", 0))
+    dep = -abs(op["depth"])
+    q = {"Q200": op["r"]}
+    base = {"Q203": z0, "Q204": op["zs"] - z0}
+    if cyc in ("G82", "G83") and (cyc == "G82" or H <= 0):
+        n = 200
+        q.update(Q201=dep, Q206=op["F"], Q202=abs(op["depth"]) if cyc == "G82" else op["peck"], Q210=0, **base,
+                 Q211=max(H, 0) if cyc == "G82" else 0, Q395=1 if op.get("tip") else 0)
+    elif cyc == "G83":
+        n = 203
+        q.update(Q201=dep, Q206=op["F"], Q202=op["peck"], Q210=0, **base, Q212=0, Q213=99, Q205=op["peck"],
+                 Q211=H, Q208=max(op["F"] * 4, 500), Q256=0.2, Q395=1 if op.get("tip") else 0)
+    elif cyc == "G84" and op.get("rigid"):
+        n = 207
+        q.update(Q201=dep, Q239=op.get("P") or 1.0, **base)
+    elif cyc == "G84":
+        n = 206
+        q.update(Q201=dep, Q206=op["F"], Q211=0, **base)
+    elif cyc == "G85":
+        n = 201
+        q.update(Q201=dep, Q206=op["F"], Q211=max(H, 0), Q208=op["F"], **base)
+    else:
+        n = 202
+        q.update(Q201=dep, Q206=op["F"], Q211=abs(H) if H else 0, Q208=FERMAT_FMAX, **base, Q214=0, Q336=0)
+    return n, q
+
+
+_TNC_TOK = re.compile(r"([A-Z])(-?\d*\.?\d*)")
+
+
+def heidenhain_program(ops, s):
+    """Programul Klartext pentru Fermat WFT 13 / TNC 640 din operatiile de gaurire si frezare.
+    s = setari: name, piece, origin, z0, zend, coolant, comments, B (masa), head ("ax" / "uhm"). Rezultat: linii."""
+    lines, n = [], [0]
+    z0, zend = s.get("z0", 0.0), s.get("zend", 100.0)
+    name = re.sub(r"[^A-Za-z0-9_]", "_", fara_diacritice(s.get("name", "PROGRAM")))[:24] or "PROGRAM"
+    smax = FERMAT_SMAX.get(s.get("head", "ax"), 3400)
+    on = "M13" if s.get("coolant", True) else "M3"
+    st = {"T": None, "z": zend, "F": None, "B": False}
+
+    def blk(t):
+        lines.append(f"{n[0]} {t}")
+        n[0] += 1
+
+    def raw(t):                                        # parametrii Q ai ciclului (fara numar de bloc)
+        lines.append(t)
+
+    def com(t):
+        if s.get("comments", True):
+            blk("; " + fara_diacritice(str(t)).upper().replace("Ø", "D").replace("°", "G").encode(
+                "ascii", "replace").decode())
+
+    def tool_call(T, S, M=None):
+        blk(f"L Z{tnc_num(zend)} R0 FMAX M9")
+        blk(f"TOOL CALL {T} Z S{int(S)}")
+        blk(f"L Z{tnc_num(zend)} R0 FMAX {M or on}")
+        if not st["B"]:
+            blk(f"L B{tnc_num(s.get('B', 0.0))} R0 FMAX")
+            st["B"] = True
+        st.update(T=T, z=zend, F=None)
+
+    def check(op, k):
+        if op["S"] > smax:
+            com(f"ATENTIE OP {k}: S{op['S']} PESTE TURATIA MAXIMA {smax}")
+        if op["F"] > FERMAT_FMAX:
+            com(f"ATENTIE OP {k}: F{op['F']} PESTE AVANSUL MAXIM {FERMAT_FMAX}")
+
+    def g2tnc(t):
+        """Un bloc G-code al traseului de frezare (format Fidia, I J absolute) -> blocuri Klartext."""
+        if t.startswith("("):
+            return
+        w = dict((a, b) for a, b in _TNC_TOK.findall(t) if a not in "N")
+        g = t.split()[0]
+        if g.startswith("M06"):
+            st["T"] = int(w["T"])
+            return
+        if g.startswith("S"):
+            tool_call(st["T"], int(float(w["S"])))
+            return
+        if g in ("M08", "M09"):
+            return
+        if g == "M05":
+            blk(f"L Z{tnc_num(zend)} R0 FMAX M5 M9")
+            st["z"] = zend
+            return
+        xyz = "".join(f" {a}{tnc_num(float(w[a]))}" for a in "XYZ" if a in w)
+        F = int(float(w["F"])) if "F" in w else None
+        fs = f" F{F}" if F and F != st["F"] else ""
+        if F:
+            st["F"] = F
+        if g == "G00":
+            blk(f"L{xyz} R0 FMAX")
+        elif g == "G01":
+            blk(f"L{xyz} R0{fs}" if fs or st["F"] else f"L{xyz} R0 F{FERMAT_FMAX}")
+        elif g in ("G02", "G03"):
+            blk(f"CC X{tnc_num(float(w['I']))} Y{tnc_num(float(w['J']))}")
+            blk(f"C X{tnc_num(float(w['X']))} Y{tnc_num(float(w['Y']))} DR{'+' if g == 'G03' else '-'}{fs}")
+        elif g == "G23":
+            blk(f"CC X{tnc_num(float(w['I']))} Y{tnc_num(float(w['J']))}")
+            blk(f"CP IPA{tnc_num(float(w['P']))} IZ{tnc_num(float(w['Z']) - st['z'])} DR+{fs}")
+        else:
+            com(f"BLOC NETRADUS: {t}")
+            return
+        if "Z" in w:
+            st["z"] = float(w["Z"])
+
+    blk(f"BEGIN PGM {name} MM")
+    com(f"DXF MANAGER - FERMAT WFT 13 - TNC 640 - {s.get('name', name)}")
+    if s.get("piece"):
+        com(f"PIESA: {s['piece']}")
+    com(f"DATA: {today()}")
+    com("MASINA ORIZONTALA: AXUL SCULEI = Z; DESENUL = FATA PIESEI VAZUTA DINSPRE AX (X+ DREAPTA, Y+ SUS)")
+    if s.get("origin"):
+        com(f"ORIGINE X0 Y0: {s['origin']}")
+    com(f"Z0 = FATA PIESEI ({tnc_num(z0)}); MASA B{tnc_num(s.get('B', 0.0))}; S MAX {smax}")
+    for k, op in enumerate(ops, 1):
+        if op.get("kind") in MILL_KIND:
+            check(op, k)
+            blk(fara_diacritice(f"* - OP {k}: {MILL_KIND[op['kind']].upper()} - T{op['T']} FREZA D{nc_num(op['D'])} "
+                                f"{op['tool']} - ADANCIME {nc_num(op['depth'])}").upper())
+            mill = []
+            fidia_mill_blocks(k, op, dict(s, ij_incr=False), mill.append, lambda t: mill.append("(" + t + ")"))
+            for t in mill:
+                if t.startswith("("):
+                    com(t[1:-1])
+                else:
+                    g2tnc(t)
+            continue
+        if not op["pts"]:
+            continue
+        check(op, k)
+        cn, q = tnc_cycle(op, z0)
+        th = f" {op['thr']}" if op["cycle"] == "G84" and op.get("thr") else ""
+        blk(fara_diacritice(f"* - OP {k}: CICLU {cn} ({op['cycle']}) - T{op['T']} D{nc_num(op['D'])}{th} "
+                            f"{op['tool']} - {len(op['pts'])} GAURI").upper())
+        com(f"GAURI: {fmt_positions(p[0] for p in op['pts'])} - ADANCIME {nc_num(op['depth'])}")
+        tool_call(op["T"], op["S"], ("M8" if s.get("coolant", True) else "M5") if cn == 207 else None)
+        blk(f"CYCL DEF {cn} {TNC_CYCLE_NAME[cn]}")
+        for key, v in q.items():
+            val = tnc_num(v) if key in TNC_SIGNED else tnc_num(v).lstrip("+")
+            raw(f"  {key}={val}".ljust(15) + f";{TNC_Q_COMMENT[key]}")
+        px = py = None
+        for _nr, x, y in op["pts"]:
+            cx, cy = tnc_num(x), tnc_num(y)
+            if (cx, cy) == (px, py):
+                continue
+            blk(f"L X{cx} Y{cy} R0 FMAX M99")
+            px, py = cx, cy
+        blk(f"L Z{tnc_num(zend)} R0 FMAX M5 M9")
+    blk(f"L Z{tnc_num(zend)} R0 FMAX M30")
+    blk(f"END PGM {name} MM")
+    return lines
+
+
 # ======================================================================= elemente de constructie + profil
 CONS_LAYER = "CONSTRUCTIE"
 
@@ -8079,14 +8267,34 @@ class MillDialog(tk.Toplevel):
 
 
 class PostTab(ttk.Frame):
-    """Tab-ul Postprocesor (in stanga, langa Baza desene): setarile programului, lista operatiilor si
-    programul generat pentru Fidia (centru vertical)."""
+    """Tab-ul Postprocesor (in stanga, langa Baza desene): masina (Fidia centru vertical sau Fermat WFT 13 cu
+    Heidenhain TNC 640), setarile programului, lista operatiilor si programul generat."""
 
     def __init__(self, parent, app):
         super().__init__(parent, padding=4)
         self.app = app
-        ttk.Label(self, text="Fidia - centru vertical   (plan G17 Q1, cicluri fixe G80-G86)",
-                  font=("Segoe UI", 10, "bold"), foreground="#1f4e79").pack(anchor="w")
+        self.title_lbl = ttk.Label(self, text="", font=("Segoe UI", 10, "bold"), foreground="#1f4e79")
+        self.title_lbl.pack(anchor="w")
+        mf = ttk.Frame(self)
+        mf.pack(fill="x", pady=(2, 0))
+        ttk.Label(mf, text="Masina:").pack(side="left")
+        self.machine = tk.StringVar(value=MACHINES[0][1])
+        cb = ttk.Combobox(mf, textvariable=self.machine, values=[m[1] for m in MACHINES], state="readonly", width=44)
+        cb.pack(side="left", padx=3)
+        Tooltip(cb, "Fidia: G-code cu cicluri fixe G80-G86 (.nc). Fermat WFT 13: Heidenhain TNC 640 Klartext (.H) - "
+                    "gaurirea cu ciclurile TNC 200 / 201 / 202 / 203 / 206 / 207, frezarea cu L / CC / C / CP. "
+                    "Aceleasi operatii, programul se reface la schimbarea masinii.")
+        self.fermat_f = ttk.Frame(mf)
+        self.B = tk.StringVar(value="0")
+        self.head = tk.StringVar(value="Ax principal D130 (3400 rot/min)")
+        ttk.Label(self.fermat_f, text="Masa B:").pack(side="left", padx=(6, 0))
+        e = ttk.Entry(self.fermat_f, textvariable=self.B, width=6)
+        e.pack(side="left", padx=3)
+        Tooltip(e, "Pozitia mesei rotative B [grade], scrisa o data dupa prima schimbare de scula (L B.. R0 FMAX).")
+        cb = ttk.Combobox(self.fermat_f, textvariable=self.head, state="readonly", width=30,
+                          values=["Ax principal D130 (3400 rot/min)", "Cap universal UHM 30 (3000 rot/min)"])
+        cb.pack(side="left")
+        Tooltip(cb, "Capul de lucru: da turatia maxima verificata in program (avertisment ca si comentariu).")
         sf = ttk.LabelFrame(self, text="Setari program", padding=4)
         sf.pack(fill="x", pady=(4, 0))
         self.v = {k: tk.StringVar(value=val) for k, val in
@@ -8170,8 +8378,37 @@ class PostTab(ttk.Frame):
         ttk.Button(bb, text="💾 Salveaza programul…", command=self.save).pack(side="left")
         ttk.Button(bb, text="📋 Copiaza", command=self.copy).pack(side="left", padx=4)
         self.lines = []
-        for var in list(self.v.values()) + [self.coolant, self.comments, self.incr, self.nnum, self.ij_incr]:
+        for var in list(self.v.values()) + [self.coolant, self.comments, self.incr, self.nnum, self.ij_incr,
+                                            self.B, self.head]:
             var.trace_add("write", lambda *a: self.refresh_program())
+        self.machine.trace_add("write", lambda *a: self.on_machine())
+        self.head.trace_add("write", lambda *a: self.machine_key() == "fermat" and self.v["smax"].set(
+            str(FERMAT_SMAX["uhm" if "UHM" in self.head.get() else "ax"])))
+        self.on_machine()
+
+    # ---- masina
+    def machine_key(self):
+        """Cheia masinii alese: "fidia" sau "fermat"."""
+        return next((k for k, t in MACHINES if t == self.machine.get()), "fidia")
+
+    def set_machine(self, key):
+        """Alege masina dupa cheie ("fidia" / "fermat") - folosit de teste si tutoriale."""
+        self.machine.set(MACHINE[key])
+
+    def on_machine(self):
+        """Schimbarea masinii: titlul, campurile Fermat, turatia maxima implicita, apoi programul refacut."""
+        fermat = self.machine_key() == "fermat"
+        self.title_lbl.configure(text="Fermat WFT 13 - Heidenhain TNC 640   (orizontala, ax Z, Klartext .H)" if fermat
+                                 else "Fidia - centru vertical   (plan G17 Q1, cicluri fixe G80-G86)")
+        if fermat:
+            self.fermat_f.pack(side="left")
+        else:
+            self.fermat_f.pack_forget()
+        sm = self.v["smax"].get().strip()
+        if fermat and sm in ("8000", ""):
+            self.v["smax"].set(str(FERMAT_SMAX["uhm" if "UHM" in self.head.get() else "ax"]))
+        elif not fermat and sm in ("3400", "3000"):
+            self.v["smax"].set("8000")
         self.refresh()
 
     # ---- setari
@@ -8210,7 +8447,12 @@ class PostTab(ttk.Frame):
                    origin=" / ".join(sorted(o for o in origins if o)) + (" - ATENTIE: ORIGINI DIFERITE"
                                                                        if len(origins) > 1 else ""),
                    coolant=self.coolant.get(), comments=self.comments.get(), incr=self.incr.get(),
-                   nnum=self.nnum.get(), ij_incr=self.ij_incr.get())
+                   nnum=self.nnum.get(), ij_incr=self.ij_incr.get(), machine=self.machine_key(),
+                   head="uhm" if "UHM" in self.head.get() else "ax")
+        try:
+            out["B"] = calc(self.B.get() or "0")
+        except Exception:
+            raise ValueError(f"Masa B: valoare gresita „{self.B.get()}”")
         zs_low = [k for k, op in enumerate(self.app.post_ops, 1) if op["zs"] > out["zend"]]
         if zs_low:
             raise ValueError(f"Z final ({fmt_num(out['zend'], 3)}) e sub Z ciclu la operatiile {fmt_positions(zs_low)}.")
@@ -8226,8 +8468,11 @@ class PostTab(ttk.Frame):
                     f"adanc. {ro_num(op['depth'])}", op["S"], op["F"]))
                 continue
             th = f" {op['thr']}" if op["cycle"] == "G84" else ""
+            cyc = op["cycle"]
+            if self.machine_key() == "fermat":
+                cyc = f"{tnc_cycle(op, self.z0())[0]} ({cyc})"
             self.ops.insert("", "end", iid=str(k), values=(
-                k, op["cycle"], f"T{op['T']} Ø{ro_num(op['D'])}{th} {op['tool']}",
+                k, cyc, f"T{op['T']} Ø{ro_num(op['D'])}{th} {op['tool']}",
                 f"{len(op['pts'])}: {fmt_positions(p[0] for p in op['pts'])}", op["S"], op["F"]))
         self.refresh_program()
 
@@ -8239,7 +8484,9 @@ class PostTab(ttk.Frame):
                   "alegeti conturul pe desen,\nfreza si adancimea, apoi Adauga operatia in program."
         else:
             try:
-                self.lines = fidia_program(self.app.post_ops, self.settings())
+                st = self.settings()
+                self.lines = (heidenhain_program if st["machine"] == "fermat" else fidia_program)(
+                    self.app.post_ops, st)
                 txt = "\n".join(self.lines)
             except ValueError as ex:
                 self.lines = []
@@ -8288,9 +8535,11 @@ class PostTab(ttk.Frame):
             messagebox.showinfo("Postprocesor", "Nu exista inca un program (adaugati operatii).")
             return
         name = safe_name(self.settings()["name"])
-        p = filedialog.asksaveasfilename(title="Salveaza programul CNC", initialdir=OUT, initialfile=f"{name}.nc",
-                                         defaultextension=".nc",
-                                         filetypes=[("Program CNC", "*.nc *.iso *.txt"), ("Toate fisierele", "*.*")])
+        ext, ft = ((".H", [("Program Heidenhain Klartext", "*.H"), ("Toate fisierele", "*.*")])
+                   if self.machine_key() == "fermat" else
+                   (".nc", [("Program CNC", "*.nc *.iso *.txt"), ("Toate fisierele", "*.*")]))
+        p = filedialog.asksaveasfilename(title="Salveaza programul CNC", initialdir=OUT, initialfile=f"{name}{ext}",
+                                         defaultextension=ext, filetypes=ft)
         if not p:
             return
         try:
@@ -12344,11 +12593,13 @@ HELP = {
     "holes": "Tabel gauri\nListeaza centrele si diametrele gaurilor; le numeroteaza in desen si le exporta in Excel.",
     "drill": "Gaurire G8x (postprocesor Fidia)\n1. Bifati pozitiile din tabelul de gauri.\n2. Alegeti ciclul: G82 "
              "gaurire, G83 gaurire adanca, G84 tarodare, G85 / G86 alezare.\n3. Alegeti scula: HSS, HSS-Co sau "
-             "Carbura (turatia si avansul se calculeaza).\nOperatia intra in programul din tab-ul Postprocesor.",
+             "Carbura (turatia si avansul se calculeaza).\nOperatia intra in programul din tab-ul Postprocesor; acolo se "
+             "alege masina: Fidia (G8x) sau Fermat WFT 13 (cicluri Heidenhain TNC 200-207).",
     "mill": "Frezare contur / pocket (postprocesor Fidia)\nContur exterior, contur interior sau pocket cu insule: "
             "traseul CENTRULUI frezei se calculeaza din start cu raza frezei (fara G41 / G42), mereu in sensul "
             "avansului (frezare concordanta), cu razele minime posibile.\n1. Alegeti operatia si conturul pe desen."
-            "\n2. Freza (Ø, dinti, tip), adancimea si pasul in Z.\n3. Calculati traseul, apoi Adauga in program.",
+            "\n2. Freza (Ø, dinti, tip), adancimea si pasul in Z.\n3. Calculati traseul, apoi Adauga in program.\n"
+            "Masina (Fidia G-code sau Fermat WFT 13 Heidenhain Klartext) se alege in tab-ul Postprocesor.",
     "coords": "Desenare prin coordonate\nFereastra cu campuri pentru punct, linie (libera / orizontala / "
               "verticala), cerc, arc, dreptunghi. Campurile accepta calcule (ex. 100-2*7,5).",
     "gear": "Roata dintata (macro)\nGenereaza profilul evolventic centrat in origine, cu alezaj si pana "
@@ -21595,8 +21846,14 @@ def autotest(report):
         op = dict(kind="pocket", o=(0, 0), ra=2, zs=25, F=800, FA=240, depth=4, vs=2, plan=plan, D=8,
                   tool="Carbura", z=3, T=1, S=4000, ramp=3, stock_r=0.2)
         n = len(fidia_program([op], dict(name="T", z0=0, zend=100)))
-        return f"pocket D8, {n} linii"
-    chk("frezare contur / pocket (Fidia)", mill)
+        drl = dict(cycle="G83", tool="HSS", T=2, D=8.5, thr="", P=None, pts=[(1, 10, 10), (2, 50, 10)], zs=25,
+                   r=2, depth=20, tip=True, H=1, peck=5, S=900, F=120, rigid=False)
+        h = heidenhain_program([drl, op], dict(name="T", z0=0, zend=100))
+        assert h[0] == "0 BEGIN PGM T MM" and h[-1].endswith("END PGM T MM"), (h[0], h[-1])
+        assert any("CYCL DEF 203" in t for t in h) and any(" CP IPA" in t for t in h), "cicluri TNC"
+        assert not [t for t in h if "NETRADUS" in t or not t.isascii()], "blocuri netraduse"
+        return f"pocket D8, Fidia {n} linii, Fermat TNC 640 {len(h)} linii"
+    chk("frezare contur / pocket (Fidia + Fermat)", mill)
     chk("filet / tolerante", lambda: (thread_data(*thread_parse("M10"))["drill"], iso_fit("H7", 25)))
     chk("cota", lambda: (app.doc.modelspace().add_linear_dim(base=(50, -10), p1=(0, 0), p2=(100, 0),
                                                              dimstyle="EZDXF", override=app.dim_override())

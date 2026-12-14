@@ -239,6 +239,19 @@ din depozit nu tin de acest proiect - nu le atinge).
   ke F, Fpresa = 1,3 (F + Fe) (era 1,3 F), `result` cu cx, cy, Fe, ke; `draw_cp(cp)` = cerc + cruce + eticheta (`_cp_arts`,
   doar ecran; `render` le reface dupa ax.clear), bifa `v["cp"]`; `text()` cu Tab (Excel). verificari_forta 23/23
   (fereastra de forta alpha 0 in test). Prezentare: slide 8c (desen_forta, matplotlib). Stanta (stanta.py) NEschimbata.
+- v4.64 (14.12.2026, DESKTOP-E07CDQ5): POSTPROCESOR FERMAT WFT 13 (masina orizontala de alezat-frezat, Heidenhain TNC 640,
+  documentatia in D:\operative\Maintenance Linex\Documentatie Fermat). Sectiunea "# ==== postprocesor Fermat WFT 13" dupa
+  `fidia_mill_blocks`: `MACHINES` / `MACHINE`, `FERMAT_SMAX` (ax 3400, uhm 3000), `FERMAT_FMAX` 8000, `tnc_num` (+15 / -23.5),
+  `tnc_cycle(op, z0)` -> (ciclu, Q ordonati): G82 -> 200, G83 H=0 -> 200 (Q202 = pas), G83 H>0 -> 203 (Q213 99, Q256 0,2),
+  G84 rigid -> 207 (Q239 = P), G84 -> 206, G85 -> 201, G86 -> 202; `heidenhain_program(ops, s)` (s + machine, B, head):
+  BEGIN PGM / blocuri numerotate de la 0 / Q fara numar / `L X Y R0 FMAX M99` / M30 / END PGM; frezarea = `fidia_mill_blocks`
+  (ij_incr=False) tradus de `g2tnc` (G00 -> L R0 FMAX, G01 -> L R0 F, G02/G03 -> CC + C DR-/DR+, G23 -> CC + CP IPA IZ DR+).
+  PostTab: Combobox Masina (`machine`, `machine_key`, `set_machine(key)`, `on_machine`: titlu, `fermat_f` = Masa B + cap,
+  S max 3400/3000 <-> 8000), coloana ciclu "203 (G83)", salvare .H. Postprocesorul GibbsCAM (F:\Postprocessor\...zip) e
+  criptat - formatul urmeaza manualele TNC. Autotest "frezare contur / pocket (Fidia + Fermat)". imagini.py 171/171
+  (invizibil). Manual: text nou (sectiunea 7d) in make_manual.py, dar PDF-ul NU e refacut: pe DESKTOP-E07CDQ5 lipsesc
+  capturile din manual/img (PDF fara imagini -> pastrat cel vechi); prezentarea NErefacuta (acelasi motiv). Refaceti acasa:
+  `cd manual && python make_manual.py --imagini`, apoi `python prezentare/make_prezentare.py`. Proceduri refacute.
 - Lista procedurilor (06.12.2026): `manual/make_proceduri.py` + `manual/proceduri_text.py` -> `Proceduri_DXF_Manager.pdf` (80 pagini: 220 functii, 26 clase, 477 metode, grupate pe sectiunile "# ====" din program; fiecare cu semnatura, linia, descrierea si tabelul parametrilor: nume, implicit, explicatie). Toate procedurile au descriere si toti parametrii explicatie.
 - v4.32 (04.12.2026): Tabel gauri editabil - HoleDialog: `dec` Spinbox 0-8, `h` (marime text, A-/A+ = `scale_table(1/1.25 | 1.25)`), `on_format` -> `apply_to_table` (reface tabelul din desen pe loc, undo "replace"). `ovr` {(x, y) round 4: {"d"/"f": text}} = valori scrise de mana; `cell(i, col)`, `set_cell`, `edit_selected` (fereastra `edit_win`), `reset_selected`, dublu click / click dreapta in Treeview. XDATA titlu: dupa cele 6 valori vechi (1040, h) + (1000, "OVR|c|x|y|text"); `load_settings` le citeste. Celulele Ø/Filet se latesc dupa text. App: `hole_table_at(x, y)` - click dreapta (fara mod) pe LINE/TEXT din TABEL_GAURI deschide fereastra, numarul gaurii = randul selectat. Excel neschimbat (valori numerice).
 - v4.29 (02.12.2026): `_add_lwpolyline_any` inlocuieste global `BaseLayout.add_lwpolyline` (dupa importuri): in desen R12 (dxfversion <= AC1009) face `add_polyline2d` xyseb (atribute doar `_R12_ATTRIBS`). Cauza: c1jos.dxf (R12) - Dreptunghi dadea "LWPOLYLINE requires DXF R2000". Codul care citeste polilinii trebuie sa trateze si POLYLINE (`points()`, `is_closed`). Detectia canalului (`pl.dxftype() != "LWPOLYLINE"`) nu recunoaste canalele din R12.

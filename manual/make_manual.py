@@ -23,9 +23,10 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.63"
-DATA = "11.12.2026"
+VERSIUNE = "4.64"
+DATA = "14.12.2026"
 ISTORIC = [
+    ("4.64", "14.12.2026", "Postprocesor Fermat WFT 13 (masina orizontala de alezat-frezat, Heidenhain TNC 640): in tab-ul Postprocesor se alege masina (Fidia sau Fermat); aceleasi operatii de gaurire si frezare dau programul Klartext .H. Gaurirea cu ciclurile TNC 200 / 203 / 201 / 202 / 206 / 207 si M99 pe fiecare gaura, frezarea cu L / CC / C / CP (elice). Setari noi: masa B, capul de lucru (ax D130 3400 rot/min sau UHM 30 3000 rot/min); avertisment in program peste turatia / avansul maxim."),
     ("4.63", "11.12.2026", "Forta de stantare: fereastra refacuta cu tabele (contururi cu tip, lungime, centru, forta + rand TOTAL; rezultate cu relatia de calcul), forta de extragere ke x F, forta presei 1,3 x (F + Fe), centrul de presiune calculat si aratat pe desen; Copiaza tabelul pentru Excel."),
     ("4.62", "11.12.2026", "Buton nou Ordonare cote (deasupra desenului): cotele liniare (orizontale, verticale, aliniate) se aseaza automat in afara piesei, pe randuri, fara suprapuneri; doar cele selectate, daca sunt. Textul cotelor e mai mare: 5 mm la desen nou, iar la deschiderea unui desen inaltimea propusa e diagonala / 50 (era / 70)."),
     ("4.61", "11.12.2026", "Buton nou Forta stantare (deasupra desenului): pentru contururile selectate (click = tot conturul, Ctrl+click = un element) se alege materialul (tabla electrotehnica, otel moale, tabla decapata) si se scrie grosimea; rezulta lungimea de taiere, forta F = L x s x tau_f pe fiecare contur si in total, in kN si tf, si forta presei recomandata 1,3 x F."),
@@ -472,7 +473,7 @@ def continut():
            ["Randul 4", "Orto, Agatare, Grila si pasul ei, casetele Axe si Cote, Constructie si Profil, inaltimea "
                         "textului cotelor, zecimale."],
            ["Stanga", "Panoul cu doua taburi: Baza desene (cautarea in baza, lista desenelor, butoanele Export "
-                      "PDF si Nota de comanda) si Postprocesor (programul CNC Fidia). Panoul se ascunde / apare "
+                      "PDF si Nota de comanda) si Postprocesor (programul CNC Fidia sau Fermat WFT 13). Panoul se ascunde / apare "
                       "cu butoanele Baza desene si Postprocesor de deasupra desenului. Tot deasupra desenului, in dreapta: Verificare DXF si Curatare DXF; in varianta completa si Stanta (modul separat, cu manualul lui: Manual_Stanta.pdf)."],
            ["Dreapta", "Desenul. Originea 0,0 este marcata cu simbolul de punct zero de la masinile unelte "
                        "(cerc cu doua cadrane negre) si sagetile axelor X si Y (doar pe ecran)."],
@@ -1242,6 +1243,35 @@ def continut():
         "la centru.", "info")
     BOX("Verificati traseul in simulare la masina inainte de prima piesa: originea, Z0, Z siguranta peste prinderi "
         "si Ø frezei din magazie sa fie acelasi cu cel din fereastra (programul nu foloseste compensarea).", "warn")
+
+    # ---------------- 7d postprocesor Fermat
+    H1("Postprocesor Fermat WFT 13 (Heidenhain TNC 640)")
+    P("Aceleasi operatii de gaurire si frezare se pot scrie si pentru masina ORIZONTALA de alezat-frezat Fermat "
+      "WFT 13 (comanda Heidenhain TNC 640). In tab-ul Postprocesor, campul <b>Masina</b>: alegeti <i>Fermat WFT 13 - "
+      "Heidenhain TNC 640</i>; programul se reface imediat in limbaj Klartext si se salveaza cu extensia .H. "
+      "Lista operatiilor arata ciclul TNC folosit (ex. 203 (G83)).")
+    P("Axul sculei este Z (orizontal). Desenul DXF este fata piesei vazuta dinspre ax: X+ la dreapta, Y+ in sus; "
+      "Z0 = fata piesei, Z pozitiv spre ax. Setari in plus: <b>Masa B</b> (pozitia mesei rotative, scrisa o data, "
+      "dupa prima schimbare de scula) si capul de lucru: ax principal Ø130 (3400 rot/min) sau cap universal "
+      "UHM 30 (3000 rot/min). S max se pune singur dupa cap; o turatie sau un avans peste limita masinii "
+      "(avans maxim 8000 mm/min) apare ca avertisment in program.")
+    TABLE([["Ciclu in fereastra", "Ciclu TNC 640", "Parametri principali"],
+           ["G82 gaurire", "200 GAURIRE (o trecere)", "Q201 adancime, Q202 = adancimea, Q211 temporizare"],
+           ["G83 fara temporizare", "200 GAURIRE", "Q202 = pasul de patrundere (retragere completa)"],
+           ["G83 cu temporizare", "203 GAURIRE UNIVERSALA", "rupere span: Q213 = 99, Q256 = 0,2, Q205 = pasul"],
+           ["G84 tarodare rigida", "207 FILETARE GS", "Q239 = pasul filetului (M8 fara pornirea axului)"],
+           ["G84 cu mandrina", "206 FILETARE", "Q206 = avansul (S x pas)"],
+           ["G85 alezare", "201 ALEZARE ORIFICII", "Q208 = avansul de retragere"],
+           ["G86 alezare cu cutit", "202 BORING", "Q214 = 0 (fara decuplare), retragere FMAX"]], [4, 4.5, 8])
+    P("Comun tuturor ciclurilor: Q200 = R (distanta de siguranta), Q203 = Z0, Q204 = Z siguranta - Z0, "
+      "Q395 = 1 cand adancimea se masoara la varful burghiului. Fiecare gaura: <b>L X Y R0 FMAX M99</b>. "
+      "Schimbarea sculei: L Z (final) M9, TOOL CALL T Z S, L Z M13 (M3 fara racire); sfarsitul operatiei: "
+      "L Z M5 M9; sfarsitul programului: M30 si END PGM.")
+    P("Frezarea foloseste acelasi traseu al centrului frezei ca la Fidia (fara compensare): rapid = L .. R0 FMAX, "
+      "liniar = L .. R0 F, arc = CC (centrul) + C X Y DR+ / DR-, intrarea elicoidala la pocket = CC + CP IPA (unghiul "
+      "total) IZ (adancimea) DR+.")
+    BOX("Verificati programul in simularea grafica a TNC 640 inainte de prima piesa: originea (presetul), Z0, "
+        "pozitia mesei B si Ø frezei din tabelul de scule. Programul nu foloseste compensarea razei (R0).", "warn")
 
     # ---------------- 8 roata
     H1("Macro: roata dintata")
