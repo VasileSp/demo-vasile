@@ -356,7 +356,7 @@ function genDrill(o,c,tl){const q=o.q,cy=o.cyc,pts=patPts(o);if(!pts.length){c.w
  if(cy==240){if(q.Q343==1){zd=q.Q203-(Math.abs(q.Q344)/2)/ta;if(Math.abs(q.Q344)>tl.d)c.warn(`Diametrul teșiturii Ø${Math.abs(q.Q344)} depășește scula Ø${tl.d}`);if(q.Q344>0)c.warn('Q344 trebuie introdus negativ')}}
  if(cy!=240||q.Q343==0){if(q.Q201>=0)c.warn('Q201 trebuie să fie negativ (adâncime în material)')}
  if(cy==207&&tl.type!='tap')c.warn('Ciclul 207 cere un tarod');
- if(cy!=207&&cy!=240&&tl.type=='tap')c.warn('Tarodul nu poate găuri');
+ if(cy!=207&&cy!=206&&cy!=240&&tl.type=='tap')c.warn('Tarodul nu poate găuri');
  for(const[x,y]of pts){c.r(x,y,c.z);c.r(x,y,zs);
   if(cy==240){c.f(x,y,zd,q.Q206);c.dw(q.Q211);c.r(x,y,zs)}
   else if(cy==200){let z=q.Q203;const st=q.Q202>0?q.Q202:1e9;while(z>zd+1e-6){z=Math.max(zd,z-st);c.f(x,y,z,q.Q206);if(z>zd+1e-6){c.r(x,y,zs);c.dw(q.Q210);c.r(x,y,z+0.5)}}c.dw(q.Q211);c.r(x,y,zs)}
@@ -368,9 +368,52 @@ function genDrill(o,c,tl){const q=o.q,cy=o.cyc,pts=patPts(o);if(!pts.length){c.w
     while(zz>zt+1e-6){const zb=q.Q257>0?Math.max(zt,zz-q.Q257):zt;c.f(x,y,zb,q.Q206);if(zb>zt+1e-6){c.f(x,y,zb+q.Q256,q.Q208)}zz=zb}
     pk=Math.max(q.Q205||0.1,pk-q.Q212);z=zt;if(z>zd+1e-6){c.r(x,y,zs);c.r(x,y,z+q.Q259)}}
    c.dw(q.Q211);c.f(x,y,zs,q.Q208)}
+  else if(cy==201){c.f(x,y,zd,q.Q206);c.dw(q.Q211);c.f(x,y,zs,q.Q208||q.Q206)}
+  else if(cy==202){c.f(x,y,zd,q.Q206);c.dw(q.Q211);c.r(x,y,zs)}
+  else if(cy==206){c.f(x,y,zd,q.Q206);c.dw(q.Q211);c.f(x,y,zs,q.Q206)}
   else if(cy==207){const f=o.S*Math.abs(q.Q239);if(f>MACH.fmax)c.warn(`Avans filetare ${f} mm/min > 8000`);c.f(x,y,zd,f);c.f(x,y,zs,f)}
   c.r(x,y,zMove)}
  c.r(c.x,c.y,z2)}
+
+/* ---------- program Klartext (DXF Manager sau fisier .H): L / CC / C / CP / CYCL DEF + M99 ---------- */
+function genNC(o,c,tl){let F=0,cc=[c.x,c.y],cyc=null;
+ const tok=t=>{const w={};for(const m of t.matchAll(/\b(IPA|IZ|IX|IY|DR|X|Y|Z|F|M|R)([+-]?\d*\.?\d*)/g))if(m[1]=='M')(w.M=w.M||[]).push(+m[2]);else w[m[1]]=m[2];return w};
+ const arc=(x,y,z1,sw,f)=>{const a0=Math.atan2(c.y-cc[1],c.x-cc[0]),r=Math.hypot(c.x-cc[0],c.y-cc[1]),z0=c.z,n=Math.max(2,Math.ceil(Math.abs(sw)/(5*D2R)));
+  for(let i=1;i<=n;i++){const a=a0+sw*i/n;c.f(i==n&&x!=null?x:cc[0]+r*Math.cos(a),i==n&&y!=null?y:cc[1]+r*Math.sin(a),z0+(z1-z0)*i/n,f)}};
+ for(const raw of o.lines){const t=raw.replace(/^\s*\d+\s+/,'').trim();
+  if(!t||t[0]==';'||t[0]=='*'||/^(TOOL CALL|BEGIN|END|BLK)/.test(t))continue;
+  const qm=t.match(/^(Q\d+)\s*=\s*([+-]?\d*\.?\d+)/);if(qm){if(cyc)cyc.q[qm[1]]=+qm[2];continue}
+  const cd=t.match(/^CYCL DEF\s+(\d+)/);if(cd){cyc={cyc:+cd[1],q:{}};continue}
+  const w=tok(t.replace(/^\S+/,'')),fm=/\bFMAX\b/.test(t);if(w.F&&!fm)F=+w.F;const f=F||500;
+  if(/^CC\b/.test(t)){cc=[w.X!=null?+w.X:cc[0],w.Y!=null?+w.Y:cc[1]];continue}
+  if(/^C\b/.test(t)){const x=w.X!=null?+w.X:c.x,y=w.Y!=null?+w.Y:c.y,ccw=w.DR=='+';
+   let sw=Math.atan2(y-cc[1],x-cc[0])-Math.atan2(c.y-cc[1],c.x-cc[0]);if(ccw){while(sw<=1e-9)sw+=2*Math.PI}else{while(sw>=-1e-9)sw-=2*Math.PI}
+   arc(x,y,w.Z!=null?+w.Z:c.z,sw,f);continue}
+  if(/^CP\b/.test(t)){const sw=Math.abs(+w.IPA||0)*D2R*(w.DR=='-'?-1:1);arc(null,null,c.z+(+w.IZ||0),sw,f);continue}
+  if(/^L\b/.test(t)){const x=w.X!=null?+w.X:w.IX!=null?c.x+ +w.IX:c.x,y=w.Y!=null?+w.Y:w.IY!=null?c.y+ +w.IY:c.y,z=w.Z!=null?+w.Z:w.IZ!=null?c.z+ +w.IZ:c.z;
+   if((w.M||[]).includes(99)){if(!cyc){c.warn('M99 fara CYCL DEF');continue}
+    genDrill({...o,cyc:cyc.cyc,q:cyc.q,pat:{type:'pts',pts:`${x} ${y}`}},c,tl);continue}
+   if(fm)c.r(x,y,z);else c.f(x,y,z,f);continue}
+  if(!/^(STOP|M\d|FN|LBL|CALL|TCH)/.test(t))c.warn('Bloc necunoscut: '+t.slice(0,40))}}
+function parseH(text,toolsIn){const L=String(text).split(/\r?\n/),st={},ops=[],tools=[];let cur=null,name='PGM';
+ const tt={drill:'drill',tap:'tap',ream:'mill',bore:'mill',mill:'mill',center:'center'},tn={drill:'Burghiu',tap:'Tarod',ream:'Alezor',bore:'Bara alezat',mill:'Freza',center:'Centruitor'};
+ const addTool=(T,D,ty,P)=>{if(tools.some(x=>x.t==T))return;tools.push({t:T,n:`${tn[ty]||'Scula'} D${+D||D}${P?' P'+P:''}`,type:tt[ty]||'mill',d:+D||10,ang:ty=='drill'?118:ty=='center'?90:0,s:0})};
+ for(const raw of L){const t=raw.replace(/^\s*\d+\s+/,'').trim();
+  let m=t.match(/^BEGIN PGM\s+(\S+)/);if(m){name=m[1].slice(0,24);continue}
+  m=t.match(/^BLK FORM 0\.([12])\s+(?:Z\s+)?X([+-]?[\d.]+)\s+Y([+-]?[\d.]+)\s+Z([+-]?[\d.]+)/);if(m){const k=m[1]=='1'?0:1;st['x'+k]=+m[2];st['y'+k]=+m[3];st['z'+k]=+m[4];continue}
+  if(/^END PGM/.test(t)||/\bM30\b/.test(t))break;
+  if(/^\* - OP\b/.test(t)||(/^TOOL CALL/.test(t)&&cur&&cur.tool!=null&&!cur.tc)){cur={id:uid++,kind:'nc',cyc:'NC',tool:null,S:0,title:t.replace(/^\* - (OP \d+:\s*)?/,''),lines:[]};ops.push(cur)}
+  if(!cur)continue;cur.lines.push(raw);
+  m=t.match(/^TOOL CALL\s+(\d+)\s+\w*\s*(?:S([\d.]+))?/);if(m){cur.tool=+m[1];cur.S=+(m[2]||0);cur.tc=1}}
+ for(const o of ops){delete o.tc;const T=o.tool??1;o.tool=T;const ti=toolsIn&&toolsIn[T];
+  if(ti)addTool(T,ti.D,ti.type,ti.P);else{const d=(o.title.match(/\bD([\d.]+)/)||[])[1]||10,cy=+((o.lines.join(' ').match(/CYCL DEF\s+(\d+)/)||[])[1]||0);
+   addTool(T,d,cy==206||cy==207?'tap':cy==200||cy==203?'drill':cy==201?'ream':cy==202?'bore':'mill')}}
+ return{name,stock:'x0'in st&&'x1'in st?{x0:Math.min(st.x0,st.x1),y0:Math.min(st.y0,st.y1),z0:Math.min(st.z0,st.z1),x1:Math.max(st.x0,st.x1),y1:Math.max(st.y0,st.y1),z1:Math.max(st.z0,st.z1)}:null,ops,tools}}
+function loadH(text,d){const P=parseH(text,d&&d.tools);if(!P.ops.length)throw new Error('Programul nu are operatii (* - OP / TOOL CALL)');
+ const b=demo(),pts=P.stock||{x0:0,y0:0,z0:-50,x1:200,y1:200,z1:0};
+ S={v:1,setup:{...b.setup,pgm:P.name,B:d?d.B||0:0,head:d&&d.head||'ax',safe:d?d.zend||100:100},stock:pts,
+  real:{dx:0,dy:0,rot:0,dz:0,bore:false,bx:0,by:0,bd:0,bh:0},tools:P.tools,ops:P.ops,src:d&&d.piece||''};
+ hist.length=0;fut.length=0;save();rebuild();tab='setup';renderForm();toast(`Program ${P.name}: ${P.ops.length} operatii`)}
 
 /* ---------- frezare ---------- */
 function plunge(c,st,z0,z1,mode,rh,f,ax){if(mode==1&&rh>0.5){const per=2*Math.PI*rh*Math.tan(3*D2R),n=Math.max(24,Math.ceil((z0-z1)/per*24));
@@ -477,7 +520,7 @@ function simulate(prevOnly){const hm=hmInit(),B={hm,F:{x:0,y:0,z:0,r:0},pos:{x:(
   if(tl.type!='probe'&&!(o.S>0))c.warn('Turația S lipsește');
   c.r(B.pos.x,B.pos.y,Math.max(B.pos.z,S.setup.safe));
   if(cur!==tl.t){c.dw(MACH.tc);cur=tl.t}
-  if(o.kind=='drill')genDrill(o,c,tl);else if(o.kind=='mill')genMill(o,c,tl);else results.push(genProbe(o,c,tl,B));
+  if(o.kind=='nc')genNC(o,c,tl);else if(o.kind=='drill')genDrill(o,c,tl);else if(o.kind=='mill')genMill(o,c,tl);else results.push(genProbe(o,c,tl,B));
   c.r(B.pos.x,B.pos.y,Math.max(B.pos.z,S.setup.safe));opT.push([t0,B.t])});
  SIM={hm,H0,Hf:hm.H.slice(),segs:B.segs,T:B.t,res:results,opT,touches:B.touches,Ffin:B.F};
  const used={X:[1e9,-1e9],Y:[1e9,-1e9],Z:[1e9,-1e9]};for(const s of B.segs)for(const p of[s.a,s.b]){const m=[S.setup.mx+p[0],S.setup.my+p[1],S.setup.mz+p[2]];['X','Y','Z'].forEach((k,j)=>{used[k][0]=Math.min(used[k][0],m[j]);used[k][1]=Math.max(used[k][1],m[j])})}
@@ -492,7 +535,8 @@ const qL=(q,cm)=>Object.keys(q).map(k=>`  ${(k+'='+qv(k,q[k])).padEnd(13)};${(cm
 function ncCode(){const L=[],st=S.stock,su=S.setup;let n=0,bd=0;const a=s=>L.push(`${n++} ${s}`);let cur=null;
  a(`BEGIN PGM ${su.pgm} MM`);a(`BLK FORM 0.1 Z X${fx(st.x0)} Y${fx(st.y0)} Z${fx(st.z0)}`);a(`BLK FORM 0.2  X${fx(st.x1)} Y${fx(st.y1)} Z${fx(st.z1)}`);
  a(asc(`* - Fermat WFT 13 / TNC 640 - ${MACH.heads[su.head][0]}`));
- S.ops.forEach((o,i)=>{const tl=tool(o.tool),cy=CY[o.cyc],q=o.q;a(asc(`* - OP ${i+1}: ${cy.t.toUpperCase()} - T${tl.t} ${tl.n}`));
+ S.ops.forEach((o,i)=>{if(o.kind=='nc'){for(const l of o.lines)/^\s*\d+\s/.test(l)?a(l.replace(/^\s*\d+\s+/,'')):L.push(l);cur=o.tool;bd=1;return}
+  const tl=tool(o.tool),cy=CY[o.cyc],q=o.q;a(asc(`* - OP ${i+1}: ${cy.t.toUpperCase()} - T${tl.t} ${tl.n}`));
   if(cur!==tl.t){a(`L Z${fx(su.safe)} R0 FMAX M9`);a(tl.type=='probe'?`TOOL CALL ${tl.t} Z`:`TOOL CALL ${tl.t} Z S${o.S}`);cur=tl.t;if(!bd){a(`L B${fx(su.B)} R0 FMAX`);bd=1}}
   else if(tl.type!='probe')a(`TOOL CALL ${tl.t} Z S${o.S}`);
   a(`L Z${fx(su.safe)} R0 FMAX${tl.type=='probe'?'':' M13'}`);
@@ -554,7 +598,7 @@ function renderSetup(el){const s=S.setup,st=S.stock,r=S.real;
  <label class="chk"><input type="checkbox" id="s-apply"${s.apply?' checked':''}> Aplică presetările palpate (debifați ca să vedeți efectul unei piese nealiniate)</label>
  <h3>Tabel scule</h3><div class="tt"><table><thead><tr><th>T</th><th>Nume</th><th>Tip</th><th>Ø</th><th>Unghi</th><th>S</th><th></th></tr></thead><tbody>
  ${S.tools.map((t,i)=>`<tr><td style="width:52px"><input data-ti="${i}" data-k="t" type="number" value="${t.t}"></td><td><input data-ti="${i}" data-k="n" value="${esc(t.n)}"></td><td><select data-ti="${i}" data-k="type">${Object.entries(TT).map(([k,v])=>`<option value="${k}"${k==t.type?' selected':''}>${v}</option>`).join('')}</select></td><td style="width:66px"><input data-ti="${i}" data-k="d" type="number" step="any" value="${t.d}"></td><td style="width:62px"><input data-ti="${i}" data-k="ang" type="number" step="any" value="${t.ang}"></td><td style="width:74px"><input data-ti="${i}" data-k="s" type="number" value="${t.s}"></td><td><button class="b sm" data-del="${i}" aria-label="Șterge scula">✕</button></td></tr>`).join('')}
- </tbody></table></div><div class="btns"><button class="b" id="tadd">Adaugă sculă</button><button class="b" id="demo">Încarcă exemplul</button><button class="b" id="clr">Program gol</button></div>`}
+ </tbody></table></div><div class="btns"><button class="b" id="tadd">Adaugă sculă</button><button class="b" id="openH">Deschide program .H</button><button class="b" id="demo">Încarcă exemplul</button><button class="b" id="clr">Program gol</button></div>`}
 let setT=null;
 function readSetup(e){const v=e.type=='checkbox'?e.checked:e.value,n=parseFloat(v),N=Number.isFinite(n)?n:0;
  const apply=()=>{if(e.dataset.ti!=null){const t=S.tools[+e.dataset.ti];t[e.dataset.k]=['n','type'].includes(e.dataset.k)?v:N;return}
@@ -563,14 +607,16 @@ function readSetup(e){const v=e.type=='checkbox'?e.checked:e.value,n=parseFloat(
  clearTimeout(setT);hist.push(JSON.stringify(S));fut.length=0;apply();save();setT=setTimeout(rebuild,250)}
 function setupClick(b){if(b.id=='tadd')commit(()=>S.tools.push({t:Math.max(0,...S.tools.map(t=>t.t))+1,n:'Sculă nouă',type:'mill',d:10,ang:0,s:1000}));
  else if(b.dataset.del!=null)commit(()=>S.tools.splice(+b.dataset.del,1));
+ else if(b.id=='openH'){const f=document.createElement('input');f.type='file';f.accept='.h,.H,.txt,.nc';
+  f.onchange=async()=>{const x=f.files[0];if(!x)return;try{loadH(await x.text(),null)}catch(e){toast(e.message)}};f.click();return}
  else if(b.id=='demo')commit(()=>{S=demo()});else if(b.id=='clr')commit(()=>{S.ops=[]});else return;renderForm()}
 
 /* ---------- lista operațiilor ---------- */
 const mmss=s=>{s=Math.round(s);const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;return(h?h+':'+String(m).padStart(2,'0'):m)+':'+String(x).padStart(2,'0')};
 function opDesc(o){const t=tool(o.tool),p=o.pat;let w='';if(o.kind=='drill'){const n=patPts(o).length;w=p.type==220?`cerc Ø${p.q.Q244}, ${n} găuri`:p.type==221?`${p.q.Q242}×${p.q.Q243} găuri`:`${n} puncte`}
  else if(o.kind=='mill')w=`X${fx(o.x)} Y${fx(o.y)}`;else w='';return`T${t.t} ${t.n}${o.S&&t.type!='probe'?' · S'+o.S:''}${w?' · '+w:''}`}
-function renderOps(){const cur=curOp();$('#ops').innerHTML=S.ops.length?S.ops.map((o,i)=>`<li data-i="${i}" class="${i==cur?'on':''} ${edit&&edit.id==o.id?'ed':''}"><span class="n">${i+1}</span><div><div class="t"><span class="k ${o.kind}">${o.cyc}</span>${esc(CY[o.cyc].t)}</div><div class="s">${esc(opDesc(o))} · ${mmss(SIM.opT[i][1]-SIM.opT[i][0])}</div>${(o._w||[]).map(w=>`<div class="w">! ${esc(w)}</div>`).join('')}</div>
- <div class="a"><button data-a="up" aria-label="Mută sus">▲</button><button data-a="dn" aria-label="Mută jos">▼</button><button data-a="ed" aria-label="Editează">✎</button><button data-a="rm" aria-label="Șterge">✕</button></div></li>`).join(''):'<li><span></span><div class="s">Programul e gol. Alegeți un ciclu din stânga și apăsați „Adaugă în program”.</div></li>'}
+function renderOps(){const cur=curOp();$('#ops').innerHTML=S.ops.length?S.ops.map((o,i)=>`<li data-i="${i}" class="${i==cur?'on':''} ${edit&&edit.id==o.id?'ed':''}"><span class="n">${i+1}</span><div><div class="t"><span class="k ${o.kind}">${o.kind=='nc'?'NC':o.cyc}</span>${esc(o.kind=='nc'?o.title:CY[o.cyc].t)}</div><div class="s">${esc(opDesc(o))} · ${mmss(SIM.opT[i][1]-SIM.opT[i][0])}</div>${(o._w||[]).map(w=>`<div class="w">! ${esc(w)}</div>`).join('')}</div>
+ <div class="a"><button data-a="up" aria-label="Mută sus">▲</button><button data-a="dn" aria-label="Mută jos">▼</button>${o.kind=='nc'?'':'<button data-a="ed" aria-label="Editează">✎</button>'}<button data-a="rm" aria-label="Șterge">✕</button></div></li>`).join(''):'<li><span></span><div class="s">Programul e gol. Alegeți un ciclu din stânga și apăsați „Adaugă în program”.</div></li>'}
 $('#ops').addEventListener('click',e=>{const li=e.target.closest('li[data-i]');if(!li)return;const i=+li.dataset.i,b=e.target.closest('button');
  if(b){const a=b.dataset.a;if(a=='up'&&i>0)commit(()=>{[S.ops[i-1],S.ops[i]]=[S.ops[i],S.ops[i-1]]});if(a=='dn'&&i<S.ops.length-1)commit(()=>{[S.ops[i+1],S.ops[i]]=[S.ops[i],S.ops[i+1]]});
   if(a=='rm'){if(edit&&edit.id==S.ops[i].id)edit=null;commit(()=>S.ops.splice(i,1))}
@@ -632,7 +678,7 @@ function drawDRO(ps){if(!ps){$('#dro').innerHTML='';$('#stat').textContent='';re
  const cell=(l,v,m)=>`<div><small>${l}</small><b>${v}</b>${m?`<br><em>${m}</em>`:''}</div>`;
  $('#dro').innerHTML=cell('X',fx(x),'maș. '+fx(su.mx+ps.p[0],1))+cell('Y',fx(y),'maș. '+fx(su.my+ps.p[1],1))+cell('Z',fx(z),'maș. '+fx(su.mz+ps.p[2],1))+cell('B · ROT',fx(su.B,1)+'°','rot. bază '+fx(F.r/D2R,4)+'°');
  const k={r:'FMAX',f:'F'+Math.round(ps.s.f),p:'Palpare F'+Math.round(ps.s.f),d:'Temporizare / schimb sculă'}[ps.s.k];
- $('#stat').textContent=`OP ${ps.s.op+1}/${S.ops.length} ${o?CY[o.cyc].t:''} · T${tl.t} ${tl.n}${tl.type!='probe'?' · S'+ps.s.S:''} · ${k} · ${mmss(time)} / ${mmss(SIM.T)}`}
+ $('#stat').textContent=`OP ${ps.s.op+1}/${S.ops.length} ${o?(o.kind=='nc'?o.title:CY[o.cyc].t):''} · T${tl.t} ${tl.n}${tl.type!='probe'?' · S'+ps.s.S:''} · ${k} · ${mmss(time)} / ${mmss(SIM.T)}`}
 function drawBars(){const u=SIM.used,el=$('#bars');if(!SIM.segs.length){el.innerHTML='';return}
  el.innerHTML=`<div class="note" style="margin:0">Curse folosite / disponibile · timp estimat total <b style="color:var(--ink)">${mmss(SIM.T)}</b></div>`+['X','Y','Z'].map(k=>{const[a,b]=MACH[k],s=b-a,l=(u[k][0]-a)/s*100,r=(u[k][1]-a)/s*100,bad=u[k][0]<a||u[k][1]>b;
   return`<div class="bar"><span>${k=='Z'?'Z+W':k}</span><div class="tr"><i class="${bad?'x':''}" style="left:${Math.max(0,l)}%;width:${Math.max(0.6,Math.min(100,r)-Math.max(0,l))}%"></i></div><span>${Math.round(u[k][0])}…${Math.round(u[k][1])}</span></div>`}).join('')}
@@ -673,6 +719,8 @@ let tt=null;function toast(m){const t=$('#toast');t.textContent=m;t.classList.ad
 function $(s){return document.querySelector(s)}function $$(s){return[...document.querySelectorAll(s)]}
 window.WFT={get S(){return S},get SIM(){return SIM},get VH(){return VH},get time(){return time},posAt,tool,NONE,MACH};
 rebuild();renderForm();
+/* programul trimis de DXF Manager (butonul Simulator 3D) prin serverul local */
+fetch('program.json',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(d=>{if(d&&d.machine=='fermat'&&d.nc)loadH(d.nc.join('\n'),d)}).catch(()=>{});
 }
 </script>
 <script type="module">

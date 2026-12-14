@@ -666,7 +666,7 @@ items(s, 8.95, 1.7, 4.1, [
     ("Pe blocuri", "rulare 1x-500x, bloc cu bloc, salt la orice linie, timp de prelucrare"),
     ("Alarme", "rapid in material, ax oprit, I J gresite, gaura strapunsa, curse"),
 ], size=14, gap=0.62)
-c = caption(s, 0.5, 6.45, 8.2, "Fermat WFT 13: acelasi buton deschide simulatorul Fermat cu modelul real al masinii")
+c = caption(s, 0.5, 6.45, 8.2, "Fermat WFT 13: programul cu BLK FORM se simuleaza imediat in simulatorul Fermat")
 A.add(s, c, "fade", trig="after", dur=500)
 
 # ================================================================ 15. tutoriale si manual

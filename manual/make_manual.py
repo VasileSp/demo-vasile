@@ -23,9 +23,10 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.68"
+VERSIUNE = "4.69"
 DATA = "14.12.2026"
 ISTORIC = [
+    ("4.69", "14.12.2026", "Postprocesor Fermat: BLK FORM (semifabricatul) in program; butonul Simulator 3D trimite programul Klartext in simulatorul Fermat, care il simuleaza imediat (L, C, CP, cicluri 200-207 + M99); Deschide program .H in simulator."),
     ("4.68", "14.12.2026", "Simulator 3D Fidia: masina redesenata ca GANTRY (picioarele portalului pe ghidaje la sol, traversa cu carucior, berbec cu capul axului), forme rotunjite, umbre si lumina realista, podea."),
     ("4.67", "14.12.2026", "Simulator 3D Fidia: cursele reale ale masinii portal - X 3000, Y 2000, Z 1100 mm (masa si portalul desenate pe aceste curse; alarma la depasire)."),
     ("4.66", "14.12.2026", "Simulator 3D Fidia: masina desenata ca PORTAL (masa fixa, portal pe X pe stalpi laterali, carucior pe traversa Y, berbec Z); cursele implicite 2000 / 1500 / 800 mm."),
@@ -1282,8 +1283,8 @@ def continut():
     P("Butonul <b>🧊 Simulator 3D</b> (tab-ul Postprocesor, sub programul generat) deschide in browser simularea "
       "programului. Pentru <b>Fidia</b> se trimite programul din fereastra, cu sculele (diametru, tip) si "
       "semifabricatul (gabaritul piesei din desen; la contur exterior cu 0,8 x Ø frezei in plus pe fiecare parte). "
-      "Pentru <b>Fermat WFT 13</b> se deschide simulatorul Fermat (cicluri TNC cu parametri Q, modelul real al "
-      "masinii). Programul DXF Manager porneste un server local (adresa 127.0.0.1, doar pe acest calculator) care "
+      "Pentru <b>Fermat WFT 13</b> se trimite programul Klartext din fereastra (cu BLK FORM = semifabricatul) si "
+      "sculele; simulatorul Fermat il incarca imediat. Programul DXF Manager porneste un server local (adresa 127.0.0.1, doar pe acest calculator) care "
       "serveste numai cele doua simulatoare. Biblioteca 3D (three.js) se incarca de pe internet.")
     IMG_("simulator_fidia.png", 16, "Simulatorul Fidia: programul cu blocul curent (stanga), masina cu piesa "
          "prelucrata (dreapta), cotele X Y Z, scula, S, F si comenzile de rulare.")
@@ -1307,6 +1308,18 @@ def continut():
       "sau fara scula, F lipsa, arc cu raza diferita la capete (I J gresite), ordinea gresita Z R E la cicluri, "
       "scula care iese prin fundul piesei (gaura strapunsa), scula care loveste o paralela sau masa, depasirea "
       "curselor. Liniile cu eroare sunt marcate cu rosu in program.")
+    H2("Simulatorul Fermat WFT 13")
+    P("Programul Fermat incepe cu <b>BLK FORM 0.1 / 0.2</b> = semifabricatul (colturile minim si maxim): X Y = "
+      "gabaritul piesei din desen fata de origine (la contur exterior cu 0,8 x Ø frezei in plus), Z de la fata piesei "
+      "(Z0) pana la grosime (adancimea conturului exterior sau adancimea maxima + 5 mm). Asa programul se poate "
+      "simula si pe comanda TNC 640 (grafica de test) si in simulatorul Fermat.")
+    P("In simulatorul Fermat fiecare operatie a programului apare in lista ca <b>NC</b>, cu scula si timpul ei. "
+      "Se simuleaza blocurile L (FMAX = rapid), CC + C DR+ / DR- (arce), CP IPA IZ (elice), CYCL DEF 200 / 201 / 202 "
+      "/ 203 / 206 / 207 cu parametrii Q si apelul M99 pe fiecare gaura. Setare arata semifabricatul din BLK FORM, "
+      "masa B, capul de lucru si Z sigur (= Z final). Butonul <b>Deschide program .H</b> (Setare) incarca un program "
+      "salvat mai demult; sculele se iau din comentariile operatiilor (T si D).")
+    IMG_("simulator_fermat.png", 16, "Simulatorul Fermat cu programul trimis de DXF Manager: semifabricatul din "
+         "BLK FORM, buzunarul, gaurile si conturul exterior prelucrate.")
     BOX("Cursele masinii Fidia (implicite in Setari): X 3000, Y 2000, Z 1100 mm; depasirea lor apare la Alarme. "
         "Simulatorul se poate porni si fara DXF Manager: dublu-clic pe simulator_fidia\\Simulator_Fidia.bat "
         "(arata un exemplu; programele se deschid cu Deschide .nc).", "warn")

@@ -1688,6 +1688,14 @@ def main():
     check("Fermat TNC 640: BEGIN PGM ... END PGM, 207 / 206 la G84, M99 pe fiecare gaura",
           " BEGIN PGM " in " " + H_[0] and H_[-1].endswith(" MM") and " END PGM " in H_[-1]
           and any("CYCL DEF 20" in l_ for l_ in H_) and sum(l_.endswith("M99") for l_ in H_) >= 5)
+    import json as _json, urllib.request as _ur
+    urlf_ = a.post_tab.sim3d(open_browser=False)
+    sdf_ = _json.loads(_ur.urlopen(urlf_.split("/simulator_fermat/")[0] + "/program.json", timeout=5).read())
+    check(f"Fermat: BLK FORM ({H_[1][2:40]}...) si Simulator 3D Fermat cu programul din fereastra "
+          f"({len(sdf_['nc'])} linii, scule {sorted(sdf_['tools'])})",
+          H_[1].split(None, 1)[1].startswith("BLK FORM 0.1 Z X") and H_[2].split(None, 1)[1].startswith("BLK FORM 0.2")
+          and "/simulator_fermat/" in urlf_ and sdf_["machine"] == "fermat" and sdf_["nc"] == a.post_tab.lines
+          and _ur.urlopen(urlf_, timeout=5).status == 200)
     a.post_tab.set_machine("fidia"); a.update()
     check(f"Fermat -> Fidia: programul G-code revine, S max {a.post_tab.v['smax'].get()}",
           a.post_tab.v["smax"].get() == "8000" and all(not l_.startswith("0 BEGIN") for l_ in a.post_tab.lines))

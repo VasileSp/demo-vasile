@@ -278,6 +278,15 @@ din depozit nu tin de acest proiect - nu le atinge).
   picioare tesite (`taper`) + traversa `RoundedBoxGeometry` (`rbox`), carucior albastru pe fata -X a traversei, berbec cu
   muchii inchise; podea + grila; `RoomEnvironment` (PMREM) + umbre PCFSoft + ACES. Importuri noi din three/addons. Vederi:
   iso din (-X,-Y) sus, fata din -X.
+- v4.69 (14.12.2026): FERMAT SIMULABIL IMEDIAT (cerinta: "lipseste BLK FORM; cand se postproceseaza trebuie sa poata fi
+  simulat imediat"). `heidenhain_program` scrie `BLK FORM 0.1 Z` / `0.2` dupa BEGIN PGM: `s["stock"]` sau `sim_stock(ops, s,
+  s["extents"])` (PostTab.settings pune `extents` = `prog_extents()`), fara gabarit -> din X/Y ale traseului + D. Functii noi:
+  `sim_tools`, `sim_thickness`, `sim_stock` (scoase din `fidia_sim_data`), `fermat_sim_data` (nc, tools, B, head, zend).
+  `sim3d` trimite date si la Fermat. simulator_fermat/index.html MODIFICAT LOCAL (nu mai e copia identica a artifactului):
+  `genNC` (L / CC / C / CP / CYCL DEF + Q + M99 -> `genDrill`), cicluri 201 / 202 / 206 adaugate in `genDrill`, `parseH`
+  (operatii kind 'nc' taiate la "* - OP" / TOOL CALL, BLK FORM -> S.stock, scule din program.json sau din comentarii),
+  `loadH`, fetch('program.json') la pornire, buton "Deschide program .H" (Setare); ncCode scrie liniile operatiilor nc.
+  Captura `manual/img/simulator_fermat.png` (Edge headless, server cu exemplul make_exemplu.ops()). imagini.py 173/173.
 - Lista procedurilor (06.12.2026): `manual/make_proceduri.py` + `manual/proceduri_text.py` -> `Proceduri_DXF_Manager.pdf` (80 pagini: 220 functii, 26 clase, 477 metode, grupate pe sectiunile "# ====" din program; fiecare cu semnatura, linia, descrierea si tabelul parametrilor: nume, implicit, explicatie). Toate procedurile au descriere si toti parametrii explicatie.
 - v4.32 (04.12.2026): Tabel gauri editabil - HoleDialog: `dec` Spinbox 0-8, `h` (marime text, A-/A+ = `scale_table(1/1.25 | 1.25)`), `on_format` -> `apply_to_table` (reface tabelul din desen pe loc, undo "replace"). `ovr` {(x, y) round 4: {"d"/"f": text}} = valori scrise de mana; `cell(i, col)`, `set_cell`, `edit_selected` (fereastra `edit_win`), `reset_selected`, dublu click / click dreapta in Treeview. XDATA titlu: dupa cele 6 valori vechi (1040, h) + (1000, "OVR|c|x|y|text"); `load_settings` le citeste. Celulele Ø/Filet se latesc dupa text. App: `hole_table_at(x, y)` - click dreapta (fara mod) pe LINE/TEXT din TABEL_GAURI deschide fereastra, numarul gaurii = randul selectat. Excel neschimbat (valori numerice).
 - v4.29 (02.12.2026): `_add_lwpolyline_any` inlocuieste global `BaseLayout.add_lwpolyline` (dupa importuri): in desen R12 (dxfversion <= AC1009) face `add_polyline2d` xyseb (atribute doar `_R12_ATTRIBS`). Cauza: c1jos.dxf (R12) - Dreptunghi dadea "LWPOLYLINE requires DXF R2000". Codul care citeste polilinii trebuie sa trateze si POLYLINE (`points()`, `is_closed`). Detectia canalului (`pl.dxftype() != "LWPOLYLINE"`) nu recunoaste canalele din R12.
@@ -338,4 +347,5 @@ din depozit nu tin de acest proiect - nu le atinge).
 - `simulator_fermat/` = copie locala a artifactului claude.ai "Simulator WFT 13" (slug 862e912a-aed8-421f-b4a4-4afaddcd1660):
   `index.html` + `masina-wft13.json` (modelul 3D al masinii). Pornire: dublu-clic pe `Simulator_WFT13.bat`
   (server local python pe portul 8613 + browser; deschis direct ca fisier, modelul 3D nu se incarca). three.js vine de pe
-  CDN (jsdelivr) -> trebuie internet. Daca artifactul se schimba, se descarca din nou ambele fisiere aici.
+  CDN (jsdelivr) -> trebuie internet. Daca artifactul se schimba, se descarca din nou ambele fisiere aici - ATENTIE: index.html are
+  adaugata local (v4.69) citirea programului Klartext de la DXF Manager (genNC, parseH, loadH); se refac la o descarcare noua.

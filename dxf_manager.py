@@ -4727,7 +4727,19 @@ _TNC_TOK = re.compile(r"([A-Z])(-?\d*\.?\d*)")
 
 def heidenhain_program(ops, s):
     """Programul Klartext pentru Fermat WFT 13 / TNC 640 din operatiile de gaurire si frezare.
-    s = setari: name, piece, origin, z0, zend, coolant, comments, B (masa), head ("ax" / "uhm"). Rezultat: linii."""
+    s = setari: name, piece, origin, z0, zend, coolant, comments, B (masa), head ("ax" / "uhm"), extents (gabaritul
+    piesei in desen, optional) sau stock (semifabricatul). Rezultat: linii (cu BLK FORM, se poate simula direct)."""
+    stock = s.get("stock") or sim_stock(ops, s, s.get("extents"))
+    if stock is None:                                  # fara gabarit: semifabricatul din traseu (+ marginea sculei)
+        tmp = heidenhain_program(ops, dict(s, stock=dict(x0=0, y0=0, x1=1, y1=1, th=1)))
+        xs, ys = [], []
+        for t in tmp:
+            if t.split()[1:2] and t.split()[1] in ("L", "C", "CC") and "BLK" not in t:
+                for k, v in re.findall(r"\b([XY])([+-]?\d+(?:\.\d*)?)", t.split(None, 1)[1]):
+                    (xs if k == "X" else ys).append(float(v))
+        m = max([float(op["D"]) for op in ops] + [5.0])
+        stock = dict(x0=min(xs or [0]) - m, y0=min(ys or [0]) - m, x1=max(xs or [100]) + m, y1=max(ys or [100]) + m,
+                     th=sim_thickness(ops))
     lines, n = [], [0]
     z0, zend = s.get("z0", 0.0), s.get("zend", 100.0)
     name = re.sub(r"[^A-Za-z0-9_]", "_", fara_diacritice(s.get("name", "PROGRAM")))[:24] or "PROGRAM"
@@ -4802,6 +4814,8 @@ def heidenhain_program(ops, s):
             st["z"] = float(w["Z"])
 
     blk(f"BEGIN PGM {name} MM")
+    blk(f"BLK FORM 0.1 Z X{tnc_num(stock['x0'])} Y{tnc_num(stock['y0'])} Z{tnc_num(z0 - stock['th'])}")
+    blk(f"BLK FORM 0.2  X{tnc_num(stock['x1'])} Y{tnc_num(stock['y1'])} Z{tnc_num(z0)}")
     com(f"DXF MANAGER - FERMAT WFT 13 - TNC 640 - {s.get('name', name)}")
     if s.get("piece"):
         com(f"PIESA: {s['piece']}")
@@ -8271,43 +8285,60 @@ class MillDialog(tk.Toplevel):
 # simulator_fidia/index.html (three.js) citeste programul Fidia (.nc: G00 / G01 / G02 / G03 / G23, ciclurile G82-G86)
 # si arata masina, scula si indepartarea materialului, cu alarme (rapid in material, ax oprit, curse).
 # Programul, sculele si semifabricatul vin de la /program.json, servit de un server HTTP local (127.0.0.1) pornit de
-# butonul "Simulator 3D" din tab-ul Postprocesor. simulator_fermat/ = simulatorul Fermat WFT 13 (doar se deschide).
+# butonul "Simulator 3D" din tab-ul Postprocesor. simulator_fermat/ = simulatorul Fermat WFT 13: primeste programul
+# Klartext (BLK FORM = semifabricatul) si il simuleaza (operatiile "Program DXF Manager").
 SIM_DIRS = ("simulator_fidia", "simulator_fermat")
 SIM_PORT = 8614
 SIM_TOOL_TYPE = {"G82": "drill", "G83": "drill", "G84": "tap", "G85": "ream", "G86": "bore"}
 _SIM = {"srv": None, "data": None}
 
 
-def fidia_sim_data(ops, s, extents=None):
-    """Datele pentru simulatorul 3D Fidia: programul (lista de linii), sculele {T: D, tip, pas}, semifabricatul.
-    extents = (xmin, ymin, xmax, ymax) al piesei in coordonatele DESENULUI (None = se ia din traiectorie);
-    se muta in coordonatele programului cu originea primei operatii care o are."""
-    lines = fidia_program(ops, s)
-    tools, deep, ext_depth, margin = {}, 0.0, 0.0, 0.0
+def sim_tools(ops):
+    """Sculele pentru simulatoare: {"T": {D, type (drill / tap / ream / bore / mill), P (pas filet)}}."""
+    tools = {}
     for op in ops:
-        if op.get("kind") in MILL_KIND:
-            typ = "mill"
-            deep = max(deep, op["depth"])
-            if op["kind"] == "ext":                    # semifabricatul iese din piesa: conturul are ce taia
-                ext_depth = max(ext_depth, op["depth"])
-                margin = max(margin, round(0.8 * op["D"], 1))
-        else:
-            typ = SIM_TOOL_TYPE.get(op["cycle"], "drill")
-            deep = max(deep, op["depth"])
+        typ = "mill" if op.get("kind") in MILL_KIND else SIM_TOOL_TYPE.get(op.get("cycle"), "drill")
         t = dict(D=float(op["D"]), type=typ)
         if op.get("P"):
             t["P"] = float(op["P"])
         tools.setdefault(str(op["T"]), t)
-    th = ext_depth if ext_depth > 0 else math.ceil(deep) + 5.0
-    stock = None
-    if extents:
-        o = next((op["o"] for op in ops if op.get("o") is not None), (0.0, 0.0))
-        x0, y0, x1, y1 = extents[0] - margin, extents[1] - margin, extents[2] + margin, extents[3] + margin
-        stock = dict(x0=round(x0 - o[0], 4), y0=round(y0 - o[1], 4), x1=round(x1 - o[0], 4), y1=round(y1 - o[1], 4),
-                     th=round(max(th, 1.0), 3))
-    return dict(machine="fidia", name=s.get("name", "PROGRAM"), piece=s.get("piece", ""), nc=lines,
+    return tools
+
+
+def sim_thickness(ops):
+    """Grosimea semifabricatului: adancimea conturului exterior, altfel adancimea maxima rotunjita + 5 mm."""
+    ext = max([op["depth"] for op in ops if op.get("kind") == "ext"] + [0.0])
+    deep = max([op["depth"] for op in ops] + [0.0])
+    return round(max(ext if ext > 0 else math.ceil(deep) + 5.0, 1.0), 3)
+
+
+def sim_stock(ops, s, extents=None):
+    """Semifabricatul in coordonatele programului: dict(x0, y0, x1, y1, th) sau None fara gabarit.
+    extents = (xmin, ymin, xmax, ymax) al piesei in coordonatele DESENULUI; se muta cu originea primei operatii care
+    o are; cu contur exterior se adauga 0,8 x D (conturul are ce taia)."""
+    if not extents:
+        return None
+    margin = max([round(0.8 * op["D"], 1) for op in ops if op.get("kind") == "ext"] + [0.0])
+    o = next((op["o"] for op in ops if op.get("o") is not None), (0.0, 0.0))
+    x0, y0, x1, y1 = extents[0] - margin, extents[1] - margin, extents[2] + margin, extents[3] + margin
+    return dict(x0=round(x0 - o[0], 4), y0=round(y0 - o[1], 4), x1=round(x1 - o[0], 4), y1=round(y1 - o[1], 4),
+                th=sim_thickness(ops))
+
+
+def fidia_sim_data(ops, s, extents=None):
+    """Datele pentru simulatorul 3D Fidia: programul (lista de linii), sculele {T: D, tip, pas}, semifabricatul.
+    extents = (xmin, ymin, xmax, ymax) al piesei in coordonatele DESENULUI (None = se ia din traiectorie)."""
+    return dict(machine="fidia", name=s.get("name", "PROGRAM"), piece=s.get("piece", ""), nc=fidia_program(ops, s),
                 z0=float(s.get("z0", 0.0)), incr=bool(s.get("incr")), ij_incr=bool(s.get("ij_incr")),
-                tools=tools, stock=stock)
+                tools=sim_tools(ops), stock=sim_stock(ops, s, extents))
+
+
+def fermat_sim_data(ops, s, extents=None):
+    """Datele pentru simulatorul Fermat WFT 13: programul Klartext (cu BLK FORM), sculele, masa B, capul, Z final."""
+    s = dict(s, extents=extents if extents is not None else s.get("extents"))
+    return dict(machine="fermat", name=s.get("name", "PROGRAM"), piece=s.get("piece", ""),
+                nc=heidenhain_program(ops, s), z0=float(s.get("z0", 0.0)), zend=float(s.get("zend", 100.0)),
+                B=float(s.get("B", 0.0)), head=s.get("head", "ax"), tools=sim_tools(ops))
 
 
 def sim_server(base=None):
@@ -8548,6 +8579,7 @@ class PostTab(ttk.Frame):
                    coolant=self.coolant.get(), comments=self.comments.get(), incr=self.incr.get(),
                    nnum=self.nnum.get(), ij_incr=self.ij_incr.get(), machine=self.machine_key(),
                    head="uhm" if "UHM" in self.head.get() else "ax")
+        out["extents"] = self.prog_extents()
         try:
             out["B"] = calc(self.B.get() or "0")
         except Exception:
@@ -8649,22 +8681,24 @@ class PostTab(ttk.Frame):
             return
         self.app.set_status(f"Program salvat: {p} ({len(self.lines)} linii)")
 
+    def prog_extents(self):
+        """Gabaritul profilelor desenului curent (xmin, ymin, xmax, ymax) daca operatiile sunt din el, altfel None."""
+        ops, doc = self.app.post_ops, self.app.doc
+        if not ops or doc is None or not any(op.get("doc_id") in (None, id(doc)) for op in ops):
+            return None
+        try:
+            bb = bbox.extents([e for e in doc.modelspace() if is_profile_entity(e)])
+            return (bb.extmin.x, bb.extmin.y, bb.extmax.x, bb.extmax.y) if bb.has_data else None
+        except Exception:
+            return None
+
     def sim_data(self):
-        """Datele simulatorului Fidia pentru operatiile din program (None daca nu exista program)."""
+        """Datele simulatorului masinii alese pentru operatiile din program (None daca nu exista program)."""
         ops = self.app.post_ops
         if not ops:
             return None
         st = self.settings()
-        ext = None
-        doc = self.app.doc
-        if doc is not None and any(op.get("doc_id") in (None, id(doc)) for op in ops):
-            try:
-                bb = bbox.extents([e for e in doc.modelspace() if is_profile_entity(e)])
-                if bb.has_data:
-                    ext = (bb.extmin.x, bb.extmin.y, bb.extmax.x, bb.extmax.y)
-            except Exception:
-                ext = None
-        return fidia_sim_data(ops, st, ext)
+        return (fermat_sim_data if st["machine"] == "fermat" else fidia_sim_data)(ops, st, st["extents"])
 
     def sim3d(self, open_browser=True):
         """Butonul Simulator 3D: porneste serverul local si deschide simulatorul masinii alese in browser.
@@ -8675,7 +8709,7 @@ class PostTab(ttk.Frame):
             messagebox.showerror("Simulator 3D", f"Lipseste simulatorul: {os.path.join(BASE, folder)}")
             return None
         try:
-            _SIM["data"] = None if fermat else self.sim_data()
+            _SIM["data"] = self.sim_data()
         except ValueError as ex:
             messagebox.showerror("Simulator 3D", str(ex))
             return None
@@ -8683,7 +8717,7 @@ class PostTab(ttk.Frame):
         if open_browser:
             import webbrowser
             webbrowser.open(url)
-            self.app.set_status("Simulator 3D deschis in browser" + ("" if fermat or _SIM["data"] else
+            self.app.set_status("Simulator 3D deschis in browser" + ("" if _SIM["data"] else
                                                                        " (fara program: se arata exemplul)") + f": {url}")
         return url
 
@@ -21987,6 +22021,9 @@ def autotest(report):
                    r=2, depth=20, tip=True, H=1, peck=5, S=900, F=120, rigid=False)
         h = heidenhain_program([drl, op], dict(name="T", z0=0, zend=100))
         assert h[0] == "0 BEGIN PGM T MM" and h[-1].endswith("END PGM T MM"), (h[0], h[-1])
+        assert h[1].startswith("1 BLK FORM 0.1 Z X") and h[2].startswith("2 BLK FORM 0.2"), h[1:3]
+        hs = fermat_sim_data([drl, op], dict(name="T", z0=0, zend=100), (0, 0, 100, 60))
+        assert hs["nc"][1] == "1 BLK FORM 0.1 Z X+0 Y+0 Z-25" and hs["tools"]["2"]["type"] == "drill", hs["nc"][1:3]
         assert any("CYCL DEF 203" in t for t in h) and any(" CP IPA" in t for t in h), "cicluri TNC"
         assert not [t for t in h if "NETRADUS" in t or not t.isascii()], "blocuri netraduse"
         sd = fidia_sim_data([drl, op], dict(name="T", z0=0, zend=100), (0, 0, 100, 60))
