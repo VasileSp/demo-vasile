@@ -305,6 +305,27 @@ din depozit nu tin de acest proiect - nu le atinge).
   margine sarite), `deviations` -> alarme line -1 (lvl ok/w/e), bife Tinta (TGMODE, curH) / Abateri (HM.dev, la final),
   ?tinta=1 / ?abateri=1, stock top = z0 + zt. Fermat: `tgtCheck` -> mesaje PIESA TINTA in ultima operatie, culori in
   hmImage la final (fundul sub bot = bot). Verificari: manual/verificari_directive.py 18/18; tutorial nou (Tehnologie).
+- v4.71 (14.12.2026): SECTIUNE PE TRASEU (cerinta: "desenul tehnic pentru comanda si pdf-ul sa poata avea si o sectiune pe
+  un traseu ales") + Export profil la Z0 (era deja; scris in fereastra / manual) + adancimile cu minus acceptate (abs).
+  Sectiunea "# ==== sectiune pe traseu" dupa `_mill_face_blocks`: `_line_seg_ts` (traseu x element exact L/A), `sec_zfun`
+  (z(x, y) al piesei tinte + elementele exacte ale marginilor), `section_profile(doc, pts)` (breakpoints = intersectii
+  exacte, conuri esantionate n_cone; runs + levels = funduri plate + partea cilindrica a gaurilor), `sec_polys`, `sec_orient`
+  (privirea = stanga sensului, implicit spre +Y), `build_section` (GEOMETRIE REALA in DXF pe stratul SECTIUNE: LWPOLYLINE
+  contur lw50, hasura = LINE la 45° (shapely), TEXT A-A, cote verticale pe COTE, traseul -> strat SECTIUNE + linetype
+  SECTIUNE_LP creat, capete groase, sageti SOLID, litere), XDATA `SEC_APPID` (litera, rol path/geo, flip, origine).
+  `SectionDialog` (app.sec_dialog, `open_section`, `sec_apply`; Pune / Reface toate / Sterge; undo "replace"; cotele cu
+  dim_override(..., strip_zeros=True)). `undo_dim` reimprospateaza sec_dialog / feat_dialog. Asa apare si in make_sheet (PDF,
+  nota de comanda). SECTIUNE in NON_PROFILE_LAYERS.
+- v4.72 (15.12.2026): BRIDE (cerinta: "buton de Brida definita ca dreptunghi si plasata pe piesa; masinile sa tina cont de
+  zona de interdictie la avansuri rapide si frezari"). Directiva "brida" {L, W, H} pe LWPOLYLINE inchisa pe stratul `BRIDE_LAYER`
+  (in NON_PROFILE_LAYERS; `feat_entities` o include); `feat_clamps(doc, z0)` (zona = gabaritul), `clamp_rect`, FeatureDialog:
+  radio Brida, `place_clamp` (app.pick_origin_cb), remove sterge bridele (undo). `feat_ops`: zs = max(zs, varf + CLAMP_SAFE 5),
+  gauri sub brida (raza + CLAMP_CLEAR 1) scoase cu nota, op["clamps"] = [(x0, y0, x1, y1, top)] pe toate operatiile.
+  `_clamp_guard(op, s, blk)` = filtru pe blocurile din `fidia_mill_blocks` (deci si g2tnc / Fermat): miscari sub varf care
+  intra in zona (+ r + 1) -> split_by_rects, G00 Z zr, G00 X Y, G00 Z max(nivel + ra, fata + ra), G01 Z FA; G23 in zona sarit.
+  `sim_clamps(ops)` -> program.json "clamps". Simulator Fidia: CL, boxe rosii mat.clamp, alarma "COLIZIUNE cu BRIDA";
+  Fermat: verificare in ctx.add -> mesaj in lista operatiei. verificari_directive.py 37/37 (cu verificare independenta a
+  programului si test negativ fara ocolire). Tutoriale "Bride (zone de interdictie)", "Sectiune pe traseu".
 - Lista procedurilor (06.12.2026): `manual/make_proceduri.py` + `manual/proceduri_text.py` -> `Proceduri_DXF_Manager.pdf` (80 pagini: 220 functii, 26 clase, 477 metode, grupate pe sectiunile "# ====" din program; fiecare cu semnatura, linia, descrierea si tabelul parametrilor: nume, implicit, explicatie). Toate procedurile au descriere si toti parametrii explicatie.
 - v4.32 (04.12.2026): Tabel gauri editabil - HoleDialog: `dec` Spinbox 0-8, `h` (marime text, A-/A+ = `scale_table(1/1.25 | 1.25)`), `on_format` -> `apply_to_table` (reface tabelul din desen pe loc, undo "replace"). `ovr` {(x, y) round 4: {"d"/"f": text}} = valori scrise de mana; `cell(i, col)`, `set_cell`, `edit_selected` (fereastra `edit_win`), `reset_selected`, dublu click / click dreapta in Treeview. XDATA titlu: dupa cele 6 valori vechi (1040, h) + (1000, "OVR|c|x|y|text"); `load_settings` le citeste. Celulele Ø/Filet se latesc dupa text. App: `hole_table_at(x, y)` - click dreapta (fara mod) pe LINE/TEXT din TABEL_GAURI deschide fereastra, numarul gaurii = randul selectat. Excel neschimbat (valori numerice).
 - v4.29 (02.12.2026): `_add_lwpolyline_any` inlocuieste global `BaseLayout.add_lwpolyline` (dupa importuri): in desen R12 (dxfversion <= AC1009) face `add_polyline2d` xyseb (atribute doar `_R12_ATTRIBS`). Cauza: c1jos.dxf (R12) - Dreptunghi dadea "LWPOLYLINE requires DXF R2000". Codul care citeste polilinii trebuie sa trateze si POLYLINE (`points()`, `is_closed`). Detectia canalului (`pl.dxftype() != "LWPOLYLINE"`) nu recunoaste canalele din R12.

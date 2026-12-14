@@ -23,9 +23,11 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.70"
+VERSIUNE = "4.72"
 DATA = "14.12.2026"
 ISTORIC = [
+    ("4.72", "15.12.2026", "Directiva Brida (dreptunghi pe stratul BRIDE, inaltime peste Z0; plasare cu click): Z de siguranta peste bride, gauri de sub brida scoase, filtru de zona pe frezari (ocolire pe sus, Fidia + Fermat); bridele in simulatoare + alarma COLIZIUNE cu BRIDA. Cotele sectiunii fara zerouri la coada."),
+    ("4.71", "14.12.2026", "Sectiune pe traseu ales (linie / polilinie) din directivele 3D: contur, hasura, titlu A-A, cote adancimi, linie de sectiune cu sageti; in desen, PDF si nota de comanda; Reface toate / Sterge. Adancimile scrise cu minus sunt acceptate; Export profil: totul la Z0."),
     ("4.70", "14.12.2026", "Directive 3D pe desenul 2D (Extrudare piesa, Buzunar, Gauri cu filet / H7 / lamaj / tesitura) in XDATA; operatii automate cu tabel de scule (planare, buzunare, centruire, gaurire, alezare, lamare, tarodare, contur exterior); piesa tinta in simulatoare: Tinta / Abateri (material ramas / taiat in plus)."),
     ("4.69", "14.12.2026", "Postprocesor Fermat: BLK FORM (semifabricatul) in program; butonul Simulator 3D trimite programul Klartext in simulatorul Fermat, care il simuleaza imediat (L, C, CP, cicluri 200-207 + M99); Deschide program .H in simulator."),
     ("4.68", "14.12.2026", "Simulator 3D Fidia: masina redesenata ca GANTRY (picioarele portalului pe ghidaje la sol, traversa cu carucior, berbec cu capul axului), forme rotunjite, umbre si lumina realista, podea."),
@@ -1376,6 +1378,46 @@ def continut():
     BOX("Comparatia lucreaza pe o retea de ~0,5 mm (piesa de 160 mm): marginile peretilor nu se compara, iar "
         "diferentele mai mici de 0,05 mm pe Z se ignora. Filetul se compara la diametrul nominal (tarodul), pe "
         "adancimea filetului.", "warn")
+    H2("Bride: zone de interdictie")
+    P("Brida tine piesa pe masa; scula nu are voie sa treaca prin ea. In fereastra Directive 3D directiva "
+      "<b>Brida</b> are lungimea (pe X), latimea (pe Y) si inaltimea peste Z0. "
+      f"{K('▭ Plaseaza brida (click)')} pune un dreptunghi cu centrul unde dati click (agatarea merge); un "
+      "dreptunghi deja desenat devine brida cu <b>Pune pe selectie</b>. Bridele stau pe stratul BRIDE, hasurate cu "
+      "rosu pe ecran, si nu sunt contururi ale piesei. Sterge directiva de pe o brida o sterge (Ctrl+Z o readuce).")
+    IMG_("bride_desen.png", 14, "Doua bride: una pe marginea de jos (H 30), una peste gaura M10 (H 25).")
+    TABLE([["Unde", "Ce face postprocesorul"],
+           ["Z de siguranta", "Z ciclu / retragere ridicat la varful celei mai inalte bride + 5 mm (toate "
+                              "operatiile; rapidele dintre gauri si dintre operatii trec pe deasupra)"],
+           ["Gauri", "o gaura acoperita de brida (cu raza centruitorului / lamajului + 1 mm) nu se face - nota in lista"],
+           ["Frezari", "orice miscare sub varful bridei care ar intra in zona ei (+ raza frezei + 1 mm): G00 sus la Z "
+                       "retragere, G00 peste brida, G00 pana deasupra fetei, G01 patrundere; liniile si arcele se taie "
+                       "exact la marginea zonei. Planare, buzunare, gauri frezate, contur exterior; Fidia si Fermat"]],
+          [3.2, 13.3])
+    IMG_("bride_operatii.png", 15, "Operatiile cu bride: Z ciclu 35, gaura M10 de sub brida scoasa (nota).")
+    P("In simulatoare bridele apar ca blocuri rosii pe piesa; orice miscare a sculei prin ele da alarma "
+      "<b>COLIZIUNE cu BRIDA</b> (pozitia si linia programului). Materialul ramas sub bride apare galben la "
+      "Abateri: dupa mutarea bridelor se face o a doua prindere.")
+    IMG_("simulator_bride.png", 16, "Simulatorul Fidia: bridele rosii, scula ocoleste pe sus.")
+
+    H2("Sectiune pe traseu (A-A)")
+    P("Sectiunea arata piesa taiata pe un traseu ales de dumneavoastra. Se calculeaza din directive (Z0 = fata "
+      "de sus, adancimile spre Z-) si se pune <b>in desen</b>: apare pe ecran, in PDF-ul desenului si in desenul "
+      "atasat la nota de comanda, si se salveaza cu desenul.")
+    STEPS(["Desenati traseul peste piesa: o <b>Linie</b>, sau o <b>Polilinie</b> pentru un traseu frant.",
+           "Selectati traseul (click pe el; in afara piesei, ca sa nu prindeti conturul).",
+           f"In fereastra Directive 3D: {K('◫ Sectiune...')}; alegeti litera, scara (2:1 pentru piese subtiri), "
+           "cotele adancimilor si partea din care se priveste, apoi <b>Pune pe traseul selectat</b>."])
+    P("Sub piesa apare sectiunea: conturul gros, hasura la 45°, titlul <b>A-A</b> si cotele adancimilor masurate "
+      "din Z0 (funduri de buzunar, filet, partea cilindrica a gaurilor, grosimea). Peretii sunt exacti: traseul se "
+      "intersecteaza cu liniile si arcele reale ale contururilor; varful burghiului si tesiturile sunt desenate "
+      "conic. Pe plan traseul devine linie de sectiune (linie-punct, capete groase, sageti = directia privirii, "
+      "literele). Un traseu orizontal da sectiunea aliniata pe X cu piesa.")
+    IMG_("sectiune_desen.png", 15, "Sectiunea A-A pe linia Y50: buzunarul adanc 8 cu insula, gaura M10 (filet 12, "
+         "burghiu 18, varful iese prin fundul placii).")
+    IMG_("sectiune_dialog.png", 10, "Fereastra Sectiune pe traseu.")
+    P("<b>Reface toate</b> recalculeaza sectiunile pe acelasi loc dupa ce schimbati directivele sau desenul. "
+      "<b>Sterge sectiunea</b> scoate sectiunea si linia ei de sectiune. Ctrl+Z anuleaza ca la orice operatie. "
+      "Sectiunea e pe stratul SECTIUNE: nu intra in Export profil, in tabelul gaurilor si nu e luata drept contur.")
 
     # ---------------- 8 roata
     H1("Macro: roata dintata")

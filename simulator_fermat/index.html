@@ -337,6 +337,9 @@ function topZ(B,x,y){const R=S.real,s=S.stock,ar=R.rot*D2R,[wx,wy]=toW(B.F,x,y,0
 /* ---------- context de mișcare ---------- */
 function ctx(B,oi,tl,o){const W=o._w;
  const add=(k,x,y,z,f)=>{const p=B.pos;if(Math.abs(x-p.x)+Math.abs(y-p.y)+Math.abs(z-p.z)<1e-9)return;
+  if(S.clamps&&S.clamps.length&&tl.type!='probe'){const r=(tl.d||0)/2,L=Math.hypot(x-p.x,y-p.y),n=Math.min(60,Math.ceil(L/0.5)+1);   /* bridele (directivele 3D) */
+   for(const c of S.clamps)for(let i=0;i<=n;i++){const f_=i/n,qx=p.x+(x-p.x)*f_,qy=p.y+(y-p.y)*f_,qz=p.z+(z-p.z)*f_,dx=Math.max(c.x0-qx,0,qx-c.x1),dy=Math.max(c.y0-qy,0,qy-c.y1);
+    if(qz<c.top-1e-3&&Math.hypot(dx,dy)<r-1e-3){warn(`COLIZIUNE cu BRIDA langa X${fx(qx)} Y${fx(qy)} Z${fx(qz)} (varful bridei Z${fx(c.top)})`);break}}}
   const a=toW(B.F,p.x,p.y,p.z),b=toW(B.F,x,y,z),dx=Math.abs(b[0]-a[0]),dy=Math.abs(b[1]-a[1]),dz=Math.abs(b[2]-a[2]);
   const du=k=='r'?Math.max(dx/MACH.rap.x,dy/MACH.rap.y,dz/MACH.rap.z)*60+0.1:Math.hypot(dx,dy,dz)/Math.max(1,f)*60;
   if(k=='f'&&f>MACH.fmax)warn(`Avans ${f} mm/min peste maximul mașinii (8000)`);
@@ -412,7 +415,7 @@ function parseH(text,toolsIn){const L=String(text).split(/\r?\n/),st={},ops=[],t
 function loadH(text,d){const P=parseH(text,d&&d.tools);if(!P.ops.length)throw new Error('Programul nu are operatii (* - OP / TOOL CALL)');
  const b=demo(),pts=P.stock||{x0:0,y0:0,z0:-50,x1:200,y1:200,z1:0};
  S={v:1,setup:{...b.setup,pgm:P.name,B:d?d.B||0:0,head:d&&d.head||'ax',safe:d?d.zend||100:100},stock:pts,
-  real:{dx:0,dy:0,rot:0,dz:0,bore:false,bx:0,by:0,bd:0,bh:0},tools:P.tools,ops:P.ops,src:d&&d.piece||'',target:d&&d.target||null};
+  real:{dx:0,dy:0,rot:0,dz:0,bore:false,bx:0,by:0,bd:0,bh:0},tools:P.tools,ops:P.ops,src:d&&d.piece||'',target:d&&d.target||null,clamps:d&&d.clamps||[]};
  hist.length=0;fut.length=0;save();rebuild();tab='setup';renderForm();toast(`Program ${P.name}: ${P.ops.length} operatii`)}
 
 /* ---------- frezare ---------- */

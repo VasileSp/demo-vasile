@@ -2192,7 +2192,8 @@ AXES_LAYER = "AXE"                  # axele X / Y (referinta pentru cote; nu int
 AXES_COLOR = 1                      # rosu: axele se vad clar langa contur
 FIX_LAYER = "PUNCTE_FIXE"                 # puncte fixe de referinta pentru intindere (POINT + XDATA FIX_APPID)
 FIX_APPID = "DXFMGR_FIX"
-NON_PROFILE_LAYERS = {"COTE", "CONSTRUCTIE", "TABEL", "TABEL_GAURI", "DEFPOINTS", AXES_LAYER, "FILET", FIX_LAYER}
+NON_PROFILE_LAYERS = {"COTE", "CONSTRUCTIE", "TABEL", "TABEL_GAURI", "DEFPOINTS", AXES_LAYER, "FILET", FIX_LAYER, "SECTIUNE",
+                      "BRIDE"}
 
 
 def is_fix_point(e):
@@ -4575,6 +4576,9 @@ def fidia_mill_blocks(k, op, s, blk, com):
     zsafe = z0 + ra
     com(f"OP {k}: {MILL_KIND[op['kind']].upper()} - FREZA D{nc_num(op['D'])} {op['tool']} Z{op['z']} - ADANCIME "
         f"{nc_num(op['depth'])} IN {len(levels)} TRECERI - SENSUL AVANSULUI, FARA COMPENSARE (TRASEUL CENTRULUI)")
+    if op.get("clamps"):
+        com(f"{len(op['clamps'])} BRIDE: SCULA LE OCOLESTE PE SUS (Z{nc_num(max(op['zr'], max(c[4] for c in op['clamps']) + CLAMP_SAFE))})")
+        blk = _clamp_guard(op, s, blk)
     blk(f"M06 T{op['T']}")
     blk(f"S{op['S']} M03")
     if s.get("coolant", True):
@@ -8291,10 +8295,11 @@ class MillDialog(tk.Toplevel):
 # alezare, lamare, tarodare, contur exterior) cu sculele din tabelul de scule si piesa TINTA trimisa simulatoarelor
 # (materialul ramas / taiat in plus fata de piesa ceruta). Z0 = fata finita a piesei; adancimile se dau de la Z0.
 FEAT_APPID = "DXFMGR_3D"
-FEAT_NAMES = {"extr": "Extrudare piesa", "pock": "Buzunar", "gaura": "Gauri"}
-FEAT_COLOR = {"extr": "#14924a", "pock": "#2f7fd6", "gaura": "#e07000"}
+FEAT_NAMES = {"extr": "Extrudare piesa", "pock": "Buzunar", "gaura": "Gauri", "brida": "Brida"}
+FEAT_COLOR = {"extr": "#14924a", "pock": "#2f7fd6", "gaura": "#e07000", "brida": "#d01c1c"}
 FEAT_DEF = {"extr": dict(th=20.0, m=5.0, zf=1.0), "pock": dict(d=5.0),
-            "gaura": dict(tip="str", d=10.0, fil="", fd=10.0, h7=False, lam=0.0, ld=0.0, tes=0.0)}
+            "gaura": dict(tip="str", d=10.0, fil="", fd=10.0, h7=False, lam=0.0, ld=0.0, tes=0.0),
+            "brida": dict(L=60.0, W=25.0, H=30.0)}
 TOOL_LIB_FILE = os.path.join(DATA_DIR, "scule_3d.json")
 TOOL_KINDS = {"face": "Freza frontala", "mill": "Freza cilindro-frontala", "center": "Centruitor 90°",
               "drill": "Burghiu", "ream": "Alezor H7", "tap": "Tarod"}
@@ -8337,6 +8342,8 @@ def feat_text(d):
                                                                          else "")
     if d["t"] == "pock":
         return f"adancime {ro_num(d['d'])}"
+    if d["t"] == "brida":
+        return f"{ro_num(d['L'])} x {ro_num(d['W'])}, inaltime {ro_num(d['H'])} peste Z0 (zona de interdictie)"
     w = ["strapunsa" if d["tip"] == "str" else f"adanc. {ro_num(d['d'])}"]
     if d.get("fil"):
         w.append(f"{d['fil']}" + ("" if d["tip"] == "str" else f" x {ro_num(d['fd'])}"))
@@ -8354,19 +8361,212 @@ def _feat_label(d):
         return f"E{ro_num(d['th'])}" + (f" +{ro_num(d['zf'])}" if d["zf"] > 0 else "")
     if d["t"] == "pock":
         return f"B{ro_num(d['d'])}"
+    if d["t"] == "brida":
+        return f"BRIDA H{ro_num(d['H'])}"
     t = d["fil"] if d.get("fil") else ("H7" if d.get("h7") else "")
     return (t + " " if t else "") + ("str" if d["tip"] == "str" else ro_num(d["d"]))
 
 
 def feat_entities(doc):
-    """[(entitate, directiva)] pentru elementele de profil cu directiva 3D."""
+    """[(entitate, directiva)] pentru elementele de profil cu directiva 3D (si bridele de pe stratul BRIDE)."""
     out = []
     for e in doc.modelspace():
-        if is_profile_entity(e):
+        if is_profile_entity(e) or e.dxf.get("layer", "0").upper() == BRIDE_LAYER:
             d = feat_get(e)
-            if d:
+            if d and (d["t"] == "brida") == (e.dxf.get("layer", "0").upper() == BRIDE_LAYER):
                 out.append((e, d))
     return out
+
+
+BRIDE_LAYER = "BRIDE"
+CLAMP_CLEAR = 1.0                    # distanta minima scula - brida in plan [mm]
+CLAMP_SAFE = 5.0                     # Z de siguranta = varful celei mai inalte bride + 5 mm
+
+
+def feat_clamps(doc, z0=0.0):
+    """Bridele desenului (directiva Brida pe un dreptunghi): [dict(x0, y0, x1, y1, top, ring, e)] in coordonatele
+    desenului; top = Z0 + inaltimea bridei. Zona de interdictie = gabaritul (o brida rotita -> dreptunghiul ei
+    incadrator)."""
+    out = []
+    for e in doc.modelspace():
+        d = feat_get(e)
+        if not d or d["t"] != "brida":
+            continue
+        try:
+            bb = bbox.extents([e])
+        except Exception:
+            continue
+        if not bb.has_data:
+            continue
+        try:
+            ring = [(p[0], p[1]) for p in e.get_points("xy")] if e.dxftype() == "LWPOLYLINE" else None
+        except Exception:
+            ring = None
+        out.append(dict(x0=round(bb.extmin.x, 4), y0=round(bb.extmin.y, 4), x1=round(bb.extmax.x, 4),
+                        y1=round(bb.extmax.y, 4), top=round(z0 + float(d["H"]), 4), ring=ring, e=e))
+    return out
+
+
+def clamp_rect(doc, x, y, L, W, H, ang=0.0):
+    """Pune o brida L (pe X) x W (pe Y) cu centrul in (x, y): dreptunghi pe stratul BRIDE cu directiva Brida."""
+    if BRIDE_LAYER not in doc.layers:
+        doc.layers.add(BRIDE_LAYER, color=1)
+    a = math.radians(ang)
+    u, v = (math.cos(a), math.sin(a)), (-math.sin(a), math.cos(a))
+    pts = [(x + u[0] * sx * L / 2 + v[0] * sy * W / 2, y + u[1] * sx * L / 2 + v[1] * sy * W / 2)
+           for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+    e = doc.modelspace().add_lwpolyline([(round(p[0], 6), round(p[1], 6)) for p in pts], close=True,
+                                        dxfattribs={"layer": BRIDE_LAYER})
+    feat_set(doc, e, dict(t="brida", L=float(L), W=float(W), H=float(H)))
+    return e
+
+
+def _clamp_guard(op, s, blk):
+    """Filtrul de bride pentru blocurile unei frezari (Fidia; si Fermat prin g2tnc): orice miscare (rapida sau de
+    lucru) sub varful unei bride care ar intra in zona ei (+ raza frezei + CLAMP_CLEAR) devine: G00 Z retragere,
+    G00 X Y peste brida, G00 Z (nivel + R), G01 Z nivel cu avansul de patrundere; portiunile din afara zonei raman
+    exacte (liniile si arcele se taie la marginea zonei). -> functia blk filtrata."""
+    import re
+    cl = op.get("clamps") or ()
+    if not cl:
+        return blk
+    o, ij = op["o"], s.get("ij_incr", False)
+    r = op["D"] / 2 + CLAMP_CLEAR
+    rects = [(c[0] - r, c[1] - r, c[2] + r, c[3] + r) for c in cl]
+    ztop = max(c[4] for c in cl)
+    zr = max(op.get("zr", op["zs"]), ztop + CLAMP_SAFE)
+    ra, FA = op.get("ra", 2.0), op["FA"]
+    zface = s.get("z0", 0.0) + op.get("top", 0.0) + ra     # deasupra fetei (cu adaosul de planare)
+    W = re.compile(r"([GXYZIJFP])([+-]?\d+\.?\d*)")
+    st = dict(D=None, A=None, Fp=None, Fe=None, g=None)      # D = pozitia din program, A = pozitia reala (desen)
+    inside = lambda q: any(a + 1e-7 < q[0] < c - 1e-7 and b + 1e-7 < q[1] < d - 1e-7 for a, b, c, d in rects)
+    X = lambda p: f"X{nc_num(p[0] - o[0])} Y{nc_num(p[1] - o[1])}"
+
+    def emit_f(t):
+        if t.startswith("G01") and st["Fp"] is not None and st["Fe"] != st["Fp"] and " F" not in t:
+            t += f" F{st['Fp']}"
+        m = re.search(r" F(\d+)", t)
+        if m:
+            st["Fe"] = int(m.group(1))
+        blk(t)
+
+    def goto_depth(p, z):
+        """Adu scula reala in p la cota z (din pozitia ridicata peste bride)."""
+        A = st["A"]
+        if A is not None and abs(A[0] - p[0]) < 1e-9 and abs(A[1] - p[1]) < 1e-9 and abs(A[2] - z) < 1e-9:
+            return
+        if A is not None and A[2] < zr - 1e-9 and (abs(A[0] - p[0]) > 1e-9 or abs(A[1] - p[1]) > 1e-9):
+            blk(f"G00 Z{nc_num(zr)}")
+        if A is None or abs(A[0] - p[0]) > 1e-9 or abs(A[1] - p[1]) > 1e-9:
+            blk(f"G00 {X(p)}")
+        za = max(z + ra, zface)                         # rapid doar pana deasupra fetei, apoi patrundere G01
+        blk(f"G00 Z{nc_num(za)}")
+        if za > z + 1e-9:
+            blk(f"G01 Z{nc_num(z)} F{FA}")
+            st["Fe"] = FA
+        st["A"] = (p[0], p[1], z)
+
+    def lift():
+        A = st["A"]
+        if A is not None and A[2] < zr - 1e-9:
+            blk(f"G00 Z{nc_num(zr)}")
+            st["A"] = (A[0], A[1], zr)
+
+    def gblk(t):
+        w = W.findall(t)
+        if not w or t.startswith(("M", "S", "T")) or "M" in t.split()[0]:
+            blk(t)
+            return
+        vals = {}
+        g = st["g"]
+        for k, v in w:
+            if k == "G":
+                g = "G" + v.zfill(2) if len(v) < 2 else "G" + v
+            else:
+                vals[k] = float(v)
+        if g not in ("G00", "G01", "G02", "G03", "G23"):
+            blk(t)
+            return
+        st["g"] = g
+        if "F" in vals:
+            st["Fp"] = int(vals["F"])
+        D = st["D"] or (None, None, None)
+        nx = vals["X"] + o[0] if "X" in vals else D[0]
+        ny = vals["Y"] + o[1] if "Y" in vals else D[1]
+        nz = vals.get("Z", D[2])
+        if None in (D[0], D[1], D[2]) or nx is None or nz is None:
+            st["D"] = (nx, ny, nz)
+            if st["A"] is None or all(v is not None for v in (nx, ny, nz)):
+                blk(t)
+                st["A"] = (nx, ny, nz) if None not in (nx, ny, nz) else st["A"]
+                if " F" in t:
+                    st["Fe"] = st["Fp"]
+            return
+        p0, p1 = (D[0], D[1]), (nx, ny)
+        moved_xy = math.hypot(p1[0] - p0[0], p1[1] - p0[1]) > 1e-9
+        danger = min(D[2], nz) < ztop + 0.5
+        st["D"] = (nx, ny, nz)
+        if not danger:
+            A = st["A"]
+            if A is not None and (abs(A[0] - D[0]) > 1e-9 or abs(A[1] - D[1]) > 1e-9 or abs(A[2] - D[2]) > 1e-9):
+                if A[2] < zr - 1e-9:                         # scula reala e jos in alta parte: sus, apoi aici
+                    blk(f"G00 Z{nc_num(zr)}")
+                blk(f"G00 {X(p0)}")
+            emit_f(t)
+            st["A"] = (nx, ny, nz)
+            return
+        if g == "G23":                                       # elice: in zona -> sarita (scula ramane sus)
+            ctr = (vals.get("I", 0) + (p0[0] if ij else o[0]), vals.get("J", 0) + (p0[1] if ij else o[1]))
+            R_ = math.hypot(p0[0] - ctr[0], p0[1] - ctr[1])
+            if any(a - R_ < ctr[0] < c + R_ and b - R_ < ctr[1] < d + R_ for a, b, c, d in rects):
+                lift()
+                return
+            goto_depth(p0, D[2]) if st["A"] != (p0[0], p0[1], D[2]) else None
+            emit_f(t)
+            st["A"] = (nx, ny, nz)
+            return
+        if not moved_xy:                                     # miscare doar pe Z
+            if inside(p0):
+                if nz > D[2]:
+                    lift() if nz >= zr else None
+                return
+            A = st["A"]
+            if A is not None and (abs(A[0] - p0[0]) > 1e-9 or abs(A[1] - p0[1]) > 1e-9):
+                if A[2] < zr - 1e-9:
+                    blk(f"G00 Z{nc_num(zr)}")
+                blk(f"G00 {X(p0)}")
+            emit_f(t)
+            st["A"] = (p0[0], p0[1], nz)
+            return
+        if g in ("G02", "G03"):
+            c = (vals.get("I", 0) + (p0[0] if ij else o[0]), vals.get("J", 0) + (p0[1] if ij else o[1]))
+            el = dict(k="A", s=p0, e=p1, c=c, R=math.hypot(p0[0] - c[0], p0[1] - c[1]), ccw=g == "G03")
+        else:
+            el = dict(k="L", s=p0, e=p1)
+        parts = split_by_rects([el], rects)
+        if len(parts) == 1 and not parts[0][0]:
+            A = st["A"]
+            if A is None or abs(A[0] - p0[0]) > 1e-9 or abs(A[1] - p0[1]) > 1e-9 or abs(A[2] - D[2]) > 1e-9:
+                goto_depth(p0, D[2])
+            emit_f(t)
+            st["A"] = (nx, ny, nz)
+            return
+        for inz, els in parts:
+            if inz:
+                lift()
+                continue
+            q0 = els[0]["s"]
+            if g == "G00":
+                A = st["A"]
+                if A is None or abs(A[0] - q0[0]) > 1e-9 or abs(A[1] - q0[1]) > 1e-9:
+                    goto_depth(q0, D[2])
+                blk(f"G00 {X(els[-1]['e'])}")
+            else:
+                goto_depth(q0, D[2])
+                for b_ in nc_path(els, o, ij):
+                    emit_f(b_)
+            st["A"] = (els[-1]["e"][0], els[-1]["e"][1], D[2])
+    return gblk
 
 
 def feat_blank(doc):
@@ -8610,6 +8810,13 @@ def feat_ops(doc, s, mat, lib=None):
     z0, smax = float(s.get("z0", 0.0)), s.get("smax")
     zt = bl["zt"] if bl else 0.0
     zs = max(float(s.get("zs", z0 + 25)), z0 + zt + 5)
+    clamps = feat_clamps(doc, z0)
+    if clamps:
+        ztop = max(c["top"] for c in clamps)
+        if zs < ztop + CLAMP_SAFE:
+            zs = round(ztop + CLAMP_SAFE, 4)
+            notes.append(f"Bride: Z de siguranta (ciclu / retragere) ridicat la {ro_num(zs)} = varful bridei "
+                         f"+ {ro_num(CLAMP_SAFE)}.")
     th = bl["th"] if bl else None
     base = dict(mat=mat, origin="ORIGINEA DESENULUI (0,0)", doc_id=id(doc), o=(0.0, 0.0), piece="")
     mills, drills, groups = [], [], []
@@ -8620,7 +8827,21 @@ def feat_ops(doc, s, mat, lib=None):
                   vs=round(min(depth, max(0.5 * t["D"], 1.0)), 3), zs=zs, zr=zs, ra=2.0, ramp=3.0, S=c["S"], F=c["F"],
                   FA=c["FA"], plan=plan, stock_r=0.2 if kind != "face" else 0.0)
         op.update(extra or {})
+        if clamps:
+            op["clamps"] = [(c["x0"], c["y0"], c["x1"], c["y1"], c["top"]) for c in clamps]
         return op
+
+    def under_clamp(c, rr):
+        """Brida peste cercul (c, rr) (+ CLAMP_CLEAR)?"""
+        return next((b for b in clamps if math.hypot(c[0] - min(max(c[0], b["x0"]), b["x1"]),
+                                                     c[1] - min(max(c[1], b["y0"]), b["y1"])) < rr + CLAMP_CLEAR),
+                    None)
+
+    def clamp_area(geom, rr=0.0):
+        """Aria zonei prelucrate `geom` (suprafata maturata de scula) care e sub bride (+ CLAMP_CLEAR)."""
+        z = [sbox(b["x0"] - rr - CLAMP_CLEAR, b["y0"] - rr - CLAMP_CLEAR, b["x1"] + rr + CLAMP_CLEAR,
+                  b["y1"] + rr + CLAMP_CLEAR) for b in clamps]
+        return sum(geom.intersection(q).area for q in z)
 
     # 1. planarea fetei
     if bl and zt > 0:
@@ -8630,6 +8851,9 @@ def feat_ops(doc, s, mat, lib=None):
             plan = dict(rect=(bl["x0"], bl["y0"], bl["x1"], bl["y1"]), step=round(0.7 * t["D"], 3))
             mills.append(mill_op(f"Planare fata Z0 (adaos {ro_num(zt)})", "face", t, plan, zt,
                                  dict(top=zt, vs=round(min(zt, 2.0), 3))))
+            if clamps and clamp_area(sbox(bl["x0"], bl["y0"], bl["x1"], bl["y1"])) > 0:
+                notes.append("Planare: sub bride si langa ele (raza frezei) fata ramane neplanata - mutati bridele "
+                             "dupa planare.")
         else:
             notes.append("Planare: nu exista freza frontala sau cilindro-frontala in tabel.")
     # 2. buzunare
@@ -8646,8 +8870,15 @@ def feat_ops(doc, s, mat, lib=None):
             notes.append(f"Buzunar {k}: {n} colturi ascutite - raman colturi cu raza frezei R{ro_num(t['D'] / 2)}.")
         mills.append(mill_op(f"Buzunar {k} adancime {ro_num(depth)}" + (f", {len(isl)} insule" if isl else ""),
                              "pocket", t, plan, depth))
+        if clamps and clamp_area(region) > 0:
+            notes.append(f"Buzunar {k}: o parte e sub o brida (cu raza frezei) - acolo ramane material.")
     # 3. gauri: grupuri cu aceeasi directiva si acelasi diametru
     for c, r, d in F["holes"]:
+        rr = max(r, d.get("lam", 0) / 2, 8.0 if d.get("fil") or d.get("tes", 0) > 0 else r)    # + centruitor
+        if clamps and under_clamp(c, rr):
+            notes.append(f"Gaura X{ro_num(round(c[0], 3))} Y{ro_num(round(c[1], 3))}: sub brida - nu se prelucreaza "
+                         "(mutati brida).")
+            continue
         key = (round(2 * r, 3), tuple(sorted((k, str(v)) for k, v in d.items())))
         g = next((g for g in groups if g["key"] == key), None)
         if g is None:
@@ -8737,6 +8968,8 @@ def feat_ops(doc, s, mat, lib=None):
                   depth=round(dep, 4), tip=tip, H=0, peck=round(t["D"], 3) if cyc == "G83" else 0.0, S=c["S"], F=c["F"],
                   rigid=False, hole_d=[t["D"]])
         op.update(extra)
+        if clamps:
+            op["clamps"] = [(c["x0"], c["y0"], c["x1"], c["y1"], c["top"]) for c in clamps]
         return op
 
     for kind in ("center", "drill", "ream", "cbore", "tap"):
@@ -8795,6 +9028,344 @@ def _mill_face_blocks(op, s, blk, com):
         blk(f"G00 Z{nc_num(zs)}")
 
 
+# ======================================================================= sectiune pe traseu (din directivele 3D)
+SEC_APPID = "DXFMGR_SEC"                    # (1000 "SEC", litera, rol "path" / "geo", 1040 inversat, 1010 origine)
+SEC_LAYER = "SECTIUNE"
+
+
+def _line_seg_ts(p, q, sg):
+    """Parametrii t in [0, 1] ai intersectiilor segmentului p-q cu un element exact {"k": L / A, ...}."""
+    (x1, y1), (x2, y2) = p, q
+    dx, dy = x2 - x1, y2 - y1
+    out = []
+    if sg["k"] == "L":
+        (ax, ay), (bx, by) = sg["s"], sg["e"]
+        ex, ey = bx - ax, by - ay
+        den = dx * ey - dy * ex
+        if abs(den) < 1e-12:
+            return out
+        t = ((ax - x1) * ey - (ay - y1) * ex) / den
+        u = ((ax - x1) * dy - (ay - y1) * dx) / den
+        if -1e-9 <= t <= 1 + 1e-9 and -1e-9 <= u <= 1 + 1e-9:
+            out.append(min(max(t, 0.0), 1.0))
+        return out
+    (cx, cy), R = sg["c"], sg["R"]
+    fx, fy = x1 - cx, y1 - cy
+    a = dx * dx + dy * dy
+    b = 2 * (fx * dx + fy * dy)
+    c = fx * fx + fy * fy - R * R
+    disc = b * b - 4 * a * c
+    if a < 1e-18 or disc < 0:
+        return out
+    a_s = math.atan2(sg["s"][1] - cy, sg["s"][0] - cx)
+    a_e = math.atan2(sg["e"][1] - cy, sg["e"][0] - cx)
+    sw = (a_e - a_s) % (2 * math.pi) if sg.get("ccw", True) else (a_s - a_e) % (2 * math.pi)
+    if sw < 1e-12:
+        sw = 2 * math.pi
+    for sgn in (-1, 1):
+        t = (-b + sgn * math.sqrt(disc)) / (2 * a)
+        if -1e-9 <= t <= 1 + 1e-9:
+            ang = math.atan2(y1 + t * dy - cy, x1 + t * dx - cx)
+            rel = (ang - a_s) % (2 * math.pi) if sg.get("ccw", True) else (a_s - ang) % (2 * math.pi)
+            if rel <= sw + 1e-9 or rel >= 2 * math.pi - 1e-9:
+                out.append(min(max(t, 0.0), 1.0))
+    return out
+
+
+def sec_path_pts(e):
+    """Traseul sectiunii din LINE / polilinie (arcele impartite la ~0,2 mm) -> puncte [(x, y)]."""
+    t = e.dxftype()
+    if t == "LINE":
+        return [(e.dxf.start.x, e.dxf.start.y), (e.dxf.end.x, e.dxf.end.y)]
+    if t in ("LWPOLYLINE", "POLYLINE"):
+        from ezdxf import path as ezpath
+        pts = [(v.x, v.y) for v in ezpath.make_path(e).flattening(0.005, segments=8)]
+        out = []
+        for p in pts:
+            if not out or math.hypot(p[0] - out[-1][0], p[1] - out[-1][1]) > 1e-9:
+                out.append(p)
+        return out if len(out) >= 2 else None
+    return None
+
+
+def sec_zfun(doc, z0=0.0, lib=None):
+    """(z(x, y) al piesei tinte, piesa tinta, elementele exacte ale marginilor) sau (None, None, None)."""
+    from shapely.geometry import Polygon, Point
+    from shapely.prepared import prep
+    tg = feat_target(doc, z0, lib)
+    if tg is None:
+        return None, None, None
+    F = feat_collect(doc)
+    segs = []
+    if F["extr"]:
+        segs += F["extr"][0]
+    for sg, _ring, _d, isl in F["pock"]:
+        segs += sg
+        for s_, _r in isl:
+            segs += s_
+    for h in tg["holes"]:
+        for r in sorted({e[0] for e in h["e"]}):
+            segs += circle_segs((h["x"], h["y"]), r)
+    out_p = prep(Polygon(tg["outline"]).buffer(0)) if tg.get("outline") else None
+    pk = [(prep(Polygon(p["ring"]).buffer(0)), [prep(Polygon(i).buffer(0)) for i in p["holes"]], p["z"])
+          for p in tg["pockets"]]
+    top, bot = tg["top"], tg["bot"]
+
+    def z(x, y):
+        pt = Point(x, y)
+        if out_p is not None and not out_p.contains(pt):
+            return bot
+        v = top
+        for P, I, zz in pk:
+            if zz < v and P.contains(pt) and not any(i.contains(pt) for i in I):
+                v = zz
+        for h in tg["holes"]:
+            d = math.hypot(x - h["x"], y - h["y"])
+            for r, ze, k in h["e"]:
+                if d <= r + 1e-9:
+                    v = min(v, ze - k * (r - d))
+        return max(v, bot)
+    return z, tg, segs
+
+
+def section_profile(doc, pts, z0=0.0, lib=None, n_cone=24):
+    """Profilul sectiunii pe traseu: dict(L, top, bot, runs = [[(s, z), ...] portiunile cu material, conturul de sus],
+    levels = adancimile distincte). Peretii sunt exacti (intersectii cu liniile / arcele reale)."""
+    zf, tg, segs = sec_zfun(doc, z0, lib)
+    if zf is None:
+        return None
+    top, bot = tg["top"], tg["bot"]
+    cones = [(h["x"], h["y"], r) for h in tg["holes"] for r, _z, k in h["e"] if k > 0]
+    prof, s0 = [], 0.0
+    for p, q in zip(pts[:-1], pts[1:]):
+        L = math.hypot(q[0] - p[0], q[1] - p[1])
+        if L < 1e-12:
+            continue
+        ts = {0.0, 1.0}
+        for sg in segs:
+            ts.update(_line_seg_ts(p, q, sg))
+        ts = sorted(ts)
+        P = lambda t: (p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t)
+        for a, b in zip(ts[:-1], ts[1:]):
+            if (b - a) * L < 1e-7:
+                continue
+            m = P((a + b) / 2)
+            cone = any(math.hypot(m[0] - cx, m[1] - cy) < r for cx, cy, r in cones)
+            ks = [a + (b - a) * i / n_cone for i in range(n_cone + 1)] if cone else None
+            if ks:
+                for t in ks:
+                    t_ = min(max(t, a + 1e-9), b - 1e-9)
+                    prof.append((s0 + t * L, zf(*P(t_))))
+            else:
+                zz = zf(*m)
+                prof += [(s0 + a * L, zz), (s0 + b * L, zz)]
+        s0 += L
+    runs, cur = [], []
+    for s, zz in prof:
+        if zz > bot + 1e-6:
+            cur.append((round(s, 6), round(zz, 6)))
+        elif cur:
+            runs.append(cur)
+            cur = []
+    if cur:
+        runs.append(cur)
+    levels = sorted({round(a[1], 4) for r in runs for a, b in zip(r[:-1], r[1:])       # doar funduri plate
+                     if abs(a[1] - b[1]) < 1e-6 and b[0] - a[0] > 0.01 and bot + 1e-6 < a[1] < top - 1e-6},
+                    reverse=True)
+    from shapely.geometry import LineString, Point
+    pl = LineString(pts)
+    for h in tg["holes"]:                               # gauri cu varf conic: adancimea partii cilindrice
+        dist = pl.distance(Point(h["x"], h["y"]))
+        for r, ze, k in h["e"]:
+            if k == 0 and dist < r - 1e-6 and bot + 1e-6 < ze < top - 1e-6 and round(ze, 4) not in levels:
+                levels.append(round(ze, 4))
+    levels.sort(reverse=True)
+    return dict(L=s0, top=top, bot=bot, runs=runs, levels=levels)
+
+
+def sec_polys(prof):
+    """Portiunile cu material ale sectiunii ca poligoane shapely in (s, z)."""
+    from shapely.geometry import Polygon
+    from shapely.ops import unary_union
+    ps = []
+    for r in prof["runs"]:
+        ring = [(r[0][0], prof["bot"])] + r + [(r[-1][0], prof["bot"])]
+        try:
+            g = Polygon(ring).buffer(0)
+        except Exception:
+            continue
+        if not g.is_empty:
+            ps.append(g)
+    u = unary_union(ps) if ps else None
+    if u is None or u.is_empty:
+        return []
+    return list(u.geoms) if hasattr(u, "geoms") else [u]
+
+
+def sec_orient(pts, flip=False):
+    """Traseul orientat: privirea (sagetile) = stanga sensului de mers; implicit spre +Y (la traseu vertical spre -X)."""
+    d = (pts[-1][0] - pts[0][0], pts[-1][1] - pts[0][1])
+    n = (-d[1], d[0])
+    rev = n[1] < -1e-9 or (abs(n[1]) <= 1e-9 and n[0] > 0)
+    if rev != bool(flip):
+        pts = pts[::-1]
+    return list(pts)
+
+
+def sec_tag(e, letter, role, flip=False, origin=(0.0, 0.0)):
+    e.set_xdata(SEC_APPID, [(1000, "SEC"), (1000, letter), (1000, role), (1040, 1.0 if flip else 0.0),
+                            (1010, (float(origin[0]), float(origin[1]), 0.0))])
+
+
+def sec_info(e):
+    """(litera, rol, inversat, origine) sau None."""
+    try:
+        if not e.has_xdata(SEC_APPID):
+            return None
+        x = e.get_xdata(SEC_APPID)
+        if len(x) < 3 or x[0].value != "SEC":
+            return None
+        flip = bool(x[3].value) if len(x) > 3 else False
+        o = (x[4].value[0], x[4].value[1]) if len(x) > 4 else None
+        return x[1].value, x[2].value, flip, o
+    except Exception:
+        return None
+
+
+def sec_entities(doc, letter=None, role=None):
+    out = []
+    for e in doc.modelspace():
+        i = sec_info(e)
+        if i and (letter is None or i[0] == letter) and (role is None or i[1] == role):
+            out.append(e)
+    return out
+
+
+def sec_letters(doc):
+    return sorted({sec_info(e)[0] for e in sec_entities(doc, role="path")})
+
+
+def sec_default_origin(doc, pts, prof, h, scale=1.0):
+    """Locul sectiunii: sub piesa (si sub sectiunile existente); traseu orizontal -> aliniata pe X cu traseul."""
+    ents = [e for e in doc.modelspace() if is_profile_entity(e) or (sec_info(e) and sec_info(e)[1] == "geo")]
+    ext = bbox.extents(ents) if ents else None
+    xmin, ymin = (ext.extmin.x, ext.extmin.y) if ext is not None and ext.has_data else (0.0, 0.0)
+    dx, dy = pts[-1][0] - pts[0][0], pts[-1][1] - pts[0][1]
+    x0 = pts[0][0] if abs(dx) >= 3 * abs(dy) and dx > 0 else xmin
+    th = (prof["top"] - prof["bot"]) * scale
+    return (round(x0, 4), round(ymin - 6 * h - th, 4))
+
+
+def build_section(doc, path_e, letter="A", flip=False, h=5.0, dov=None, origin=None, scale=1.0, z0=0.0):
+    """Sectiunea pe traseul `path_e` (LINE / polilinie) din directivele 3D: conturul (gros), hasura 45°, titlul
+    "A-A", linia de sectiune cu sageti si litere pe traseu, cotele adancimilor (dov = override-ul cotelor; None =
+    fara cote). origin = coltul stanga-sus (s = 0, Z0) al sectiunii; None = sub piesa. Intoarce (adaugate, mesaj)
+    sau (None, eroare). Traseul primeste stratul SECTIUNE si XDATA (se poate reface dupa schimbarea directivelor)."""
+    from shapely.geometry import LineString
+    from ezdxf.enums import TextEntityAlignment
+    pts = sec_path_pts(path_e)
+    if not pts:
+        return None, "Traseul trebuie sa fie o linie sau o polilinie."
+    pts = sec_orient(pts, flip)
+    prof = section_profile(doc, pts, z0)
+    if prof is None:
+        return None, "Desenul nu are directive 3D (Directive 3D: Extrudare piesa, Buzunar, Gauri)."
+    polys = sec_polys(prof)
+    if not polys:
+        return None, "Traseul nu trece prin piesa."
+    if origin is None:
+        origin = sec_default_origin(doc, pts, prof, h, scale)
+    msp = doc.modelspace()
+    if SEC_LAYER not in doc.layers:
+        doc.layers.add(SEC_LAYER, color=7)
+    if SEC_APPID not in doc.appids:
+        doc.appids.new(SEC_APPID)
+    r12 = doc.dxfversion <= "AC1009"
+    ox, oy = origin
+    top = prof["top"]
+    X = lambda s, z: (ox + s * scale, oy + (z - top) * scale)
+    added = []
+
+    def tag(e):
+        sec_tag(e, letter, "geo", flip, origin)
+        added.append(e)
+        return e
+    at = {"layer": SEC_LAYER}
+    atk = dict(at, lineweight=50) if not r12 else at
+    # conturul sectiunii + hasura
+    sp = max(1.0, min(4.0, (prof["top"] - prof["bot"]) * scale / 6))
+    for g in polys:
+        for ring in [g.exterior] + list(g.interiors):
+            cs = [X(*c) for c in list(ring.coords)[:-1]]
+            tag(msp.add_lwpolyline(cs, close=True, dxfattribs=atk))
+        minx, miny, maxx, maxy = g.bounds
+        c0 = (minx - (maxy - miny)) * scale
+        k = 0
+        while True:
+            c = c0 + k * sp
+            k += 1
+            if c > maxx * scale + 1e-9:
+                break
+            # dreapta la 45° in coordonate de desen: X - Y = const
+            ln = LineString([(c / scale, miny - 1), (c / scale + (maxy - miny + 2), maxy + 1)])
+            seg = g.intersection(ln)
+            for part in getattr(seg, "geoms", [seg]):
+                if part.is_empty or part.geom_type != "LineString" or part.length < 1e-6:
+                    continue
+                (a1, b1), (a2, b2) = list(part.coords)[0], list(part.coords)[-1]
+                tag(msp.add_line(X(a1, b1), X(a2, b2), dxfattribs=dict(at, color=8)))
+    # titlul
+    tw = prof["L"] * scale
+    tag(msp.add_text(f"{letter}-{letter}", dxfattribs=dict(at, height=1.4 * h)).set_placement(
+        (ox + tw / 2, oy + 1.6 * h), align=TextEntityAlignment.BOTTOM_CENTER))
+    # cotele adancimilor (din Z0), in stanga
+    if dov is not None:
+        xl = ox + min(r[0][0] for r in prof["runs"]) * scale
+        lv = list(prof["levels"]) + [prof["bot"]]
+        for i, zz in enumerate(lv):
+            try:
+                ov_ = dict(dov, dimlfac=1.0 / scale) if scale != 1.0 else dov
+                o_ = msp.add_linear_dim(base=(xl - (3 + 2.5 * i) * h, oy), p1=(xl, oy),
+                                        p2=(xl, oy + (zz - top) * scale), angle=90, dimstyle="EZDXF",
+                                        override=ov_, dxfattribs={"layer": "COTE"})
+                o_.render()
+                tag(o_.dimension)
+            except Exception:
+                pass
+    # linia de sectiune pe plan: traseul (subtire, linie-punct), capete groase, sageti, litere
+    lt = "SECTIUNE_LP"                                  # linie-punct (ISO), lungimile dupa inaltimea textului
+    if lt not in doc.linetypes:
+        k = h / 3.5
+        doc.linetypes.add(lt, pattern=[18 * k, 12 * k, -2.5 * k, 0.0, -2.5 * k], description="Sectiune __ . __ .")
+    path_e.dxf.layer = SEC_LAYER
+    path_e.dxf.linetype = lt
+    sec_tag(path_e, letter, "path", flip, origin)
+    for P0, P1 in ((pts[0], pts[1]), (pts[-1], pts[-2])):
+        L = math.hypot(P1[0] - P0[0], P1[1] - P0[1]) or 1.0
+        d = ((P1[0] - P0[0]) / L, (P1[1] - P0[1]) / L)
+        tag(msp.add_line(P0, (P0[0] + d[0] * 2 * h, P0[1] + d[1] * 2 * h), dxfattribs=dict(atk, linetype="CONTINUOUS")))
+    for P0, P1, sgn in ((pts[0], pts[1], 1), (pts[-1], pts[-2], -1)):
+        L = math.hypot(P1[0] - P0[0], P1[1] - P0[1]) or 1.0
+        d = ((P1[0] - P0[0]) / L, (P1[1] - P0[1]) / L)          # spre interiorul traseului
+        dd = (pts[1][0] - pts[0][0], pts[1][1] - pts[0][1]) if sgn > 0 else (pts[-1][0] - pts[-2][0], pts[-1][1] - pts[-2][1])
+        ln_ = math.hypot(*dd) or 1.0
+        n = (-dd[1] / ln_, dd[0] / ln_)                         # privirea = stanga sensului de mers
+        b = (P0[0] + d[0] * h, P0[1] + d[1] * h)
+        tip = (b[0] + n[0] * 3 * h, b[1] + n[1] * 3 * h)
+        tag(msp.add_line(b, (b[0] + n[0] * 2 * h, b[1] + n[1] * 2 * h), dxfattribs=at))
+        q1 = (tip[0] - n[0] * h + d[0] * 0.35 * h, tip[1] - n[1] * h + d[1] * 0.35 * h)
+        q2 = (tip[0] - n[0] * h - d[0] * 0.35 * h, tip[1] - n[1] * h - d[1] * 0.35 * h)
+        tag(msp.add_solid([tip, q1, q2, q2], dxfattribs=at))
+        lp = (tip[0] - d[0] * 1.3 * h, tip[1] - d[1] * 1.3 * h)
+        tag(msp.add_text(letter, dxfattribs=dict(at, height=1.2 * h)).set_placement(
+            lp, align=TextEntityAlignment.MIDDLE_CENTER))
+    added = [e for e in added if e is not None]
+    msg = (f"Sectiunea {letter}-{letter}: traseu {ro_num(round(prof['L'], 3))} mm, {len(polys)} portiuni de material, "
+           f"grosime {ro_num(round(prof['top'] - prof['bot'], 3))}" +
+           (f", adancimi {', '.join(ro_num(round(prof['top'] - z, 3)) for z in prof['levels'])}" if prof["levels"] else "") + ".")
+    return added, msg
+
+
 # ======================================================================= simulator 3D (pagini web locale)
 # simulator_fidia/index.html (three.js) citeste programul Fidia (.nc: G00 / G01 / G02 / G03 / G23, ciclurile G82-G86)
 # si arata masina, scula si indepartarea materialului, cu alarme (rapid in material, ax oprit, curse).
@@ -8844,12 +9415,26 @@ def sim_stock(ops, s, extents=None):
                 th=sim_thickness(ops))
 
 
+def sim_clamps(ops):
+    """Bridele din operatii (directivele 3D), in coordonatele programului: [dict(x0, y0, x1, y1, top)]."""
+    out = []
+    for op in ops:
+        o = op.get("o") or (0.0, 0.0)
+        for c in op.get("clamps") or ():
+            d = dict(x0=round(c[0] - o[0], 4), y0=round(c[1] - o[1], 4), x1=round(c[2] - o[0], 4),
+                     y1=round(c[3] - o[1], 4), top=c[4])
+            if d not in out:
+                out.append(d)
+    return out
+
+
 def fidia_sim_data(ops, s, extents=None):
     """Datele pentru simulatorul 3D Fidia: programul (lista de linii), sculele {T: D, tip, pas}, semifabricatul.
     extents = (xmin, ymin, xmax, ymax) al piesei in coordonatele DESENULUI (None = se ia din traiectorie)."""
     return dict(machine="fidia", name=s.get("name", "PROGRAM"), piece=s.get("piece", ""), nc=fidia_program(ops, s),
                 z0=float(s.get("z0", 0.0)), incr=bool(s.get("incr")), ij_incr=bool(s.get("ij_incr")),
-                tools=sim_tools(ops), stock=sim_stock(ops, s, extents), target=s.get("target3d"))
+                tools=sim_tools(ops), stock=sim_stock(ops, s, extents), target=s.get("target3d"),
+                clamps=sim_clamps(ops))
 
 
 def fermat_sim_data(ops, s, extents=None):
@@ -8857,7 +9442,8 @@ def fermat_sim_data(ops, s, extents=None):
     s = dict(s, extents=extents if extents is not None else s.get("extents"))
     return dict(machine="fermat", name=s.get("name", "PROGRAM"), piece=s.get("piece", ""),
                 nc=heidenhain_program(ops, s), z0=float(s.get("z0", 0.0)), zend=float(s.get("zend", 100.0)),
-                B=float(s.get("B", 0.0)), head=s.get("head", "ax"), tools=sim_tools(ops), target=s.get("target3d"))
+                B=float(s.get("B", 0.0)), head=s.get("head", "ax"), tools=sim_tools(ops), target=s.get("target3d"),
+                clamps=sim_clamps(ops))
 
 
 def sim_server(base=None):
@@ -9291,7 +9877,8 @@ class FeatureDialog(tk.Toplevel):
               "pock": [("d", "Adancimea buzunarului [mm]")],
               "gaura": [("tip", "Tip"), ("d", "Adancimea (infundata) [mm]"), ("fil", "Filet (ex. M10), gol = fara"),
                         ("fd", "Adancimea filetului [mm]"), ("h7", "Alezata H7"), ("lam", "Lamaj Ø [mm], 0 = fara"),
-                        ("ld", "Adancimea lamajului [mm]"), ("tes", "Tesitura la 45° [mm], 0 = fara")]}
+                        ("ld", "Adancimea lamajului [mm]"), ("tes", "Tesitura la 45° [mm], 0 = fara")],
+              "brida": [("L", "Lungimea pe X [mm]"), ("W", "Latimea pe Y [mm]"), ("H", "Inaltimea peste Z0 [mm]")]}
 
     def __init__(self, app):
         super().__init__(app)
@@ -9314,10 +9901,10 @@ class FeatureDialog(tk.Toplevel):
         self.kind = tk.StringVar(value="pock")
         r = ttk.Frame(f)
         r.pack(fill="x", pady=(8, 4))
-        for k in ("extr", "pock", "gaura"):
+        for k in ("extr", "pock", "gaura", "brida"):
             ttk.Radiobutton(r, text=FEAT_NAMES[k], value=k, variable=self.kind).pack(side="left", padx=(0, 14))
         self.v = {k: tk.StringVar(value=ro_num(v) if isinstance(v, float) else str(v))
-                  for k, v in {**FEAT_DEF["extr"], **FEAT_DEF["pock"], **FEAT_DEF["gaura"]}.items()
+                  for k, v in {**FEAT_DEF["extr"], **FEAT_DEF["pock"], **FEAT_DEF["gaura"], **FEAT_DEF["brida"]}.items()
                   if k not in ("tip", "h7", "fil")}
         self.v["d_pock"] = tk.StringVar(value=ro_num(FEAT_DEF["pock"]["d"]))
         self.v["tip"] = tk.StringVar(value="strapunsa")
@@ -9331,6 +9918,7 @@ class FeatureDialog(tk.Toplevel):
         b.pack(fill="x", pady=(6, 0))
         ttk.Button(b, text="Pune pe selectie", command=self.apply).pack(side="left")
         ttk.Button(b, text="Sterge directiva de pe selectie", command=self.remove).pack(side="left", padx=6)
+        ttk.Button(b, text="▭ Plaseaza brida (click)", command=self.place_clamp).pack(side="left")
         self.show = tk.BooleanVar(value=app.show_feat.get())
         ttk.Checkbutton(b, text="Arata pe desen", variable=self.show, command=self.toggle_show).pack(side="right")
         ttk.Label(f, text="Directivele desenului (click = selectie pe desen)", foreground="#555").pack(
@@ -9349,6 +9937,7 @@ class FeatureDialog(tk.Toplevel):
         ttk.Button(b2, text="⚙ Operatii automate...", command=self.ops).pack(side="left")
         ttk.Button(b2, text="🧊 Previzualizare 3D", command=self.preview).pack(side="left", padx=6)
         ttk.Button(b2, text="🔧 Scule...", command=lambda: ToolLibDialog(self)).pack(side="left")
+        ttk.Button(b2, text="◫ Sectiune...", command=self.app.open_section).pack(side="left", padx=6)
         ttk.Button(b2, text="Inchide", command=self.close).pack(side="right")
         self.rows = {}
         self.protocol("WM_DELETE_WINDOW", self.close)
@@ -9390,6 +9979,9 @@ class FeatureDialog(tk.Toplevel):
                         zf=num("zf", "Adaosul fetei", False))
         if k == "pock":
             return dict(t="pock", d=num("d_pock", "Adancimea"))
+        if k == "brida":
+            return dict(t="brida", L=num("L", "Lungimea bridei"), W=num("W", "Latimea bridei"),
+                        H=num("H", "Inaltimea bridei"))
         tip = "str" if self.v["tip"].get().startswith("str") else "inf"
         fil = self.v["fil"].get().strip().upper()
         if fil:
@@ -9408,6 +10000,8 @@ class FeatureDialog(tk.Toplevel):
 
     def targets(self, kind):
         """Elementele selectate pe care se pune directiva: tot conturul (extrudare / buzunar) sau cercurile (gauri)."""
+        if kind == "brida":                             # un dreptunghi (polilinie inchisa) = brida
+            return [e for e in self.app.sel if e.dxftype() in ("LWPOLYLINE", "POLYLINE") and e.is_closed]
         sel = [e for e in self.app.sel if is_profile_entity(e)]
         if kind == "gaura":
             return [e for e in sel if e.dxftype() == "CIRCLE"]
@@ -9434,7 +10028,24 @@ class FeatureDialog(tk.Toplevel):
         ents = self.targets(d["t"])
         if not ents:
             messagebox.showinfo("Directive 3D", "Selectati intai pe desen " + (
-                "cercurile gaurilor." if d["t"] == "gaura" else "conturul (click pe el)."), parent=self)
+                "cercurile gaurilor." if d["t"] == "gaura" else
+                "dreptunghiul bridei (polilinie inchisa, ex. desenat cu Dreptunghi) - sau Plaseaza brida (click)."
+                if d["t"] == "brida" else "conturul (click pe el)."), parent=self)
+            return
+        if d["t"] == "brida":                           # dreptunghiul trece pe stratul BRIDE (nu mai e profil)
+            if BRIDE_LAYER not in app.doc.layers:
+                app.doc.layers.add(BRIDE_LAYER, color=1)
+            for e in ents:
+                bb = bbox.extents([e])
+                e.dxf.layer = BRIDE_LAYER
+                feat_set(app.doc, e, dict(d, L=round(bb.size.x, 4), W=round(bb.size.y, 4)))
+            app.modified = True
+            app.sel = []
+            app.collect_geometry()
+            app.render(keep_view=True)
+            app.draw_selection()
+            self.refresh()
+            self.msg.configure(text=f"Brida pusa pe {len(ents)} dreptunghiuri, inaltime {ro_num(d['H'])} peste Z0.")
             return
         if d["t"] == "extr":                            # o singura piesa extrudata pe desen
             for e, o in feat_entities(app.doc):
@@ -9449,9 +10060,40 @@ class FeatureDialog(tk.Toplevel):
         self.refresh()
         self.msg.configure(text=f"{FEAT_NAMES[d['t']]} pus pe {len(ents)} elemente: {feat_text(d)}.")
 
+    def place_clamp(self):
+        """Brida L x W cu centrul in punctul ales pe desen (click; agatarea merge)."""
+        self.kind.set("brida")
+        try:
+            d = self.values()
+        except ValueError as ex:
+            messagebox.showerror("Directive 3D", str(ex), parent=self)
+            return
+        app = self.app
+
+        def put(x, y):
+            e = clamp_rect(app.doc, x, y, d["L"], d["W"], d["H"])
+            app.added_dims.append(("replace", [], [e]))
+            app.modified = True
+            app.collect_geometry()
+            app.render(keep_view=True)
+            self.refresh()
+            self.msg.configure(text=f"Brida {ro_num(d['L'])} x {ro_num(d['W'])}, H {ro_num(d['H'])} pusa in "
+                                    f"X{ro_num(round(x, 3))} Y{ro_num(round(y, 3))}.")
+        self.place_cb = put
+        app.pick_origin_cb = put
+        app.set_status("Brida: click pe desen = centrul bridei (agatarea merge).")
+        self.msg.configure(text="Click pe desen = centrul bridei.")
+
     def remove(self):
         app = self.app
-        n = 0
+        cl = [e for e in app.sel if (feat_get(e) or {}).get("t") == "brida"]
+        if cl:                                          # bridele se sterg cu totul (anulabil)
+            msp = app.doc.modelspace()
+            for e in cl:
+                msp.unlink_entity(e)
+            app.added_dims.append(("replace", cl, []))
+            app.sel = [e for e in app.sel if e not in cl]
+        n = len(cl)
         for e in app.sel:
             if feat_get(e):
                 feat_set(app.doc, e, None)
@@ -9471,7 +10113,7 @@ class FeatureDialog(tk.Toplevel):
                 out.append((d, [e]))
             else:
                 g[1].append(e)
-        order = {"extr": 0, "pock": 1, "gaura": 2}
+        order = {"extr": 0, "pock": 1, "gaura": 2, "brida": 3}
         return sorted(out, key=lambda g: order[g[0]["t"]])
 
     def refresh(self):
@@ -9479,7 +10121,7 @@ class FeatureDialog(tk.Toplevel):
         self.rows = {}
         for k, (d, ents) in enumerate(self.groups(), 1):
             n = len(ents)
-            cnt = f"{n} gauri" if d["t"] == "gaura" else f"{n} el."
+            cnt = f"{n} gauri" if d["t"] == "gaura" else (f"{n} bride" if d["t"] == "brida" else f"{n} el.")
             self.tree.insert("", "end", iid=str(k), values=(k, FEAT_NAMES[d["t"]], feat_text(d), cnt))
             self.rows[str(k)] = ents
 
@@ -9680,6 +10322,191 @@ class ToolLibDialog(tk.Toplevel):
             self.msg.configure(text=f"Salvat: {TOOL_LIB_FILE}")
         except OSError as ex:
             messagebox.showerror("Scule", str(ex), parent=self)
+
+
+class SectionDialog(tk.Toplevel):
+    """Sectiune pe un traseu ales (linie / polilinie desenata peste piesa), calculata din directivele 3D si pusa in
+    desen (deci si in PDF si in desenul de la nota de comanda)."""
+    SCALES = (("1:1", 1.0), ("2:1", 2.0), ("5:1", 5.0), ("1:2", 0.5))
+
+    def __init__(self, app):
+        super().__init__(app)
+        self.app = app
+        self.title("Sectiune pe traseu")
+        self.transient(app)
+        self.resizable(False, False)
+        f = ttk.Frame(self, padding=10)
+        f.pack(fill="both", expand=True)
+        ttk.Label(f, text="Desenati traseul taieturii peste piesa (Linie sau Polilinie, poate fi frant), selectati-l\n"
+                          "(click pe el) si apasati Pune. Sectiunea se calculeaza din directivele 3D: Z0 = fata de sus,\n"
+                          "adancimile spre Z-. Apare sub piesa, cu hasura, titlul A-A si linia de sectiune pe plan.",
+                  foreground="#444", justify="left").pack(anchor="w")
+        g = ttk.Frame(f)
+        g.pack(fill="x", pady=(8, 0))
+        self.v = {"letter": tk.StringVar(value=self.next_letter()), "flip": tk.BooleanVar(value=False),
+                  "dims": tk.BooleanVar(value=True), "scale": tk.StringVar(value="1:1")}
+        ttk.Label(g, text="Litera:").grid(row=0, column=0, sticky="w")
+        ttk.Combobox(g, textvariable=self.v["letter"], width=4, state="readonly",
+                     values=[chr(c) for c in range(65, 91)]).grid(row=0, column=1, sticky="w", padx=(4, 16))
+        ttk.Label(g, text="Scara sectiunii:").grid(row=0, column=2, sticky="w")
+        ttk.Combobox(g, textvariable=self.v["scale"], width=5, state="readonly",
+                     values=[s_[0] for s_ in self.SCALES]).grid(row=0, column=3, sticky="w", padx=(4, 16))
+        ttk.Checkbutton(g, text="Privire din partea opusa (sagetile invers)", variable=self.v["flip"]).grid(
+            row=1, column=0, columnspan=3, sticky="w", pady=(6, 0))
+        ttk.Checkbutton(g, text="Cote adancimi", variable=self.v["dims"]).grid(row=1, column=3, sticky="w",
+                                                                               pady=(6, 0))
+        cols = ("lit", "info")
+        self.tree = ttk.Treeview(f, columns=cols, show="headings", height=4, selectmode="browse")
+        for c_, t_, w_ in zip(cols, ("Sectiune", "Traseu"), (80, 420)):
+            self.tree.heading(c_, text=t_, anchor="w")
+            self.tree.column(c_, width=w_, anchor="w", stretch=False)
+        self.tree.pack(fill="x", pady=(8, 0))
+        self.tree.bind("<<TreeviewSelect>>", self.on_row)
+        self.msg = ttk.Label(f, text="", foreground="#555", wraplength=520, justify="left")
+        self.msg.pack(anchor="w", pady=(6, 0))
+        b = ttk.Frame(f)
+        b.pack(fill="x", pady=(8, 0))
+        ttk.Button(b, text="Pune pe traseul selectat", command=self.apply).pack(side="left")
+        ttk.Button(b, text="Reface toate", command=self.rebuild_all).pack(side="left", padx=6)
+        ttk.Button(b, text="Sterge sectiunea", command=self.remove).pack(side="left")
+        ttk.Button(b, text="Inchide", command=self.close).pack(side="right")
+        self.protocol("WM_DELETE_WINDOW", self.close)
+        self.refresh()
+
+    def next_letter(self):
+        used = set(sec_letters(self.app.doc)) if self.app.doc is not None else set()
+        return next((chr(c) for c in range(65, 91) if chr(c) not in used), "Z")
+
+    def refresh(self):
+        self.tree.delete(*self.tree.get_children())
+        if self.app.doc is None:
+            return
+        self.v["letter"].set(self.next_letter())
+        for e in sec_entities(self.app.doc, role="path"):
+            i = sec_info(e)
+            pts = sec_path_pts(e) or []
+            L = sum(math.hypot(q[0] - p[0], q[1] - p[1]) for p, q in zip(pts[:-1], pts[1:]))
+            self.tree.insert("", "end", iid=i[0], values=(f"{i[0]}-{i[0]}", f"{len(pts) - 1} segmente, "
+                                                          f"L = {ro_num(round(L, 3))} mm" +
+                                                          (", privire inversa" if i[2] else "")))
+
+    def on_row(self, _e=None):
+        s = self.tree.selection()
+        if s:
+            self.v["letter"].set(s[0])
+            p = sec_entities(self.app.doc, s[0], "path")
+            if p:
+                self.v["flip"].set(sec_info(p[0])[2])
+                self.app.sel = p
+                self.app.draw_selection()
+
+    def opts(self):
+        a = self.app
+        try:
+            h = float(a.txt_h.get().replace(",", "."))
+        except ValueError:
+            h = 3.5
+        k = dict(self.SCALES).get(self.v["scale"].get(), 1.0)
+        try:
+            dec = int(a.decimals.get())
+        except Exception:
+            dec = 3
+        return h, (dim_override(h, dec, True) if self.v["dims"].get() else None), k   # fara zerourile de la coada
+
+    def _build(self, path_e, letter, flip, origin):
+        """Inlocuieste sectiunea `letter` (traseu nou = copie a lui path_e) -> (scoase, adaugate, mesaj) sau eroare."""
+        doc = self.app.doc
+        msp = doc.modelspace()
+        h, dov, k = self.opts()
+        new = path_e.copy()
+        msp.add_entity(new)
+        added, msg = build_section(doc, new, letter, flip, h, dov, origin, k)
+        if added is None:
+            msp.delete_entity(new)
+            raise ValueError(msg)
+        return [new] + added, msg
+
+    def apply(self):
+        a = self.app
+        if a.doc is None:
+            return
+        ents = [e for e in a.sel if e.dxftype() in ("LINE", "LWPOLYLINE", "POLYLINE")]
+        if len(ents) != 1:
+            messagebox.showinfo("Sectiune", "Selectati pe desen UN traseu: o linie sau o polilinie (click pe ea).\n"
+                                            "Un traseu frant se deseneaza cu Polilinie.", parent=self)
+            return
+        path_e, letter = ents[0], self.v["letter"].get()
+        old_i = sec_info(path_e)
+        other = [e for e in sec_entities(a.doc, letter, "path") if e is not path_e]
+        if other and not (old_i and old_i[0] == letter):
+            messagebox.showinfo("Sectiune", f"Litera {letter} e folosita de alta sectiune. Alegeti alta litera "
+                                            f"sau stergeti intai sectiunea {letter}-{letter}.", parent=self)
+            return
+        removed = [path_e]
+        origin = None
+        if old_i:                                       # acelasi traseu: se reface (si cu alta litera)
+            removed += sec_entities(a.doc, old_i[0], "geo")
+            if old_i[0] == letter:                      # acelasi loc
+                origin = old_i[3]
+        try:
+            added, msg = self._build(path_e, letter, self.v["flip"].get(), origin)
+        except ValueError as ex:
+            messagebox.showinfo("Sectiune", str(ex), parent=self)
+            return
+        self._commit(removed, added, msg)
+
+    def rebuild_all(self):
+        """Reface toate sectiunile (dupa ce s-au schimbat directivele sau desenul), pe acelasi loc."""
+        a = self.app
+        if a.doc is None:
+            return
+        removed, added, msgs = [], [], []
+        for p in sec_entities(a.doc, role="path"):
+            L, _r, flip, origin = sec_info(p)
+            old = sec_entities(a.doc, L, "geo")
+            try:
+                ad, m = self._build(p, L, flip, origin)
+            except ValueError as ex:
+                msgs.append(f"{L}-{L}: {ex}")
+                continue
+            removed += [p] + old
+            added += ad
+            msgs.append(m)
+        if not msgs:
+            self.msg.configure(text="Desenul nu are sectiuni.")
+            return
+        self._commit(removed, added, "\n".join(msgs))
+
+    def remove(self):
+        a = self.app
+        letter = self.v["letter"].get()
+        ents = sec_entities(a.doc, letter)
+        if not ents:
+            self.msg.configure(text=f"Nu exista sectiunea {letter}-{letter}.")
+            return
+        self._commit(ents, [], f"Sectiunea {letter}-{letter} stearsa (si linia ei de sectiune).")
+
+    def _commit(self, removed, added, msg):
+        a = self.app
+        msp = a.doc.modelspace()
+        for e in removed:
+            try:
+                msp.unlink_entity(e)
+            except Exception:
+                pass
+        a.added_dims.append(("replace", removed, added))
+        a.modified = True
+        a.sel = []
+        a.collect_geometry()
+        a.render(keep_view=True)
+        a.draw_selection()
+        a.set_status(msg.split("\n")[0])
+        self.msg.configure(text=msg)
+        self.refresh()
+
+    def close(self):
+        self.app.sec_dialog = None
+        self.destroy()
 
 
 class GearDialog(tk.Toplevel):
@@ -14506,6 +15333,49 @@ TUTORIALS = [
        [("call", "feat_ops_open")])],
      "Adauga in program trece operatiile bifate in tab-ul Postprocesor. Butonul Simulator 3D arata apoi piesa "
      "prelucrata; bifa Abateri coloreaza materialul ramas (galben) si taiat in plus (rosu) fata de piesa ceruta."),
+    ("Tehnologie", "Bride (zone de interdictie)", (-30, 190, -30, 125), [],
+     "Brida tine piesa pe masa; scula nu are voie sa treaca prin ea. Brida se pune pe desen ca dreptunghi cu "
+     "inaltimea peste Z0; operatiile automate o ocolesc: Z de siguranta peste brida, gaurile de sub ea scoase, "
+     "frezarile urca peste zona ei. Simulatorul o deseneaza si da alarma la coliziune.",
+     [("Placa 160 x 100 (grosime 20) cu doua gauri Ø8,5 strapunse.",
+       [("tool", "rect"), ("typ", "0;0"), ("typ", "@160;100"), ("tool", "circle"), ("typ", "40;50"), ("typ", "d8.5"),
+        ("tool", "circle"), ("typ", "120;50"), ("typ", "d8.5"), ("tool", ""), ("call", "open_feat"),
+        ("click", 80, 0), ("set", "feat_dialog", "kind", "extr"), ("set", "feat_dialog", "th", "20"),
+        ("set", "feat_dialog", "zf", "0"), ("call", "feat_apply"), ("click", 44.25, 50),
+        ("click", 124.25, 50, "control"), ("set", "feat_dialog", "kind", "gaura"),
+        ("set", "feat_dialog", "tip", "strapunsa"), ("call", "feat_apply")]),
+      ("Directiva Brida: 60 x 24 (pe X x pe Y), inaltimea 30 peste Z0. ▭ Plaseaza brida (click) ...",
+       [("set", "feat_dialog", "kind", "brida"), ("set", "feat_dialog", "L", "60"), ("set", "feat_dialog", "W", "24"),
+        ("set", "feat_dialog", "H", "30"), ("call", "feat_place_clamp")]),
+      ("... click pe desen = centrul bridei: pe marginea de jos a placii. Apare hasurata cu rosu.",
+       [("click", 80, 5)]),
+      ("A doua brida, pe marginea de sus.", [("call", "feat_place_clamp"), ("click", 80, 95)]),
+      ("Operatii automate: Z de siguranta 35 (brida 30 + 5); conturul exterior urca peste bride.",
+       [("call", "feat_ops_open")])],
+     "Un dreptunghi deja desenat devine brida cu Pune pe selectie (directiva Brida). O gaura acoperita de brida "
+     "nu se face (nota in lista): mutati brida si refaceti operatiile. In simulator bridele sunt rosii; o miscare "
+     "prin ele = alarma COLIZIUNE cu BRIDA."),
+    ("Tehnologie", "Sectiune pe traseu", (-20, 180, -70, 120), [],
+     "Sectiunea (A-A) arata piesa taiata pe un traseu ales. Se calculeaza din directivele 3D (desenul = fata de sus "
+     "Z0, adancimile spre Z-) si se pune in desen: apare si in PDF si in desenul atasat la nota de comanda.",
+     [("Placa 160 x 100, un buzunar 60 x 40 si o gaura Ø8,5.",
+       [("tool", "rect"), ("typ", "0;0"), ("typ", "@160;100"), ("tool", "rect"), ("typ", "20;30"), ("typ", "@60;40"),
+        ("tool", "circle"), ("typ", "120;50"), ("typ", "d8.5"), ("tool", "")]),
+      ("Directive 3D: placa = Extrudare piesa grosime 20, buzunarul adanc 8, gaura strapunsa.",
+       [("call", "open_feat"), ("click", 80, 0), ("set", "feat_dialog", "kind", "extr"),
+        ("set", "feat_dialog", "th", "20"), ("set", "feat_dialog", "zf", "0"), ("call", "feat_apply"),
+        ("click", 50, 30), ("set", "feat_dialog", "kind", "pock"), ("set", "feat_dialog", "d_pock", "8"),
+        ("call", "feat_apply"), ("click", 124.25, 50), ("set", "feat_dialog", "kind", "gaura"),
+        ("set", "feat_dialog", "tip", "strapunsa"), ("set", "feat_dialog", "tes", "0"), ("call", "feat_apply")]),
+      ("Traseul taieturii: o linie peste piesa, prin buzunar si prin gaura (Polilinie = traseu frant).",
+       [("tool", "line"), ("typ", "-10;50"), ("typ", "@180;0"), ("tool", "")]),
+      ("Click pe linie, apoi ◫ Sectiune... (din Directive 3D) si Pune pe traseul selectat.",
+       [("click", 165, 50), ("call", "open_section"), ("call", "sec_apply")]),
+      ("Sub piesa apare sectiunea A-A hasurata, cu cotele adancimilor; pe plan linia devine linie de sectiune "
+       "cu sageti (directia privirii) si litere.", [])],
+     "Dupa o schimbare a directivelor, Reface toate recalculeaza sectiunile pe acelasi loc. Privire din partea "
+     "opusa intoarce sagetile; Scara 2:1 mareste sectiunea pieselor subtiri. Sterge sectiunea scoate si linia "
+     "de sectiune."),
     ("Macro", "Poligon regulat", (-60, 120, -75, 60), [("call", "open_polygon")],
      "Poligon cu n laturi: varfurile pe un cerc (cerc exterior) sau laturile tangente la un cerc (cerc interior).",
      [("Butonul Poligon (grupul Desenare): hexagon (n = 6) pe cercul exterior Ø50, centrul 0;0.",
@@ -15689,6 +16559,7 @@ class App(tk.Tk):
         self.show_axes = tk.BooleanVar(value=False)       # axele X / Y ca linii pe stratul AXE
         self.show_feat = tk.BooleanVar(value=True)        # directivele 3D marcate pe desen (doar pe ecran)
         self.feat_dialog = None
+        self.sec_dialog = None
         self.show_dims = tk.BooleanVar(value=True)        # cotele vizibile / ascunse (doar pe ecran)
         self.cmd = tk.StringVar()
         self._cursor = (0.0, 0.0)
@@ -16183,6 +17054,8 @@ class App(tk.Tk):
             self.force_dialog.refresh()
         if getattr(self, "feat_dialog", None) is not None and self.feat_dialog.winfo_exists():
             self.feat_dialog.refresh()
+        if getattr(self, "sec_dialog", None) is not None and self.sec_dialog.winfo_exists():
+            self.sec_dialog.refresh()
 
     def save_as(self):
         if not self.doc:
@@ -16494,7 +17367,10 @@ class App(tk.Tk):
             done.update(id(e) for e in ch)
             col = FEAT_COLOR[d["t"]]
             xy = np.array(ring)
-            if d["t"] == "pock":
+            if d["t"] == "brida":
+                self.ax.add_patch(MPoly(xy, closed=True, facecolor=col, alpha=0.18, edgecolor=col, linewidth=1.6,
+                                        hatch="///", zorder=3))
+            elif d["t"] == "pock":
                 self.ax.add_patch(MPoly(xy, closed=True, facecolor=col, alpha=0.16, edgecolor="none", zorder=1))
             elif d["t"] == "extr":
                 self.ax.add_patch(MPoly(xy, closed=True, fill=False, edgecolor=col, linewidth=2.6, alpha=0.75,
@@ -20723,6 +21599,9 @@ class App(tk.Tk):
         self.modified = True
         self.render(keep_view=True)
         self.update_info()
+        for d in (getattr(self, "sec_dialog", None), getattr(self, "feat_dialog", None)):
+            if d is not None and d.winfo_exists():
+                d.refresh()
 
     # ------------------------------------------------------------ selectie contur + export masina
     def select_click(self, x, y, single=False):
@@ -22540,6 +23419,31 @@ class App(tk.Tk):
         """Pune directiva din fereastra Directive 3D pe selectie (si pentru tutorial)."""
         if self.feat_dialog is not None and self.feat_dialog.winfo_exists():
             self.feat_dialog.apply()
+
+    def open_section(self):
+        """Fereastra Sectiune pe traseu (nemodala; traseul se alege pe desen)."""
+        if self.doc is None:
+            messagebox.showinfo("Sectiune", "Deschideti intai un desen.")
+            return
+        d = self.sec_dialog
+        if d is not None and d.winfo_exists():
+            d.refresh()
+            d.lift()
+            return
+        if self.mode.get():
+            self.mode.set("")
+            self.on_mode()
+        self.sec_dialog = SectionDialog(self)
+
+    def feat_place_clamp(self):
+        """Brida cu click pe desen (din fereastra Directive 3D; si pentru tutorial)."""
+        self.open_feat()
+        self.feat_dialog.place_clamp()
+
+    def sec_apply(self):
+        """Pune sectiunea pe traseul selectat (si pentru tutorial)."""
+        if self.sec_dialog is not None and self.sec_dialog.winfo_exists():
+            self.sec_dialog.apply()
 
     def feat_ops_open(self):
         """Operatiile automate din directivele 3D (fereastra de confirmare)."""

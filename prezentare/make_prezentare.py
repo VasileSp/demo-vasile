@@ -682,6 +682,31 @@ items(s, 0.6, 5.65, 12.2, [
     ("Abateri", "simulatorul coloreaza materialul ramas (galben) si taiat in plus (rosu)"),
 ], size=13, gap=0.42)
 
+# ================================================================ 14c2. bride
+s = new_slide(trans="fade")
+header(s, "Postprocesor CNC", "Bride: zone de interdictie ocolite automat")
+p, _ = pic(s, img("bride_desen"), 0.5, 1.6, 5.6, 3.6)
+A.add(s, p, "zoom", trig="after", dur=600)
+p2, _ = pic(s, img("simulator_bride"), 6.4, 1.6, 6.4, 3.7)
+A.add(s, p2, "fade", trig="after", dur=600)
+items(s, 0.6, 5.6, 12.2, [
+    ("Brida", "dreptunghi + inaltime peste Z0, plasata cu click pe desen"),
+    ("Program", "Z siguranta peste bride, gauri de sub brida scoase, frezarile urca peste zona"),
+    ("Simulator", "bride rosii, alarma COLIZIUNE cu BRIDA"),
+], size=13, gap=0.42)
+
+# ================================================================ 14d. sectiune pe traseu
+s = new_slide(trans="fade")
+header(s, "Desen tehnic", "Sectiune pe traseu ales, din directivele 3D")
+p, _ = pic(s, img("sectiune_desen"), 0.5, 1.6, 7.6, 4.6)
+A.add(s, p, "zoom", trig="after", dur=600)
+items(s, 8.4, 2.0, 4.5, [
+    ("Traseu", "linie sau polilinie peste piesa"),
+    ("A-A", "contur, hasura, cote adancimi din Z0"),
+    ("Exact", "intersectii cu liniile si arcele reale; varf de burghiu conic"),
+    ("In desen", "apare in PDF si la nota de comanda"),
+], size=14, gap=0.85)
+
 # ================================================================ 15. tutoriale si manual
 s = new_slide(trans="push")
 header(s, "Ajutor", "Tutoriale animate si manual PDF")

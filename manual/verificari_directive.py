@@ -1,6 +1,7 @@
 """Verificari fara ecran: Directive 3D (Extrudare piesa, Buzunar, Gauri), operatiile automate, piesa tinta si datele
 simulatoarelor. Rulare: python manual/verificari_directive.py  (ferestrele sunt transparente, nu ocupa ecranul)."""
 import json
+import math
 import os
 import sys
 import tempfile
@@ -9,6 +10,7 @@ import urllib.request
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import dxf_manager as dm
 from matplotlib.backend_bases import MouseEvent
+from ezdxf import bbox
 
 try:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -23,7 +25,7 @@ def chk(name, cond, info=""):
     res.append((bool(cond), name, info))
 
 
-for _cls in (dm.FeatureDialog, dm.FeatOpsDialog):
+for _cls in (dm.FeatureDialog, dm.FeatOpsDialog, dm.SectionDialog):
     def _hidden(self, app_, _i=_cls.__init__):
         _i(self, app_)
         self.attributes("-alpha", 0.0)
@@ -154,6 +156,137 @@ chk("Simulator Fidia: semifabricat cu zt = 1 si piesa tinta", sd["stock"].get("z
     str(sd["stock"]))
 url = app.post_tab.preview3d(open_browser=False)
 chk("Previzualizare 3D: adresa cu ?tinta=1", url and "tinta=1" in url, url)
+# ---- sectiune pe traseu: linie la Y50 prin buzunar (Z-8), insula Ø16 (sus), filetul M10 (Z-12, burghiu Z-18)
+app.mode.set("line")
+app.on_mode()
+typ("-10;50")
+typ("@180;0")
+app.mode.set("")
+app.on_mode()
+click(165, 50)
+app.open_section()
+sd_ = app.sec_dialog
+app.sec_apply()
+geo = dm.sec_entities(app.doc, "A", "geo")
+path = dm.sec_entities(app.doc, "A", "path")
+chk("Sectiune A-A pusa pe traseul selectat (traseu pe stratul SECTIUNE, linie-punct)",
+    geo and len(path) == 1 and path[0].dxf.layer == dm.SEC_LAYER and path[0].dxf.linetype == "SECTIUNE_LP",
+    f"{len(geo)} elemente")
+chk("titlul A-A si literele pe plan", sum(1 for e in geo if e.dxftype() == "TEXT" and e.dxf.text in ("A-A", "A")) == 3)
+pr = dm.section_profile(app.doc, dm.sec_orient(dm.sec_path_pts(path[0])))
+pts_ = {p for r in pr["runs"] for p in r}
+chk("profil exact: adancimi 8 / 12 / 18, pereti buzunar X20 / X80, insula X42-58, filet X135-145, varf burghiu strapuns",
+    pr["levels"] == [-8.0, -12.0, -18.0] and {(30.0, 0.0), (30.0, -8.0), (52.0, -8.0), (52.0, 0.0), (68.0, 0.0),
+                                                (90.0, -8.0), (145.0, -12.0), (155.0, -12.0)} <= pts_
+    and len(pr["runs"]) == 2, str(pr["levels"]))   # varful burghiului (18 + 2,55) iese prin fundul de 20
+pl_ = [e for e in geo if e.dxftype() == "LWPOLYLINE"]
+ys = [p[1] for e in pl_ for p in e.get_points("xy")]
+chk("conturul sectiunii sub piesa, inalt 20 (scara 1:1)", pl_ and abs(max(ys) - min(ys) - 20) < 1e-6 and max(ys) < 0,
+    f"Y {min(ys):.3f} .. {max(ys):.3f}")
+F2 = dm.feat_collect(app.doc)
+chk("sectiunea nu e profil (directivele raman: 1 buzunar, 3 gauri)", len(F2["pock"]) == 1 and len(F2["holes"]) == 3)
+app.undo_dim()
+chk("Ctrl+Z: sectiunea dispare, linia ramane linie obisnuita", not dm.sec_entities(app.doc)
+    and any(e.dxftype() == "LINE" and e.dxf.layer == "0" and abs(e.dxf.start.y - 50) < 1e-9 for e in app.doc.modelspace()))
+click(165, 50)
+app.sec_apply()
+pe = [e for e, d in dm.feat_entities(app.doc) if d["t"] == "pock"]
+for e in pe:
+    d_ = dm.feat_get(e); d_["d"] = 10.0; dm.feat_set(app.doc, e, d_)
+o1 = dm.sec_info(dm.sec_entities(app.doc, "A", "path")[0])[3]
+sd_.rebuild_all()
+p2 = dm.sec_entities(app.doc, "A", "path")
+pr2 = dm.section_profile(app.doc, dm.sec_orient(dm.sec_path_pts(p2[0])))
+chk("Reface toate: buzunarul adus la 10 -> sectiunea noua, pe acelasi loc",
+    pr2["levels"][0] == -10.0 and dm.sec_info(p2[0])[3] == o1 and len(dm.sec_entities(app.doc, "A")) > 1,
+    str(pr2["levels"]))
+tmpp = os.path.join(tempfile.gettempdir(), "dxfmgr_sectiune.pdf")
+dm.sheet_to_pdf(app.doc, dict(cod="T1", denumire="Placa", material="", cantitate=1, um="buc", destinatie="",
+                              descriere=""), tmpp, "A3", True)
+chk("PDF (plansa) cu sectiunea: fisier scris", os.path.getsize(tmpp) > 5000, f"{os.path.getsize(tmpp)} octeti")
+sd_.v["letter"].set("A")
+sd_.remove()
+chk("Sterge sectiunea: dispar sectiunea si linia de sectiune", not dm.sec_entities(app.doc))
+sd_.close()
+# ---- bride: plasare cu click, brida pe un dreptunghi desenat, ocolire in program, simulatoare
+fd.place_clamp()
+fd.v["L"].set("60"); fd.v["W"].set("24"); fd.v["H"].set("30")
+fd.place_clamp()
+click(70, 5)
+cl_ = dm.feat_clamps(app.doc)
+chk("Plaseaza brida (click): dreptunghi 60 x 24 pe stratul BRIDE, centrul in X70 Y5, varful Z30",
+    len(cl_) == 1 and (cl_[0]["x0"], cl_[0]["y0"], cl_[0]["x1"], cl_[0]["y1"], cl_[0]["top"]) == (40, -7, 100, 17, 30)
+    and cl_[0]["e"].dxf.layer == dm.BRIDE_LAYER, str([(c["x0"], c["y0"], c["x1"], c["y1"]) for c in cl_]))
+app.mode.set("rect"); app.on_mode(); typ("130;42"); typ("@20;30"); app.mode.set(""); app.on_mode()
+rc = [e for e in app.doc.modelspace() if e.dxftype() == "LWPOLYLINE" and e.dxf.layer == "0"
+      and abs(bbox.extents([e]).extmin.x - 130) < 1e-9]
+app.sel = rc
+fd.v["kind"].set("brida"); fd.v["H"].set("25")
+app.feat_apply()
+cl_ = dm.feat_clamps(app.doc)
+chk("Brida pe un dreptunghi desenat: trece pe stratul BRIDE (nu mai e profil), 20 x 30, H 25",
+    len(cl_) == 2 and rc[0].dxf.layer == dm.BRIDE_LAYER and dm.feat_get(rc[0])["W"] == 30.0
+    and len(dm.feat_collect(app.doc)["holes"]) == 3)
+chk("lista ferestrei: randul Brida", any("Brida" in str(fd.tree.item(i)["values"]) for i in fd.tree.get_children()))
+st_ = app.post_tab.settings(); st_["zs"] = 25.0
+ops_b, notes_b = dm.feat_ops(app.doc, st_, app.post_tab.mat.get())
+chk("operatii cu bride: Z siguranta 35 (varf 30 + 5), gaura M10 de sub brida scoasa",
+    all(op["zs"] == 35.0 for op in ops_b) and any("Gaura X140 Y50: sub brida" in n for n in notes_b)
+    and not any(op.get("cycle") == "G84" for op in ops_b), " | ".join(notes_b))
+Lb = dm.fidia_program(ops_b, dict(st_, blank3d=dm.feat_blank(app.doc)))
+ext_ = next(op for op in ops_b if op.get("kind") == "ext")
+
+
+def coll(lines, ops):
+    """Verificare independenta: miscari liniare (arcele pe 64 de bucati) - scula in zona unei bride sub varful ei."""
+    import re as _re
+    x = y = z = None
+    Dt, bad, g = None, 0, None
+    for l in lines:
+        if l.startswith("("):
+            continue
+        m = _re.search(r"M06 T(\d+)", l)
+        if m:
+            Dt = next(op["D"] for op in ops if op["T"] == int(m.group(1)))
+        w = dict(_re.findall(r"([GXYZIJ])([+-]?\d+\.?\d*)", l))
+        if "G" in w:
+            g = int(float(w["G"]))
+        if not any(k in w for k in "XYZ") or g not in (0, 1, 2, 3, 23, 82, 83, 84, 85):
+            continue
+        nx = float(w.get("X", x or 0)); ny = float(w.get("Y", y or 0)); nz = float(w.get("Z", z if z is not None else 100))
+        if x is not None and Dt:
+            pts = []
+            if g in (2, 3) and "I" in w:
+                cx, cy = float(w["I"]), float(w["J"])
+                a0, a1 = math.atan2(y - cy, x - cx), math.atan2(ny - cy, nx - cx)
+                sw = (a1 - a0) % (2 * math.pi) if g == 3 else -((a0 - a1) % (2 * math.pi))
+                R = math.hypot(x - cx, y - cy)
+                pts = [(cx + R * math.cos(a0 + sw * k / 64), cy + R * math.sin(a0 + sw * k / 64), nz) for k in range(65)]
+            else:
+                pts = [(x + (nx - x) * k / 40, y + (ny - y) * k / 40, z + (nz - z) * k / 40) for k in range(41)]
+            for px, py, pz in pts:
+                for c in dm.feat_clamps(app.doc):
+                    dx = max(c["x0"] - px, 0, px - c["x1"]); dy = max(c["y0"] - py, 0, py - c["y1"])
+                    if math.hypot(dx, dy) < Dt / 2 - 1e-6 and pz < c["top"] - 1e-6:
+                        bad += 1
+        x, y, z = nx, ny, nz
+    return bad
+
+
+chk("program Fidia cu bride: nicio miscare a sculei prin bride (verificare independenta, si arce)",
+    coll(Lb, ops_b) == 0 and any("BRIDE: SCULA LE OCOLESTE" in l for l in Lb), f"{len(Lb)} linii")
+ops_n = [dict(op, clamps=None, zs=25.0, zr=25.0) for op in ops_b]
+chk("acelasi program FARA ocolire (test): verificarea gaseste coliziuni", coll(dm.fidia_program(ops_n, st_), ops_n) > 0)
+Hb = dm.heidenhain_program(ops_b, dict(st_, blank3d=dm.feat_blank(app.doc)))
+chk("Fermat: blocurile de frezare trec prin acelasi filtru (ocolire pe sus la Z+35)",
+    any("Z+35" in l and "FMAX" in l for l in Hb), f"{len(Hb)} linii")
+sdd = dm.fidia_sim_data(ops_b, st_)
+chk("simulatorul primeste bridele (program.json clamps)", len(sdd["clamps"]) == 2 and sdd["clamps"][0]["top"] == 30.0)
+app.sel = dm.sec_entities(app.doc) and [] or [e for e, d in dm.feat_entities(app.doc) if d["t"] == "brida"]
+fd.remove()
+chk("Sterge directiva pe bride: bridele dispar (anulabil)", not dm.feat_clamps(app.doc))
+app.undo_dim()
+chk("Ctrl+Z: bridele revin", len(dm.feat_clamps(app.doc)) == 2)
 # stergerea directivei
 app.sel = [e for e, d in dm.feat_entities(app.doc) if d["t"] == "pock"]
 fd.remove()

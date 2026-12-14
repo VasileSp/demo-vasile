@@ -1744,6 +1744,33 @@ def main():
     od_.add(); a.update()
     check(f"Directive 3D: {len(a.post_ops)} operatii in Postprocesor, program {len(a.post_tab.lines)} linii",
           len(a.post_ops) == len(od_.ops_) and a.post_tab.lines[-1].endswith("M30"))
+    # sectiune A-A pe o linie la Y50 (buzunar, insula, gaura M10)
+    D.tool("line"); D.typ("-10;50"); D.typ("@180;0"); D.tool("")
+    D.click(165, 50); a.open_section(); sd_ = a.sec_dialog; a.sec_apply(); a.update()
+    pr_ = M.section_profile(a.doc, M.sec_orient(M.sec_path_pts(M.sec_entities(a.doc, "A", "path")[0])))
+    check(f"Sectiune A-A din directive: adancimi {[round(-z_, 3) for z_ in pr_['levels']]}, "
+          f"{len(M.sec_entities(a.doc, 'A', 'geo'))} elemente in desen",
+          pr_["levels"] == [-8.0, -12.0, -18.0])
+    D.view(-25, 185, -85, 115)
+    D.screen_fig(os.path.join(IMG, "sectiune_desen.png"))
+    D.grab(sd_, os.path.join(IMG, "sectiune_dialog.png"))
+    sd_.close()
+    # bride: una pe marginea de jos, una peste gaura M10 -> ocolire, gaura scoasa
+    fd_.v["L"].set("60"); fd_.v["W"].set("24"); fd_.v["H"].set("30")
+    a.feat_place_clamp(); D.click(70, 5)
+    fd_.v["L"].set("24"); fd_.v["W"].set("40"); fd_.v["H"].set("25")
+    a.feat_place_clamp(); D.click(150, 50)
+    a.update()
+    D.view(-25, 185, -20, 115)
+    D.screen_fig(os.path.join(IMG, "bride_desen.png"))
+    D.grab(fd_, os.path.join(IMG, "bride_dialog.png"))
+    a.feat_ops_open(); ob_ = a.feat_ops_dialog; a.update()
+    D.grab(ob_, os.path.join(IMG, "bride_operatii.png"))
+    check("Bride: Z siguranta " + ", ".join(sorted({M.ro_num(op_["zs"]) for op_ in ob_.ops_})) + "; "
+          + " | ".join(n_ for n_ in M.feat_ops(a.doc, dict(z0=0.0, zend=100.0, smax=8000, zs=25),
+                                                  M.PIECE_MATERIALS[0])[1] if "brid" in n_),
+          all(op_["zs"] == 35.0 for op_ in ob_.ops_) and not any(op_.get("cycle") == "G84" for op_ in ob_.ops_))
+    ob_.destroy()
     fd_.close()
     a.post_new_program(); a.left_nb.select(0); a.modified = False
 

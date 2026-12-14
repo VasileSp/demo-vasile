@@ -340,6 +340,20 @@ GENERIC = {
 }
 
 SPECIAL = {
+    "clamp_rect": {"W": "latimea bridei (pe Y) [mm]", "H": "inaltimea bridei peste Z0 [mm]"},
+    "SectionDialog._build": {"path_e": "traseul (LINE / polilinie)", "letter": "litera sectiunii",
+                             "flip": "True = privire din partea opusa", "origin": "coltul (s = 0, Z0) al sectiunii; None = sub piesa"},
+    "build_section": {"path_e": "traseul (LINE / polilinie)", "letter": "litera sectiunii",
+                      "flip": "True = privire din partea opusa", "origin": "coltul (s = 0, Z0) al sectiunii; None = sub piesa",
+                      "dov": "override-ul cotelor (None = fara cote)", "scale": "scara sectiunii (2 = 2:1)"},
+    "_line_seg_ts": {"sg": "element exact {k: L / A, s, e, c, R, ccw}"},
+    "sec_default_origin": {"prof": "profilul (section_profile)", "scale": "scara sectiunii"},
+    "sec_entities": {"letter": "litera (None = toate)"},
+    "sec_orient": {"flip": "True = privire din partea opusa"},
+    "sec_polys": {"prof": "profilul (section_profile)"},
+    "sec_tag": {"flip": "True = privire inversa", "letter": "litera", "origin": "coltul sectiunii"},
+    "sec_zfun": {"lib": "tabelul de scule (None = tool_lib())"},
+    "section_profile": {"lib": "tabelul de scule (None = tool_lib())", "n_cone": "puncte pe portiunile conice"},
     "PostTab.preview3d": {"open_browser": "True = deschide pagina in browser; False = doar adresa (teste)"},
     "_concave_rmin": {"inside": "True = freza in contur (buzunar), False = in afara (contur exterior)"},
     "_sharp_corners": {"inside": "True = freza in contur (buzunar), False = in afara"},
@@ -715,6 +729,18 @@ SPECIAL = {
 }
 
 DESC = {
+    "sec_tag": "Marcheaza un element al sectiunii (XDATA DXFMGR_SEC: litera, rol, privire inversa, origine).",
+    "sec_entities": "Elementele sectiunilor din desen (filtrate dupa litera si rol path / geo).",
+    "sec_letters": "Literele sectiunilor din desen.",
+    "SectionDialog.__init__": "Fereastra Sectiune pe traseu: litera, scara, cote, privire, lista sectiunilor.",
+    "SectionDialog.next_letter": "Prima litera nefolosita.",
+    "SectionDialog.refresh": "Reface lista sectiunilor si propune prima litera libera.",
+    "SectionDialog.on_row": "Click pe o sectiune: traseul ei selectat pe desen, litera si privirea in campuri.",
+    "SectionDialog.opts": "(inaltimea textului, override-ul cotelor sau None, scara sectiunii).",
+    "SectionDialog.apply": "Pune (sau reface) sectiunea pe traseul selectat.",
+    "SectionDialog.remove": "Sterge sectiunea si linia ei de sectiune.",
+    "SectionDialog._commit": "Aplica schimbarea ca o singura operatie anulabila (Ctrl+Z) si redeseneaza.",
+    "SectionDialog.close": "Inchide fereastra Sectiune.",
     "_feat_label": "Eticheta scurta a unei directive 3D pe desen (E20 +1 / B8 / M10 18).",
     "tool_lib_save": "Salveaza tabelul de scule in scule_3d.json.",
     "FeatureDialog.__init__": "Fereastra Directive 3D: tipul directivei, valorile, lista directivelor, butoanele.",
