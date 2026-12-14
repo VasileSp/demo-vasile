@@ -23,9 +23,10 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.66"
+VERSIUNE = "4.67"
 DATA = "14.12.2026"
 ISTORIC = [
+    ("4.67", "14.12.2026", "Simulator 3D Fidia: cursele reale ale masinii portal - X 3000, Y 2000, Z 1100 mm (masa si portalul desenate pe aceste curse; alarma la depasire)."),
     ("4.66", "14.12.2026", "Simulator 3D Fidia: masina desenata ca PORTAL (masa fixa, portal pe X pe stalpi laterali, carucior pe traversa Y, berbec Z); cursele implicite 2000 / 1500 / 800 mm."),
     ("4.65", "14.12.2026", "Simulator 3D Fidia: butonul Simulator 3D din tab-ul Postprocesor deschide in browser simularea programului (masina cu masa X Y si cap Z, scula, indepartarea materialului, traiectoria, rulare pe blocuri, alarme: rapid in material, ax oprit, I J gresite, gaura strapunsa, paralele, curse); programul, sculele si semifabricatul vin direct din DXF Manager printr-un server local. Pentru Fermat WFT 13 butonul deschide simulatorul Fermat."),
     ("4.64", "14.12.2026", "Postprocesor Fermat WFT 13 (masina orizontala de alezat-frezat, Heidenhain TNC 640): in tab-ul Postprocesor se alege masina (Fidia sau Fermat); aceleasi operatii de gaurire si frezare dau programul Klartext .H. Gaurirea cu ciclurile TNC 200 / 203 / 201 / 202 / 206 / 207 si M99 pe fiecare gaura, frezarea cu L / CC / C / CP (elice). Setari noi: masa B, capul de lucru (ax D130 3400 rot/min sau UHM 30 3000 rot/min); avertisment in program peste turatia / avansul maxim."),
@@ -1305,7 +1306,7 @@ def continut():
       "sau fara scula, F lipsa, arc cu raza diferita la capete (I J gresite), ordinea gresita Z R E la cicluri, "
       "scula care iese prin fundul piesei (gaura strapunsa), scula care loveste o paralela sau masa, depasirea "
       "curselor. Liniile cu eroare sunt marcate cu rosu in program.")
-    BOX("Cursele si dimensiunile masinii Fidia din Setari sunt orientative: completati-le cu datele reale. "
+    BOX("Cursele masinii Fidia (implicite in Setari): X 3000, Y 2000, Z 1100 mm; depasirea lor apare la Alarme. "
         "Simulatorul se poate porni si fara DXF Manager: dublu-clic pe simulator_fidia\\Simulator_Fidia.bat "
         "(arata un exemplu; programele se deschid cu Deschide .nc).", "warn")
 

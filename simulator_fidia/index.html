@@ -92,7 +92,7 @@ main{display:flex;flex-direction:column;min-width:0;min-height:0}
    <span>Originea piesei fata de centrul mesei X / Y (masa fixa)</span><span><input type="number" id="ox" style="width:62px"> <input type="number" id="oy" style="width:62px"></span>
    <span>Inaltime paralele sub piesa</span><input type="number" id="par" step="5">
   </div>
-  <div class="note">Curse orientative - se completeaza cu datele reale ale masinii Fidia.</div>
+  <div class="note">Cursele masinii Fidia: X 3000, Y 2000, Z 1100 mm.</div>
   <h3>Scule</h3>
   <div id="tools"></div>
   <p><button id="bApply" class="on">Aplica si reia simularea</button></p>
@@ -272,10 +272,10 @@ class HMap{
 
 /* ======================================================= stare */
 let CFG=null,BL=[],SIM=null,HM=null,cur={si:0,t:0},TIME=0,playing=false,curLine=-1,src=null;
-const LS='fidiaSim2.';
+const LS='fidiaSim3.';
 const num=id=>parseFloat($('#'+id).value);
 const parW=()=>Math.min(25,(CFG.stock.y1-CFG.stock.y0)*0.15);   /* latimea unei paralele (doua, pe marginile Y) */
-function defaults(){return{rapid:15000,tchg:6,cx:2000,cy:1500,cz:800,ox:0,oy:0,par:30}}
+function defaults(){return{rapid:15000,tchg:6,cx:3000,cy:2000,cz:1100,ox:0,oy:0,par:30}}
 
 /* semifabricatul din traiectorie, daca nu vine de la DXF Manager */
 function autoStock(segs,tools,z0){let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9,zmin=z0;
