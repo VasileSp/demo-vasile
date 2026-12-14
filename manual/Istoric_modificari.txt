@@ -1,6 +1,10 @@
 DXF Manager - istoricul modificarilor
 ======================================
-Versiunea curenta: 4.67 (14.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 4.68 (14.12.2026). Cele mai noi modificari sunt primele.
+
+v4.68  -  14.12.2026
+    Simulator 3D Fidia: masina redesenata ca GANTRY (picioarele portalului pe ghidaje la sol,
+    traversa cu carucior, berbec cu capul axului), forme rotunjite, umbre si lumina realista, podea.
 
 v4.67  -  14.12.2026
     Simulator 3D Fidia: cursele reale ale masinii portal - X 3000, Y 2000, Z 1100 mm (masa si

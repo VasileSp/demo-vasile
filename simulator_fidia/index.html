@@ -59,7 +59,7 @@ main{display:flex;flex-direction:column;min-width:0;min-height:0}
 </head>
 <body>
 <header>
- <h1>Simulator 3D <span>Fidia</span> <small style="color:var(--mu);font-weight:400">masina portal 3 axe</small></h1>
+ <h1>Simulator 3D <span>Fidia</span> <small style="color:var(--mu);font-weight:400">gantry 3 axe</small></h1>
  <div id="pname"></div>
  <button id="bOpen" title="Deschide un program .nc (sau trageti fisierul peste fereastra)">Deschide .nc</button>
  <button id="bPaste">Lipeste program</button>
@@ -130,6 +130,8 @@ main{display:flex;flex-direction:column;min-width:0;min-height:0}
 <script type="module">
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
+import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 
 const $=s=>document.querySelector(s);
 const TOOL_TYPES={drill:'Burghiu',tap:'Tarod',ream:'Alezor',bore:'Bara alezat',mill:'Freza',center:'Centruitor'};
@@ -427,58 +429,81 @@ addEventListener('keydown',e=>{if(e.target.tagName=='INPUT'||e.target.tagName=='
 /* ======================================================= 3D */
 const G3=(()=>{
  const cv=$('#cv'),ren=new THREE.WebGLRenderer({canvas:cv,antialias:true});ren.setPixelRatio(Math.min(2,devicePixelRatio||1));
- const sc=new THREE.Scene();sc.background=new THREE.Color('#161b21');
- const cam=new THREE.PerspectiveCamera(35,1,5,50000);cam.up.set(0,0,1);
+ ren.shadowMap.enabled=true;ren.shadowMap.type=THREE.PCFSoftShadowMap;ren.toneMapping=THREE.ACESFilmicToneMapping;ren.toneMappingExposure=1.05;
+ const sc=new THREE.Scene();sc.background=new THREE.Color('#1a2027');
+ sc.environment=new THREE.PMREMGenerator(ren).fromScene(new RoomEnvironment(),0.04).texture;
+ const cam=new THREE.PerspectiveCamera(32,1,10,80000);cam.up.set(0,0,1);
  const ctl=new OrbitControls(cam,cv);ctl.enableDamping=false;
- sc.add(new THREE.HemisphereLight('#e4edf5','#2a2620',1.5));
- const dl=new THREE.DirectionalLight('#ffffff',1.7);dl.position.set(-1500,-2500,4000);sc.add(dl);
- const dl2=new THREE.DirectionalLight('#9fb4c8',0.6);dl2.position.set(3000,2000,1000);sc.add(dl2);
- const M=(c,o={})=>new THREE.MeshStandardMaterial({color:c,metalness:o.m??0.3,roughness:o.r??0.6,transparent:o.t!=null,opacity:o.t??1});
- const mat={frame:M('#d9dde1',{m:.15,r:.7}),dark:M('#3c444d'),blue:M('#1f5f9e',{m:.2,r:.55}),table:M('#8a939c',{m:.55,r:.4}),slot:M('#2c3137'),
-  steel:M('#9aa6b1',{m:.7,r:.3}),hold:M('#5b6670',{m:.6,r:.35}),tool:M('#ff7a1a',{m:.4,r:.4}),tap:M('#e8c04a',{m:.5,r:.35}),
-  stock:new THREE.MeshStandardMaterial({vertexColors:true,metalness:.35,roughness:.45,side:THREE.DoubleSide}),par:M('#556270')};
- const box=(w,d,h,m,x=0,y=0,z=0,par)=>{const o=new THREE.Mesh(new THREE.BoxGeometry(w,d,h),m);o.position.set(x,y,z);par&&par.add(o);return o};
- const cyl=(r1,r2,h,m,par,z=0,seg=40)=>{const o=new THREE.Mesh(new THREE.CylinderGeometry(r1,r2,h,seg),m);o.rotation.x=Math.PI/2;o.position.z=z;par&&par.add(o);return o};
+ sc.add(new THREE.HemisphereLight('#e8f0f8','#30302c',0.55));
+ const dl=new THREE.DirectionalLight('#fff6ea',2.2);dl.position.set(-3500,-5000,8000);dl.castShadow=true;
+ Object.assign(dl.shadow.camera,{left:-5500,right:5500,top:5500,bottom:-5500,near:500,far:25000});dl.shadow.mapSize.set(2048,2048);dl.shadow.bias=-0.0004;dl.shadow.normalBias=8;
+ sc.add(dl,dl.target);
+ const dl2=new THREE.DirectionalLight('#b8cce0',0.5);dl2.position.set(5000,3000,2500);sc.add(dl2);
+ const M=(c,o={})=>new THREE.MeshStandardMaterial({color:c,metalness:o.m??0.2,roughness:o.r??0.55,envMapIntensity:o.e??0.8});
+ const mat={frame:M('#e4e7ea',{m:.1,r:.42}),frame2:M('#c9ced3',{m:.15,r:.5}),dark:M('#2c3238',{m:.3,r:.6}),blue:M('#245f9a',{m:.25,r:.38}),
+  table:M('#7d858d',{m:.75,r:.35}),slot:M('#1d2227',{m:.3,r:.8}),steel:M('#b9c2ca',{m:.9,r:.22,e:1.2}),floor:M('#232a31',{m:0,r:.95,e:.2}),
+  bel:M('#3a4047',{m:.1,r:.7}),glass:new THREE.MeshStandardMaterial({color:'#9fc3e0',metalness:0,roughness:.1,transparent:true,opacity:.18}),
+  hold:M('#5b6670',{m:.7,r:.3}),tool:M('#ff7a1a',{m:.4,r:.4}),tap:M('#e8c04a',{m:.6,r:.3}),
+  stock:new THREE.MeshStandardMaterial({vertexColors:true,metalness:.45,roughness:.4,side:THREE.DoubleSide}),par:M('#4f5b66',{m:.6,r:.4})};
+ const mesh=(g,m,x,y,z,par)=>{const o=new THREE.Mesh(g,m);o.position.set(x,y,z);o.castShadow=o.receiveShadow=true;par&&par.add(o);return o};
+ const box=(w,d,h,m,x=0,y=0,z=0,par)=>mesh(new THREE.BoxGeometry(w,d,h),m,x,y,z,par);
+ const rbox=(w,d,h,m,x=0,y=0,z=0,r=25,par)=>mesh(new RoundedBoxGeometry(w,d,h,3,Math.min(r,w/2-1,d/2-1,h/2-1)),m,x,y,z,par);
+ /* cutie tesita: sus mai ingusta (kx, ky) - picioarele portalului */
+ const taper=(w,d,h,kx,ky,m,x,y,z)=>{const g=new THREE.BoxGeometry(w,d,h),p=g.attributes.position;
+  for(let i=0;i<p.count;i++)if(p.getZ(i)>0){p.setX(i,p.getX(i)*kx);p.setY(i,p.getY(i)*ky)}g.computeVertexNormals();return mesh(g,m,x,y,z)};
+ const cyl=(r1,r2,h,m,par,z=0,seg=40)=>{const o=new THREE.Mesh(new THREE.CylinderGeometry(r1,r2,h,seg),m);o.rotation.x=Math.PI/2;o.position.z=z;o.castShadow=true;par&&par.add(o);return o};
  const G=()=>new THREE.Group();
- /* masina PORTAL: masa fixa (cu piesa) ; portal pe X -> carucior pe traversa Y -> berbec Z -> ax -> scula */
+ /* masina GANTRY: masa fixa (cu piesa); portalul cu picioare merge pe X pe ghidajele de la sol ->
+    carucior pe traversa (Y) -> berbec (Z) -> ax -> scula */
  const N={mach:G(),part:G(),gan:G(),car:G(),head:G(),tool:G(),path:G()};
  sc.add(N.mach);N.mach.add(N.part);N.mach.add(N.gan);N.gan.add(N.car);N.car.add(N.head);N.head.add(N.tool);N.part.add(N.path);
  const machParts=[];let dims=null,stockMesh=null,pathObj=null,toolKey='';
  function buildMachine(){
   for(const o of machParts)o.parent.remove(o);machParts.length=0;
   const s=CFG.stock,W=s.x1-s.x0,Hh=s.y1-s.y0;
-  const TL=Math.max(1200,Math.ceil(Math.max(W*1.3,CFG.cx+300)/100)*100),TW=Math.max(800,Math.ceil(Math.max(Hh*1.3,CFG.cy*0.9)/50)*50),TH=120;
-  const yW=TW/2+Math.max(260,(CFG.cy-TW)/2+200),zF=-TH-450,wallTop=CFG.cz+500,beamX=400,beamZ=wallTop+330,Ly=2*yW+380;
-  dims={TL,TW,TH,yW,wallTop,beamZ};
+  const TL=Math.max(1200,Math.ceil(Math.max(W*1.3,CFG.cx+200)/100)*100),TW=Math.max(800,Math.ceil(Math.max(Hh*1.3,CFG.cy-100)/50)*50),TH=160;
+  const zF=-780,yL=Math.max(TW/2,CFG.cy/2+300)+430,railH=260,zb=CFG.cz+320,bH=760,zB=zb+bH/2,bW=640,beamX=bW/2+270,Ly=2*yL+560;
+  dims={TL,TW,TH,yL,zF,zB,beamTop:zb+bH};
   const add=(o,p)=>{p.add(o);machParts.push(o);return o};
-  /* fundatie + masa fixa cu canale T */
-  add(box(TL+300,TW+120,450,mat.dark,0,0,-TH-225),N.mach);
-  add(box(TL,TW,TH,mat.table,0,0,-TH/2),N.mach);
-  const ns=Math.max(4,Math.floor(TW/125));for(let k=0;k<ns;k++){const y=-TW/2+TW*(k+.5)/ns;add(box(TL,22,2,mat.slot,0,y,0.6),N.mach)}
-  /* peretii laterali inaltati cu ghidajele portalului (pe X) */
-  for(const sy of[-1,1]){const y=sy*yW,RL=TL+900,bh=320;
-   /* grinda ghidajelor pe stalpi (deschis: se vede masa) */
-   add(box(RL,360,bh,mat.frame,0,y,wallTop-bh/2),N.mach);
-   add(box(RL,380,30,mat.dark,0,y,wallTop-15),N.mach);
-   for(const dy of[-100,100])add(box(RL,60,40,mat.steel,0,y+dy,wallTop+20),N.mach);
-   const np=Math.max(2,Math.round(RL/1100)+1),ph=wallTop-bh-zF;
-   for(let k=0;k<np;k++){const x=-RL/2+180+(RL-360)*k/(np-1);add(box(340,340,ph,mat.frame,x,y,zF+ph/2),N.mach);
-    add(box(420,420,40,mat.dark,x,y,zF+20),N.mach)}}
-  /* portalul: sanii pe pereti + traversa (se misca pe X) */
-  for(const sy of[-1,1]){add(box(760,440,120,mat.blue,beamX,sy*yW,wallTop+100),N.gan);
-   add(box(560,380,260,mat.frame,beamX,sy*yW,wallTop+280),N.gan)}
-  add(box(540,Ly,560,mat.frame,beamX,0,beamZ),N.gan);
-  add(box(560,Ly+20,24,mat.dark,beamX,0,beamZ+292),N.gan);
-  for(const dz of[-170,170])add(box(30,Ly,50,mat.steel,beamX-285,0,beamZ+dz),N.gan);
-  /* caruciorul pe traversa (Y) */
-  add(box(380,560,820,mat.blue,-70,0,beamZ),N.car);
-  add(box(400,580,30,mat.dark,-70,0,beamZ+425),N.car);
-  /* berbecul (Z) cu axul */
-  const Lr=wallTop+700;dims.Lr=Lr;
-  add(box(300,300,Lr,mat.frame,0,0,90+Lr/2),N.head);
-  for(const sx of[-1,1])add(box(8,300,Lr,mat.dark,sx*154,0,90+Lr/2),N.head);
-  add(cyl(140,140,60,mat.frame,N.head,60),N.head);
-  add(cyl(100,100,40,mat.steel,N.head,20),N.head);
+  /* podea */
+  const fl=add(new THREE.Mesh(new THREE.PlaneGeometry(40000,40000),mat.floor),N.mach);fl.position.z=zF;fl.receiveShadow=true;
+  const gr=add(new THREE.GridHelper(40000,80,'#34404b','#29323b'),N.mach);gr.rotation.x=Math.PI/2;gr.position.z=zF+1;
+  /* fundatia mesei si masa fixa cu canale T */
+  add(rbox(TL+160,TW-80,-zF-TH,mat.frame2,0,0,zF+(-zF-TH)/2,20),N.mach);
+  add(box(TL+200,TW-40,40,mat.dark,0,0,zF+20),N.mach);
+  add(rbox(TL,TW,TH,mat.table,0,0,-TH/2,8),N.mach);
+  const ns=Math.max(5,Math.floor(TW/160));for(let k=0;k<ns;k++){const y=-TW/2+TW*(k+.5)/ns;add(box(TL+2,24,22,mat.slot,0,y,-10),N.mach)}
+  /* batiurile cu ghidajele portalului (pe X, la sol, de o parte si de alta a mesei) */
+  const RL=TL+1900;
+  for(const sy of[-1,1]){const y=sy*yL;
+   add(rbox(RL,520,railH,mat.frame2,0,y,zF+railH/2,20),N.mach);
+   for(const dy of[-150,150])add(box(RL,46,36,mat.steel,0,y+dy,zF+railH+18),N.mach);
+   add(rbox(RL,180,26,mat.bel,0,y,zF+railH+13,6),N.mach);                       /* cremaliera / acoperire */
+   add(box(RL,8,70,mat.dark,0,y-sy*262,zF+railH-35),N.mach)}
+  /* portalul: sanii, picioarele tesite, traversa */
+  const legB=zF+railH+40+110,legH=zb-legB;
+  for(const sy of[-1,1]){const y=sy*yL;
+   add(rbox(1150,560,110,mat.dark,beamX,y,zF+railH+40+55,18),N.gan);
+   add(taper(1050,520,legH,0.62,0.78,mat.frame,beamX,y,legB+legH/2),N.gan);
+   add(box(8,380,legH*0.7,mat.frame2,beamX-1050*0.42,y,legB+legH*0.42),N.gan)}
+  add(rbox(bW,Ly,bH,mat.frame,beamX,0,zB,40),N.gan);
+  add(rbox(bW+30,Ly+30,40,mat.frame2,beamX,0,zb+bH+20,15),N.gan);
+  for(const dz of[-250,250])add(box(40,Ly-120,46,mat.steel,beamX-bW/2-20,0,zB+dz),N.gan);
+  add(box(20,Ly-200,140,mat.bel,beamX-bW/2-10,0,zB),N.gan);                    /* burduf intre ghidaje */
+  /* lant port-cabluri pe traversa */
+  const ch=add(G(),N.gan);for(let y=-Ly/2+250;y<Ly/2-250;y+=90){const b=box(70,80,110,mat.dark,beamX+40,y,zb+bH+95);ch.add(b)}
+  /* caruciorul (Y) */
+  add(rbox(560,780,1050,mat.blue,0,0,zB-40,40),N.car);
+  add(rbox(600,820,60,mat.dark,0,0,zB+505,20),N.car);
+  add(rbox(420,640,50,mat.dark,0,0,zB-590,15),N.car);
+  add(box(6,500,300,mat.glass,-283,0,zB+200),N.car);
+  /* berbecul (Z) cu capul axului */
+  const Lr=zb+bH+500;dims.Lr=Lr;
+  add(rbox(380,380,Lr,mat.frame,0,0,230+Lr/2,20),N.head);
+  for(const sx of[-1,1])for(const sy2 of[-1,1])add(box(16,16,Lr,mat.dark,sx*186,sy2*186,230+Lr/2),N.head);
+  add(rbox(460,460,170,mat.frame2,0,0,145,30),N.head);
+  add(cyl(165,175,60,mat.dark,N.head,40),N.head);
+  add(cyl(110,110,30,mat.steel,N.head,8),N.head);
   /* paralele sub piesa */
   if(CFG.par>0)for(const sy of[-1,1]){const pw=parW(),p=box(W*1.02,pw,CFG.par,mat.par,(s.x0+s.x1)/2,sy*(Hh/2-pw/2)+(s.y0+s.y1)/2,s.bot-CFG.par/2);add(p,N.part)}
   N.part.position.set(CFG.ox,CFG.oy,CFG.par-s.bot);
@@ -494,7 +519,7 @@ const G3=(()=>{
   const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(pos,3));g.setAttribute('color',new THREE.BufferAttribute(col,3));
   g.userData={ring,nT,per};
   /* fund */
-  stockMesh=new THREE.Mesh(g,mat.stock);stockMesh.frustumCulled=false;N.part.add(stockMesh);setIndex(g);updStock(true);
+  stockMesh=new THREE.Mesh(g,mat.stock);stockMesh.frustumCulled=false;stockMesh.castShadow=stockMesh.receiveShadow=true;N.part.add(stockMesh);setIndex(g);updStock(true);
  }
  function setIndex(g){const{nx,ny}=HM,{nT,per}=g.userData,idx=[],H=HM.H,b=CFG.stock.bot+1e-4;
   for(let j=0;j<ny-1;j++)for(let i=0;i<nx-1;i++){const a=j*nx+i,c=a+nx;if(H[a]<=b&&H[a+1]<=b&&H[c]<=b&&H[c+1]<=b)continue;idx.push(a,a+1,c+1,a,c+1,c)}
@@ -549,8 +574,8 @@ const G3=(()=>{
   N.part.localToWorld(c);
   if(v=='part'){ctl.target.copy(c);cam.position.copy(c).add(new THREE.Vector3(-1.15*R,-1.75*R,1.45*R))}
   else if(v=='top'){ctl.target.copy(c);cam.position.copy(c).add(new THREE.Vector3(0,-0.001,2.2*R+400))}
-  else if(v=='front'){const L=Math.max(dims.TL,2*dims.yW);ctl.target.set(0,0,dims.wallTop*0.55);cam.position.set(0,-L*1.9,dims.wallTop*0.75)}
-  else{const L=Math.max(dims.TL,2*dims.yW,1500);ctl.target.set(0,0,dims.wallTop*0.35);cam.position.set(-L*1.55,-L*2.15,dims.beamZ+L*1.45)}
+  else if(v=='front'){const L=Math.max(dims.TL,2*dims.yL);ctl.target.set(0,0,dims.zB*0.45);cam.position.set(-L*1.7,0,dims.zB*0.6)}
+  else{const L=Math.max(dims.TL,2*dims.yL,1500);ctl.target.set(0,0,dims.zB*0.25);cam.position.set(-L*1.55,-L*1.85,dims.beamTop+L*0.85)}
   ctl.update();render()}
  ctl.addEventListener('change',render);
  new ResizeObserver(()=>{const w=cv.clientWidth,h=cv.clientHeight;if(!w||!h)return;ren.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();render()}).observe(cv);

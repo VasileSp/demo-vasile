@@ -662,7 +662,7 @@ p, _ = pic(s, img("simulator_fidia"), 0.5, 1.6, 8.2, 4.75)
 A.add(s, p, "zoom", trig="after", dur=700)
 items(s, 8.95, 1.7, 4.1, [
     ("Un buton", "Simulator 3D: programul, sculele si piesa trec direct in browser"),
-    ("Masina portal", "masa fixa, portal X, carucior Y, berbec Z; materialul se ia pe masura ce merge scula"),
+    ("Masina gantry", "masa fixa, portal pe ghidaje X, carucior Y, berbec Z; materialul se ia pe masura ce merge scula"),
     ("Pe blocuri", "rulare 1x-500x, bloc cu bloc, salt la orice linie, timp de prelucrare"),
     ("Alarme", "rapid in material, ax oprit, I J gresite, gaura strapunsa, curse"),
 ], size=14, gap=0.62)

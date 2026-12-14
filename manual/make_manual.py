@@ -23,9 +23,10 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.67"
+VERSIUNE = "4.68"
 DATA = "14.12.2026"
 ISTORIC = [
+    ("4.68", "14.12.2026", "Simulator 3D Fidia: masina redesenata ca GANTRY (picioarele portalului pe ghidaje la sol, traversa cu carucior, berbec cu capul axului), forme rotunjite, umbre si lumina realista, podea."),
     ("4.67", "14.12.2026", "Simulator 3D Fidia: cursele reale ale masinii portal - X 3000, Y 2000, Z 1100 mm (masa si portalul desenate pe aceste curse; alarma la depasire)."),
     ("4.66", "14.12.2026", "Simulator 3D Fidia: masina desenata ca PORTAL (masa fixa, portal pe X pe stalpi laterali, carucior pe traversa Y, berbec Z); cursele implicite 2000 / 1500 / 800 mm."),
     ("4.65", "14.12.2026", "Simulator 3D Fidia: butonul Simulator 3D din tab-ul Postprocesor deschide in browser simularea programului (masina cu masa X Y si cap Z, scula, indepartarea materialului, traiectoria, rulare pe blocuri, alarme: rapid in material, ax oprit, I J gresite, gaura strapunsa, paralele, curse); programul, sculele si semifabricatul vin direct din DXF Manager printr-un server local. Pentru Fermat WFT 13 butonul deschide simulatorul Fermat."),
@@ -1290,8 +1291,8 @@ def continut():
       "(absolute sau incrementale), elicea G23 (I J P), ciclurile fixe modale G82 / G83 (cu ciupire D, retragere la "
       "R sau temporizare H) / G84 / G85 / G86 cu Z R E (absolute sau incrementale, CLFINCR), G80, M06 T, S, M03 / "
       "M05 / M19, M08 / M09, M30.")
-    P("Masina Fidia este de tip PORTAL: masa sta pe loc (piesa pe doua paralele), portalul se misca pe X pe ghidajele de pe stalpii laterali, caruciorul pe traversa pe Y, iar berbecul cu axul pe Z. Butonul Izometric arata toata masina, Piesa apropie vederea de piesa.")
-    IMG_("simulator_fidia_masina.png", 16, "Masina portal: stalpii cu ghidajele X, traversa cu caruciorul Y si berbecul Z deasupra mesei fixe.")
+    P("Masina Fidia este de tip GANTRY: masa sta pe loc (piesa pe doua paralele), portalul cu doua picioare merge pe X pe ghidajele de la sol de o parte si de alta a mesei, caruciorul pe traversa pe Y, iar berbecul cu axul pe Z. Butonul Izometric arata toata masina, Piesa apropie vederea de piesa.")
+    IMG_("simulator_fidia_masina.png", 16, "Masina gantry: picioarele portalului pe ghidajele X de la sol, traversa cu caruciorul Y si berbecul Z deasupra mesei fixe.")
     TABLE([["Comanda", "Ce face"],
            ["Ruleaza / Pauza (tasta Spatiu)", "animatia cu viteza aleasa (1x ... 500x); timpul se calculeaza din F, "
                                                 "avansul rapid si schimbarile de scula"],
