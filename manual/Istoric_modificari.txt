@@ -1,6 +1,12 @@
 DXF Manager - istoricul modificarilor
 ======================================
-Versiunea curenta: 4.69 (14.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 4.70 (14.12.2026). Cele mai noi modificari sunt primele.
+
+v4.70  -  14.12.2026
+    Directive 3D pe desenul 2D (Extrudare piesa, Buzunar, Gauri cu filet / H7 / lamaj / tesitura) in
+    XDATA; operatii automate cu tabel de scule (planare, buzunare, centruire, gaurire, alezare,
+    lamare, tarodare, contur exterior); piesa tinta in simulatoare: Tinta / Abateri (material ramas
+    / taiat in plus).
 
 v4.69  -  14.12.2026
     Postprocesor Fermat: BLK FORM (semifabricatul) in program; butonul Simulator 3D trimite

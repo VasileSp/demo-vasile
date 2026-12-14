@@ -105,6 +105,8 @@ main{display:flex;flex-direction:column;min-width:0;min-height:0}
    <button data-v="iso">Izometric</button><button data-v="top">Sus</button><button data-v="front">Fata</button><button data-v="part">Piesa</button>
    <label><input type="checkbox" id="vMach" checked> Masina</label>
    <label><input type="checkbox" id="vPath" checked> Traiectorie</label>
+   <span id="tgl" style="display:none"><label title="arata piesa ceruta (directivele 3D) in locul materialului simulat"><input type="checkbox" id="vTg"> Tinta</label>
+   <label title="la sfarsitul programului: galben = material ramas, rosu = taiat in plus"><input type="checkbox" id="vDev"> Abateri</label></span>
   </div>
   <div id="leg"><span><b style="background:var(--rap)"></b>rapid G00</span><span><b style="background:var(--feed)"></b>avans</span><span>trage: rotire &middot; clic dreapta: deplasare &middot; rotita: zoom</span></div>
  </div>
@@ -249,7 +251,7 @@ function interpret(blocks,cfg){
   else if(cy==85){mv('f',b,x,y,E);dw(H);mv('f',b,x,y,R);mv('r',b,x,y,Zp)}
   else if(cy==86){mv('f',b,x,y,E);const sp=st.spin;st.spin='M05';dw(H>0?H:5);mv('r',b,x,y,Zp);st.spin=sp}
  }
- if(!st.end)al.push({line:blocks.length-1,txt:'Programul nu se termina cu M30',lvl:'w'});
+ if(!st.end&&blocks.length)al.push({line:blocks.length-1,txt:'Programul nu se termina cu M30',lvl:'w'});
  return {segs,al,lineSeg,total:st.t};
 }
 
@@ -273,11 +275,36 @@ class HMap{
 }
 
 /* ======================================================= stare */
-let CFG=null,BL=[],SIM=null,HM=null,cur={si:0,t:0},TIME=0,playing=false,curLine=-1,src=null;
+let TG=null,TGMODE=false,CFG=null,BL=[],SIM=null,HM=null,cur={si:0,t:0},TIME=0,playing=false,curLine=-1,src=null;
 const LS='fidiaSim3.';
 const num=id=>parseFloat($('#'+id).value);
 const parW=()=>Math.min(25,(CFG.stock.y1-CFG.stock.y0)*0.15);   /* latimea unei paralele (doua, pe marginile Y) */
 function defaults(){return{rapid:15000,tchg:6,cx:3000,cy:2000,cz:1100,ox:0,oy:0,par:30}}
+
+/* ======================================================= piesa tinta (directivele 3D din DXF Manager) */
+const pip=(R,x,y)=>{let c=false;for(let i=0,j=R.length-1;i<R.length;j=i++){const[a,b]=R[i],[e,f]=R[j];if((b>y)!=(f>y)&&x<(e-a)*(y-b)/(f-b)+a)c=!c}return c};
+function tgtZ(x,y){const T=TG;if(T.outline&&!pip(T.outline,x,y))return T.bot;let z=T.top;
+ for(const p of T.pockets)if(pip(p.ring,x,y)&&!p.holes.some(h=>pip(h,x,y)))z=Math.min(z,p.z);
+ for(const h of T.holes){const d=Math.hypot(x-h.x,y-h.y);for(const[r,ze,k]of h.e)if(d<=r+1e-9)z=Math.min(z,ze-k*(r-d))}
+ return Math.max(z,T.bot)}
+const curH=()=>TGMODE&&HM&&HM.tgt?HM.tgt:HM.H;
+/* harta tinta + celulele de margine (nu se compara: o celula prinde ambele cote) */
+function tgtMap(){if(!TG){HM.tgt=null;HM.dev=null;return}const{nx,ny,cx,cy}=HM,s=CFG.stock,T=new Float32Array(nx*ny),edge=new Uint8Array(nx*ny);
+ for(let j=0;j<ny;j++)for(let i=0;i<nx;i++)T[j*nx+i]=tgtZ(s.x0+(i+.5)*cx,s.y0+(j+.5)*cy);
+ for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){const k=j*nx+i;let e=0;
+  for(let dj=-1;dj<=1&&!e;dj++)for(let di=-1;di<=1;di++){const a=i+di,b=j+dj;if(a<0||b<0||a>=nx||b>=ny)continue;
+   const tz=tgtZ(s.x0+(i+.5+di*.7)*cx,s.y0+(j+.5+dj*.7)*cy);if(Math.abs(T[a+b*nx]-T[k])>0.05||Math.abs(tz-T[k])>0.05){e=1;break}}
+  edge[k]=e}
+ HM.tgt=T;HM.edge=edge}
+/* abaterile piesei finale fata de tinta: zone (8-vecini) de material ramas (+) / taiat in plus (-) */
+function deviations(){if(!HM.tgt)return[];const{nx,ny,cx,cy}=HM,F=HM.final,T=HM.tgt,s=CFG.stock,tol=0.05,D=new Int8Array(nx*ny);
+ for(let k=0;k<nx*ny;k++){if(HM.edge[k])continue;const d=F[k]-T[k];D[k]=d>tol?1:d<-tol?-1:0}
+ HM.dev=D;const seen=new Uint8Array(nx*ny),out=[];
+ for(let k0=0;k0<nx*ny;k0++){if(!D[k0]||seen[k0])continue;const sg=D[k0],st=[k0];seen[k0]=1;let n=0,sx=0,sy=0,mx=0;
+  while(st.length){const k=st.pop(),i=k%nx,j=(k-i)/nx;n++;sx+=i;sy+=j;mx=Math.max(mx,Math.abs(F[k]-T[k]));
+   for(let dj=-1;dj<=1;dj++)for(let di=-1;di<=1;di++){const a=i+di,b=j+dj;if(a<0||b<0||a>=nx||b>=ny)continue;const q=b*nx+a;if(!seen[q]&&D[q]==sg){seen[q]=1;st.push(q)}}}
+  if(n<3)continue;out.push({sg,A:n*cx*cy,x:s.x0+(sx/n+.5)*cx,y:s.y0+(sy/n+.5)*cy,d:mx})}
+ return out.sort((a,b)=>b.A-a.A)}
 
 /* semifabricatul din traiectorie, daca nu vine de la DXF Manager */
 function autoStock(segs,tools,z0){let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9,zmin=z0;
@@ -295,7 +322,8 @@ function load(data){
  const pre=interpret(BL,{...CFG,tools:CFG.tools});
  let st=data.stock;
  const auto=autoStock(pre.segs,CFG.tools,CFG.z0);
- if(st&&st.x1>st.x0&&st.y1>st.y0)CFG.stock={x0:st.x0,y0:st.y0,x1:st.x1,y1:st.y1,top:CFG.z0,th:st.th||auto.th};
+ TG=data.target||null;
+ if(st&&st.x1>st.x0&&st.y1>st.y0)CFG.stock={x0:st.x0,y0:st.y0,x1:st.x1,y1:st.y1,top:CFG.z0+(st.zt||0),th:(st.th||auto.th)+(st.zt||0)};
  else CFG.stock=auto;
  const key=LS+'stock.'+(data.name||hi.name||'');const ks=JSON.parse(localStorage.getItem(key)||'null');
  if(ks&&!data.fresh)CFG.stock.th=ks.th;
@@ -347,7 +375,12 @@ function build(){
  }
  for(const[l,z]of Object.entries(sub))flag(+l,`Scula iese prin fundul piesei cu ${(s.bot-z).toFixed(2)} mm (Z${z.toFixed(2)}) - gaura strapunsa: piesa trebuie sa stea pe paralele`,'w');
  HM.final=HM.H.slice();HM.finalThrough=HM.through;
+ tgtMap();
+ for(const v of deviations().slice(0,40)){const w=`langa X${v.x.toFixed(1)} Y${v.y.toFixed(1)}: ${v.A.toFixed(1)} mm2, pana la ${v.d.toFixed(2)} mm`;
+  al.push({line:-1,lvl:v.sg>0?'w':'e',txt:v.sg>0?'Material RAMAS fata de piesa ceruta '+w:'Taiat IN PLUS fata de piesa ceruta '+w})}
+ if(TG&&!al.some(a=>a.line<0))al.push({line:-1,lvl:'ok',txt:BL.length?'Piesa finala = piesa ceruta (directivele 3D): fara material ramas, fara taieri in plus.':'Piesa tinta din directivele 3D (fara program).'});
  SIM.alarms=al.sort((a,b)=>a.line-b.line);
+ $('#tgl').style.display=TG?'':'none';
  renderCode();renderAlarms();
  G3.rebuild();
  cur={si:0,t:0};HM.reset();
@@ -380,9 +413,9 @@ const f3=v=>(v<0?'-':' ')+Math.abs(v).toFixed(3);
 function renderCode(){const bad=new Set(SIM.alarms.filter(a=>a.lvl=='e').map(a=>a.line));
  $('#code').innerHTML=BL.map(b=>`<div data-l="${b.i}" class="${b.empty&&b.com?'c':''}${bad.has(b.i)?' al':''}"><i>${b.i+1}</i>${esc(b.raw)||' '}</div>`).join('');curLine=-1}
 const esc=s=>s.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
-function renderAlarms(){const A=SIM.alarms,e=A.filter(a=>a.lvl=='e').length;
- $('#tAl').textContent=A.length?`Alarme (${A.length})`:'Alarme';$('#tAl').style.color=e?'var(--bad)':A.length?'var(--warn)':'';
- $('#alarms').innerHTML=A.length?A.map(a=>`<div class="${a.lvl=='w'?'w':''}" data-l="${a.line}"><b>${a.lvl=='w'?'Atentie':'Eroare'}</b> linia ${a.line+1}: ${esc(a.txt)}<br><small style="color:var(--mu)">${esc(BL[a.line]?.raw||'')}</small></div>`).join('')
+function renderAlarms(){const A=SIM.alarms,n=A.filter(a=>a.lvl!='ok').length,e=A.filter(a=>a.lvl=='e').length;
+ $('#tAl').textContent=n?`Alarme (${n})`:'Alarme';$('#tAl').style.color=e?'var(--bad)':n?'var(--warn)':'';
+ $('#alarms').innerHTML=A.length?A.map(a=>a.lvl=='ok'?`<div class="okm">${esc(a.txt)}</div>`:`<div class="${a.lvl=='w'?'w':''}" data-l="${a.line}"><b>${a.lvl=='w'?'Atentie':'Eroare'}</b> ${a.line<0?'piesa tinta':'linia '+(a.line+1)}: ${esc(a.txt)}<br><small style="color:var(--mu)">${esc(BL[a.line]?.raw||'')}</small></div>`).join('')
   :'<div class="okm">Nicio alarma: fara rapid in material, fara taiere cu axul oprit, curse in limite.</div>';
  const ttot=SIM.total;$('#tm').dataset.tot=fmtT(ttot)}
 function seek(t,force){TIME=Math.max(0,Math.min(SIM.total,t));advanceTo(TIME);if(!playing||force)$('#scrub').value=SIM.total?TIME/SIM.total*1000:0;updUI()}
@@ -521,19 +554,21 @@ const G3=(()=>{
   /* fund */
   stockMesh=new THREE.Mesh(g,mat.stock);stockMesh.frustumCulled=false;stockMesh.castShadow=stockMesh.receiveShadow=true;N.part.add(stockMesh);setIndex(g);updStock(true);
  }
- function setIndex(g){const{nx,ny}=HM,{nT,per}=g.userData,idx=[],H=HM.H,b=CFG.stock.bot+1e-4;
+ function setIndex(g){const{nx,ny}=HM,{nT,per}=g.userData,idx=[],H=curH(),b=CFG.stock.bot+1e-4;
   for(let j=0;j<ny-1;j++)for(let i=0;i<nx-1;i++){const a=j*nx+i,c=a+nx;if(H[a]<=b&&H[a+1]<=b&&H[c]<=b&&H[c+1]<=b)continue;idx.push(a,a+1,c+1,a,c+1,c)}
   for(let k=0;k<per;k++){const k2=(k+1)%per;idx.push(nT+k,nT+per+k,nT+per+k2,nT+k,nT+per+k2,nT+k2)}
   /* fundul: doua triunghiuri pe colturi */
   const c0=nT+per,c1=nT+per+nx-1,c2=nT+per+nx+ny-1,c3=nT+per+2*nx+ny-1;idx.push(c0,c2,c1,c0,c3,c2);
   g.setIndex(nT+2*per>65535?new THREE.Uint32BufferAttribute(idx,1):new THREE.Uint16BufferAttribute(idx,1));g.userData.thr=HM.through}
  function updStock(force){if(!stockMesh||!(HM.dirty||force))return;HM.dirty=false;
-  const g=stockMesh.geometry,P=g.attributes.position.array,C=g.attributes.color.array,H=HM.H,s=CFG.stock,nT=HM.nx*HM.ny,Hs=Math.max(1,s.th);
+  const g=stockMesh.geometry,P=g.attributes.position.array,C=g.attributes.color.array,H=curH(),s=CFG.stock,nT=HM.nx*HM.ny,Hs=Math.max(1,s.th);
+  const dv=$('#vDev').checked&&!TGMODE&&HM.dev&&TIME>=SIM.total-1e-6?HM.dev:null;
   for(let k=0;k<nT;k++){const z=H[k],v=k*3;P[v+2]=z;const t=(s.top-z)/Hs;
-   if(t<0.002){C[v]=.78;C[v+1]=.81;C[v+2]=.85}else if(z<=s.bot+1e-4){C[v]=.12;C[v+1]=.14;C[v+2]=.17}
+   if(dv&&dv[k]>0){C[v]=1;C[v+1]=.8;C[v+2]=.1}else if(dv&&dv[k]<0){C[v]=1;C[v+1]=.15;C[v+2]=.15}
+   else if(t<0.002){C[v]=.78;C[v+1]=.81;C[v+2]=.85}else if(z<=s.bot+1e-4){C[v]=.12;C[v+1]=.14;C[v+2]=.17}
    else{const u=Math.min(1,t)**0.6;C[v]=(120-80*u)/255;C[v+1]=(190-90*u)/255;C[v+2]=(205-50*u)/255}}
   g.userData.ring.forEach((r,k)=>{P[(nT+k)*3+2]=H[r[1]*HM.nx+r[0]]});
-  if(g.userData.thr!==HM.through)setIndex(g);
+  if(g.userData.thr!==HM.through||g.userData.mode!==TGMODE){setIndex(g);g.userData.mode=TGMODE}
   g.attributes.position.needsUpdate=true;g.attributes.color.needsUpdate=true;g.computeVertexNormals()}
  function buildPath(){
   if(pathObj){N.path.remove(pathObj);pathObj.children.forEach(c=>c.geometry.dispose())}
@@ -582,18 +617,23 @@ const G3=(()=>{
  document.querySelectorAll('.vbtn [data-v]').forEach(b=>b.onclick=()=>view(b.dataset.v));
  $('#vMach').onchange=e=>{for(const o of machParts)if(o.parent!==N.part)o.visible=e.target.checked;N.head.visible=true;render()};
  $('#vPath').onchange=e=>{if(pathObj)pathObj.visible=e.target.checked;render()};
+ $('#vTg').onchange=e=>{TGMODE=e.target.checked;updStock(true);render()};
+ $('#vDev').onchange=e=>{if(e.target.checked){$('#vTg').checked=false;TGMODE=false;seek(SIM.total,true)}updStock(true);render()};
  return{rebuild,upd,render,view};
 })();
 
 /* ======================================================= pornire */
 (async()=>{
  let d=null;
- try{const r=await fetch('/program.json',{cache:'no-store'});if(r.ok){d=await r.json();if(!d||!d.nc||!d.nc.length)d=null;else d.fresh=true}}catch(e){}
+ try{const r=await fetch('/program.json',{cache:'no-store'});if(r.ok){d=await r.json();if(!d||!d.nc||(!d.nc.length&&!d.target))d=null;else d.fresh=true}}catch(e){}
  if(!d){try{d=await(await fetch('exemplu.json')).json()}catch(e){}}
  if(!d){$('#msg').textContent='Nu am gasit niciun program. Deschideti un fisier .nc (sau porniti simulatorul cu Simulator_Fidia.bat / din DXF Manager).';return}
  $('#msg').textContent='';load(d);requestAnimationFrame(loop);
  /* ?vedere=iso|top|front|part&timp=0..1 (capturi pentru manual) */
- const q=new URLSearchParams(location.search);if(q.get('timp'))seek(+q.get('timp')*SIM.total,true);if(q.get('vedere'))G3.view(q.get('vedere'));
+ const q=new URLSearchParams(location.search);
+ if(q.get('tinta')&&TG){$('#vTg').checked=true;$('#vTg').onchange({target:$('#vTg')})}
+ if(q.get('abateri')&&TG){$('#vDev').checked=true;$('#vDev').onchange({target:$('#vDev')})}
+ if(q.get('timp'))seek(+q.get('timp')*SIM.total,true);if(q.get('vedere'))G3.view(q.get('vedere'));
 })().catch(e=>{$('#msg').textContent='Eroare: '+e.message;console.error(e)});
 </script>
 </body>

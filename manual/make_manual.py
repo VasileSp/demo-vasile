@@ -23,9 +23,10 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.69"
+VERSIUNE = "4.70"
 DATA = "14.12.2026"
 ISTORIC = [
+    ("4.70", "14.12.2026", "Directive 3D pe desenul 2D (Extrudare piesa, Buzunar, Gauri cu filet / H7 / lamaj / tesitura) in XDATA; operatii automate cu tabel de scule (planare, buzunare, centruire, gaurire, alezare, lamare, tarodare, contur exterior); piesa tinta in simulatoare: Tinta / Abateri (material ramas / taiat in plus)."),
     ("4.69", "14.12.2026", "Postprocesor Fermat: BLK FORM (semifabricatul) in program; butonul Simulator 3D trimite programul Klartext in simulatorul Fermat, care il simuleaza imediat (L, C, CP, cicluri 200-207 + M99); Deschide program .H in simulator."),
     ("4.68", "14.12.2026", "Simulator 3D Fidia: masina redesenata ca GANTRY (picioarele portalului pe ghidaje la sol, traversa cu carucior, berbec cu capul axului), forme rotunjite, umbre si lumina realista, podea."),
     ("4.67", "14.12.2026", "Simulator 3D Fidia: cursele reale ale masinii portal - X 3000, Y 2000, Z 1100 mm (masa si portalul desenate pe aceste curse; alarma la depasire)."),
@@ -1301,6 +1302,8 @@ def continut():
            ["Bara de timp", "orice moment al prelucrarii; ⏮ inceputul, ⏭ piesa finala"],
            ["Izometric / Sus / Fata / Piesa", "vederi; mouse: trage = rotire, click dreapta = deplasare, rotita = zoom"],
            ["Masina / Traiectorie", "ascunde masina (ramane piesa cu scula) / traiectoria (rosu = rapid, verde = avans)"],
+           ["Tinta / Abateri", "(cu directive 3D) piesa ceruta in locul materialului simulat / la sfarsitul programului: "
+                               "galben = material ramas, rosu = taiat in plus fata de piesa ceruta"],
            ["Deschide .nc / Lipeste program", "simuleaza un program salvat mai demult (si prin tragere cu mouse-ul)"],
            ["Setari", "semifabricatul, grosimea, R/E si I J incrementale, avansul rapid, cursele, pozitia piesei pe "
                       "masa, inaltimea paralelelor, diametrul si tipul fiecarei scule"]], [5.5, 11])
@@ -1323,6 +1326,56 @@ def continut():
     BOX("Cursele masinii Fidia (implicite in Setari): X 3000, Y 2000, Z 1100 mm; depasirea lor apare la Alarme. "
         "Simulatorul se poate porni si fara DXF Manager: dublu-clic pe simulator_fidia\\Simulator_Fidia.bat "
         "(arata un exemplu; programele se deschid cu Deschide .nc).", "warn")
+
+    # ---------------- directive 3D
+    H1("Directive 3D: piesa ceruta, operatii automate, verificare")
+    P("Desenul 2D spune doar conturul. Cu <b>⬒ Directive 3D</b> (deasupra desenului) se spune si ce piesa trebuie sa "
+      "iasa: grosimea, buzunarele si gaurile. Directivele se pun direct pe desen, pe contururi, si se pastreaza in "
+      "fisierul DXF. Din ele programul propune singur operatiile pentru postprocesor (cu sculele din tabelul de "
+      "scule), iar simulatorul compara piesa prelucrata cu piesa ceruta.")
+    TABLE([["Directiva", "Se pune pe", "Valori"],
+           ["Extrudare piesa", "conturul exterior al piesei", "grosimea; marginea semifabricatului (X Y); adaosul fetei "
+                                                             "(planare; 0 = fara)"],
+           ["Buzunar", "un contur inchis", "adancimea de la Z0; contururile din el FARA directiva sunt insule "
+                                           "(raman sus); un buzunar in buzunar = mai adanc"],
+           ["Gauri", "cercuri (Ctrl+click = mai multe)", "strapunsa / infundata (adancime), filet (M10, adancimea "
+                                                         "filetului), alezata H7, lamaj Ø x adancime, tesitura la 45°"]],
+          [3.2, 4.3, 9])
+    P("Lucrul: in modul Selectare click pe contur (tot conturul) sau pe cercuri, in fereastra alegeti directiva si "
+      "valorile, apoi <b>Pune pe selectie</b>. Pe desen apar marcajele (doar pe ecran): chenar verde E20 +1 la piesa, "
+      "umplut albastru B8 la buzunare, portocaliu la gauri (M10 18 / str). Lista din fereastra arata toate "
+      "directivele; click pe un rand = elementele lui selectate. <b>Sterge directiva de pe selectie</b> le scoate. "
+      "Desenul este fata de sus a piesei = Z0; grosimea, buzunarele si gaurile merg spre Z- (adancimea se scrie 8 sau -8, "
+      "acelasi lucru). Doar adaosul de planare sta deasupra Z0 (semifabricatul brut), si se scoate pana la Z0.")
+    IMG_("directive_desen.png", 15, "Placa 160 x 100 x 20 cu planare 1 mm, buzunar adanc 8 cu o insula Ø16, doua gauri "
+         "Ø8,5 strapunse cu tesitura si o gaura M10 infundata.")
+    IMG_("directive_dialog.png", 12, "Fereastra Directive 3D: directiva aleasa, valorile ei si lista directivelor.")
+    H2("Operatii automate")
+    P("<b>⚙ Operatii automate...</b> propune programul complet, in ordinea de lucru: planarea fetei (freza frontala, "
+      "treceri dus-intors pe X), buzunarele (cea mai mare freza care incape in colturile rotunjite si in buzunar, "
+      "degrosare + finisare), centruirea (centruitor 90°; cu tesitura, adancimea face tesitura), gaurirea (G82, sau "
+      "G83 peste 3 x Ø), alezarea H7 (burghiu cu 0,15-0,5 mm mai mic + alezor), lamajele, tarodarea (rigida) si la "
+      "sfarsit conturul exterior (cu semifabricatul, piesa se desprinde ultima). Gaurile cu acelasi diametru si "
+      "aceeasi scula se fac impreuna, in ordinea celui mai scurt drum. S si F vin din tabelele de aschiere, cu "
+      "materialul piesei si S max din tab-ul Postprocesor. Se bifeaza operatiile dorite si <b>Adauga in program</b>.")
+    IMG_("directive_operatii.png", 15, "Operatiile propuse din directive, cu scula, turatia si avansul fiecareia.")
+    P("Daca o scula lipseste din tabel, fereastra spune ce lipseste (ex. alezorul Ø10 H7). O gaura fara burghiu in "
+      "tabel se frezeaza (interpolare circulara, fund plat). Un buzunar cu colturi ascutite primeste o nota: in "
+      "colturi ramane raza frezei - simulatorul le arata ca material ramas. <b>🔧 Scule...</b> deschide tabelul de "
+      "scule (T, tip, Ø, material, dinti, pas la tarozi): Modifica / Adauga / Sterge, Salveaza (fisierul "
+      "scule_3d.json langa program), Implicit = tabelul initial.")
+    H2("Verificarea in simulator")
+    P("Cand programul are operatii din desenul cu directive, butonul Simulator 3D trimite si piesa ceruta. In "
+      "simulatorul Fidia: bifa <b>Tinta</b> arata piesa ceruta, bifa <b>Abateri</b> arata piesa finala colorata - "
+      "galben = material ramas, rosu = taiat in plus; tab-ul Alarme da fiecare zona (pozitia, aria, cat lipseste sau "
+      "cat e in plus) sau mesajul <i>Piesa finala = piesa ceruta</i>. In simulatorul Fermat aceleasi zone apar in "
+      "lista operatiilor (PIESA TINTA) si colorate pe vederea frontala la sfarsitul programului. "
+      "<b>🧊 Previzualizare 3D</b> (in fereastra Directive 3D) arata piesa ceruta si fara program.")
+    IMG_("simulator_abateri.png", 16, "Abateri: buzunarul lipsa din program ramane galben, fata planata cu 2 mm prea "
+         "adanc e rosie.")
+    BOX("Comparatia lucreaza pe o retea de ~0,5 mm (piesa de 160 mm): marginile peretilor nu se compara, iar "
+        "diferentele mai mici de 0,05 mm pe Z se ignora. Filetul se compara la diametrul nominal (tarodul), pe "
+        "adancimea filetului.", "warn")
 
     # ---------------- 8 roata
     H1("Macro: roata dintata")
@@ -1537,7 +1590,9 @@ def continut():
     IMG_("export_profil.png", 8.5, "Fereastra de export (exemplul 3).")
     P("Fisierul contine doar LINE, ARC si CIRCLE pe stratul 0, cu coordonatele reale in mm; poliliniile sunt "
       "descompuse, curbele SPLINE/elipsele sunt aproximate cu abatere maxima 0,001 mm. Daca nu selectati nimic, "
-      "se exporta toata geometria desenului (fara cote, texte, axe, tabele).")
+      "se exporta toata geometria desenului (fara cote, texte, axe, tabele). Toate elementele ies la <b>Z0</b> = "
+      "fata de sus a piesei (aceeasi conventie ca la directivele 3D), chiar daca in desenul primit aveau alta "
+      "elevatie.")
 
     H2("Pocket - golirea unui contur cu insule")
     P("Butonul <b>Pocket</b> (grupul Masina) calculeaza traseul centrului sculei pentru golirea unei zone "

@@ -287,6 +287,24 @@ din depozit nu tin de acest proiect - nu le atinge).
   (operatii kind 'nc' taiate la "* - OP" / TOOL CALL, BLK FORM -> S.stock, scule din program.json sau din comentarii),
   `loadH`, fetch('program.json') la pornire, buton "Deschide program .H" (Setare); ncCode scrie liniile operatiilor nc.
   Captura `manual/img/simulator_fermat.png` (Edge headless, server cu exemplul make_exemplu.ops()). imagini.py 173/173.
+- v4.70 (14.12.2026): DIRECTIVE 3D (cerinta: "directive 3D extrude / pocket / gauri ca postprocesorul sa genereze un
+  program real si simularea sa fie cat mai aproape de realitate"; alegeri utilizator: PE DESENUL 2D (nu fereastra 3D -
+  vezi modulul 3D sters), operatii automate cu tabel de scule, toate directivele, piesa tinta + abateri). CONVENTIA
+  utilizatorului: desenul = fata de sus a piesei = Z0, toate operatiile spre Z- (adaosul de planare e deasupra Z0).
+  Sectiunea "# ==== directive 3D" inainte de simulator: XDATA `FEAT_APPID` "DXFMGR_3D" (1000 "DIR3D" + JSON) pe fiecare
+  element al conturului: extr {th, m, zf}, pock {d}, gaura {tip str/inf, d, fil, fd, h7, lam, ld, tes}; `feat_get/set`,
+  `feat_entities`, `feat_blank` (semifabricat + zt), `feat_collect` (insule = contururi fara directiva din buzunar),
+  `feat_target` (top, bot, outline, pockets{ring, holes, z}, holes{x, y, e=[(r, z, k)]}: z(dist) = min(z - k(r - dist))),
+  `tool_lib` (scule_3d.json in DATA_DIR, `tool_lib_default`), `feat_ops` (planare kind "face" -> `_mill_face_blocks`,
+  pocket cu `_pick_mill`, centruire simtype "center", G82/G83, G85 dupa `_h7_pre`, lamaj / gauri fara burghiu = pocket
+  pe cerc, G84 rigid, contur ext cu blank; operatii identice comasate). Ferestre: `FeatureDialog` (app.feat_dialog,
+  v["kind"], d_pock; dupa Pune pe selectie app.sel = []), `FeatOpsDialog` (app.feat_ops_dialog, ops_, add),
+  `ToolLibDialog`. App: buton antet "⬒ Directive 3D" (`open_feat`, HELP["feat3d"]), `feat_apply`, `feat_ops_open`,
+  `draw_feats` in render, `show_feat`. PostTab: settings()["blank3d"], sim_data -> target3d, `preview3d` (?tinta=1).
+  sim_stock: blank3d are prioritate; BLK FORM Z max = Z0 + zt. Simulator Fidia: TG, `tgtZ`, `tgtMap` (celule de
+  margine sarite), `deviations` -> alarme line -1 (lvl ok/w/e), bife Tinta (TGMODE, curH) / Abateri (HM.dev, la final),
+  ?tinta=1 / ?abateri=1, stock top = z0 + zt. Fermat: `tgtCheck` -> mesaje PIESA TINTA in ultima operatie, culori in
+  hmImage la final (fundul sub bot = bot). Verificari: manual/verificari_directive.py 18/18; tutorial nou (Tehnologie).
 - Lista procedurilor (06.12.2026): `manual/make_proceduri.py` + `manual/proceduri_text.py` -> `Proceduri_DXF_Manager.pdf` (80 pagini: 220 functii, 26 clase, 477 metode, grupate pe sectiunile "# ====" din program; fiecare cu semnatura, linia, descrierea si tabelul parametrilor: nume, implicit, explicatie). Toate procedurile au descriere si toti parametrii explicatie.
 - v4.32 (04.12.2026): Tabel gauri editabil - HoleDialog: `dec` Spinbox 0-8, `h` (marime text, A-/A+ = `scale_table(1/1.25 | 1.25)`), `on_format` -> `apply_to_table` (reface tabelul din desen pe loc, undo "replace"). `ovr` {(x, y) round 4: {"d"/"f": text}} = valori scrise de mana; `cell(i, col)`, `set_cell`, `edit_selected` (fereastra `edit_win`), `reset_selected`, dublu click / click dreapta in Treeview. XDATA titlu: dupa cele 6 valori vechi (1040, h) + (1000, "OVR|c|x|y|text"); `load_settings` le citeste. Celulele Ø/Filet se latesc dupa text. App: `hole_table_at(x, y)` - click dreapta (fara mod) pe LINE/TEXT din TABEL_GAURI deschide fereastra, numarul gaurii = randul selectat. Excel neschimbat (valori numerice).
 - v4.29 (02.12.2026): `_add_lwpolyline_any` inlocuieste global `BaseLayout.add_lwpolyline` (dupa importuri): in desen R12 (dxfversion <= AC1009) face `add_polyline2d` xyseb (atribute doar `_R12_ATTRIBS`). Cauza: c1jos.dxf (R12) - Dreptunghi dadea "LWPOLYLINE requires DXF R2000". Codul care citeste polilinii trebuie sa trateze si POLYLINE (`points()`, `is_closed`). Detectia canalului (`pl.dxftype() != "LWPOLYLINE"`) nu recunoaste canalele din R12.

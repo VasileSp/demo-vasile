@@ -1714,6 +1714,39 @@ def main():
           sd_["nc"] == a.post_tab.lines and pg_ == 200 and no_src_ and sd_["tools"] and sd_["stock"])
     a.post_new_program(); a.left_nb.select(0); a.modified = False
 
+    # ---------------- Directive 3D: piesa ceruta -> operatii automate (capturi)
+    D.new(); D.view(-15, 175, -15, 115)
+    for t_, ps_ in (("rect", ("0;0", "@160;100")), ("rect", ("20;30", "@60;40")), ("circle", ("50;50", "d16")),
+                    ("circle", ("120;30", "d8.5")), ("circle", ("120;70", "d8.5")), ("circle", ("140;50", "d8.5"))):
+        D.tool(t_)
+        for p_ in ps_:
+            D.typ(p_)
+    D.tool("")
+    a.open_feat(); fd_ = a.feat_dialog
+    D.click(80, 0); fd_.v["kind"].set("extr"); fd_.v["th"].set("20"); fd_.v["zf"].set("1"); a.feat_apply()
+    D.click(50, 30); fd_.v["kind"].set("pock"); fd_.v["d_pock"].set("8"); a.feat_apply()
+    D.click(124.25, 30); D.click(124.25, 70, "control"); fd_.v["kind"].set("gaura"); fd_.v["tip"].set("strapunsa")
+    fd_.v["tes"].set("0.5"); a.feat_apply()
+    D.click(144.25, 50); fd_.v["tip"].set("infundata"); fd_.v["d"].set("18"); fd_.v["fil"].set("M10")
+    fd_.v["fd"].set("12"); fd_.v["tes"].set("0"); a.feat_apply()
+    a.update()
+    D.screen_fig(os.path.join(IMG, "directive_desen.png"))
+    D.grab(fd_, os.path.join(IMG, "directive_dialog.png"))
+    tg_ = M.feat_target(a.doc, 0.0)
+    check(f"Directive 3D: piesa 160 x 100 x 20, buzunar Z-8 cu insula, {len(tg_['holes'])} gauri (tinta pentru simulator)",
+          tg_["outline"] and tg_["pockets"][0]["z"] == -8.0 and len(tg_["pockets"][0]["holes"]) == 1
+          and len(tg_["holes"]) == 3)
+    a.feat_ops_open(); od_ = a.feat_ops_dialog; a.update()
+    D.grab(od_, os.path.join(IMG, "directive_operatii.png"))
+    k_ = [op_.get("kind") or op_.get("cycle") for op_ in od_.ops_]
+    check("Directive 3D -> operatii automate: " + " | ".join(op_["label"] for op_ in od_.ops_),
+          k_[0] == "face" and "pocket" in k_ and "G84" in k_ and k_[-1] == "ext")
+    od_.add(); a.update()
+    check(f"Directive 3D: {len(a.post_ops)} operatii in Postprocesor, program {len(a.post_tab.lines)} linii",
+          len(a.post_ops) == len(od_.ops_) and a.post_tab.lines[-1].endswith("M30"))
+    fd_.close()
+    a.post_new_program(); a.left_nb.select(0); a.modified = False
+
     # ---------------- Frezare contur exterior cu semifabricat si zona de restrictie (capturi)
     D.new(); D.view(-25, 125, -25, 85)
     D.tool("rect"); D.typ("0;0"); D.typ("@100;60"); D.tool("")

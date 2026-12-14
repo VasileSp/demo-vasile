@@ -412,7 +412,7 @@ function parseH(text,toolsIn){const L=String(text).split(/\r?\n/),st={},ops=[],t
 function loadH(text,d){const P=parseH(text,d&&d.tools);if(!P.ops.length)throw new Error('Programul nu are operatii (* - OP / TOOL CALL)');
  const b=demo(),pts=P.stock||{x0:0,y0:0,z0:-50,x1:200,y1:200,z1:0};
  S={v:1,setup:{...b.setup,pgm:P.name,B:d?d.B||0:0,head:d&&d.head||'ax',safe:d?d.zend||100:100},stock:pts,
-  real:{dx:0,dy:0,rot:0,dz:0,bore:false,bx:0,by:0,bd:0,bh:0},tools:P.tools,ops:P.ops,src:d&&d.piece||''};
+  real:{dx:0,dy:0,rot:0,dz:0,bore:false,bx:0,by:0,bd:0,bh:0},tools:P.tools,ops:P.ops,src:d&&d.piece||'',target:d&&d.target||null};
  hist.length=0;fut.length=0;save();rebuild();tab='setup';renderForm();toast(`Program ${P.name}: ${P.ops.length} operatii`)}
 
 /* ---------- frezare ---------- */
@@ -524,8 +524,29 @@ function simulate(prevOnly){const hm=hmInit(),B={hm,F:{x:0,y:0,z:0,r:0},pos:{x:(
   c.r(B.pos.x,B.pos.y,Math.max(B.pos.z,S.setup.safe));opT.push([t0,B.t])});
  SIM={hm,H0,Hf:hm.H.slice(),segs:B.segs,T:B.t,res:results,opT,touches:B.touches,Ffin:B.F};
  const used={X:[1e9,-1e9],Y:[1e9,-1e9],Z:[1e9,-1e9]};for(const s of B.segs)for(const p of[s.a,s.b]){const m=[S.setup.mx+p[0],S.setup.my+p[1],S.setup.mz+p[2]];['X','Y','Z'].forEach((k,j)=>{used[k][0]=Math.min(used[k][0],m[j]);used[k][1]=Math.max(used[k][1],m[j])})}
+ tgtCheck();
  SIM.used=used;for(const k of['X','Y','Z'])if(used[k][0]<MACH[k][0]||used[k][1]>MACH[k][1]){const s=B.segs.find(s=>[s.a,s.b].some(p=>{const v=[S.setup.mx,S.setup.my,S.setup.mz][['X','Y','Z'].indexOf(k)]+p[['X','Y','Z'].indexOf(k)];return v<MACH[k][0]||v>MACH[k][1]}));if(s){const w=S.ops[s.op]._w,m=`Depășire cursă axa ${k} (limite ${MACH[k][0]}…${MACH[k][1]})`;if(!w.includes(m))w.push(m)}}
 }
+
+/* ---------- piesa tinta (directivele 3D din DXF Manager): material ramas / taiat in plus ---------- */
+const pip=(R,x,y)=>{let c=false;for(let i=0,j=R.length-1;i<R.length;j=i++){const[a,b]=R[i],[e,f]=R[j];if((b>y)!=(f>y)&&x<(e-a)*(y-b)/(f-b)+a)c=!c}return c};
+function tgtZ(T,x,y){if(T.outline&&!pip(T.outline,x,y))return T.bot;let z=T.top;
+ for(const p of T.pockets)if(pip(p.ring,x,y)&&!p.holes.some(h=>pip(h,x,y)))z=Math.min(z,p.z);
+ for(const h of T.holes){const d=Math.hypot(x-h.x,y-h.y);for(const[r,ze,k]of h.e)if(d<=r+1e-9)z=Math.min(z,ze-k*(r-d))}
+ return Math.max(z,T.bot)}
+function tgtCheck(){SIM.dev=null;const T=S.target;if(!T||!S.ops.length)return;const M=SIM.hm,{w,h,cs,X0,Y0}=M,F=SIM.Hf,G=new Float32Array(w*h),D=new Int8Array(w*h);
+ const at=(i,j)=>tgtZ(T,X0+(i+.5)*cs,Y0+(j+.5)*cs);
+ for(let j=0;j<h;j++)for(let i=0;i<w;i++)G[j*w+i]=at(i,j);
+ for(let j=1;j<h-1;j++)for(let i=1;i<w-1;i++){const k=j*w+i;if(F[k]===NONE)continue;let e=false;
+  for(let dj=-1;dj<=1&&!e;dj++)for(let di=-1;di<=1;di++){const q=k+dj*w+di;if(F[q]===NONE||Math.abs(G[q]-G[k])>0.05||Math.abs(tgtZ(T,X0+(i+.5+di*.7)*cs,Y0+(j+.5+dj*.7)*cs)-G[k])>0.05){e=true;break}}
+  if(e)continue;const d=Math.max(F[k],T.bot)-G[k];D[k]=d>0.05?1:d<-0.05?-1:0}
+ SIM.dev=D;const seen=new Uint8Array(w*h),W=S.ops[S.ops.length-1]._w;let n0=0;
+ for(let k0=0;k0<w*h;k0++){if(!D[k0]||seen[k0])continue;const sg=D[k0],st=[k0];seen[k0]=1;let n=0,sx=0,sy=0,mx=0;
+  while(st.length){const k=st.pop(),i=k%w,j=(k-i)/w;n++;sx+=i;sy+=j;mx=Math.max(mx,Math.abs(Math.max(F[k],T.bot)-G[k]));
+   for(let dj=-1;dj<=1;dj++)for(let di=-1;di<=1;di++){const a=i+di,b=j+dj;if(a<0||b<0||a>=w||b>=h)continue;const q=b*w+a;if(!seen[q]&&D[q]==sg){seen[q]=1;st.push(q)}}}
+  if(n<3||n0>=12)continue;n0++;
+  W.push(`PIESA TINTA: ${sg>0?'material RAMAS':'taiat IN PLUS'} langa X${(X0+(sx/n+.5)*cs).toFixed(1)} Y${(Y0+(sy/n+.5)*cs).toFixed(1)}: ${(n*cs*cs).toFixed(1)} mm2, pana la ${mx.toFixed(2)} mm`)}
+ if(!n0)W.push('PIESA TINTA: piesa finala = piesa ceruta (fara material ramas, fara taieri in plus)')}
 
 /* ---------- cod NC ---------- */
 const fx=(v,d=3)=>{v=+(+v).toFixed(d);if(Object.is(v,-0))v=0;return(v>=0?'+':'')+v};
@@ -640,7 +661,8 @@ let img=null;
 function hmImage(){const M=SIM.hm,H=VH.H,{w,h}=M;if(!img||img.width!=w||img.height!=h){img=document.createElement('canvas');img.width=w;img.height=h}
  const c=img.getContext('2d'),D=c.createImageData(w,h),d=D.data,top=M.top,Hs=Math.max(1,M.top-M.bot);
  for(let j=0;j<h;j++)for(let i=0;i<w;i++){const k=j*w+i,v=H[k],o=((h-1-j)*w+i)*4;if(v===NONE){d[o+3]=0;continue}
-  let r,g,b;if(v<=M.bot+0.01){r=9;g=12;b=16}else{const t=Math.min(1,Math.max(0,(top-v)/Hs));if(t<0.003){r=196;g=205;b=213}else{const u=Math.pow(t,0.55);r=150+(30-150)*u;g=172+(80-172)*u;b=196+(150-196)*u}
+  const dv=SIM.dev&&VH.t>=SIM.T-1e-6?SIM.dev[k]:0;
+  let r,g,b;if(dv>0){r=255;g=205;b=30}else if(dv<0){r=255;g=40;b=40}else if(v<=M.bot+0.01){r=9;g=12;b=16}else{const t=Math.min(1,Math.max(0,(top-v)/Hs));if(t<0.003){r=196;g=205;b=213}else{const u=Math.pow(t,0.55);r=150+(30-150)*u;g=172+(80-172)*u;b=196+(150-196)*u}
    const l=i>0?H[k-1]:v,rr=i<w-1?H[k+1]:v,dn=j>0?H[k-w]:v,up=j<h-1?H[k+w]:v;const sh=Math.max(-0.5,Math.min(0.5,((rr===NONE?v:rr)-(l===NONE?v:l)-((up===NONE?v:up)-(dn===NONE?v:dn)))*-0.06));r*=1+sh;g*=1+sh;b*=1+sh}
   d[o]=r;d[o+1]=g;d[o+2]=b;d[o+3]=255}
  c.putImageData(D,0,0);return img}
