@@ -1,0 +1,798 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Simulator WFT 13</title>
+<meta name="claude:search" content="Simulator CNC pentru o mașină de alezat-frezat orizontală Fermat WFT 13 cu comandă Heidenhain TNC 640. Alegi cicluri de găurire, frezare și palpare cu parametrii Q, vezi traiectoria sculei și îndepărtarea materialului animate în vedere frontală și în secțiune, apoi copiezi programul Klartext generat. Are și o vedere 3D a mașinii, cu axele X, Y, Z, W și masa B mișcându-se odată cu simularea. Arată ca un panou de comandă întunecat, cu afișaj de cote și bare de curse ale axelor.">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#13171c;--pn:#1c2229;--pn2:#232b33;--ln:#313b46;--ink:#e9eef3;--mu:#97a5b3;--acc:#ff7a1a;--feed:#38d3c0;--rap:#ff5c6c;--prb:#ffd23f;--ok:#6ad38a;--bad:#ff5c6c}
+:root[data-theme=light],:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.45 "IBM Plex Sans",system-ui,sans-serif;overflow-x:clip}
+button,input,select,textarea{font:inherit;color:inherit}
+header{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 18px;padding:14px max(16px,2vw) 10px;border-bottom:1px solid var(--ln);background:#0e1115}
+h1{font-size:clamp(22px,2.6vw,32px);line-height:1.05;margin:0;font-weight:700;letter-spacing:-.01em}
+h1 b{color:var(--acc);font-weight:700}
+.spec{display:flex;flex-wrap:wrap;gap:6px;color:var(--mu);font-size:13px}
+.spec span{background:var(--pn);border:1px solid var(--ln);border-radius:4px;padding:2px 7px}
+.app{display:grid;grid-template-columns:minmax(0,390px) minmax(0,1fr);gap:14px;padding:14px max(16px,2vw);max-width:1680px;margin:0 auto}
+@media(max-width:1000px){.app{grid-template-columns:minmax(0,1fr)}}
+.pn{background:var(--pn);border:1px solid var(--ln);border-radius:8px}
+.tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-bottom:1px solid var(--ln)}
+.tabs button{background:none;border:0;border-bottom:3px solid transparent;padding:12px 4px;min-height:46px;cursor:pointer;color:var(--mu);font-weight:600}
+.tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--acc)}
+.tabs button:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+.tb{padding:14px}
+.cyc{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:6px;margin-bottom:12px}
+.cyc button{background:var(--pn2);border:1px solid var(--ln);border-radius:6px;padding:6px 6px 7px;cursor:pointer;text-align:left;min-height:44px;display:grid;grid-template-columns:30px 1fr;gap:6px;align-items:center}
+.cyc button svg{width:30px;height:30px}
+.cyc button b{display:block;font:600 13px "IBM Plex Mono",monospace;color:var(--acc)}
+.cyc button small{display:block;font-size:12.5px;line-height:1.15;color:var(--ink)}
+.cyc button[aria-pressed=true]{border-color:var(--acc);background:#2d2219}
+h3{font-size:13px;color:var(--mu);font-weight:600;margin:14px 0 6px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 10px}
+.f{display:grid;gap:2px}
+.f label{font-size:12.5px;color:var(--mu);line-height:1.2}
+.f label i{font-style:normal;font-family:"IBM Plex Mono",monospace;color:var(--acc);margin-right:4px}
+.f input,.f select,textarea{background:#11161b;border:1px solid var(--ln);border-radius:5px;padding:7px 8px;font-size:16px;width:100%;min-height:38px}
+textarea{font:14px/1.4 "IBM Plex Mono",monospace;min-height:64px}
+.seg{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:8px}
+.seg button{flex:1 1 auto;background:var(--pn2);border:1px solid var(--ln);border-radius:5px;padding:8px;min-height:40px;cursor:pointer}
+.seg button[aria-pressed=true]{border-color:var(--acc);color:var(--acc)}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.b{background:var(--pn2);border:1px solid var(--ln);border-radius:6px;padding:9px 14px;min-height:44px;cursor:pointer;font-weight:600}
+.b.pri{background:var(--acc);border-color:var(--acc);color:#1b0f04}
+.b.sm{padding:4px 10px;min-height:34px;font-weight:500}
+.note{font-size:13px;color:var(--mu);margin:8px 0 0}
+.main{display:grid;gap:14px}
+.vw{position:relative;overflow:hidden}
+#xy{display:block;width:100%;height:clamp(320px,56vh,640px);cursor:crosshair;touch-action:none}
+#sec{display:block;width:100%;height:170px;border-top:1px solid var(--ln)}
+.dro{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;background:var(--ln);border-top:1px solid var(--ln)}
+.dro div{background:#0e1115;padding:6px 10px}
+.dro small{display:block;color:var(--mu);font-size:12px}
+.dro b{font:600 clamp(16px,1.8vw,22px) "IBM Plex Mono",monospace;color:#9ff0e4}
+.dro em{font:400 12.5px "IBM Plex Mono",monospace;color:var(--mu);font-style:normal}
+@media(max-width:560px){.dro{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.play{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 10px;border-top:1px solid var(--ln)}
+.play input[type=range]{flex:1 1 200px;accent-color:var(--acc);min-height:30px}
+.play select{background:#11161b;border:1px solid var(--ln);border-radius:5px;padding:6px;min-height:40px}
+.stat{font:13px "IBM Plex Mono",monospace;color:var(--mu);padding:0 10px 8px}
+.leg{position:absolute;left:10px;top:8px;display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12.5px;color:var(--mu);pointer-events:none;text-shadow:0 1px 2px #000}
+.leg i{display:inline-block;width:16px;height:3px;vertical-align:middle;margin-right:5px}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}
+@media(max-width:1300px){.cols{grid-template-columns:minmax(0,1fr)}}
+.hd{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border-bottom:1px solid var(--ln)}
+.hd h2{font-size:16px;margin:0}
+.ops{list-style:none;margin:0;padding:0;max-height:430px;overflow:auto}
+.ops li{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:8px;padding:8px 10px;border-bottom:1px solid var(--ln);cursor:pointer;align-items:start}
+.ops li.on{background:#262019}
+.ops li.ed{box-shadow:inset 3px 0 var(--acc)}
+.ops .n{font:600 13px "IBM Plex Mono",monospace;color:var(--mu);padding-top:2px}
+.ops .t{font-weight:600}
+.ops .s{font-size:13px;color:var(--mu)}
+.ops .w{font-size:13px;color:var(--bad)}
+.ops .k{display:inline-block;font:600 12px "IBM Plex Mono",monospace;padding:0 5px;border-radius:3px;margin-right:6px;color:#111}
+.k.drill{background:var(--feed)}.k.mill{background:var(--acc)}.k.probe{background:var(--prb)}
+.ops .a{display:flex;gap:2px}
+.ops .a button{background:none;border:1px solid transparent;border-radius:4px;width:34px;height:34px;cursor:pointer;color:var(--mu)}
+.ops .a button:hover{border-color:var(--ln);color:var(--ink)}
+pre{margin:0;padding:10px 12px;max-height:430px;overflow:auto;font:13px/1.45 "IBM Plex Mono",monospace;color:#cfe3f1;background:#0e1115;border-radius:0 0 8px 8px}
+pre .c{color:var(--acc)}pre .q{color:#9ff0e4}pre .m{color:var(--mu)}
+table{border-collapse:collapse;width:100%;font-size:13.5px}
+th,td{text-align:left;padding:5px 8px;border-bottom:1px solid var(--ln)}
+th{color:var(--mu);font-weight:500}
+td.num{font-family:"IBM Plex Mono",monospace;text-align:right}
+.res{padding:4px 0 10px}
+.res h4{margin:10px 12px 4px;font-size:14px}
+.res p{margin:2px 12px 6px;font-size:13px;color:var(--mu)}
+.bars{display:grid;gap:8px;padding:10px 12px}
+.bar{display:grid;grid-template-columns:56px minmax(0,1fr) auto;gap:8px;align-items:center;font-size:13px}
+.bar .tr{position:relative;height:12px;background:#0e1115;border:1px solid var(--ln);border-radius:3px}
+.bar .tr i{position:absolute;top:1px;bottom:1px;background:var(--feed);border-radius:2px}
+.bar .tr i.x{background:var(--bad)}
+.bar span{font-family:"IBM Plex Mono",monospace;color:var(--mu)}
+.tt{width:100%;overflow-x:auto}
+.tt table input,.tt table select{background:#11161b;border:1px solid var(--ln);border-radius:4px;padding:5px;font-size:15px;width:100%;min-height:34px}
+.chk{display:flex;gap:8px;align-items:center;margin-top:8px;font-size:14px}
+.chk input{width:20px;height:20px;accent-color:var(--acc)}
+#v3{position:relative;height:clamp(320px,56vh,640px);background:#161b21}
+#v3[hidden]{display:none}
+#v3c{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+.v3bar{position:absolute;right:8px;top:8px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:flex-end}
+.v3bar .chk{margin:0;background:var(--pn2);border:1px solid var(--ln);border-radius:6px;padding:4px 10px;min-height:34px;font-size:13.5px}
+.v3bar .chk input{width:18px;height:18px}
+.v3i{position:absolute;left:10px;bottom:8px;right:10px;font:12.5px/1.5 "IBM Plex Mono",monospace;color:var(--mu);pointer-events:none;text-shadow:0 1px 2px #000}
+.v3i b{color:#9ff0e4;font-weight:600}.v3i .x{color:var(--bad)}
+.v3m{position:absolute;inset:0;display:grid;place-items:center;color:var(--mu);font-size:14px;text-align:center;padding:20px;pointer-events:none}
+.v3m[hidden]{display:none}
+.vw.d3 .leg{display:none}
+.play .b[aria-pressed=true]{border-color:var(--acc);color:var(--acc)}
+.toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--acc);color:#1b0f04;padding:8px 14px;border-radius:6px;font-weight:600;opacity:0;transition:opacity .2s;pointer-events:none}
+.toast.on{opacity:1}
+@media(prefers-reduced-motion:reduce){.toast{transition:none}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Simulator <b>WFT 13</b> · TNC 640</h1>
+  <div class="spec"><span>S/N F-01-0557</span><span>X 4200 · Y 3000 · Z 2000 · W 800</span><span>Ax Ø130 · 3400 rpm · ISO 50</span><span>Masă B 2500×3000</span><span>Rapid 12/12/8,5 m/min</span></div>
+</header>
+
+<div class="app">
+  <aside class="pn">
+    <div class="tabs" role="tablist">
+      <button role="tab" id="tab-drill" data-t="drill" aria-selected="true">Găuri</button>
+      <button role="tab" id="tab-mill" data-t="mill" aria-selected="false">Frezare</button>
+      <button role="tab" id="tab-probe" data-t="probe" aria-selected="false">Palpare</button>
+      <button role="tab" id="tab-setup" data-t="setup" aria-selected="false">Setare</button>
+    </div>
+    <div class="tb" id="form"></div>
+  </aside>
+
+  <section class="main">
+    <div class="pn vw">
+      <canvas id="xy" aria-label="Vedere frontală X-Y a piesei"></canvas>
+      <div class="leg"><span><i style="background:var(--feed)"></i>Avans</span><span><i style="background:var(--rap)"></i>Rapid FMAX</span><span><i style="background:var(--prb)"></i>Palpare</span><span><i style="background:var(--acc)"></i>Previzualizare</span><span>Clic: alege secțiunea · rotiță: zoom · dublu-clic: încadrare</span></div>
+      <div id="v3" hidden><canvas id="v3c" aria-label="Vedere 3D a masinii Fermat WFT 13"></canvas><div class="v3m" id="v3m">Se incarca modelul 3D...</div>
+        <div class="v3bar"><button class="b sm" id="v3all">Masina</button><button class="b sm" id="v3part">Zona de lucru</button><label class="chk"><input type="checkbox" id="v3cab" checked> Cabina</label></div>
+        <div class="v3i" id="v3i"></div></div>
+      <canvas id="sec" aria-label="Secțiune X-Z"></canvas>
+      <div class="dro" id="dro"></div>
+      <div class="play">
+        <button class="b sm" id="p0" title="La început">|◀</button>
+        <button class="b sm" id="pp" title="Op. anterioară">◀◀</button>
+        <button class="b pri sm" id="pl" style="min-width:74px">Rulează</button>
+        <button class="b sm" id="pn" title="Op. următoare">▶▶</button>
+        <button class="b sm" id="p1" title="La sfârșit">▶|</button>
+        <input type="range" id="tl" min="0" max="1" step="0.01" value="1" aria-label="Timp program">
+        <select id="spd" aria-label="Viteză simulare"><option value="1">1×</option><option value="5">5×</option><option value="20" selected>20×</option><option value="100">100×</option><option value="500">500×</option></select>
+        <button class="b sm" id="v3d" aria-pressed="false" title="Vedere 3D a masinii">Vedere 3D</button>
+      </div>
+      <div class="stat" id="stat"></div>
+    </div>
+
+    <div class="cols">
+      <div class="pn">
+        <div class="hd"><h2>Program · operații</h2><div><button class="b sm" id="undo">Anulează</button> <button class="b sm" id="redo">Refă</button></div></div>
+        <ul class="ops" id="ops"></ul>
+        <div class="bars" id="bars"></div>
+      </div>
+      <div class="pn">
+        <div class="hd"><h2 id="pgmT">Cod NC Klartext</h2><button class="b sm pri" id="copy">Copiază</button></div>
+        <pre id="nc"></pre>
+      </div>
+    </div>
+    <div class="pn" id="resBox">
+      <div class="hd"><h2>Rezultate palpare</h2><span class="note" style="margin:0">Parametrii Q150–Q166 calculați din atingerile simulate</span></div>
+      <div class="res" id="res"></div>
+    </div>
+  </section>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+{
+const D2R=Math.PI/180, NONE=-1e9;
+const MACH={X:[-2100,2100],Y:[0,3000],Z:[0,2800],rap:{x:12000,y:12000,z:8500},fmax:8000,tc:40,
+ heads:{ax:['Ax principal Ø130',3400],sl:['Bucșă ax 250 mm',3400],uhm:['Cap universal UHM 30',3000]}};
+
+/* ---------- parametri Q (texte din manualul TNC 640 RO, 01/2021) ---------- */
+const QD={
+Q200:['Distanță de siguranță','DIST. DE SIGURANTA','mm'],Q201:['Adâncime','ADANCIME','mm'],Q202:['Adâncime de plonjare','ADANCIME PLONJARE','mm'],
+Q203:['Coordonată suprafață','COORDONATA SUPRAFATA','mm'],Q204:['Distanță de siguranță 2','DIST. DE SIGURANTA 2','mm'],Q205:['Adâncime plonjare minimă','ADANCIME PLONJ. MIN.','mm'],
+Q206:['Avans plonjare','VIT. AVANS PLONJARE','mm/min'],Q207:['Avans frezare','VITEZA AVANS FREZARE','mm/min'],Q208:['Avans retragere','VIT. AVANS RETRAGERE','mm/min'],
+Q210:['Temporizare sus','TEMPOR. PARTEA SUP.','s'],Q211:['Temporizare la adâncime','TEMPOR. LA ADANCIME','s'],Q212:['Decrement plonjare','MARIME ADAOS','mm'],
+Q213:['Rupere așchii înainte de retragere','NUMAR RUPERI SPAN',''],Q215:['Operații','CUPRINS OPERATII',''],Q218:['Lungime latura 1','LUNGIME PRIMA LATURA','mm'],
+Q219:['Lungime latura 2','LUNG. A DOUA LATURA','mm'],Q220:['Rază colț','RAZA COLT','mm'],Q222:['Diametru semifabricat','DIAM. PIESA PREL.BR.','mm'],
+Q223:['Diametru finit','DIAMETRU CERC','mm'],Q224:['Unghi rotație','UNGHI DE ROTATIE','°'],Q227:['Punct pornire axa 3','PUNCT PORNIRE AXA 3','mm'],
+Q239:['Pas filet (+ dreapta)','PAS FILET','mm'],Q253:['Avans prepoziționare','AVANS PREPOZITIONARE','mm/min'],Q256:['Retragere la rupere așchii','DIST. FARAM. ASCHII','mm'],
+Q257:['Adâncime rupere așchii','ADANC. FARAM. ASCHII','mm'],Q258:['Distanță oprire sus','DIST. OPR. AV. SUP.','mm'],Q259:['Distanță oprire jos','DIST. OPR. AV. INF.','mm'],
+Q338:['Pas finisare (0 = o trecere)','POZIT. FINISARE','mm'],Q343:['Selecție diametru/adâncime','SELECT. DIAM./ADANC.',''],Q344:['Diametru teșire (negativ)','DIAMETRU','mm'],
+Q347:['Limită 1','1. LIMITA',''],Q348:['Limită 2','2. LIMITA',''],Q349:['Limită 3','3. LIMITA',''],
+Q350:['Direcție frezare','DIRECTIA DE FREZARE',''],Q351:['Tip frezare','TIP FREZARE',''],Q357:['Distanță siguranță laterală','DIST. DE SIG. LAT.','mm'],
+Q365:['Tip deplasare','TIP DEPLASARE',''],Q366:['Strategie plonjare','PLONJARE',''],Q367:['Poziție referință','POZITIE BUZUNAR',''],
+Q368:['Adaos lateral','ADAOS LATERAL','mm'],Q369:['Adaos adâncime','ADAOS ADANCIME','mm'],Q370:['Suprapunere (factor × D)','SUPRAP. CALE UNEALTA',''],
+Q374:['Unghi rotație canal','UNGHI DE ROTATIE','°'],Q376:['Unghi pornire','UNGHI DE PORNIRE','°'],Q379:['Punct pornire adâncit','PUNCT DE PORNIRE','mm'],
+Q385:['Avans finisare','VIT. AVANS FINISARE','mm/min'],Q386:['Punct final axa 3','PUNCT FINAL, AXA 3','mm'],Q389:['Strategie','STRATEGIE FREZARE',''],
+Q395:['Referință adâncime','REFERINCA ADANCIME',''],Q424:['Semifabricat latura 1','DIM. PIESA BRUTA 1','mm'],Q425:['Semifabricat latura 2','DIM. PIESA BRUTA 2','mm'],
+Q437:['Poziție apropiere','POZITIE DE APROPIERE',''],Q439:['Referință avans','REFERINTA AVANS',''],
+Q216:['Centru X','CENTRU AXA 1','mm'],Q217:['Centru Y','CENTRU AXA 2','mm'],Q244:['Diametru cerc','DIAM. ARC CERC.','mm'],Q245:['Unghi pornire','UNGHI DE PORNIRE','°'],
+Q246:['Unghi oprire','UNGHI DE OPRIRE','°'],Q247:['Unghi increment (0 = auto)','UNGHI INCREMENTARE','°'],Q241:['Număr găuri','NUMAR DE REPETARI',''],
+Q301:['Deplasare între puncte','DEPL LA INALT SIGURA',''],Q225:['Start X','PUNCT PORNIRE AXA 1','mm'],Q226:['Start Y','PUNCT PORNIRE AXA 2','mm'],
+Q237:['Pas X','DIST. AXA 1','mm'],Q238:['Pas Y','DIST. AXA 2','mm'],Q242:['Coloane','NUMAR DE COLOANE',''],Q243:['Rânduri','NUMAR DE LINII',''],
+Q263:['Punct 1 X','PRIMUL PUNCT, AXA 1','mm'],Q264:['Punct 1 Y','PRIMUL PUNCT, AXA 2','mm'],Q265:['Punct 2 X','PUNCT 2 PT. AXA 1','mm'],Q266:['Punct 2 Y','PUNCT 2 PT. AXA 2','mm'],
+Q272:['Axa de măsurare','AXA DE MASURARE',''],Q267:['Direcție deplasare','DIRECTIE DEPLASARE',''],Q261:['Înălțime măsurare (Z)','MASURARE INALTIME','mm'],
+Q320:['Distanță de siguranță','DIST. DE SIGURANTA','mm'],Q260:['Înălțime degajare (Z)','CLEARANCE HEIGHT','mm'],Q307:['Unghi rotație presetat','UNGHI ROT. PRESETAT','°'],
+Q305:['Număr în tabel','NUMAR DIN TABEL',''],Q321:['Centru X','CENTRU AXA 1','mm'],Q322:['Centru Y','CENTRU AXA 2','mm'],Q323:['Lungime latura 1','LUNGIME PRIMA LATURA','mm'],
+Q324:['Lungime latura 2','LUNG. A DOUA LATURA','mm'],Q331:['Origine nouă X','DECALARE ORIGINE','mm'],Q332:['Origine nouă Y','DECALARE ORIGINE','mm'],
+Q303:['Transfer valoare măsurată','TRANSFER VAL. MAS.',''],Q381:['Palpare în axa TS (Z)','PALPARE AXA TS',''],Q382:['Punct TS X','COORD. 1 PT. AXA TS','mm'],
+Q383:['Punct TS Y','COORD. 2 PT. AXA TS','mm'],Q384:['Punct TS Z nominal','COORD. 3 PT. AXA TS','mm'],Q333:['Origine nouă Z','DECALARE ORIGINE','mm'],
+Q262:['Diametru nominal','DIAMETRU NOMINAL','mm'],Q325:['Unghi pornire','UNGHI DE PORNIRE','°'],Q423:['Număr puncte palpare','NR. PUNCTE PALPARE',''],Q294:['Punct 1 Z nominal','PRIMUL PUNCT, AXA 3','mm']};
+const SIGNED=new Set('Q201 Q203 Q224 Q227 Q239 Q245 Q246 Q247 Q216 Q217 Q225 Q226 Q237 Q238 Q263 Q264 Q265 Q266 Q261 Q260 Q267 Q272 Q294 Q307 Q321 Q322 Q325 Q331 Q332 Q333 Q382 Q383 Q384 Q344 Q351 Q374 Q376 Q386 Q303 Q385'.split(' '));
+const OPT={Q215:[[0,'Degroșare + finisare'],[1,'Doar degroșare'],[2,'Doar finisare']],Q351:[[1,'În sensul avansului'],[-1,'Contra avansului']],
+Q366:[[0,'Vertical'],[1,'Elicoidal'],[2,'Pendular']],Q367:[[0,'Centru'],[1,'Colț stânga-jos'],[2,'Colț dreapta-jos'],[3,'Colț dreapta-sus'],[4,'Colț stânga-sus']],
+Q343:[[0,'Adâncime (Q201)'],[1,'Diametru (Q344)']],Q389:[[0,'Meandru, pas în afară'],[1,'Meandru, pas la margine'],[2,'Linie cu linie, cu depășire'],[3,'Linie cu linie, fără depășire'],[4,'Spirală spre interior']],
+Q350:[[1,'De-a lungul X'],[2,'De-a lungul Y']],Q395:[[0,'Vârful sculei'],[1,'Partea cilindrică']],Q272:[[1,'X'],[2,'Y']],Q267:[[1,'Pozitivă'],[-1,'Negativă']],
+Q301:[[0,'La distanța de siguranță'],[1,'La înălțimea sigură']],Q303:[[1,'În tabelul de presetări'],[0,'În tabelul de origini']],Q381:[[0,'Nu'],[1,'Da']],Q365:[[0,'Linie dreaptă'],[1,'Arc de cerc']],Q423:[[3,'3 puncte'],[4,'4 puncte']]};
+
+const CY={
+240:{k:'drill',n:'CENTRARE',t:'Centrare',q:{Q200:2,Q343:1,Q201:-3,Q344:-15,Q206:150,Q211:0.1,Q203:0,Q204:50}},
+200:{k:'drill',n:'GAURIRE',t:'Găurire',q:{Q200:2,Q201:-40,Q206:150,Q202:10,Q210:0,Q203:0,Q204:50,Q211:0,Q395:0}},
+203:{k:'drill',n:'GAURIRE UNIVERSALA',t:'Găurire universală',q:{Q200:2,Q201:-40,Q206:150,Q202:10,Q210:0,Q203:0,Q204:50,Q212:1,Q213:3,Q205:3,Q211:0.2,Q208:1000,Q256:0.5,Q395:0}},
+205:{k:'drill',n:'GAUR. PROFUNDA UNIV.',t:'Găurire adâncă',q:{Q200:2,Q201:-80,Q206:150,Q202:15,Q203:0,Q204:50,Q212:0.5,Q205:3,Q258:0.5,Q259:1,Q257:5,Q256:0.2,Q211:0.25,Q379:0,Q253:750,Q208:3000,Q395:0}},
+207:{k:'drill',n:'FILETARE GS',t:'Filetare rigidă',q:{Q200:2,Q201:-25,Q239:2,Q203:0,Q204:50},cm:{Q201:'ADANCIME FILET'}},
+233:{k:'mill',n:'FREZARE FRONTALA',t:'Frezare frontală',q:{Q215:0,Q389:0,Q350:1,Q218:600,Q219:400,Q227:0,Q386:-1,Q369:0.2,Q202:3,Q370:0.75,Q207:800,Q385:500,Q253:750,Q200:2,Q357:5,Q204:50,Q347:0,Q348:0,Q349:0},cm:{Q202:'ADANC. MAX. PLONJARE'}},
+251:{k:'mill',n:'BUZUNAR DREPTUNGH.',t:'Buzunar dreptunghiular',q:{Q215:0,Q218:160,Q219:100,Q220:10,Q368:0.2,Q224:0,Q367:0,Q207:600,Q351:1,Q201:-25,Q202:5,Q369:0.1,Q206:150,Q338:0,Q200:2,Q203:0,Q204:50,Q370:0.6,Q366:1,Q385:400,Q439:0}},
+252:{k:'mill',n:'BUZUNAR CIRCULAR',t:'Buzunar circular',q:{Q215:0,Q223:60,Q368:0.2,Q207:600,Q351:1,Q201:-20,Q202:5,Q369:0.1,Q206:150,Q338:0,Q200:2,Q203:0,Q204:50,Q370:0.6,Q366:1,Q385:400,Q439:0}},
+253:{k:'mill',n:'FREZARE CANAL',t:'Canal',q:{Q215:0,Q218:120,Q219:22,Q368:0.2,Q374:0,Q367:0,Q207:500,Q351:1,Q201:-15,Q202:5,Q369:0.1,Q206:150,Q338:0,Q200:2,Q203:0,Q204:50,Q366:2,Q385:400,Q439:0},cm:{Q218:'LUNGIME CANAL',Q219:'LATIME CANAL',Q367:'POZITIE CANAL'},fix:{Q367:[[0,'Centru']]}},
+256:{k:'mill',n:'STIFT DREPTUNGHIULAR',t:'Știft dreptunghiular',q:{Q218:80,Q424:110,Q219:60,Q425:90,Q220:5,Q368:0.2,Q224:0,Q367:0,Q207:600,Q351:1,Q201:-20,Q202:5,Q206:3000,Q200:2,Q203:0,Q204:50,Q370:0.6,Q437:0,Q215:0,Q369:0,Q338:0,Q385:400},cm:{Q367:'POZITIE PIVOT'}},
+257:{k:'mill',n:'PIVOT CIRCULAR',t:'Pivot circular',q:{Q223:60,Q222:90,Q368:0.2,Q207:600,Q351:1,Q201:-20,Q202:5,Q206:3000,Q200:2,Q203:0,Q204:50,Q370:0.6,Q376:0,Q215:0,Q369:0,Q338:0,Q385:400},cm:{Q223:'DIAM. PIESA FINISATA'}},
+400:{k:'probe',n:'ROTATIE DE BAZA',t:'Rotație de bază',q:{Q263:100,Q264:0,Q265:500,Q266:0,Q272:2,Q267:1,Q261:-10,Q320:5,Q260:20,Q301:1,Q307:0,Q305:0}},
+410:{k:'probe',n:'PUNCT ZERO IN DREPT.',t:'Centru dreptunghi interior',q:{Q321:430,Q322:250,Q323:160,Q324:100,Q261:-10,Q320:2,Q260:20,Q301:0,Q305:0,Q331:430,Q332:250,Q303:1,Q381:0,Q382:0,Q383:0,Q384:0,Q333:0}},
+411:{k:'probe',n:'PCT 0 IN AFARA DREPT.',t:'Centru dreptunghi exterior',q:{Q321:300,Q322:200,Q323:600,Q324:400,Q261:-10,Q320:10,Q260:20,Q301:1,Q305:0,Q331:300,Q332:200,Q303:1,Q381:1,Q382:300,Q383:200,Q384:0,Q333:0}},
+412:{k:'probe',n:'PUNCT ZERO IN CERC',t:'Centru alezaj (interior)',q:{Q321:150,Q322:200,Q262:80,Q325:0,Q247:90,Q261:-10,Q320:2,Q260:20,Q301:0,Q305:0,Q331:150,Q332:200,Q303:1,Q381:0,Q382:0,Q383:0,Q384:0,Q333:0,Q423:4,Q365:1}},
+413:{k:'probe',n:'PUNCT 0 IN AF. CERC.',t:'Centru bosaj (exterior)',q:{Q321:150,Q322:200,Q262:80,Q325:0,Q247:90,Q261:-10,Q320:5,Q260:20,Q301:0,Q305:0,Q331:150,Q332:200,Q303:1,Q381:0,Q382:0,Q383:0,Q384:0,Q333:0,Q423:4,Q365:1}},
+417:{k:'probe',n:'PUNCT ZERO IN AXA TS',t:'Origine în axa Z',q:{Q263:300,Q264:200,Q294:0,Q320:2,Q260:50,Q305:0,Q333:0,Q303:1}}};
+const PAT={220:{n:'MODEL CERC',q:{Q216:150,Q217:200,Q244:150,Q245:0,Q246:360,Q247:0,Q241:6,Q301:1,Q365:0}},
+ 221:{n:'MODEL LINII',q:{Q225:0,Q226:0,Q237:40,Q238:40,Q242:4,Q243:1,Q224:0,Q301:1}}};
+const TT={mill:'Freză',drill:'Burghiu',center:'Centruitor',tap:'Tarod',probe:'Palpator'};
+
+/* ---------- pictograme cicluri ---------- */
+const ic=b=>`<svg viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-width="1.6">${b}</svg>`;
+const ICON={240:ic('<path d="M9 6h12M15 6v12M10 18l5 6 5-6" stroke="#ff7a1a"/>'),200:ic('<rect x="11" y="5" width="8" height="16"/><path d="M11 21l4 5 4-5" stroke="#38d3c0"/>'),
+203:ic('<rect x="11" y="5" width="8" height="16"/><path d="M11 21l4 5 4-5M6 10h3M6 15h3" stroke="#38d3c0"/>'),205:ic('<rect x="12" y="3" width="6" height="20"/><path d="M12 23l3 4 3-4M6 8h4M6 13h4M6 18h4" stroke="#38d3c0"/>'),
+207:ic('<rect x="11" y="4" width="8" height="20"/><path d="M11 8l8 3M11 13l8 3M11 18l8 3" stroke="#38d3c0"/>'),233:ic('<rect x="4" y="16" width="22" height="9"/><path d="M5 12h20M5 12l3-3M25 12l-3 3" stroke="#ff7a1a"/>'),
+251:ic('<rect x="4" y="6" width="22" height="18" rx="3"/><rect x="9" y="11" width="12" height="8" stroke="#ff7a1a"/>'),252:ic('<circle cx="15" cy="15" r="11"/><circle cx="15" cy="15" r="5" stroke="#ff7a1a"/>'),
+253:ic('<rect x="3" y="10" width="24" height="10" rx="5"/><path d="M9 15h12" stroke="#ff7a1a"/>'),256:ic('<rect x="3" y="3" width="24" height="24" stroke-dasharray="2 2"/><rect x="9" y="9" width="12" height="12" rx="2" stroke="#ff7a1a"/>'),
+257:ic('<circle cx="15" cy="15" r="12" stroke-dasharray="2 2"/><circle cx="15" cy="15" r="6" stroke="#ff7a1a"/>'),400:ic('<path d="M4 20l22-5" /><circle cx="9" cy="10" r="2.5" stroke="#ffd23f"/><circle cx="21" cy="7" r="2.5" stroke="#ffd23f"/><path d="M9 12.5v5M21 9.5v5" stroke="#ffd23f"/>'),
+410:ic('<rect x="4" y="5" width="22" height="20"/><path d="M15 15h-7M15 15h7M15 15v-6M15 15v6" stroke="#ffd23f"/>'),411:ic('<rect x="8" y="8" width="14" height="14"/><path d="M2 15h5M28 15h-5M15 2v5M15 28v-5" stroke="#ffd23f"/>'),
+412:ic('<circle cx="15" cy="15" r="11"/><path d="M15 15h8M15 15h-8M15 15v8M15 15v-8" stroke="#ffd23f"/>'),413:ic('<circle cx="15" cy="15" r="7"/><path d="M1 15h6M29 15h-6M15 1v6M15 29v-6" stroke="#ffd23f"/>'),
+417:ic('<path d="M3 22h24"/><circle cx="15" cy="9" r="3" stroke="#ffd23f"/><path d="M15 12v7" stroke="#ffd23f"/>')};
+
+/* ---------- stare ---------- */
+let uid=1;
+const op=(kind,cyc,tool,S,ex,qx,pat)=>({id:uid++,kind,cyc,tool,S,x:ex?ex[0]:0,y:ex?ex[1]:0,q:{...CY[cyc].q,...qx},pat});
+function demo(){uid=1;return{v:1,
+ setup:{pgm:'WFT13_SIM',B:0,head:'ax',mx:-300,my:300,mz:850,safe:100,su:2,dist:20,apply:true},
+ stock:{x0:0,y0:0,z0:-150,x1:600,y1:400,z1:0},
+ real:{dx:3.2,dy:-1.8,rot:0.35,dz:0.6,bore:true,bx:150,by:200,bd:80,bh:40},
+ tools:[{t:1,n:'Palpator RMP 60',type:'probe',d:6,ang:0,s:0},{t:2,n:'Freză frontală Ø80',type:'mill',d:80,ang:0,s:900},{t:3,n:'Freză Ø20',type:'mill',d:20,ang:0,s:2200},
+  {t:4,n:'Centruitor Ø16 90°',type:'center',d:16,ang:90,s:1500},{t:5,n:'Burghiu Ø14',type:'drill',d:14,ang:118,s:1100},{t:6,n:'Tarod M16×2',type:'tap',d:16,ang:0,s:250},{t:7,n:'Freză Ø16',type:'mill',d:16,ang:0,s:2500}],
+ ops:[op('probe',400,1,0),op('probe',411,1,0),
+  op('mill',233,2,900,[0,0],{Q218:600,Q219:400,Q227:0,Q386:-1}),
+  op('mill',251,3,2200,[430,250],{Q203:-1,Q201:-25}),
+  op('drill',240,4,1500,null,{Q203:-1},{type:220,q:{...PAT[220].q},pts:''}),
+  op('drill',203,5,1100,null,{Q203:-1,Q201:-40},{type:220,q:{...PAT[220].q},pts:''}),
+  op('drill',200,5,1100,null,{Q203:-1,Q201:-30},{type:221,q:{...PAT[221].q,Q225:370,Q226:70},pts:''}),
+  op('drill',207,6,250,null,{Q203:-1,Q201:-24,Q239:2},{type:221,q:{...PAT[221].q,Q225:370,Q226:70},pts:''})]}}
+let S=demo();
+try{const s=JSON.parse(localStorage.getItem('wft13sim.v1')||'null');if(s&&s.v===1&&Array.isArray(s.ops)){S=s;uid=Math.max(0,...S.ops.map(o=>o.id))+1}}catch(e){}
+const hist=[],fut=[];
+const save=()=>{try{localStorage.setItem('wft13sim.v1',JSON.stringify(S))}catch(e){}};
+function commit(fn){hist.push(JSON.stringify(S));if(hist.length>80)hist.shift();fut.length=0;fn();save();rebuild()}
+
+/* ---------- geometrie ---------- */
+const rot=(x,y,a)=>{const c=Math.cos(a),s=Math.sin(a);return[x*c-y*s,x*s+y*c]};
+const toW=(F,x,y,z)=>{const[a,b]=rot(x,y,F.r);return[a+F.x,b+F.y,z+F.z]};
+const toF=(F,x,y,z)=>{const[a,b]=rot(x-F.x,y-F.y,-F.r);return[a,b,z-F.z]};
+const tool=t=>S.tools.find(o=>o.t==t)||{t,n:'Sculă lipsă',type:'mill',d:10,ang:0,s:1000};
+function rrect(a,b,r,ccw){r=Math.max(0,Math.min(r,a,b));const P=[[a,0]];
+ const arc=(cx,cy,a0)=>{for(let i=0;i<=6;i++){const t=a0+i*Math.PI/12;P.push([cx+r*Math.cos(t),cy+r*Math.sin(t)])}};
+ const cor=(cx,cy,a0,px,py)=>r>0?arc(cx,cy,a0):P.push([px,py]);
+ P.push([a,b-r]);cor(a-r,b-r,0,a,b);P.push([-a+r,b]);cor(-a+r,b-r,Math.PI/2,-a,b);
+ P.push([-a,-b+r]);cor(-a+r,-b+r,Math.PI,-a,-b);P.push([a-r,-b]);cor(a-r,-b+r,1.5*Math.PI,a,-b);P.push([a,0]);
+ return ccw?P:P.reverse()}
+function circ(r,ccw,a0=0){const n=Math.max(24,Math.min(240,Math.ceil(2*Math.PI*r/3)));const P=[];for(let i=0;i<=n;i++){const t=a0+(ccw?1:-1)*i*2*Math.PI/n;P.push([r*Math.cos(t),r*Math.sin(t)])}return P}
+function levels(top,bot,step){if(bot>=top-1e-9)return[bot];const n=Math.max(1,Math.ceil((top-bot)/Math.max(step||1e9,0.01)-1e-9));return Array.from({length:n},(_,k)=>top-(top-bot)*(k+1)/n)}
+function patPts(o){const p=o.pat||{type:'pts'};
+ if(p.type==220){const q=p.q,n=Math.max(1,q.Q241|0),full=Math.abs(q.Q246-q.Q245)>=360-1e-9;const inc=q.Q247||(full?(q.Q246-q.Q245)/n:(q.Q246-q.Q245)/Math.max(1,n-1));
+  return Array.from({length:n},(_,k)=>{const a=(q.Q245+k*inc)*D2R;return[q.Q216+q.Q244/2*Math.cos(a),q.Q217+q.Q244/2*Math.sin(a)]})}
+ if(p.type==221){const q=p.q,R=[];for(let j=0;j<Math.max(1,q.Q243|0);j++){const row=[];for(let i=0;i<Math.max(1,q.Q242|0);i++){const[u,v]=rot(i*q.Q237,j*q.Q238,q.Q224*D2R);row.push([q.Q225+u,q.Q226+v])}R.push(...(j%2?row.reverse():row))}return R}
+ return String(p.pts||'').split(/[;\n]+/).map(s=>s.trim().split(/[\s,]+/).map(Number)).filter(a=>a.length>=2&&a.every(Number.isFinite)).map(a=>[a[0],a[1]])}
+
+/* ---------- harta de înălțimi (material) ---------- */
+function hmInit(){const s=S.stock,R=S.real,ar=R.rot*D2R;
+ const cs0=[[s.x0,s.y0],[s.x1,s.y0],[s.x1,s.y1],[s.x0,s.y1]].flatMap(([x,y])=>{const[a,b]=rot(x,y,ar);return[[a+R.dx,b+R.dy],[x,y]]});
+ const pad=60,X0=Math.min(...cs0.map(p=>p[0]))-pad,X1=Math.max(...cs0.map(p=>p[0]))+pad,Y0=Math.min(...cs0.map(p=>p[1]))-pad,Y1=Math.max(...cs0.map(p=>p[1]))+pad;
+ const cs=Math.max(0.5,Math.max(X1-X0,Y1-Y0)/460),w=Math.ceil((X1-X0)/cs),h=Math.ceil((Y1-Y0)/cs),H=new Float32Array(w*h).fill(NONE);
+ const top=s.z1+R.dz,bot=s.z0+R.dz;
+ for(let j=0;j<h;j++)for(let i=0;i<w;i++){const[x,y]=rot(X0+(i+.5)*cs-R.dx,Y0+(j+.5)*cs-R.dy,-ar);
+  if(x>=s.x0&&x<=s.x1&&y>=s.y0&&y<=s.y1){let z=top;if(R.bore&&Math.hypot(x-R.bx,y-R.by)<=R.bd/2)z=top-R.bh;H[j*w+i]=z}}
+ return{X0,Y0,X1,Y1,cs,w,h,H,top,bot}}
+const offCache=new Map();
+function offs(tl,cs){const k=[tl.type,tl.d,tl.ang,cs].join();if(offCache.has(k))return offCache.get(k);
+ const R=tl.d/2,n=Math.ceil(R/cs),A=[],ta=Math.tan(((tl.ang||118)/2)*D2R);
+ for(let j=-n;j<=n;j++)for(let i=-n;i<=n;i++){const d=Math.hypot(i,j)*cs;if(d>R&&(i||j))continue;
+  A.push([i,j,tl.type=='drill'||tl.type=='center'?d/ta:tl.type=='probe'?-Math.sqrt(Math.max(0,R*R-d*d)):0])}
+ offCache.set(k,A);return A}
+function stamp(M,a,b,tl,apply){const O=offs(tl,M.cs),{X0,Y0,cs,w,h,H}=M;let hit=false;
+ const disc=(x,y,z)=>{const ci=Math.floor((x-X0)/cs),cj=Math.floor((y-Y0)/cs);
+  for(const o of O){const i=ci+o[0],j=cj+o[1];if(i<0||j<0||i>=w||j>=h)continue;const k=j*w+i,v=H[k];if(v===NONE)continue;const zc=z+o[2];if(v>zc+0.02){hit=true;if(apply)H[k]=zc}}};
+ const L=Math.hypot(b[0]-a[0],b[1]-a[1]);
+ if(L<1e-6){disc(b[0],b[1],Math.min(a[2],b[2]));return hit}
+ const n=Math.max(1,Math.ceil(L/(cs*0.6)));for(let k=0;k<=n;k++){const t=k/n;disc(a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t)}return hit}
+const hAt=(M,x,y)=>{const i=Math.floor((x-M.X0)/M.cs),j=Math.floor((y-M.Y0)/M.cs);return i<0||j<0||i>=M.w||j>=M.h?NONE:M.H[j*M.w+i]};
+
+/* ---------- contact palpator (geometrie reală + material prelucrat) ---------- */
+function hitXY(B,sx,sy,zc,ux,uy,rp,maxT){const R=S.real,s=S.stock,ar=R.rot*D2R;
+ const[wx,wy,wz]=toW(B.F,sx,sy,zc),[dx,dy]=rot(ux,uy,B.F.r);
+ const[lx,ly]=rot(wx-R.dx,wy-R.dy,-ar),[lu,lv]=rot(dx,dy,-ar);const top=s.z1+R.dz,bot=s.z0+R.dz;let best=null;
+ const inE=lx>s.x0-rp&&lx<s.x1+rp&&ly>s.y0-rp&&ly<s.y1+rp;
+ if(!inE&&wz<top&&wz>bot-rp){let t0=-1e9,t1=1e9;for(const[p,d,lo,hi]of[[lx,lu,s.x0-rp,s.x1+rp],[ly,lv,s.y0-rp,s.y1+rp]]){if(Math.abs(d)<1e-12){if(p<lo||p>hi){t0=1e9}}else{let a=(lo-p)/d,b=(hi-p)/d;if(a>b)[a,b]=[b,a];t0=Math.max(t0,a);t1=Math.min(t1,b)}}
+  if(t0<=t1&&t0>=0)best=t0}
+ if(R.bore&&wz>top-R.bh){const cx=lx-R.bx,cy=ly-R.by,rr=R.bd/2-rp;if(Math.hypot(cx,cy)<rr){const bq=cx*lu+cy*lv,cq=cx*cx+cy*cy-rr*rr,t=-bq+Math.sqrt(bq*bq-cq);if(t>=0&&(best==null||t<best))best=t}}
+ if(best==null&&inE){const M=B.hm,st=M.cs/3;const mat=t=>{const x=wx+dx*t,y=wy+dy*t;for(let k=0;k<16;k++){const a=k*Math.PI/8;if(hAt(M,x+rp*Math.cos(a),y+rp*Math.sin(a))>wz)return true}return hAt(M,x,y)>wz-rp};
+  if(!mat(0))for(let t=st;t<=maxT;t+=st)if(mat(t)){let lo=t-st,hi=t;for(let i=0;i<10;i++){const m=(lo+hi)/2;mat(m)?hi=m:lo=m}best=lo;break}}
+ return best!=null&&best<=maxT?best:null}
+function topZ(B,x,y){const R=S.real,s=S.stock,ar=R.rot*D2R,[wx,wy]=toW(B.F,x,y,0),[lx,ly]=rot(wx-R.dx,wy-R.dy,-ar);
+ if(lx<s.x0||lx>s.x1||ly<s.y0||ly>s.y1)return null;let z=s.z1+R.dz;if(R.bore&&Math.hypot(lx-R.bx,ly-R.by)<=R.bd/2)z-=R.bh;
+ const hm=hAt(B.hm,wx,wy);if(hm!==NONE&&hm<z-0.05)z=hm;return z-B.F.z}
+
+/* ---------- context de mișcare ---------- */
+function ctx(B,oi,tl,o){const W=o._w;
+ const add=(k,x,y,z,f)=>{const p=B.pos;if(Math.abs(x-p.x)+Math.abs(y-p.y)+Math.abs(z-p.z)<1e-9)return;
+  const a=toW(B.F,p.x,p.y,p.z),b=toW(B.F,x,y,z),dx=Math.abs(b[0]-a[0]),dy=Math.abs(b[1]-a[1]),dz=Math.abs(b[2]-a[2]);
+  const du=k=='r'?Math.max(dx/MACH.rap.x,dy/MACH.rap.y,dz/MACH.rap.z)*60+0.1:Math.hypot(dx,dy,dz)/Math.max(1,f)*60;
+  if(k=='f'&&f>MACH.fmax)warn(`Avans ${f} mm/min peste maximul mașinii (8000)`);
+  if(B.hm){if(k=='f'&&tl.type!='probe')stamp(B.hm,a,b,tl,true);
+   else if(k=='r'&&stamp(B.hm,a,b,tl,tl.type!='probe'))warn(`Mișcare rapidă (FMAX) prin material lângă X${fx(x)} Y${fx(y)} Z${fx(z)}`)}
+  B.segs.push({k,a,b,f:f||0,op:oi,t0:B.t,t1:B.t+du,T:tl.t,S:o.S,F:{...B.F}});B.t+=du;B.pos={x,y,z}};
+ const warn=m=>{if(!W.includes(m))W.push(m)};
+ return{get x(){return B.pos.x},get y(){return B.pos.y},get z(){return B.pos.z},
+  r:(x,y,z)=>add('r',x,y,z),f:(x,y,z,f)=>add('f',x,y,z,f),p:(x,y,z,f)=>add('p',x,y,z,f||500),
+  dw:s=>{if(s>0){const a=toW(B.F,B.pos.x,B.pos.y,B.pos.z);B.segs.push({k:'d',a,b:a,op:oi,t0:B.t,t1:B.t+s,T:tl.t,S:o.S,F:{...B.F}});B.t+=s}},warn}}
+
+/* ---------- găurire ---------- */
+function genDrill(o,c,tl){const q=o.q,cy=o.cyc,pts=patPts(o);if(!pts.length){c.warn('Nicio poziție definită');return}
+ const zs=q.Q203+q.Q200,z2=q.Q203+q.Q204,R=tl.d/2,ta=Math.tan(((tl.ang||118)/2)*D2R),tip=(tl.type=='drill'||tl.type=='center')?R/ta:0;
+ const zMove=(o.pat.type=='pts'||o.pat.q.Q301==1)?z2:zs;
+ let zd=q.Q203+q.Q201;if(q.Q395==1)zd-=tip;
+ if(cy==240){if(q.Q343==1){zd=q.Q203-(Math.abs(q.Q344)/2)/ta;if(Math.abs(q.Q344)>tl.d)c.warn(`Diametrul teșiturii Ø${Math.abs(q.Q344)} depășește scula Ø${tl.d}`);if(q.Q344>0)c.warn('Q344 trebuie introdus negativ')}}
+ if(cy!=240||q.Q343==0){if(q.Q201>=0)c.warn('Q201 trebuie să fie negativ (adâncime în material)')}
+ if(cy==207&&tl.type!='tap')c.warn('Ciclul 207 cere un tarod');
+ if(cy!=207&&cy!=240&&tl.type=='tap')c.warn('Tarodul nu poate găuri');
+ for(const[x,y]of pts){c.r(x,y,c.z);c.r(x,y,zs);
+  if(cy==240){c.f(x,y,zd,q.Q206);c.dw(q.Q211);c.r(x,y,zs)}
+  else if(cy==200){let z=q.Q203;const st=q.Q202>0?q.Q202:1e9;while(z>zd+1e-6){z=Math.max(zd,z-st);c.f(x,y,z,q.Q206);if(z>zd+1e-6){c.r(x,y,zs);c.dw(q.Q210);c.r(x,y,z+0.5)}}c.dw(q.Q211);c.r(x,y,zs)}
+  else if(cy==203){let z=q.Q203,pk=q.Q202>0?q.Q202:1e9,n=0;while(z>zd+1e-6){const zt=Math.max(zd,z-pk);c.f(x,y,zt,q.Q206);n++;pk=Math.max(q.Q205||0.1,pk-q.Q212);
+    if(zt>zd+1e-6){if(q.Q213>0&&n%(q.Q213+1)){c.f(x,y,zt+q.Q256,q.Q208);c.f(x,y,zt,q.Q206)}else{c.f(x,y,zs,q.Q208);c.dw(q.Q210);c.r(x,y,zt+0.5)}}z=zt}
+   c.dw(q.Q211);c.f(x,y,zs,q.Q208)}
+  else if(cy==205){let z=q.Q203;if(q.Q379>0){z=q.Q203-q.Q379;c.f(x,y,z+q.Q258,q.Q253)}let pk=q.Q202>0?q.Q202:1e9;
+   while(z>zd+1e-6){const zt=Math.max(zd,z-pk);let zz=z;
+    while(zz>zt+1e-6){const zb=q.Q257>0?Math.max(zt,zz-q.Q257):zt;c.f(x,y,zb,q.Q206);if(zb>zt+1e-6){c.f(x,y,zb+q.Q256,q.Q208)}zz=zb}
+    pk=Math.max(q.Q205||0.1,pk-q.Q212);z=zt;if(z>zd+1e-6){c.r(x,y,zs);c.r(x,y,z+q.Q259)}}
+   c.dw(q.Q211);c.f(x,y,zs,q.Q208)}
+  else if(cy==207){const f=o.S*Math.abs(q.Q239);if(f>MACH.fmax)c.warn(`Avans filetare ${f} mm/min > 8000`);c.f(x,y,zd,f);c.f(x,y,zs,f)}
+  c.r(x,y,zMove)}
+ c.r(c.x,c.y,z2)}
+
+/* ---------- frezare ---------- */
+function plunge(c,st,z0,z1,mode,rh,f,ax){if(mode==1&&rh>0.5){const per=2*Math.PI*rh*Math.tan(3*D2R),n=Math.max(24,Math.ceil((z0-z1)/per*24));
+  c.f(st[0]+rh,st[1],z0,f);for(let i=1;i<=n;i++){const t=i/n*(z0-z1)/per*2*Math.PI;c.f(st[0]+rh*Math.cos(t),st[1]+rh*Math.sin(t),z0-(z0-z1)*i/n,f)}
+  for(let i=1;i<=24;i++){const t=i/24*2*Math.PI;c.f(st[0]+rh*Math.cos(t),st[1]+rh*Math.sin(t),z1,f)}c.f(st[0],st[1],z1,f)}
+ else if(mode==2&&rh>0.5){const[ux,uy]=[Math.cos(ax),Math.sin(ax)],dz=2*rh*Math.tan(3*D2R);let z=z0,s=1;c.f(st[0],st[1],z0,f);
+  while(z>z1+1e-6){z=Math.max(z1,z-dz);c.f(st[0]+ux*rh*s,st[1]+uy*rh*s,z,f);s=-s}c.f(st[0],st[1],z1,f)}
+ else c.f(st[0],st[1],z1,f)}
+function runC(c,q,{st,lv,paths,mode,rh,fP,fM,ax=0}){const zs=q.Q203+q.Q200;c.r(st[0],st[1],c.z);c.r(st[0],st[1],Math.max(zs,Math.min(c.z,zs)));
+ let zf=zs;for(const z of lv){plunge(c,st,zf,z,mode,rh,fP,ax);for(const pl of paths)for(const p of pl)c.f(p[0],p[1],z,fM);c.r(c.x,c.y,z+q.Q200);c.r(st[0],st[1],z+q.Q200);zf=z+q.Q200}}
+function genMill(o,c,tl){const q=o.q,cy=o.cyc,R=tl.d/2,D=tl.d,step=Math.max(0.05,q.Q370||0.5)*D,fin=q.Q215!=1,rough=q.Q215!=2;
+ if(tl.type!='mill')c.warn('Pentru frezare alegeți o freză');
+ if(cy==233){const x0=Math.min(o.x,o.x+q.Q218),x1=Math.max(o.x,o.x+q.Q218),y0=Math.min(o.y,o.y+q.Q219),y1=Math.max(o.y,o.y+q.Q219);
+  const sw=q.Q350==2,[u0,u1,v0,v1]=sw?[y0,y1,x0,x1]:[x0,x1,y0,y1],M=(u,v)=>sw?[v,u]:[u,v],W=v1-v0,st8=q.Q389;
+  const rows=W<=D?[(v0+v1)/2]:Array.from({length:Math.ceil((W-D)/step)+1},(_,k,a)=>v0+R+k*(W-D)/Math.max(1,Math.ceil((W-D)/step)));
+  const ov=st8==0||st8==2?R+q.Q357:0,ua=u0-ov,ub=u1+ov;if(q.Q386>=q.Q227)c.warn('Q386 trebuie să fie sub Q227');
+  const lvl=(z,f)=>{if(st8==4){const A=(u1-u0)/2,Bh=W/2,cu=(u0+u1)/2,cv=(v0+v1)/2,P=[];for(let k=0;;k++){const a=A-k*step,b=Bh-k*step;if(Math.min(a,b)<=0)break;P.push(rrect(a,b,0,false).map(p=>M(cu+p[0],cv+p[1])))}
+     const s0=P.length?P[0][0]:M(cu,cv);const st=[s0[0]+(sw?0:R+q.Q357),s0[1]+(sw?R+q.Q357:0)];c.r(st[0],st[1],c.z);c.r(st[0],st[1],q.Q227+q.Q200);c.f(st[0],st[1],z,q.Q253);for(const pl of P)for(const p of pl)c.f(p[0],p[1],z,f);c.r(c.x,c.y,z+q.Q200);return}
+   const s=M(ua-(st8<2?0:0),rows[0]);c.r(s[0],s[1],c.z);c.r(s[0],s[1],Math.max(q.Q227,z)+q.Q200);c.f(s[0],s[1],z,q.Q253);
+   rows.forEach((v,k)=>{const fw=st8>=2||k%2==0,a=fw?ua:ub,b=fw?ub:ua;
+    if(st8>=2&&k>0){const p=M(a,v);c.r(c.x,c.y,z+q.Q200);c.r(p[0],p[1],z+q.Q200);c.f(p[0],p[1],z,q.Q253)}else{const p=M(a,v);c.f(p[0],p[1],z,st8==0?q.Q253:f)}
+    const e=M(b,v);c.f(e[0],e[1],z,f)});c.r(c.x,c.y,z+q.Q200)};
+  if(rough)for(const z of levels(q.Q227,q.Q386+(fin?q.Q369:0),q.Q202))lvl(z,q.Q207);if(fin)lvl(q.Q386,q.Q385||q.Q207);c.r(c.x,c.y,q.Q227+q.Q204);return}
+ if(q.Q201>=0){c.warn('Q201 trebuie să fie negativ');return}
+ const zB=q.Q203+q.Q201,lvR=levels(q.Q203,zB+(fin?q.Q369:0),q.Q202),ro=R+q.Q368,fF=q.Q385||q.Q207;
+ const ang=(cy==253?q.Q374:cy==257?0:q.Q224||0)*D2R;let cx=o.x,cyy=o.y;
+ if((cy==251||cy==256)&&q.Q367){const off={1:[q.Q218/2,q.Q219/2],2:[-q.Q218/2,q.Q219/2],3:[-q.Q218/2,-q.Q219/2],4:[q.Q218/2,-q.Q219/2]}[q.Q367];if(off){const[a,b]=rot(off[0],off[1],ang);cx+=a;cyy+=b}}
+ const T=p=>{const[u,v]=rot(p[0],p[1],ang);return[cx+u,cyy+v]},ccw=q.Q351>=0;
+ if(cy==251||cy==252||cy==253){let paths=[],st=[0,0],rh,ax=0;
+  if(cy==251){const A=q.Q218/2-ro,Bh=q.Q219/2-ro;if(A<=0||Bh<=0){c.warn(`Scula Ø${D} prea mare pentru buzunarul ${q.Q218}×${q.Q219}`);return}
+   const rings=[];for(let k=0;;k++){const a=A-k*step,b=Bh-k*step;if(Math.min(a,b)<=1e-6)break;rings.unshift(rrect(a,b,q.Q220-ro-k*step,ccw))}
+   const cl=A>=Bh?[[-(A-Bh),0],[A-Bh,0]]:[[0,-(Bh-A)],[0,Bh-A]];st=cl[0];paths=[cl,...rings];rh=Math.min(0.75*R,Math.min(A,Bh));ax=A>=Bh?0:Math.PI/2;
+   if(q.Q220>0&&q.Q220<R)c.warn(`Raza colțului Q220=${q.Q220} e mai mică decât raza sculei (${R})`);
+   paths=paths.map(p=>p.map(T));
+   if(rough)runC(c,q,{st:T(st),lv:lvR,paths,mode:q.Q366,rh,fP:q.Q206,fM:q.Q207,ax:ax+ang});
+   if(fin){runC(c,q,{st:T(st),lv:[zB],paths:[...(q.Q369>0?paths:[]),rrect(q.Q218/2-R,q.Q219/2-R,q.Q220-R,ccw).map(T)],mode:0,rh:0,fP:q.Q206,fM:fF})}}
+  if(cy==252){const Rm=q.Q223/2-ro;if(Rm<=0){c.warn(`Scula Ø${D} prea mare pentru buzunarul Ø${q.Q223}`);return}
+   const rings=[];for(let k=0;;k++){const r=Rm-k*step;if(r<=1e-6)break;rings.unshift(circ(r,ccw))}paths=[[[0,0]],...rings].map(p=>p.map(T));
+   if(rough)runC(c,q,{st:T([0,0]),lv:lvR,paths,mode:q.Q366,rh:Math.min(0.75*R,Rm),fP:q.Q206,fM:q.Q207});
+   if(fin)runC(c,q,{st:T([0,0]),lv:[zB],paths:[...(q.Q369>0?paths:[]),circ(q.Q223/2-R,ccw).map(T)],mode:0,rh:0,fP:q.Q206,fM:fF})}
+  if(cy==253){const b=q.Q219/2-ro,a=q.Q218/2-q.Q219/2;if(b<=0){c.warn(`Scula Ø${D} prea mare pentru canalul de ${q.Q219}`);return}if(a<0){c.warn('Lungimea canalului mai mică decât lățimea');return}
+   const rings=[];for(let k=0;;k++){const bk=b-k*step;if(bk<=1e-6)break;rings.unshift(rrect(a+bk,bk,bk,ccw))}paths=[[[-a,0],[a,0]],...rings].map(p=>p.map(T));
+   if(rough)runC(c,q,{st:T([-a,0]),lv:lvR,paths,mode:q.Q366,rh:q.Q366==2?Math.min(a,R):Math.min(0.75*R,b),fP:q.Q206,fM:q.Q207,ax:ang});
+   if(fin)runC(c,q,{st:T([-a,0]),lv:[zB],paths:[...(q.Q369>0?paths:[]),rrect(a+q.Q219/2-R,q.Q219/2-R,q.Q219/2-R,ccw).map(T)],mode:0,rh:0,fP:q.Q206,fM:fF})}
+  c.r(c.x,c.y,q.Q203+q.Q204);return}
+ if(cy==256||cy==257){const cw=!ccw;let rings=[],st,fr;
+  if(cy==256){if(q.Q424<q.Q218||q.Q425<q.Q219)c.warn('Semifabricatul e mai mic decât știftul finit');
+   const K=Math.max(0,Math.ceil((Math.max(q.Q424-q.Q218,q.Q425-q.Q219)/2-ro-R)/step));
+   for(let k=K;k>=0;k--)rings.push(rrect(q.Q218/2+ro+k*step,q.Q219/2+ro+k*step,q.Q220+ro+k*step,cw));
+   st=[Math.max(q.Q218/2+ro+K*step,q.Q424/2)+R+2,0];fr=rrect(q.Q218/2+R,q.Q219/2+R,q.Q220+R,cw)}
+  else{const K=Math.max(0,Math.ceil(((q.Q222-q.Q223)/2-ro-R)/step)),a0=q.Q376*D2R;if(q.Q222<q.Q223)c.warn('Semifabricatul e mai mic decât pivotul finit');
+   for(let k=K;k>=0;k--)rings.push(circ(q.Q223/2+ro+k*step,cw,a0));const rs=Math.max(q.Q223/2+ro+K*step,q.Q222/2)+R+2;st=[rs*Math.cos(a0),rs*Math.sin(a0)];fr=circ(q.Q223/2+R,cw,a0)}
+  const P=rings.map(p=>p.map(T));
+  if(rough)runC(c,q,{st:T(st),lv:lvR,paths:P,mode:0,rh:0,fP:q.Q206,fM:q.Q207});
+  if(fin)runC(c,q,{st:T(st),lv:[zB],paths:[fr.map(T)],mode:0,rh:0,fP:q.Q206,fM:fF});
+  c.r(c.x,c.y,q.Q203+q.Q204)}}
+
+/* ---------- palpare ---------- */
+function fitCircle(P){let sx=0,sy=0,sxx=0,syy=0,sxy=0,sxz=0,syz=0,sz=0;const n=P.length;
+ for(const[x,y]of P){const z=x*x+y*y;sx+=x;sy+=y;sxx+=x*x;syy+=y*y;sxy+=x*y;sxz+=x*z;syz+=y*z;sz+=z}
+ const A=[[sxx,sxy,sx],[sxy,syy,sy],[sx,sy,n]],b=[-sxz,-syz,-sz];
+ for(let i=0;i<3;i++){let m=i;for(let k=i+1;k<3;k++)if(Math.abs(A[k][i])>Math.abs(A[m][i]))m=k;[A[i],A[m]]=[A[m],A[i]];[b[i],b[m]]=[b[m],b[i]];
+  for(let k=i+1;k<3;k++){const f=A[k][i]/A[i][i];for(let j=i;j<3;j++)A[k][j]-=f*A[i][j];b[k]-=f*b[i]}}
+ const x=[0,0,0];for(let i=2;i>=0;i--){let s=b[i];for(let j=i+1;j<3;j++)s-=A[i][j]*x[j];x[i]=s/A[i][i]}
+ const cx=-x[0]/2,cy=-x[1]/2;return[cx,cy,2*Math.sqrt(Math.max(0,cx*cx+cy*cy-x[2]))]}
+function genProbe(o,c,tl,B){const q=o.q,cy=o.cyc,rp=tl.d/2,clr=q.Q320+S.setup.su+rp,maxT=clr+S.setup.dist,res={op:o,rows:[],qr:{},ok:true};
+ if(tl.type!='probe'){c.warn('Pentru palpare alegeți palpatorul');res.ok=false;return res}
+ const zClr=q.Q260;let first=true,prevAng=null;
+ const go=(sx,sy,zc,arc)=>{if(first||q.Q301==1){c.r(c.x,c.y,Math.max(c.z,zClr));c.r(sx,sy,zClr);c.r(sx,sy,zc)}
+  else if(arc){const[cx0,cy0,r]=arc,a0=Math.atan2(c.y-cy0,c.x-cx0),a1=Math.atan2(sy-cy0,sx-cx0);let da=a1-a0;while(da<=-Math.PI)da+=2*Math.PI;while(da>Math.PI)da-=2*Math.PI;
+   for(let i=1;i<=16;i++){const a=a0+da*i/16;c.r(cx0+r*Math.cos(a),cy0+r*Math.sin(a),zc)}}else c.r(sx,sy,zc);first=false};
+ const touch=(px,py,ux,uy,arc)=>{const sx=px-ux*clr,sy=py-uy*clr,zc=q.Q261;go(sx,sy,zc,arc);
+  const d=hitXY(B,sx,sy,zc,ux,uy,rp,maxT);if(d==null){c.p(sx+ux*maxT,sy+uy*maxT,zc);c.r(sx,sy,zc);c.warn(`Palpatorul nu a atins piesa lângă X${fx(px)} Y${fx(py)}`);res.ok=false;return null}
+  c.p(sx+ux*d,sy+uy*d,zc);const m=[sx+ux*(d+rp),sy+uy*(d+rp)];B.touches.push([...toW(B.F,m[0],m[1],zc),o.id]);c.r(sx,sy,zc);return m};
+ const touchZ=(px,py,zn)=>{const z0=zn+clr;c.r(c.x,c.y,Math.max(c.z,zClr));c.r(px,py,Math.max(zClr,z0));c.r(px,py,z0);const top=topZ(B,px,py);
+  if(top==null||z0-(top+rp)>maxT||z0<top+rp){c.p(px,py,z0-maxT);c.r(px,py,zClr);c.warn(`Palpare Z fără contact la X${fx(px)} Y${fx(py)}`);res.ok=false;return null}
+  c.p(px,py,top+rp);B.touches.push([...toW(B.F,px,py,top),o.id]);c.r(px,py,zClr);return top};
+ const setXY=(mx,my)=>{if(!S.setup.apply)return;const W=toW(B.F,mx,my,0),[a,b]=rot(q.Q331,q.Q332,B.F.r);B.F={...B.F,x:W[0]-a,y:W[1]-b}};
+ const setZ=zm=>{if(S.setup.apply)B.F={...B.F,z:B.F.z+zm-q.Q333}};
+ const tsAxis=()=>{if(q.Q381==1){const z=touchZ(q.Q382,q.Q383,q.Q384);if(z!=null){res.qr.Q159=z;res.rows.push(['Z suprafață',q.Q384,z]);return z}}return null};
+ if(cy==400){const ax=q.Q272==1?[q.Q267,0]:[0,q.Q267];const m1=touch(q.Q263,q.Q264,...ax),m2=touch(q.Q265,q.Q266,...ax);c.r(c.x,c.y,zClr);
+  if(m1&&m2){let a=q.Q272==2?Math.atan2(m2[1]-m1[1],m2[0]-m1[0]):-Math.atan2(m2[0]-m1[0],m2[1]-m1[1]);a/=D2R;if(a>90)a-=180;if(a<-90)a+=180;
+   res.qr.Q150=a;res.rows.push(['Unghi muchie (Q150)',q.Q307,a]);if(S.setup.apply)B.F={...B.F,r:B.F.r+(a-q.Q307)*D2R};res.applied=`Rotație de bază ${fx(a-q.Q307,4)}°`}}
+ if(cy==410||cy==411){const sg=cy==410?-1:1,L=q.Q323/2,W=q.Q324/2,x=q.Q321,y=q.Q322;
+  const a=touch(x-L,y,sg,0),b=touch(x+L,y,-sg,0),d=touch(x,y-W,0,sg),e=touch(x,y+W,0,-sg);c.r(c.x,c.y,zClr);
+  if(a&&b&&d&&e){const mx=(a[0]+b[0])/2,my=(d[1]+e[1])/2;Object.assign(res.qr,{Q151:mx,Q152:my,Q154:b[0]-a[0],Q155:e[1]-d[1]});
+   res.rows.push(['Centru X (Q151)',x,mx],['Centru Y (Q152)',y,my],['Latura X (Q154)',q.Q323,b[0]-a[0]],['Latura Y (Q155)',q.Q324,e[1]-d[1]]);const z=tsAxis();setXY(mx,my);if(z!=null)setZ(z);
+   res.applied=`Origine: centrul măsurat devine X${fx(q.Q331)} Y${fx(q.Q332)}${z!=null?' Z'+fx(q.Q333):''}`}}
+ if(cy==412||cy==413){const sg=cy==412?1:-1,Rn=q.Q262/2,n=q.Q423==3?3:4,inc=(q.Q247||360/n)*D2R,P=[];
+  for(let k=0;k<n;k++){const a=q.Q325*D2R+k*inc,u=[Math.cos(a),Math.sin(a)];const arc=q.Q365==1?[q.Q321,q.Q322,Rn-sg*clr]:null;const m=touch(q.Q321+u[0]*Rn,q.Q322+u[1]*Rn,u[0]*sg,u[1]*sg,arc);if(m)P.push(m)}
+  c.r(c.x,c.y,zClr);if(P.length==n){const[mx,my,d]=fitCircle(P);Object.assign(res.qr,{Q151:mx,Q152:my,Q153:d});
+   res.rows.push(['Centru X (Q151)',q.Q321,mx],['Centru Y (Q152)',q.Q322,my],['Diametru (Q153)',q.Q262,d]);const z=tsAxis();setXY(mx,my);if(z!=null)setZ(z);
+   res.applied=`Origine: centrul cercului devine X${fx(q.Q331)} Y${fx(q.Q332)}`}}
+ if(cy==417){const z=touchZ(q.Q263,q.Q264,q.Q294);if(z!=null){res.qr.Q160=z;res.rows.push(['Z măsurat (Q160)',q.Q294,z]);setZ(z);res.applied=`Origine Z: suprafața devine Z${fx(q.Q333)}`}}
+ if(!S.setup.apply&&res.applied)res.applied='Nu s-a aplicat (transfer dezactivat în Setare)';
+ return res}
+
+/* ---------- simulare completă ---------- */
+let SIM=null;
+function simulate(prevOnly){const hm=hmInit(),B={hm,F:{x:0,y:0,z:0,r:0},pos:{x:(S.stock.x0+S.stock.x1)/2,y:(S.stock.y0+S.stock.y1)/2,z:S.setup.safe},t:0,segs:[],touches:[]};
+ const H0=hm.H.slice(),results=[],opT=[];let cur=null;
+ S.ops.forEach((o,i)=>{o._w=[];const tl=tool(o.tool),t0=B.t,c=ctx(B,i,tl,o);
+  const hd=MACH.heads[S.setup.head];if(tl.type!='probe'&&o.S>hd[1])c.warn(`S${o.S} depășește turația maximă ${hd[1]} rpm (${hd[0]})`);
+  if(tl.type!='probe'&&!(o.S>0))c.warn('Turația S lipsește');
+  c.r(B.pos.x,B.pos.y,Math.max(B.pos.z,S.setup.safe));
+  if(cur!==tl.t){c.dw(MACH.tc);cur=tl.t}
+  if(o.kind=='drill')genDrill(o,c,tl);else if(o.kind=='mill')genMill(o,c,tl);else results.push(genProbe(o,c,tl,B));
+  c.r(B.pos.x,B.pos.y,Math.max(B.pos.z,S.setup.safe));opT.push([t0,B.t])});
+ SIM={hm,H0,Hf:hm.H.slice(),segs:B.segs,T:B.t,res:results,opT,touches:B.touches,Ffin:B.F};
+ const used={X:[1e9,-1e9],Y:[1e9,-1e9],Z:[1e9,-1e9]};for(const s of B.segs)for(const p of[s.a,s.b]){const m=[S.setup.mx+p[0],S.setup.my+p[1],S.setup.mz+p[2]];['X','Y','Z'].forEach((k,j)=>{used[k][0]=Math.min(used[k][0],m[j]);used[k][1]=Math.max(used[k][1],m[j])})}
+ SIM.used=used;for(const k of['X','Y','Z'])if(used[k][0]<MACH[k][0]||used[k][1]>MACH[k][1]){const s=B.segs.find(s=>[s.a,s.b].some(p=>{const v=[S.setup.mx,S.setup.my,S.setup.mz][['X','Y','Z'].indexOf(k)]+p[['X','Y','Z'].indexOf(k)];return v<MACH[k][0]||v>MACH[k][1]}));if(s){const w=S.ops[s.op]._w,m=`Depășire cursă axa ${k} (limite ${MACH[k][0]}…${MACH[k][1]})`;if(!w.includes(m))w.push(m)}}
+}
+
+/* ---------- cod NC ---------- */
+const fx=(v,d=3)=>{v=+(+v).toFixed(d);if(Object.is(v,-0))v=0;return(v>=0?'+':'')+v};
+const qv=(k,v)=>SIGNED.has(k)?fx(v,4):(+(+v).toFixed(4)).toString();
+const asc=t=>String(t).replace(/Ø/g,'D').replace(/[×]/g,'x').replace(/°/g,'G').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^\x20-\x7e]/g,'');
+const qL=(q,cm)=>Object.keys(q).map(k=>`  ${(k+'='+qv(k,q[k])).padEnd(13)};${(cm&&cm[k])||QD[k][1]}`);
+function ncCode(){const L=[],st=S.stock,su=S.setup;let n=0,bd=0;const a=s=>L.push(`${n++} ${s}`);let cur=null;
+ a(`BEGIN PGM ${su.pgm} MM`);a(`BLK FORM 0.1 Z X${fx(st.x0)} Y${fx(st.y0)} Z${fx(st.z0)}`);a(`BLK FORM 0.2  X${fx(st.x1)} Y${fx(st.y1)} Z${fx(st.z1)}`);
+ a(asc(`* - Fermat WFT 13 / TNC 640 - ${MACH.heads[su.head][0]}`));
+ S.ops.forEach((o,i)=>{const tl=tool(o.tool),cy=CY[o.cyc],q=o.q;a(asc(`* - OP ${i+1}: ${cy.t.toUpperCase()} - T${tl.t} ${tl.n}`));
+  if(cur!==tl.t){a(`L Z${fx(su.safe)} R0 FMAX M9`);a(tl.type=='probe'?`TOOL CALL ${tl.t} Z`:`TOOL CALL ${tl.t} Z S${o.S}`);cur=tl.t;if(!bd){a(`L B${fx(su.B)} R0 FMAX`);bd=1}}
+  else if(tl.type!='probe')a(`TOOL CALL ${tl.t} Z S${o.S}`);
+  a(`L Z${fx(su.safe)} R0 FMAX${tl.type=='probe'?'':' M13'}`);
+  if(o.kind=='probe'){a(`TCH PROBE ${o.cyc} ${cy.n}`);L.push(...qL(q,cy.cm));return}
+  a(`CYCL DEF ${o.cyc} ${cy.n}`);L.push(...qL(q,cy.cm));
+  if(o.kind=='drill'){const p=o.pat;if(p.type==220||p.type==221){a(`CYCL DEF ${p.type} ${PAT[p.type].n}`);const pq={...p.q,Q200:q.Q200,Q203:q.Q203,Q204:q.Q204};
+    const ord=p.type==220?['Q216','Q217','Q244','Q245','Q246','Q247','Q241','Q200','Q203','Q204','Q301','Q365']:['Q225','Q226','Q237','Q238','Q242','Q243','Q224','Q200','Q203','Q204','Q301'];
+    L.push(...qL(Object.fromEntries(ord.map(k=>[k,pq[k]]))))}
+   else patPts(o).forEach(([x,y])=>a(`L X${fx(x)} Y${fx(y)} R0 FMAX M99`))}
+  else a(`L X${fx(o.x)} Y${fx(o.y)} R0 FMAX M99`)});
+ a(`L Z${fx(su.safe)} R0 FMAX M30`);a(`END PGM ${su.pgm} MM`);
+ return L.join('\n')}
+
+/* ---------- interfață: formulare ---------- */
+let tab='drill',edit=null;
+const drafts={};
+function newDraft(k){const cy=k=='drill'?200:k=='mill'?251:411;const tl=S.tools.find(t=>k=='probe'?t.type=='probe':k=='drill'?t.type=='drill':t.type=='mill'&&t.d<=32)||S.tools.find(t=>t.type==(k=='drill'?'drill':k))||S.tools[0];
+ return{kind:k,cyc:cy,tool:tl.t,S:tl.s||0,x:k=='mill'?300:0,y:k=='mill'?200:0,q:{...CY[cy].q},pat:k=='drill'?{type:220,q:{...PAT[220].q},pts:'100 100; 200 100'}:null}}
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function fld(id,lab,v,opts,qk){const l=qk?`<i>${qk}</i>${esc(lab)}`:esc(lab);
+ return`<div class="f"><label for="${id}">${l}</label>${opts?`<select id="${id}">${opts.map(([a,b])=>`<option value="${a}"${a==v?' selected':''}>${esc(b)}</option>`).join('')}</select>`:`<input id="${id}" type="number" step="any" value="${esc(v)}">`}</div>`}
+function renderForm(){$$('.tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.t==tab));const el=$('#form');
+ if(tab=='setup'){renderSetup(el);return}
+ const d=drafts[tab]||(drafts[tab]=newDraft(tab)),cy=CY[d.cyc];
+ const cycs=Object.keys(CY).filter(k=>CY[k].k==tab);
+ let h=`<div class="cyc">${cycs.map(k=>`<button data-cy="${k}" aria-pressed="${k==d.cyc}">${ICON[k]}<span><b>${k}</b><small>${esc(CY[k].t)}</small></span></button>`).join('')}</div>`;
+ const tls=S.tools.filter(t=>tab=='probe'?t.type=='probe':t.type!='probe');
+ h+=`<div class="grid">${fld('d-tool','Sculă',d.tool,tls.map(t=>[t.t,`T${t.t} ${t.n}`]))}${tab=='probe'?'':fld('d-S','Turație S (rpm)',d.S)}</div>`;
+ if(tab=='mill')h+=`<h3>${d.cyc==233?'Colțul de pornire al suprafeței':'Poziția de apelare (M99)'}</h3><div class="grid">${fld('d-x','X',d.x)}${fld('d-y','Y',d.y)}</div>`;
+ if(tab=='drill'){const p=d.pat;h+=`<h3>Poziții găuri</h3><div class="seg">${[['pts','Puncte'],['220','Cerc · 220'],['221','Rânduri · 221']].map(([k,l])=>`<button data-pt="${k}" aria-pressed="${p.type==k}">${l}</button>`).join('')}</div>`;
+  if(p.type=='pts')h+=`<div class="f"><label for="d-pts">X Y pe rând sau separate prin ;</label><textarea id="d-pts">${esc(p.pts)}</textarea></div>`;
+  else h+=`<div class="grid">${Object.keys(PAT[p.type].q).map(k=>fld('p-'+k,QD[k][0],p.q[k],OPT[k],k)).join('')}</div>`}
+ h+=`<h3>Parametri ${d.cyc} ${esc(cy.n)}</h3><div class="grid">${Object.keys(cy.q).map(k=>fld('q-'+k,QD[k][0]+(QD[k][2]?` (${QD[k][2]})`:''),d.q[k],(cy.fix&&cy.fix[k])||OPT[k],k)).join('')}</div>`;
+ if(tab=='probe')h+=`<p class="note">Palparea atinge piesa reală, așezată cu abaterea din Setare. Pentru 410–413, Q331/Q332 egale cu centrul nominal păstrează originea în colțul piesei.</p>`;
+ h+=`<div class="btns">${edit&&edit.tab==tab?`<button class="b pri" id="upd">Actualizează OP ${S.ops.findIndex(o=>o.id==edit.id)+1}</button><button class="b" id="addn">Adaugă ca nouă</button><button class="b" id="cnl">Renunță</button>`:`<button class="b pri" id="addn">Adaugă în program</button>`}</div>`;
+ el.innerHTML=h;preview()}
+function readDraft(){const d=drafts[tab];const g=id=>{const e=document.getElementById(id);return e?e.value:null},num=id=>{const v=parseFloat(g(id));return Number.isFinite(v)?v:0};
+ if(g('d-tool')!=null)d.tool=+g('d-tool');if(g('d-S')!=null)d.S=num('d-S');if(g('d-x')!=null){d.x=num('d-x');d.y=num('d-y')}
+ for(const k in d.q)if(g('q-'+k)!=null)d.q[k]=num('q-'+k);
+ if(d.pat){if(d.pat.type=='pts'){if(g('d-pts')!=null)d.pat.pts=g('d-pts')}else for(const k in d.pat.q)if(g('p-'+k)!=null)d.pat.q[k]=num('p-'+k)}}
+$('#form').addEventListener('input',e=>{if(tab=='setup'){readSetup(e.target);return}readDraft();if(e.target.id=='d-tool'){const t=tool(drafts[tab].tool);if(t.s&&$('#d-S')){$('#d-S').value=t.s;drafts[tab].S=t.s}}preview()});
+$('#form').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+ if(tab=='setup'){setupClick(b);return}const d=drafts[tab];
+ if(b.dataset.cy){readDraft();d.cyc=+b.dataset.cy;d.q={...CY[d.cyc].q,...Object.fromEntries(Object.entries(d.q).filter(([k])=>k in CY[d.cyc].q&&['Q203','Q204','Q200','Q201'].includes(k)))};renderForm()}
+ else if(b.dataset.pt){readDraft();const t=b.dataset.pt;d.pat.type=t=='pts'?'pts':+t;if(t!='pts'&&(!d.pat.q||!((t==220?'Q216':'Q225') in d.pat.q)))d.pat.q={...PAT[t].q};renderForm()}
+ else if(b.id=='addn'){readDraft();const o=JSON.parse(JSON.stringify(d));o.id=uid++;delete o._w;commit(()=>S.ops.push(o));edit={id:o.id,tab};renderForm();toast(`OP ${S.ops.length} adăugată`)}
+ else if(b.id=='upd'){readDraft();commit(()=>{const i=S.ops.findIndex(o=>o.id==edit.id);if(i>=0)S.ops[i]={...JSON.parse(JSON.stringify(d)),id:edit.id}});toast('Operație actualizată')}
+ else if(b.id=='cnl'){edit=null;drafts[tab]=newDraft(tab);renderForm()}});
+$$('.tabs button').forEach(b=>b.onclick=()=>{tab=b.dataset.t;renderForm()});
+
+function renderSetup(el){const s=S.setup,st=S.stock,r=S.real;
+ el.innerHTML=`<h3 style="margin-top:0">Program și semifabricat (BLK FORM)</h3>
+ <div class="grid"><div class="f"><label for="s-pgm">Nume program</label><input id="s-pgm" value="${esc(s.pgm)}"></div>${fld('s-head','Cap de lucru',s.head,Object.entries(MACH.heads).map(([k,v])=>[k,v[0]+' · '+v[1]+' rpm']))}
+ ${fld('k-x0','X min',st.x0)}${fld('k-x1','X max',st.x1)}${fld('k-y0','Y min',st.y0)}${fld('k-y1','Y max',st.y1)}${fld('k-z0','Z min (spate)',st.z0)}${fld('k-z1','Z max (fața)',st.z1)}</div>
+ <h3>Poziționare pe mașină</h3><div class="grid">${fld('s-B','Masă B (°)',s.B)}${fld('s-safe','Z sigur (retragere)',s.safe)}${fld('s-mx','Origine piesă: X mașină',s.mx)}${fld('s-my','Origine piesă: Y mașină',s.my)}${fld('s-mz','Origine piesă: Z+W mașină',s.mz)}</div>
+ <p class="note">Curse verificate: X ${MACH.X.join('…')}, Y ${MACH.Y.join('…')}, Z+W ${MACH.Z.join('…')} mm (din definiția mașinii a postprocesorului GibbsCAM).</p>
+ <h3>Piesa reală pe masă (ce găsește palpatorul)</h3><div class="grid">${fld('r-dx','Decalaj X',r.dx)}${fld('r-dy','Decalaj Y',r.dy)}${fld('r-rot','Rotire (°)',r.rot)}${fld('r-dz','Decalaj Z fața',r.dz)}
+ ${fld('r-bore','Alezaj existent',r.bore?1:0,[[1,'Da'],[0,'Nu']])}${fld('r-bd','Alezaj Ø',r.bd)}${fld('r-bx','Alezaj X',r.bx)}${fld('r-by','Alezaj Y',r.by)}${fld('r-bh','Alezaj adâncime',r.bh)}${fld('s-su','Palpator SET_UP',s.su)}${fld('s-dist','Palpator cursă max.',s.dist)}</div>
+ <label class="chk"><input type="checkbox" id="s-apply"${s.apply?' checked':''}> Aplică presetările palpate (debifați ca să vedeți efectul unei piese nealiniate)</label>
+ <h3>Tabel scule</h3><div class="tt"><table><thead><tr><th>T</th><th>Nume</th><th>Tip</th><th>Ø</th><th>Unghi</th><th>S</th><th></th></tr></thead><tbody>
+ ${S.tools.map((t,i)=>`<tr><td style="width:52px"><input data-ti="${i}" data-k="t" type="number" value="${t.t}"></td><td><input data-ti="${i}" data-k="n" value="${esc(t.n)}"></td><td><select data-ti="${i}" data-k="type">${Object.entries(TT).map(([k,v])=>`<option value="${k}"${k==t.type?' selected':''}>${v}</option>`).join('')}</select></td><td style="width:66px"><input data-ti="${i}" data-k="d" type="number" step="any" value="${t.d}"></td><td style="width:62px"><input data-ti="${i}" data-k="ang" type="number" step="any" value="${t.ang}"></td><td style="width:74px"><input data-ti="${i}" data-k="s" type="number" value="${t.s}"></td><td><button class="b sm" data-del="${i}" aria-label="Șterge scula">✕</button></td></tr>`).join('')}
+ </tbody></table></div><div class="btns"><button class="b" id="tadd">Adaugă sculă</button><button class="b" id="demo">Încarcă exemplul</button><button class="b" id="clr">Program gol</button></div>`}
+let setT=null;
+function readSetup(e){const v=e.type=='checkbox'?e.checked:e.value,n=parseFloat(v),N=Number.isFinite(n)?n:0;
+ const apply=()=>{if(e.dataset.ti!=null){const t=S.tools[+e.dataset.ti];t[e.dataset.k]=['n','type'].includes(e.dataset.k)?v:N;return}
+  const[p,k]=e.id.split('-');if(p=='s')S.setup[k]=k=='pgm'?String(v).replace(/[^A-Za-z0-9_]/g,'_').slice(0,24)||'PGM':k=='head'?v:k=='apply'?!!v:N;
+  else if(p=='k')S.stock[k]=N;else if(p=='r')S.real[k]=k=='bore'?v=='1':N};
+ clearTimeout(setT);hist.push(JSON.stringify(S));fut.length=0;apply();save();setT=setTimeout(rebuild,250)}
+function setupClick(b){if(b.id=='tadd')commit(()=>S.tools.push({t:Math.max(0,...S.tools.map(t=>t.t))+1,n:'Sculă nouă',type:'mill',d:10,ang:0,s:1000}));
+ else if(b.dataset.del!=null)commit(()=>S.tools.splice(+b.dataset.del,1));
+ else if(b.id=='demo')commit(()=>{S=demo()});else if(b.id=='clr')commit(()=>{S.ops=[]});else return;renderForm()}
+
+/* ---------- lista operațiilor ---------- */
+const mmss=s=>{s=Math.round(s);const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;return(h?h+':'+String(m).padStart(2,'0'):m)+':'+String(x).padStart(2,'0')};
+function opDesc(o){const t=tool(o.tool),p=o.pat;let w='';if(o.kind=='drill'){const n=patPts(o).length;w=p.type==220?`cerc Ø${p.q.Q244}, ${n} găuri`:p.type==221?`${p.q.Q242}×${p.q.Q243} găuri`:`${n} puncte`}
+ else if(o.kind=='mill')w=`X${fx(o.x)} Y${fx(o.y)}`;else w='';return`T${t.t} ${t.n}${o.S&&t.type!='probe'?' · S'+o.S:''}${w?' · '+w:''}`}
+function renderOps(){const cur=curOp();$('#ops').innerHTML=S.ops.length?S.ops.map((o,i)=>`<li data-i="${i}" class="${i==cur?'on':''} ${edit&&edit.id==o.id?'ed':''}"><span class="n">${i+1}</span><div><div class="t"><span class="k ${o.kind}">${o.cyc}</span>${esc(CY[o.cyc].t)}</div><div class="s">${esc(opDesc(o))} · ${mmss(SIM.opT[i][1]-SIM.opT[i][0])}</div>${(o._w||[]).map(w=>`<div class="w">! ${esc(w)}</div>`).join('')}</div>
+ <div class="a"><button data-a="up" aria-label="Mută sus">▲</button><button data-a="dn" aria-label="Mută jos">▼</button><button data-a="ed" aria-label="Editează">✎</button><button data-a="rm" aria-label="Șterge">✕</button></div></li>`).join(''):'<li><span></span><div class="s">Programul e gol. Alegeți un ciclu din stânga și apăsați „Adaugă în program”.</div></li>'}
+$('#ops').addEventListener('click',e=>{const li=e.target.closest('li[data-i]');if(!li)return;const i=+li.dataset.i,b=e.target.closest('button');
+ if(b){const a=b.dataset.a;if(a=='up'&&i>0)commit(()=>{[S.ops[i-1],S.ops[i]]=[S.ops[i],S.ops[i-1]]});if(a=='dn'&&i<S.ops.length-1)commit(()=>{[S.ops[i+1],S.ops[i]]=[S.ops[i],S.ops[i+1]]});
+  if(a=='rm'){if(edit&&edit.id==S.ops[i].id)edit=null;commit(()=>S.ops.splice(i,1))}
+  if(a=='ed'){const o=S.ops[i];tab=o.kind;drafts[tab]=JSON.parse(JSON.stringify(o));edit={id:o.id,tab};renderForm();renderOps();document.querySelector('aside').scrollIntoView({block:'start',behavior:'smooth'})}return}
+ seek(SIM.opT[i][0]);});
+
+/* ---------- desen ---------- */
+const xy=$('#xy'),sec=$('#sec'),X=xy.getContext('2d'),Y=sec.getContext('2d');let VW={z:1,px:0,py:0},sectY=null,PV=[];
+let time=0,playing=false,VH=null,vIdx=0;
+const css=v=>getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+function fit(cv,c){const r=cv.getBoundingClientRect(),d=devicePixelRatio||1;if(cv.width!=Math.round(r.width*d)||cv.height!=Math.round(r.height*d)){cv.width=Math.round(r.width*d);cv.height=Math.round(r.height*d)}c.setTransform(d,0,0,d,0,0);return[r.width,r.height]}
+function viewAt(t){const M=SIM.hm;if(!VH||t<time-1e-9||t<VH.t){VH={H:SIM.H0.slice(),t:0};vIdx=0}
+ const sg=SIM.segs,tl=s=>tool(s.T);const MM={...M,H:VH.H};
+ while(vIdx<sg.length&&sg[vIdx].t1<=t){const s=sg[vIdx];if(s.k=='f'||(s.k=='r'&&tl(s).type!='probe'))stamp(MM,s.a,s.b,tl(s),tl(s).type!='probe');vIdx++}
+ if(vIdx<sg.length&&sg[vIdx].t0<t){const s=sg[vIdx],f=(t-s.t0)/(s.t1-s.t0||1),b=s.a.map((v,i)=>v+(s.b[i]-v)*f);if((s.k=='f'||s.k=='r')&&tl(s).type!='probe')stamp(MM,s.a,b,tl(s),true)}
+ VH.t=t;time=t}
+function posAt(t){const sg=SIM.segs;if(!sg.length)return null;let lo=0,hi=sg.length-1;while(lo<hi){const m=(lo+hi)>>1;sg[m].t1<t?lo=m+1:hi=m}
+ const s=sg[lo],f=Math.max(0,Math.min(1,(t-s.t0)/((s.t1-s.t0)||1)));return{s,p:s.a.map((v,i)=>v+(s.b[i]-v)*f)}}
+const curOp=()=>{const p=posAt(time);return p?p.s.op:-1};
+let img=null;
+function hmImage(){const M=SIM.hm,H=VH.H,{w,h}=M;if(!img||img.width!=w||img.height!=h){img=document.createElement('canvas');img.width=w;img.height=h}
+ const c=img.getContext('2d'),D=c.createImageData(w,h),d=D.data,top=M.top,Hs=Math.max(1,M.top-M.bot);
+ for(let j=0;j<h;j++)for(let i=0;i<w;i++){const k=j*w+i,v=H[k],o=((h-1-j)*w+i)*4;if(v===NONE){d[o+3]=0;continue}
+  let r,g,b;if(v<=M.bot+0.01){r=9;g=12;b=16}else{const t=Math.min(1,Math.max(0,(top-v)/Hs));if(t<0.003){r=196;g=205;b=213}else{const u=Math.pow(t,0.55);r=150+(30-150)*u;g=172+(80-172)*u;b=196+(150-196)*u}
+   const l=i>0?H[k-1]:v,rr=i<w-1?H[k+1]:v,dn=j>0?H[k-w]:v,up=j<h-1?H[k+w]:v;const sh=Math.max(-0.5,Math.min(0.5,((rr===NONE?v:rr)-(l===NONE?v:l)-((up===NONE?v:up)-(dn===NONE?v:dn)))*-0.06));r*=1+sh;g*=1+sh;b*=1+sh}
+  d[o]=r;d[o+1]=g;d[o+2]=b;d[o+3]=255}
+ c.putImageData(D,0,0);return img}
+function tf(W,H){const M=SIM.hm,bw=M.X1-M.X0,bh=M.Y1-M.Y0,s=Math.min(W/bw,H/bh)*0.94*VW.z,cx=W/2+VW.px,cy=H/2+VW.py,mx=(M.X0+M.X1)/2,my=(M.Y0+M.Y1)/2;
+ return{s,X:x=>cx+(x-mx)*s,Y:y=>cy-(y-my)*s,ix:x=>(x-cx)/s+mx,iy:y=>my-(y-cy)/s}}
+function draw(){if(!SIM)return;const[W,H]=fit(xy,X),M=SIM.hm,T=tf(W,H),c=X;
+ c.fillStyle='#161b21';c.fillRect(0,0,W,H);
+ c.strokeStyle='#20272f';c.lineWidth=1;const sl=125*T.s;if(sl>6)for(let y=T.Y(Math.floor(M.Y0/125)*125);y>0;y-=sl){c.beginPath();c.moveTo(0,y);c.lineTo(W,y);c.stroke()}
+ c.imageSmoothingEnabled=T.s<3;c.drawImage(hmImage(),T.X(M.X0),T.Y(M.Y0+M.h*M.cs),M.w*M.cs*T.s,M.h*M.cs*T.s);
+ const st=S.stock;c.setLineDash([5,4]);c.strokeStyle='rgba(233,238,243,.45)';c.strokeRect(T.X(st.x0),T.Y(st.y1),(st.x1-st.x0)*T.s,(st.y1-st.y0)*T.s);c.setLineDash([]);
+ const cur=curOp(),sg=SIM.segs;const col={r:css('--rap'),f:css('--feed'),p:css('--prb')};
+ for(const pass of[0,1])for(const k of['r','f','p']){c.beginPath();let any=false;
+  for(const s of sg){if(s.k!=k)continue;const done=s.t0<time;if((pass==1)!=(done&&s.op==cur))continue;c.moveTo(T.X(s.a[0]),T.Y(s.a[1]));c.lineTo(T.X(s.b[0]),T.Y(s.b[1]));any=true}
+  if(!any)continue;c.strokeStyle=col[k];c.globalAlpha=pass?0.95:(k=='r'?0.22:0.28);c.lineWidth=pass?1.6:1;c.setLineDash(k=='r'?[4,4]:[]);c.stroke()}
+ c.globalAlpha=1;c.setLineDash([]);
+ if(PV.length){c.beginPath();for(const s of PV){c.moveTo(T.X(s.a[0]),T.Y(s.a[1]));c.lineTo(T.X(s.b[0]),T.Y(s.b[1]))}c.strokeStyle=css('--acc');c.lineWidth=1.6;c.setLineDash([6,3]);c.stroke();c.setLineDash([])}
+ c.strokeStyle=css('--prb');c.lineWidth=1.5;for(const p of SIM.touches){const x=T.X(p[0]),y=T.Y(p[1]);c.beginPath();c.moveTo(x-5,y-5);c.lineTo(x+5,y+5);c.moveTo(x+5,y-5);c.lineTo(x-5,y+5);c.stroke()}
+ const ps=posAt(time),F=ps?ps.s.F:{x:0,y:0,r:0};const o=[T.X(F.x),T.Y(F.y)],ax=(a,l,cl)=>{const[u,v]=rot(l,0,F.r+a);c.beginPath();c.moveTo(...o);c.lineTo(o[0]+u,o[1]-v);c.strokeStyle=cl;c.lineWidth=2;c.stroke();c.fillStyle=cl;c.font='600 12px IBM Plex Mono';c.fillText(a?'Y':'X',o[0]+u*1.18-4,o[1]-v*1.18+4)};
+ ax(0,46,'#ff7a1a');ax(Math.PI/2,46,'#9ff0e4');c.beginPath();c.arc(o[0],o[1],4,0,7);c.fillStyle='#fff';c.fill();
+ if(sectY!=null){c.setLineDash([2,4]);c.strokeStyle='rgba(255,255,255,.55)';c.lineWidth=1;c.beginPath();c.moveTo(0,T.Y(sectY));c.lineTo(W,T.Y(sectY));c.stroke();c.setLineDash([])}
+ if(ps){const tl=tool(ps.s.T),x=T.X(ps.p[0]),y=T.Y(ps.p[1]);c.beginPath();c.arc(x,y,Math.max(3,tl.d/2*T.s),0,7);c.fillStyle=tl.type=='probe'?'rgba(255,210,63,.35)':'rgba(255,122,26,.28)';c.fill();c.strokeStyle=tl.type=='probe'?css('--prb'):css('--acc');c.lineWidth=2;c.stroke()}
+ const sb=[10,20,50,100,200,500,1000].find(v=>v*T.s>70)||1000;c.fillStyle='#e9eef3';c.fillRect(W-16-sb*T.s,H-18,sb*T.s,3);c.font='12px IBM Plex Sans';c.textAlign='right';c.fillText(sb+' mm',W-16,H-24);c.textAlign='left';
+ drawSec(ps);drawDRO(ps);if(window.WFT3D)window.WFT3D.draw()}
+function drawSec(ps){const[W,H]=fit(sec,Y),M=SIM.hm,c=Y;c.fillStyle='#10141a';c.fillRect(0,0,W,H);
+ if(sectY==null)sectY=(S.stock.y0+S.stock.y1)/2;const j=Math.floor((sectY-M.Y0)/M.cs);if(j<0||j>=M.h)return;
+ const pad=14,xs=(W-2*pad)/(M.X1-M.X0),z0=M.bot-10,z1=M.top+Math.max(40,(M.top-M.bot)*0.35),zs=(H-30)/(z1-z0),zs2=Math.min(zs,xs*3),X_=x=>pad+(x-M.X0)*xs,Z_=z=>H-8-(z-z0)*zs2;
+ c.fillStyle='#8fa3b6';for(let i=0;i<M.w;i++){const v=VH.H[j*M.w+i];if(v===NONE)continue;const x=X_(M.X0+i*M.cs);c.fillRect(Math.floor(x),Z_(v),Math.ceil(M.cs*xs)+1,Z_(M.bot)-Z_(v))}
+ c.fillStyle='#c4ced8';for(let i=0;i<M.w;i++){const v=VH.H[j*M.w+i];if(v===NONE||v<=M.bot)continue;c.fillRect(Math.floor(X_(M.X0+i*M.cs)),Z_(v),Math.ceil(M.cs*xs)+1,2)}
+ if(ps){const tl=tool(ps.s.T),p=ps.p;if(Math.abs(p[1]-sectY)<tl.d/2+30){const x=X_(p[0]),z=Z_(p[2]),r=tl.d/2*xs,len=Math.max(40,tl.d*2.5)*zs2;c.globalAlpha=Math.abs(p[1]-sectY)<tl.d/2?1:0.4;
+  if(tl.type=='probe'){c.fillStyle=css('--prb');c.beginPath();c.arc(x,z,Math.max(2,r),0,7);c.fill();c.fillRect(x-1.5,z-len,3,len)}
+  else{const tip=(tl.type=='drill'||tl.type=='center')?tl.d/2/Math.tan((tl.ang||118)/2*D2R)*zs2:0;c.fillStyle=css('--acc');c.beginPath();c.moveTo(x,z);c.lineTo(x-r,z-tip);c.lineTo(x-r,z-len);c.lineTo(x+r,z-len);c.lineTo(x+r,z-tip);c.closePath();c.fill();c.fillStyle='#596673';c.fillRect(x-r*1.6,z-len-14,r*3.2,14)}
+  c.globalAlpha=1}}
+ c.fillStyle='#97a5b3';c.font='12px IBM Plex Sans';c.fillText(`Secțiune la Y ${fx(sectY,1)} · X → · Z ↑ (axul vine din +Z)`,10,16)}
+function drawDRO(ps){if(!ps){$('#dro').innerHTML='';$('#stat').textContent='';return}const F=ps.s.F,[x,y,z]=toF(F,...ps.p),tl=tool(ps.s.T),su=S.setup,o=S.ops[ps.s.op];
+ const cell=(l,v,m)=>`<div><small>${l}</small><b>${v}</b>${m?`<br><em>${m}</em>`:''}</div>`;
+ $('#dro').innerHTML=cell('X',fx(x),'maș. '+fx(su.mx+ps.p[0],1))+cell('Y',fx(y),'maș. '+fx(su.my+ps.p[1],1))+cell('Z',fx(z),'maș. '+fx(su.mz+ps.p[2],1))+cell('B · ROT',fx(su.B,1)+'°','rot. bază '+fx(F.r/D2R,4)+'°');
+ const k={r:'FMAX',f:'F'+Math.round(ps.s.f),p:'Palpare F'+Math.round(ps.s.f),d:'Temporizare / schimb sculă'}[ps.s.k];
+ $('#stat').textContent=`OP ${ps.s.op+1}/${S.ops.length} ${o?CY[o.cyc].t:''} · T${tl.t} ${tl.n}${tl.type!='probe'?' · S'+ps.s.S:''} · ${k} · ${mmss(time)} / ${mmss(SIM.T)}`}
+function drawBars(){const u=SIM.used,el=$('#bars');if(!SIM.segs.length){el.innerHTML='';return}
+ el.innerHTML=`<div class="note" style="margin:0">Curse folosite / disponibile · timp estimat total <b style="color:var(--ink)">${mmss(SIM.T)}</b></div>`+['X','Y','Z'].map(k=>{const[a,b]=MACH[k],s=b-a,l=(u[k][0]-a)/s*100,r=(u[k][1]-a)/s*100,bad=u[k][0]<a||u[k][1]>b;
+  return`<div class="bar"><span>${k=='Z'?'Z+W':k}</span><div class="tr"><i class="${bad?'x':''}" style="left:${Math.max(0,l)}%;width:${Math.max(0.6,Math.min(100,r)-Math.max(0,l))}%"></i></div><span>${Math.round(u[k][0])}…${Math.round(u[k][1])}</span></div>`}).join('')}
+function renderRes(){const R=SIM.res;$('#resBox').style.display=R.length?'':'none';
+ $('#res').innerHTML=R.map(r=>{const i=S.ops.indexOf(r.op);return`<h4>OP ${i+1} · ${r.op.cyc} ${esc(CY[r.op.cyc].t)}</h4>${r.rows.length?`<div class="tt"><table><thead><tr><th>Mărime</th><th style="text-align:right">Nominal</th><th style="text-align:right">Măsurat</th><th style="text-align:right">Abatere</th></tr></thead><tbody>${r.rows.map(([l,n,m])=>`<tr><td>${esc(l)}</td><td class="num">${fx(n,3)}</td><td class="num">${fx(m,4)}</td><td class="num" style="color:${Math.abs(m-n)>0.05?'var(--acc)':'var(--ok)'}">${fx(m-n,4)}</td></tr>`).join('')}</tbody></table></div>`:'<p>Fără rezultat: vezi avertismentele operației.</p>'}${r.applied?`<p>${esc(r.applied)}</p>`:''}`}).join('')}
+function renderNC(){const t=ncCode();$('#pgmT').textContent=`Cod NC · ${S.setup.pgm}.H`;
+ $('#nc').innerHTML=esc(t).split('\n').map(l=>/^\d+ \*/.test(l)?`<span class="c">${l}</span>`:/^\s+Q/.test(l)?`<span class="q">${l.replace(/;(.*)$/,'<span class="m">;$1</span>')}</span>`:l).join('\n')}
+
+/* ---------- previzualizare ciclu în lucru ---------- */
+function preview(){PV=[];if(!SIM||tab=='setup'){draw();return}const d=drafts[tab];if(!d||d.kind=='probe'){draw();return}
+ const B={hm:null,F:SIM.Ffin,pos:{x:d.x||0,y:d.y||0,z:S.setup.safe},t:0,segs:[],touches:[]},o={...d,_w:[]},tl=tool(d.tool),c=ctx(B,-1,tl,o);
+ try{if(d.kind=='drill')genDrill(o,c,tl);else genMill(o,c,tl)}catch(e){}PV=B.segs.filter(s=>s.k!='d').slice(1);draw()}
+
+/* ---------- rulare ---------- */
+function rebuild(){simulate();VH={H:SIM.Hf.slice(),t:SIM.T};vIdx=SIM.segs.length;time=SIM.T;const tl=$('#tl');tl.max=Math.max(0.01,SIM.T);tl.value=SIM.T;renderOps();renderNC();renderRes();drawBars();preview()}
+function seek(t){t=Math.max(0,Math.min(SIM.T,t));viewAt(t);$('#tl').value=t;draw();renderOps()}
+let last=0,lastOp=-1;
+function loop(ts){if(!playing)return;const dt=last?(ts-last)/1000:0;last=ts;let t=time+dt*+$('#spd').value;if(t>=SIM.T){t=SIM.T;setPlay(false)}viewAt(t);$('#tl').value=t;draw();const co=curOp();if(co!=lastOp){lastOp=co;renderOps()}if(playing)requestAnimationFrame(loop)}
+function setPlay(v){playing=v;$('#pl').textContent=v?'Pauză':'Rulează';if(v){if(time>=SIM.T-1e-6){viewAt(0)}last=0;requestAnimationFrame(loop)}}
+$('#pl').onclick=()=>setPlay(!playing);$('#p0').onclick=()=>{setPlay(false);seek(0)};$('#p1').onclick=()=>{setPlay(false);seek(SIM.T)};
+$('#pn').onclick=()=>{const i=curOp();const n=SIM.opT.find(([a],k)=>k>i);seek(n?n[0]+0.001:SIM.T)};
+$('#pp').onclick=()=>{const i=curOp();const k=time-SIM.opT[Math.max(0,i)][0]>1?i:i-1;seek(SIM.opT[Math.max(0,k)]?.[0]||0)};
+$('#tl').oninput=e=>{setPlay(false);seek(+e.target.value)};
+$('#copy').onclick=async()=>{try{await navigator.clipboard.writeText(ncCode());toast('Program copiat')}catch(e){const r=document.createRange();r.selectNodeContents($('#nc'));const s=getSelection();s.removeAllRanges();s.addRange(r);toast('Selectat: apăsați Ctrl+C')}};
+function undo(){if(!hist.length)return;fut.push(JSON.stringify(S));S=JSON.parse(hist.pop());save();rebuild();renderForm()}
+function redo(){if(!fut.length)return;hist.push(JSON.stringify(S));S=JSON.parse(fut.pop());save();rebuild();renderForm()}
+$('#undo').onclick=undo;$('#redo').onclick=redo;
+addEventListener('keydown',e=>{if(e.target.matches('input,textarea,select,button'))return;if((e.ctrlKey||e.metaKey)&&e.key=='z'){e.preventDefault();e.shiftKey?redo():undo()}else if((e.ctrlKey||e.metaKey)&&e.key=='y'){e.preventDefault();redo()}else if(e.key==' '){e.preventDefault();setPlay(!playing)}});
+let drag=null;
+xy.addEventListener('pointerdown',e=>{drag={x:e.clientX,y:e.clientY,px:VW.px,py:VW.py,m:false};xy.setPointerCapture(e.pointerId)});
+xy.addEventListener('pointermove',e=>{if(!drag)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;if(Math.abs(dx)+Math.abs(dy)>4)drag.m=true;if(drag.m){VW.px=drag.px+dx;VW.py=drag.py+dy;draw()}});
+xy.addEventListener('pointerup',e=>{if(drag&&!drag.m){const r=xy.getBoundingClientRect(),T=tf(r.width,r.height);sectY=T.iy(e.clientY-r.top);draw()}drag=null});
+xy.addEventListener('wheel',e=>{e.preventDefault();const r=xy.getBoundingClientRect(),mx=e.clientX-r.left-r.width/2,my=e.clientY-r.top-r.height/2,k=e.deltaY<0?1.2:1/1.2;
+ VW.px=mx-(mx-VW.px)*k;VW.py=my-(my-VW.py)*k;VW.z*=k;draw()},{passive:false});
+xy.addEventListener('dblclick',()=>{VW={z:1,px:0,py:0};draw()});
+const ro=new ResizeObserver(()=>draw());ro.observe(xy);
+let tt=null;function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('on'),1600)}
+function $(s){return document.querySelector(s)}function $$(s){return[...document.querySelectorAll(s)]}
+window.WFT={get S(){return S},get SIM(){return SIM},get VH(){return VH},get time(){return time},posAt,tool,NONE,MACH};
+rebuild();renderForm();
+}
+</script>
+<script type="module">
+/* ---------- vedere 3D: model GibbsCAM MachineSim (Fermat WFT 13R HMill4+3a) ---------- */
+{
+const $=s=>document.querySelector(s),D2R=Math.PI/180;
+const box=$('#v3'),cv=$('#v3c'),msg=$('#v3m'),info=$('#v3i'),btn=$('#v3d'),xy=$('#xy'),vw=xy.closest('.vw');
+/* lant cinematic din .mdd (mm): statie scula fata de Y1 = (0,3000,2957); X101 dir (-1,0,0); B101 rot (0,-1,0) */
+const ST=[0,3000,2957],LIM={X:[-2100,2100],Y:[-3000,0],Z:[-2000,0],W:[-800,0]};
+const NOSE={ax:[0,0,-13],sl:[0,0,-13],uhm:[0,-243,-1000.5]};
+const ZREF=2957-2800-13; /* Z+W masina = 0 -> varf scula (L=0) cu Z si W complet avansate */
+let on=false,T=null,busy=null;
+try{on=localStorage.getItem('wft13sim.v3d')=='1'}catch(e){}
+
+function setOn(v){on=v;btn.setAttribute('aria-pressed',v);box.hidden=!v;xy.style.display=v?'none':'';vw.classList.toggle('d3',v);
+ try{localStorage.setItem('wft13sim.v3d',v?'1':'0')}catch(e){}
+ if(v){if(!T&&!busy)busy=init().catch(e=>{msg.textContent='Modelul 3D nu s-a putut incarca: '+e.message;msg.hidden=false;busy=null});else upd()}}
+btn.onclick=()=>setOn(!on);
+window.WFT3D={draw(){if(on&&T)upd()}};
+
+async function init(){
+ msg.hidden=false;msg.textContent='Se incarca three.js...';
+ const THREE=await import('three'),{OrbitControls}=await import('three/addons/controls/OrbitControls.js'),{toCreasedNormals}=await import('three/addons/utils/BufferGeometryUtils.js');
+ msg.textContent='Se incarca modelul masinii...';
+ const r=await fetch('masina-wft13.json');if(!r.ok)throw new Error('masina-wft13.json: HTTP '+r.status);
+ const tot=+r.headers.get('content-length')||0,rd=r.body.getReader(),ch=[];let got=0;
+ for(;;){const{done,value}=await rd.read();if(done)break;ch.push(value);got+=value.length;msg.textContent=`Se incarca modelul masinii... ${(got/1048576).toFixed(1)}${tot?' / '+(tot/1048576).toFixed(1):''} MB`}
+ const M=JSON.parse(new TextDecoder().decode(await new Blob(ch).arrayBuffer()));
+ const ren=new THREE.WebGLRenderer({canvas:cv,antialias:true});ren.setPixelRatio(Math.min(2,devicePixelRatio||1));
+ const sc=new THREE.Scene();sc.background=new THREE.Color('#161b21');
+ const cam=new THREE.PerspectiveCamera(38,1,20,80000);cam.position.set(-7800,4600,-3600);
+ const ctl=new OrbitControls(cam,cv);ctl.target.set(0,1300,1500);ctl.enableDamping=false;ctl.update();
+ sc.add(new THREE.HemisphereLight('#dfe8f0','#2a2620',1.6));const dl=new THREE.DirectionalLight('#ffffff',1.6);dl.position.set(4000,9000,7000);sc.add(dl);
+ const dl2=new THREE.DirectionalLight('#9fb4c8',0.6);dl2.position.set(-6000,2000,-3000);sc.add(dl2);
+ const grid=new THREE.GridHelper(14000,28,'#2b333c','#20272f');grid.position.y=-1500;sc.add(grid);
+ const G=()=>new THREE.Group();
+ const N={root:G(),Z1:G(),Y1:G(),ST:G(),W:G(),W_sl:G(),H_sl:G(),H_uhm:G(),X:G(),B:G()};
+ sc.add(N.root);N.root.add(N.Z1,N.X);N.Z1.add(N.Y1);N.Y1.add(N.ST);N.ST.position.set(...ST);N.ST.add(N.W,N.W_sl,N.H_sl,N.H_uhm);N.X.add(N.B);
+ const b64=s=>{const b=atob(s),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u.buffer};
+ const cab=[];let k=0;
+ for(const b of M.bodies){msg.textContent=`Se construieste modelul... ${++k}/${M.bodies.length}`;
+  const q=new Int16Array(b64(b.v)),p=new Float32Array(q.length);for(let i=0;i<q.length;i++)p[i]=b.o[i%3]+(q[i]+32500)*b.s;
+  let g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(p,3));g.setIndex(new THREE.BufferAttribute(new Uint16Array(b64(b.i)),1));
+  g=toCreasedNormals(g,0.6);
+  const m=new THREE.Mesh(g,new THREE.MeshStandardMaterial({color:b.c,metalness:0.25,roughness:0.55,side:THREE.DoubleSide}));
+  m.name=b.n;N[b.node].add(m);if(/^Cabine/.test(b.n))cab.push(m)}
+ /* piesa, dispozitiv, traiectorie, scula */
+ const PG=G();N.X.add(PG);
+ const hfMat=new THREE.MeshStandardMaterial({vertexColors:true,flatShading:true,metalness:0.3,roughness:0.5,side:THREE.DoubleSide});
+ const fixMat=new THREE.MeshStandardMaterial({color:'#46505a',metalness:0.3,roughness:0.7});
+ const dim=new THREE.LineBasicMaterial({vertexColors:true,transparent:true,opacity:0.28,depthTest:true});
+ const bri=new THREE.LineBasicMaterial({vertexColors:true});
+ const toolMat=new THREE.MeshStandardMaterial({color:'#ff7a1a',metalness:0.4,roughness:0.4}),holdMat=new THREE.MeshStandardMaterial({color:'#59646f',metalness:0.6,roughness:0.35}),prbMat=new THREE.MeshStandardMaterial({color:'#ffd23f',metalness:0.2,roughness:0.4});
+ T={THREE,ren,sc,cam,ctl,N,PG,cab,hfMat,fixMat,dim,bri,toolMat,holdMat,prbMat,hf:null,tp:null,tool:null,fix:null};
+ $('#v3cab').onchange=e=>{for(const m of cab)m.visible=e.target.checked;render()};
+ $('#v3all').onclick=()=>{cam.position.set(-7800,4600,-3600);ctl.target.set(0,1300,1500);ctl.update();render()};
+ $('#v3part').onclick=()=>{const v=new THREE.Vector3();(T.hf||PG).getWorldPosition(v);const M=window.WFT.SIM.hm;
+  if(T.hf){v.set((M.X0+M.X1)/2,(M.Y0+M.Y1)/2,M.top);PG.localToWorld(v)}ctl.target.copy(v);cam.position.copy(v).add(new THREE.Vector3(2100,800,700));ctl.update();render()};
+ ctl.addEventListener('change',render);
+ new ResizeObserver(()=>{const w=cv.clientWidth,h=cv.clientHeight;if(!w||!h)return;ren.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();render()}).observe(cv);
+ msg.hidden=true;busy=null;upd()}
+
+function render(){if(T)T.ren.render(T.sc,T.cam)}
+
+/* suprafata piesei din harta de inaltimi (grila pe colturile celulelor, perete pana la fundul semifabricatului) */
+function buildHF(M){const{THREE}=T,{w,h}=M,W=w+1,n=W*(h+1),pos=new Float32Array(n*3),col=new Float32Array(n*3),H0=window.WFT.SIM.H0,NONE=window.WFT.NONE,idx=[];
+ for(let j=0;j<=h;j++)for(let i=0;i<=w;i++){const v=(j*W+i)*3;pos[v]=M.X0+i*M.cs;pos[v+1]=M.Y0+j*M.cs}
+ for(let j=0;j<h;j++)for(let i=0;i<w;i++){if(H0[j*w+i]===NONE)continue;const a=j*W+i,b=a+1,c=a+W,d=c+1;idx.push(a,b,d,a,d,c)}
+ const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(pos,3));g.setAttribute('color',new THREE.BufferAttribute(col,3));
+ g.setIndex(n>65535?new THREE.Uint32BufferAttribute(idx,1):new THREE.Uint16BufferAttribute(idx,1));
+ const m=new THREE.Mesh(g,T.hfMat);m.frustumCulled=false;return m}
+function updHF(M,H){const g=T.hf.geometry,P=g.attributes.position.array,C=g.attributes.color.array,{w,h}=M,W=w+1,NONE=window.WFT.NONE,top=M.top,bot=M.bot,Hs=Math.max(1,top-bot);
+ for(let j=0;j<=h;j++)for(let i=0;i<=w;i++){let s=0,c=0,edge=false;
+  for(const[di,dj]of[[-1,-1],[0,-1],[-1,0],[0,0]]){const a=i+di,b=j+dj;if(a<0||b<0||a>=w||b>=h){edge=true;continue}const v=H[b*w+a];if(v===NONE){edge=true;continue}s+=v;c++}
+  const v=(j*W+i)*3;let z,r,gg,bb;
+  if(!c){z=bot;r=gg=bb=0.3}else if(edge){z=bot;r=0.58;gg=0.63;bb=0.69}
+  else{z=s/c;if(z<=bot+0.01){r=0.05;gg=0.06;bb=0.08}else{const t=Math.min(1,Math.max(0,(top-z)/Hs));if(t<0.003){r=0.77;gg=0.8;bb=0.84}else{const u=t**0.55;r=(150-120*u)/255;gg=(172-92*u)/255;bb=(196-46*u)/255}}}
+  P[v+2]=z;C[v]=r;C[v+1]=gg;C[v+2]=bb}
+ g.attributes.position.needsUpdate=true;g.attributes.color.needsUpdate=true}
+
+function buildTP(sg){const{THREE}=T,P=[],C=[],cnt=new Int32Array(sg.length+1),col={r:[1,0.36,0.42],f:[0.22,0.83,0.75],p:[1,0.82,0.25]};let n=0;
+ sg.forEach((s,i)=>{cnt[i]=n;if(s.k=='d')return;P.push(...s.a,...s.b);const c=col[s.k]||col.f;C.push(...c,...c);n++});cnt[sg.length]=n;
+ const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(P,3));g.setAttribute('color',new THREE.Float32BufferAttribute(C,3));
+ const grp=new THREE.Group(),a=new THREE.LineSegments(g,T.dim),b=new THREE.LineSegments(g,T.bri);a.frustumCulled=b.frustumCulled=false;grp.add(a,b);grp.userData={cnt,b};return grp}
+
+function buildTool(tl){const{THREE}=T,g=new THREE.Group(),cyl=(r1,r2,l,z,m)=>{const c=new THREE.Mesh(new THREE.CylinderGeometry(r1,r2,l,40),m);c.rotation.x=Math.PI/2;c.position.z=z-l/2;g.add(c)};
+ const d=Math.max(1,tl.d||10),HL=100;cyl(48,48,20,0,T.holdMat);cyl(48,32,HL-20,-20,T.holdMat);let L;
+ if(tl.type=='probe'){cyl(31,31,90,-HL,T.prbMat);cyl(2.5,2.5,60,-HL-90,T.holdMat);const s=new THREE.Mesh(new THREE.SphereGeometry(d/2,24,16),T.prbMat);L=HL+150;s.position.z=-L+d/2;g.add(s)}
+ else{const lc=d>=50?60:Math.min(220,Math.max(60,d*4)),tip=(tl.type=='drill'||tl.type=='center')?d/2/Math.tan(((tl.ang||118)/2)*D2R):0;
+  cyl(d/2,d/2,lc-tip,-HL,T.toolMat);if(tip>0){const c=new THREE.Mesh(new THREE.ConeGeometry(d/2,tip,40),T.toolMat);c.rotation.x=-Math.PI/2;c.position.z=-HL-lc+tip/2;g.add(c)}L=HL+lc}
+ g.userData.L=L;return g}
+
+const fmt=v=>(v>=0?'+':'')+v.toFixed(1);
+function upd(){const A=window.WFT;if(!T||!A||!A.SIM)return;const{N,PG}=T,S=A.S,SIM=A.SIM,su=S.setup,head=NOSE[su.head]?su.head:'ax',nose=NOSE[head];
+ N.W.visible=head=='ax';N.W_sl.visible=N.H_sl.visible=head=='sl';N.H_uhm.visible=head=='uhm';
+ /* piesa (cadru W al simulatorului) pe masa: origine = cote masina ale originii piesei */
+ PG.position.set(su.mx,su.my,su.mz+ZREF);
+ const M=SIM.hm;
+ if(!T.hf||T.hfM!==M){if(T.hf){PG.remove(T.hf);T.hf.geometry.dispose()}T.hf=buildHF(M);T.hfM=M;T.hfH=null;PG.add(T.hf)}
+ const VH=A.VH;if(VH&&(VH.H!==T.hfH||VH.t!==T.hfT)){updHF(M,VH.H);T.hfH=VH.H;T.hfT=VH.t}
+ const st=S.stock,R=S.real,fk=JSON.stringify([st,R.dy,R.dz,su.my]);
+ if(T.fixK!==fk){if(T.fix){PG.remove(T.fix);T.fix.geometry.dispose()}T.fix=null;T.fixK=fk;const y0=st.y0+R.dy-0.5,hgt=su.my+y0;
+  if(hgt>1){const{THREE}=T,b=new THREE.Mesh(new THREE.BoxGeometry(st.x1-st.x0,hgt,Math.max(20,st.z1-st.z0)),T.fixMat);b.position.set((st.x0+st.x1)/2+R.dx,y0-hgt/2,(st.z0+st.z1)/2+R.dz);T.fix=b;PG.add(b)}}
+ if(T.tpS!==SIM.segs){if(T.tp){PG.remove(T.tp);T.tp.children[0].geometry.dispose()}T.tp=buildTP(SIM.segs);T.tpS=SIM.segs;PG.add(T.tp)}
+ const ps=A.posAt(A.time),tl=ps?A.tool(ps.s.T):null,tk=tl?[tl.t,tl.type,tl.d,tl.ang,head].join():'';
+ if(T.toolK!==tk){if(T.tool)T.tool.parent.remove(T.tool);T.tool=null;T.toolK=tk;
+  if(tl){T.tool=buildTool(tl);const par=head=='ax'?N.W:head=='sl'?N.W_sl:N.ST;T.tool.position.set(...(head=='uhm'?nose:[0,0,-13]));par.add(T.tool)}}
+ /* segmente terminate */
+ if(T.tp){const{cnt,b}=T.tp.userData;let i=0;if(ps){i=SIM.segs.indexOf(ps.s);if(ps.s.t1<=A.time)i++}b.geometry.setDrawRange(0,2*cnt[Math.max(0,i)])}
+ /* axe: varf scula = pozitia simulata */
+ const p=ps?ps.p:[(st.x0+st.x1)/2,(st.y0+st.y1)/2,su.safe],L=T.tool?T.tool.userData.L:0,bad=[];
+ const cl=(k,v)=>{const[a,b]=LIM[k];if(v<a-1e-6||v>b+1e-6){bad.push(k);return Math.min(b,Math.max(a,v))}return v};
+ const X=cl('X',su.mx+p[0]),Y1=cl('Y',su.my+p[1]-ST[1]-nose[1]),zw=su.mz+ZREF+p[2]+L-ST[2]-nose[2];
+ let Z1,W;if(head=='uhm'){Z1=cl('Z',zw);W=0}else{Z1=Math.min(0,Math.max(LIM.Z[0],zw));W=cl('W',zw-Z1)}
+ N.X.position.x=-X;N.B.rotation.y=-(su.B||0)*D2R;N.Z1.position.z=Z1;N.Y1.position.y=Y1;N.W.position.z=N.W_sl.position.z=W;
+ info.innerHTML=`X <b>${fmt(X)}</b> · Y <b>${fmt(Y1+3000)}</b> · Z coloana <b>${fmt(Z1)}</b> · W pinola <b>${fmt(W)}</b> · B <b>${fmt(su.B||0)}°</b>`+(bad.length?` · <span class="x">Depasire cursa: ${bad.join(', ')}</span>`:'')+
+  `<br>Trage: rotire · clic dreapta: deplasare · rotita: zoom`;
+ render()}
+if(on)setOn(true);
+}
+</script>
+</body>
+</html>

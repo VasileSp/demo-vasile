@@ -307,3 +307,9 @@ din depozit nu tin de acest proiect - nu le atinge).
   Trim pe polilinii; sincronizare program + desene (sincronizare.py). Anterior: prelungire, origine tip
   masina-unealta, etichete agatare, centre temporare, offset cu semn, cercuri tangente, rotire cu tabel.
 - Idei deschise: cerc transparent la simbolul originii; varianta .exe.
+
+## Simulator 3D Fermat WFT 13 (14.12.2026)
+- `simulator_fermat/` = copie locala a artifactului claude.ai "Simulator WFT 13" (slug 862e912a-aed8-421f-b4a4-4afaddcd1660):
+  `index.html` + `masina-wft13.json` (modelul 3D al masinii). Pornire: dublu-clic pe `Simulator_WFT13.bat`
+  (server local python pe portul 8613 + browser; deschis direct ca fisier, modelul 3D nu se incarca). three.js vine de pe
+  CDN (jsdelivr) -> trebuie internet. Daca artifactul se schimba, se descarca din nou ambele fisiere aici.
