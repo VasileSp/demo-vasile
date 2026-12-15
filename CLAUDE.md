@@ -57,6 +57,10 @@ din depozit nu tin de acest proiect - nu le atinge).
   + Manual_Stanta.pdf, Prezentare_Stanta.pptx, exemplu_stanta.dxf -> Desktop\DXF_Manager_Portabil_Complet).
   Varianta DOAR DXF reconstruita la v4.62 pe 11.12.2026 (DESKTOP-E07CDQ5, la cererea utilizatorului, cu Forta stantare si Ordonare cote): autotest exe TOTAL OK,
   stanta neinclusa; datele vechi din date\ pastrate. Varianta --complet NEconstruita.
+  Varianta DOAR DXF reconstruita la v4.74 pe 15.12.2026 (DESKTOP-E07CDQ5, la cererea utilizatorului: fara stanta, fara
+  simulatorul Fermat, CU simulator_fidia\ = index.html + exemplu.json/.nc copiate de build_portabil.py; simulator_fermat\
+  doar la --complet): autotest exe TOTAL OK ("simulator 3D prezent", stanta neinclusa), simulatorul Fidia verificat in
+  browser din folderul portabil; datele din date\ pastrate; zip 177 MB.
 - **Varianta portabila (.exe, fara Python) - FACUTA (v4.13), reconstruita la v4.48 pe 07.12.2026 (la fabrica, autotest exe TOTAL OK)**: `python portabil/build_portabil.py` -> PyInstaller
   onedir (`--contents-directory biblioteci`, `--collect-data/-submodules ezdxf`, intermediare in `..\_build_portabil`)
   -> `Desktop\DXF_Manager_Portabil\` (DXF_Manager.exe, biblioteci\, date\desene.db + date\desene\, export\, manual\,

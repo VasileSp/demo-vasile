@@ -50,6 +50,7 @@ Ce este in folder:
   export\\              PDF-urile si notele de comanda exportate (cate un subfolder cu data si ora)
   manual\\              Manual_DXF_Manager.pdf (si butonul Manual din program) + Istoric_modificari.txt
   exemple\\             un desen de proba (exemplu_flansa.dxf)
+  simulator_fidia\\     simulatorul 3D al centrului Fidia (butonul Simulator 3D)
 
 Copie de siguranta: copiati periodic tot folderul (sau macar folderul date\\) in alt loc.
 Varianta portabila NU se sincronizeaza singura cu GitHub: desenele de aici sunt separate de
@@ -115,6 +116,18 @@ def assemble(built):
     vsrc = os.path.join(REPO, "voce")                              # vocea tutorialelor (mp3, tutoriale_voce.py)
     if os.path.isdir(vsrc):
         shutil.copytree(vsrc, os.path.join(DEST, "voce"), dirs_exist_ok=True)
+    # simulatoarele 3D (butonul Simulator 3D din tab-ul Postprocesor): Fidia in ambele variante; Fermat doar in cea
+    # completa (modelul 3D al masinii Fermat nu se distribuie in varianta doar DXF)
+    for sd, want in (("simulator_fidia", True), ("simulator_fermat", COMPLET)):
+        dst = os.path.join(DEST, sd)
+        if os.path.isdir(dst):
+            shutil.rmtree(dst)
+        src = os.path.join(REPO, sd)
+        if want and os.path.isfile(os.path.join(src, "index.html")):
+            os.makedirs(dst)
+            for f in os.listdir(src):
+                if f.endswith((".html", ".json", ".nc")):
+                    shutil.copy2(os.path.join(src, f), os.path.join(dst, f))
     ex = os.path.join(DEST, "exemple")
     os.makedirs(ex, exist_ok=True)
     for f in ["exemplu_flansa.dxf"] + (["exemplu_stanta.dxf"] if COMPLET else []):
@@ -126,7 +139,9 @@ def assemble(built):
                  "de decupare plana. Manualul: manual\\Manual_Stanta.pdf; prezentarea: manual\\Prezentare_Stanta.pptx;\n"
                  "piesa de proba: exemple\\exemplu_stanta.dxf.\n")
     else:
-        extra = "\nVarianta DOAR DXF (fara modulul Stanta).\n"
+        extra = "\nVarianta DOAR DXF (fara modulul Stanta si fara simulatorul Fermat).\n"
+    extra += ("\nSimulator 3D Fidia: tab-ul Postprocesor -> butonul Simulator 3D (se deschide in browser; trebuie\n"
+              "internet pentru biblioteca 3D). Fisierele lui sunt in simulator_fidia\\ - nu le mutati.\n")
     with open(os.path.join(DEST, "CITESTE.txt"), "w", encoding="utf-8", newline="\r\n") as f:
         f.write(CITESTE + extra)
 
