@@ -823,6 +823,33 @@ def main():
           abs(r_["d"] - 69.115828) < 1e-5 and ok_)
     check("Roata lant: MR z impar = d cos(90/z) + d1", abs(r_["MR"] - (r_["d"] * math.cos(math.pi / 34) + 8.51)) < 1e-9)
 
+    # ---------------- tab-ul Macro + canelura priza de putere (ISO 500-3)
+    a.toggle_panel("macro"); a.update()
+    ok_tab = a.panel_current() == "macro" and len(a.macro_tab.btns) == 7
+    a.toggle_panel("db"); a.update()
+    check("Tab Macro: 7 macro-uri, butonul il arata / ascunde", ok_tab and a.panel_current() == "db")
+    D.new()
+    a.open_spline(); spd = a.spline_dialog
+    spd.std.set(list(M.PTO_SPLINES)[2]); spd.on_std(); a.update()
+    p_ = spd.params()
+    spd.generate(); spd.destroy()
+    pl_ = [e for e in D.ents("LWPOLYLINE") if len(e) > 100]
+    ok_ = False
+    if pl_:
+        from shapely.geometry import LineString as _Ls
+        q_ = [(v.x, v.y) for v in _ez.path.make_path(pl_[0]).flattening(0.0001)][:-1]
+        pg_ = _Pg(q_)
+        R_ = 20 * 2.1167 / 2
+        cut_ = _Ls([(R_ * math.cos(t / 4000 * 0.3 - 0.15), R_ * math.sin(t / 4000 * 0.3 - 0.15)) for t in range(4001)])
+        ins_ = cut_.intersection(pg_)
+        ok_ = pg_.is_valid and abs(ins_.length - p_["E"]) < 2e-3 and \
+            abs(min(math.hypot(*q) for q in q_) - p_["DII"] / 2) < 1e-6 and abs(max(math.hypot(*q) for q in q_) - p_["DEI"] / 2) < 1e-6
+    check("Canelura PTO tip 3: golul pe D = E (3,3605), DII / DEI la mijlocul tolerantei, profil valid",
+          ok_ and abs(p_["E"] - 3.3605) < 1e-9)
+    check("Canelura PTO: MRI = tabelul ISO 500-3 (tip 3 rola 3,658: 37,153; tip 2 rola 2,75: 29,380)",
+          abs(M.spline_mri(20, 2.1167, 30, 3.396, 3.658) - 37.153) < 1.5e-3
+          and abs(M.spline_mri(21, 1.5875, 30, 2.565, 2.75) - 29.380) < 1.5e-3)
+
     # ---------------- Offset pe element (caseta de langa mouse)
     D.new(); D.view(-20, 100, -20, 70)
     D.tool("rect"); D.typ("0;0"); D.typ("@80;50"); D.tool("offset")

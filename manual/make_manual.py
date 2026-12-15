@@ -23,9 +23,10 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.76"
+VERSIUNE = "4.77"
 DATA = "15.12.2026"
 ISTORIC = [
+    ("4.77", "15.12.2026", "Tab nou Macro in panoul din stanga (butonul 🧩 Macro din bara si de deasupra desenului): Coordonate, Roata dintata, Roata pentru lant, Canelura priza de putere, Alezaj + pana, Poligon regulat si Tabel gauri intr-un singur loc; butoanele lor au iesit din bara. Macro nou Canelura interioara pentru priza de putere (ISO 500-3 tip 1: 6 caneluri drepte, tip 2: 21 si tip 3: 20 caneluri evolventice, sau canelura proprie): diametrele si golul la mijlocul tolerantei, flancuri evolventice, cota intre role MRI, cerc exterior al butucului, tabel."),
     ("4.76", "15.12.2026", "Offset fata de un singur element al profilului (latura, arc) sau fata de tot profilul: elementul / profilul de sub mouse se coloreaza portocaliu, click deschide langa mouse caseta Offset (distanta, Fata de Profil / Element, partea: Exterior / Interior, Sus / Jos, Spre centru..., Ambele). Scrierea veche (distanta + Enter, apoi click) merge in continuare. Macro nou Roata pentru lant (buton ⛓ Roata lant pe randul de jos): lanturi ISO 606 seria B si A, profil exact din arce (ri, α, re, da), alezaj cu pana DIN 6885, cerc de divizare + axe, tabel cu date si cota peste role MR."),
     ("4.75", "15.12.2026", "Varianta portabila DXF Laser (python portabil\\build_portabil.py --laser -> Desktop\\DXF_Laser, DXF_Laser.exe): fara postprocesor CNC (tab-ul si butonul Postprocesor, Gaurire G8x, Frezare), fara simulatoare 3D si fara Stanta; titlul ferestrei DXF Laser. Varianta portabila doar DXF include acum simulatorul 3D Fidia (fara simulatorul Fermat)."),
     ("4.74", "15.12.2026", "Directivele 3D (Extrudare, Buzunar, Gauri, Brida), operatiile automate, vizualizarea si sectiunea pe traseu scoase din DXF Manager: lucrul 3D se face in aplicatia separata Atelier 3D (calc3d.py + atelier3d.py), care foloseste postprocesoarele si simulatoarele din DXF Manager."),
@@ -481,16 +482,18 @@ def continut():
                                 "dreapta desenul, jos bara de stare.")
     TABLE([["Zona", "Rol"],
            ["Bara de sus - randul 1", "Fisier (deschide, desen nou, salvare, adaugare in baza), Vizualizare, "
-                                      "Masina (export profil, Pocket, Trocoidal), Macro (coordonate, roata dintata, alezaj + pana, tabel gauri), Pozitionare (Coincidenta cu copierile din ▾, Paralel / Perpendicular din ▾)."],
-           ["Randul 2", "Desenare (inclusiv cercuri, bisectoare, canale alungite si poligon regulat) si Cotare (inclusiv "
+                                      "Masina (export profil, Pocket, Trocoidal), Macro (butonul 🧩 Macro: arata / ascunde tab-ul Macro din stanga), Pozitionare (Coincidenta cu copierile din ▾, Paralel / Perpendicular din ▾)."],
+           ["Randul 2", "Desenare (inclusiv cercuri, bisectoare si canale alungite) si Cotare (inclusiv "
                         "editarea cotelor)."],
            ["Randul 3", "Modificare (trim, prelungire, offset, uneste, racordare, tesire, oglindire, rotire, "
                         "translatie, stergere), Tehnologie (Filet, Tolerante) si Ajutor (Tutoriale, Manual)."],
            ["Randul 4", "Orto, Agatare, Grila si pasul ei, casetele Axe si Cote, Constructie si Profil, inaltimea "
                         "textului cotelor, zecimale."],
-           ["Stanga", "Panoul cu doua taburi: Baza desene (cautarea in baza, lista desenelor, butoanele Export "
-                      "PDF si Nota de comanda) si Postprocesor (programul CNC Fidia sau Fermat WFT 13). Panoul se ascunde / apare "
-                      "cu butoanele Baza desene si Postprocesor de deasupra desenului. Tot deasupra desenului, in dreapta: Verificare DXF si Curatare DXF; in varianta completa si Stanta (modul separat, cu manualul lui: Manual_Stanta.pdf)."],
+           ["Stanga", "Panoul cu trei taburi: Baza desene (cautarea in baza, lista desenelor, butoanele Export "
+                      "PDF si Nota de comanda), Macro (toate macro-urile: Coordonate, Roata dintata, Roata pentru "
+                      "lant, Canelura priza de putere, Alezaj + pana, Poligon regulat, Tabel gauri) si Postprocesor "
+                      "(programul CNC Fidia sau Fermat WFT 13). Panoul se ascunde / apare "
+                      "cu butoanele Baza desene, Macro si Postprocesor de deasupra desenului. Tot deasupra desenului, in dreapta: Verificare DXF si Curatare DXF; in varianta completa si Stanta (modul separat, cu manualul lui: Manual_Stanta.pdf)."],
            ["Dreapta", "Desenul. Originea 0,0 este marcata cu simbolul de punct zero de la masinile unelte "
                        "(cerc cu doua cadrane negre) si sagetile axelor X si Y (doar pe ecran)."],
            ["Jos", "Bara de stare: va spune mereu ce urmeaza sa faceti si arata coordonatele cursorului."]],
@@ -500,9 +503,22 @@ def continut():
         "de linii subtiri albastru inchis.", "tip")
     IMG_("bara.png", 16.4, "Barele de instrumente.")
     P(f"{B('Panoul din stanga se poate ascunde')}: deasupra desenului, in stanga numelui desenului, sunt butoanele "
-      f"{K('🗄 Baza desene')} si {K('⚙ Postprocesor')}. Butonul panoului afisat este scris ingrosat. Click pe el "
+      f"{K('🗄 Baza desene')}, {K('🧩 Macro')} si {K('⚙ Postprocesor')}. Butonul panoului afisat este scris ingrosat. Click pe el "
       "= panoul se ascunde si desenul ocupa toata latimea ferestrei; click pe celalalt buton = panoul apare (sau "
-      "ramane) cu tab-ul acela. Cand porniti Gaurire sau Frezare, panoul Postprocesor apare singur.")
+      "ramane) cu tab-ul acela. Cand porniti Gaurire sau Frezare, panoul Postprocesor apare singur. Butonul "
+      f"{K('🧩 Macro ▸')} din bara (randul 1) face acelasi lucru ca butonul Macro de deasupra desenului.")
+    H2("Tab-ul Macro")
+    P("Toate macro-urile (piese complete facute din cateva valori) sunt intr-un singur loc: tab-ul Macro din "
+      "panoul din stanga. Fiecare macro are un buton mare si o descriere scurta; click = se deschide fereastra "
+      "lui, rezultatul se pune in desenul curent (sau intr-un desen nou daca nu e nimic deschis).")
+    TABLE([["Macro", "Ce face"],
+           ["⌨ Coordonate", "puncte si elemente scrise numeric (linii, cercuri, arce, dreptunghiuri, canale)"],
+           ["⚙ Roata dintata", "roata cilindrica cu dinti drepti, flanc evolventic, tabel cu date"],
+           ["⛓ Roata pentru lant", "lant cu role ISO 606, profil exact din arce, cota peste role"],
+           ["✳ Canelura priza de putere", "butuc canelat ISO 500-3 tip 1 / 2 / 3 sau canelura proprie"],
+           ["⌀ Alezaj + canal de pana", "alezaj sau arbore cu pana DIN 6885, cote parametrice"],
+           ["⬡ Poligon regulat", "n laturi pe cercul exterior sau tangente la cercul interior"],
+           ["⊕ Tabel gauri", "tabelul gaurilor in desen si in Excel pentru CNC"]], [5.2, 11.2])
     P("Originea 0,0 a desenului este marcata ca punctul zero al piesei pe masinile unelte: cerc cu doua "
       "cadrane negre, cruce si sagetile axelor X si Y. Simbolul are aceeasi marime la orice zoom si nu "
       "intra in DXF sau in PDF.")
@@ -772,7 +788,7 @@ def continut():
                              "in sens trigonometric; apoi latimea (numar sau click). Latimea trebuie sa fie mai "
                              "mica decat diametrul axei."]],
           [3.3, 13.1])
-    H2("Fereastra Coordonate (Macro)")
+    H2("Fereastra Coordonate (tab-ul Macro)")
     txt = Paragraph(f"{K('Coordonate')} deschide o fereastra cu campuri pentru Punct, Linie (libera, "
                     "orizontala sau verticala), Cerc, Arc, Dreptunghi, Canal drept (centrele capetelor sau "
                     "lungimea si unghiul, latimea) si Canal pe cerc (centru, raza axei, unghiurile de start si de "
@@ -1098,7 +1114,7 @@ def continut():
 
     # ---------------- 7 gauri
     H1("Tabelul gaurilor si Excel pentru CNC")
-    P(f"{K('Tabel gauri')} (grupul Macro, randul 1) gaseste toate gaurile rotunde (cercuri si polilinii-cerc) cu centrul si diametrul. "
+    P(f"{K('Tabel gauri')} (tab-ul Macro) gaseste toate gaurile rotunde (cercuri si polilinii-cerc) cu centrul si diametrul. "
       "La cercuri concentrice (lamaj, gaura filetata) se ia doar cercul interior: coordonatele si numarul "
       "apar o singura data.")
     P("Tabelul pus in desen are coloanele Nr., X, Y, Ø burghiu si Filet. Ø burghiu este diametrul cercului gaurii "
@@ -1346,7 +1362,7 @@ def continut():
 
     # ---------------- 8 roata
     H1("Macro: roata dintata")
-    P(f"{K('Roata')} genereaza profilul unei roti cilindrice cu dinti drepti (flanc evolventic real, "
+    P(f"{K('Roata dintata')} (tab-ul Macro) genereaza profilul unei roti cilindrice cu dinti drepti (flanc evolventic real, "
       "racordare la picior), cu centrul in origine. Optional: alezaj cu canal de pana, cerc de divizare + axe "
       "(strat CONSTRUCTIE) si tabelul cu datele rotii in dreapta desenului. In dreapta ferestrei apare explicatia "
       "detaliata a tuturor marimilor (diametre, pas, cota peste dinti Wk, numar minim de dinti etc.).")
@@ -1354,7 +1370,7 @@ def continut():
     IMG_("roata.png", 14, "Roata m=2, z=20 generata, cu tabelul de date.")
 
     H2("Roata pentru lant (ISO 606)")
-    P(f"{K('⛓ Roata lant')} (randul de jos al barei) genereaza roata pentru lant cu role, cu centrul in origine. "
+    P(f"{K('⛓ Roata pentru lant')} (tab-ul Macro) genereaza roata pentru lant cu role, cu centrul in origine. "
       "Lantul se alege din lista (seria B europeana 05B ... 32B, seria A ANSI 08A ... 32A, 081 bicicleta) sau "
       "Alt lant cu pasul p si diametrul rolei d1 scrise; apoi numarul de dinti z si forma golului (Minima / "
       "Medie / Maxima = valorile limita ISO 606 ale razei de asezare si ale unghiului de asezare).")
@@ -1370,6 +1386,26 @@ def continut():
       "intins pe unghiul α; din capetele lui pleaca flancurile convexe de raza re, tangente, pana la cercul de "
       "cap. Daca flancurile se intalnesc sub da, dintele ramane ascutit (avertisment). Optional: alezaj cu canal "
       "de pana DIN 6885, cerc de divizare + axe (strat CONSTRUCTIE) si tabelul cu datele rotii.")
+
+    H1("Macro: canelura interioara pentru priza de putere")
+    P(f"{K('✳ Canelura priza de putere')} (tab-ul Macro) deseneaza alezajul canelat al butucului care intra pe "
+      "priza de putere a tractorului (ISO 500-3), cu centrul in origine, ca o singura polilinie inchisa (gata "
+      "pentru electroeroziune cu fir). Se alege canelura din lista sau Alta canelura (evolventica / cu flancuri "
+      "drepte) cu valorile scrise de mana.")
+    TABLE([["Canelura", "z", "Profil", "DEI (fund)", "DII (varf dinti)", "Gol E"],
+           ["Tip 1 1 3/8\" (540)", "6", "drepte", "34,95 -0,05", "29,80 -0,15", "8,69 - 8,76"],
+           ["Tip 2 1 3/8\" (1000)", "21", "evolventa m 1,5875, 30°", "34,925 +0,036", "31,75 +0,15", "2,494 - 2,565"],
+           ["Tip 3 1 3/4\" (1000)", "20", "evolventa m 2,1167, 30°", "44,45 +0,038", "40,2 +0,15", "3,325 - 3,396"]],
+          [3.4, 0.8, 3.8, 2.8, 2.8, 2.8])
+    P("Programul ia diametrele si golul E la MIJLOCUL tolerantei (se pot schimba in fereastra). La canelurile "
+      "evolventice golul are pe cercul de divizare D = z m exact latimea E, flancurile sunt evolvente ale "
+      "cercului de baza Db = D cos α (Puncte pe flanc), fundul pe DEI si varfurile dintilor pe DII sunt arce "
+      "exacte. La flancuri drepte fiecare canelura are laturile paralele cu axa ei, la ±E/2.")
+    P("Masurare: cota intre doua role de Ø dp asezate in golurile cele mai departate, MRI: inv φ = E/D + inv α - "
+      "dp/Db, centrele rolelor pe Db/cos φ; z par: MRI = Db/cos φ - dp, z impar: (Db/cos φ) cos(90°/z) - dp. "
+      "Valorile din standard (tip 2: rola Ø2,75 -> 29,240 - 29,380; tip 3: rola Ø3,658 -> 37,012 - 37,153) "
+      "sunt afisate in fereastra. Optional: cercul exterior al butucului, cerc de divizare + axe si tabelul cu "
+      "datele canelurii.")
 
     KEY_STD_ = [(6, 8, 2, 2, 1.2, 1.0), (8, 10, 3, 3, 1.8, 1.4), (10, 12, 4, 4, 2.5, 1.8), (12, 17, 5, 5, 3.0, 2.3),
     (17, 22, 6, 6, 3.5, 2.8), (22, 30, 8, 7, 4.0, 3.3), (30, 38, 10, 8, 5.0, 3.3), (38, 44, 12, 8, 5.0, 3.3),
@@ -1461,7 +1497,7 @@ def continut():
         "masina gaureste cercul burghiului.", "info")
 
     H1("Macro: poligon regulat")
-    P(f"{K('Poligon')} (randul 2, la capatul grupului Desenare) deseneaza un poligon regulat cu oricate laturi "
+    P(f"{K('Poligon regulat')} (tab-ul Macro) deseneaza un poligon regulat cu oricate laturi "
       "(minim 3), ca o polilinie inchisa. Marimea se da prin diametrul unui cerc:")
     STEPS(["Cerc exterior: varfurile poligonului sunt pe cerc (la n par, diametrul = cota intre colturi).",
            "Cerc interior: laturile sunt tangente la cerc (la n par, diametrul = cota intre fete, adica "
@@ -1481,7 +1517,7 @@ def continut():
                           "echilateral rotit cu 180°.")
 
     H1("Macro: alezaj + canal de pana")
-    P(f"{K('Alezaj+pana')} (grupul Macro, randul 1) deseneaza un alezaj (butuc) sau un arbore cu canal de pana "
+    P(f"{K('Alezaj + canal de pana')} (tab-ul Macro) deseneaza un alezaj (butuc) sau un arbore cu canal de pana "
       "paralela, ca un singur contur inchis (polilinie cu arc). Latimea canalului b si adancimile t1 (in arbore) "
       "si t2 (in butuc) se completeaza singure dupa diametru, din DIN 6885-1; se pot schimba de mana (debifati "
       "caseta Standard daca nu vreti sa fie rescrise cand schimbati diametrul).")

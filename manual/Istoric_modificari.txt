@@ -1,6 +1,14 @@
 DXF Manager - istoricul modificarilor
 ======================================
-Versiunea curenta: 4.76 (15.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 4.77 (15.12.2026). Cele mai noi modificari sunt primele.
+
+v4.77  -  15.12.2026
+    Tab nou Macro in panoul din stanga (butonul 🧩 Macro din bara si de deasupra desenului):
+    Coordonate, Roata dintata, Roata pentru lant, Canelura priza de putere, Alezaj + pana, Poligon
+    regulat si Tabel gauri intr-un singur loc; butoanele lor au iesit din bara. Macro nou Canelura
+    interioara pentru priza de putere (ISO 500-3 tip 1: 6 caneluri drepte, tip 2: 21 si tip 3: 20
+    caneluri evolventice, sau canelura proprie): diametrele si golul la mijlocul tolerantei,
+    flancuri evolventice, cota intre role MRI, cerc exterior al butucului, tabel.
 
 v4.76  -  15.12.2026
     Offset fata de un singur element al profilului (latura, arc) sau fata de tot profilul: elementul

@@ -384,6 +384,20 @@ din depozit nu tin de acest proiect - nu le atinge).
   "⛓ Roata lant" pe randul 4 dupa separator -> 1285 px, HELP["sprocket"]), alezaj + pana DIN 6885 automata, tabel.
   Tutoriale noi (52) + voce. Autotest "roata pentru lant ISO 606"; imagini.py 176/176 invizibil. Manual: text + ISTORIC,
   PDF NErefacut (lipsesc capturile pe acest PC); prezentarea NErefacuta. Portabilele NEreconstruite.
+- v4.77 (15.12.2026, DESKTOP-E07CDQ5): TAB MACRO (cerinta: "grupeaza toate macrourile intr-un singur tab"): `MacroTab`
+  (`app.macro_tab`, `ITEMS` = cheie HELP, text, metoda App, descriere) in `left_nb` intre Baza desene si Postprocesor;
+  `panel_current` / `show_panel` stiu "macro"; buton "🧩 Macro" in `panel_btns` (deasupra desenului) + `app.macro_btn`
+  "🧩 Macro ▸/◂" in bara (randul 1, in locul grupului Macro). SCOASE din bara: Coordonate, Roata, Alezaj+pana, Tabel gauri,
+  Poligon, Roata lant -> randuri 1218 / 1402 / 1460 / 1171 px (loc liber pe randurile 1, 2 si 4). Un macro nou = rand nou in
+  `MacroTab.ITEMS`. CANELURA INTERIOARA PRIZA DE PUTERE (cerinta: "buton pentru canelura interioara pentru prizele de
+  putere"): `PTO_SPLINES` (ISO 500-3 tabelele 4 / 6 / 8, butuc: DEI / DII (nominal, abatere min, max), E (EVmin, Emax),
+  DFI, dp), `spline_hub_profile(kind str/inv, z, DEI, DII, E, m, alpha, npts, rot)` (o polilinie: arce exacte pe DII / DEI,
+  evolvente prin puncte dese la DII; golul se inchide sub DEI -> avertisment), `spline_mri` (inv φ = E/D + inv α - dp/Db;
+  verificat cu MRI din standard: 37,153 / 37,064 / 29,380 / 29,315), `SplineDialog` (app.spline_dialog, `open_spline`,
+  `_spline_std` pentru tutorial; valorile la MIJLOCUL tolerantei). Datele ISO citite din textul ISO 500-3:2014 (pdfcoffee);
+  razele de racordare din figuri nu erau lizibile -> colturi ascutite. Tutorial nou (53) + voce; autotest "canelura priza
+  de putere"; imagini.py 179/179 invizibil. Manual: sectiune noua + tab Macro + ISTORIC, PDF NErefacut; prezentarea:
+  text nou pe slide-ul Macro, NErefacuta (lipsesc capturile pe acest PC; si bara.png / fereastra.png trebuie refacute).
 - Lista procedurilor (06.12.2026): `manual/make_proceduri.py` + `manual/proceduri_text.py` -> `Proceduri_DXF_Manager.pdf` (80 pagini: 220 functii, 26 clase, 477 metode, grupate pe sectiunile "# ====" din program; fiecare cu semnatura, linia, descrierea si tabelul parametrilor: nume, implicit, explicatie). Toate procedurile au descriere si toti parametrii explicatie.
 - v4.32 (04.12.2026): Tabel gauri editabil - HoleDialog: `dec` Spinbox 0-8, `h` (marime text, A-/A+ = `scale_table(1/1.25 | 1.25)`), `on_format` -> `apply_to_table` (reface tabelul din desen pe loc, undo "replace"). `ovr` {(x, y) round 4: {"d"/"f": text}} = valori scrise de mana; `cell(i, col)`, `set_cell`, `edit_selected` (fereastra `edit_win`), `reset_selected`, dublu click / click dreapta in Treeview. XDATA titlu: dupa cele 6 valori vechi (1040, h) + (1000, "OVR|c|x|y|text"); `load_settings` le citeste. Celulele Ø/Filet se latesc dupa text. App: `hole_table_at(x, y)` - click dreapta (fara mod) pe LINE/TEXT din TABEL_GAURI deschide fereastra, numarul gaurii = randul selectat. Excel neschimbat (valori numerice).
 - v4.29 (02.12.2026): `_add_lwpolyline_any` inlocuieste global `BaseLayout.add_lwpolyline` (dupa importuri): in desen R12 (dxfversion <= AC1009) face `add_polyline2d` xyseb (atribute doar `_R12_ATTRIBS`). Cauza: c1jos.dxf (R12) - Dreptunghi dadea "LWPOLYLINE requires DXF R2000". Codul care citeste polilinii trebuie sa trateze si POLYLINE (`points()`, `is_closed`). Detectia canalului (`pl.dxftype() != "LWPOLYLINE"`) nu recunoaste canalele din R12.

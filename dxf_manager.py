@@ -2306,6 +2306,110 @@ def sprocket_profile(p, d1, z, ri, alpha_deg, re, da, rot_deg=0.0):
     return V, warn
 
 
+# ======================================================================= canelura interioara priza de putere (ISO 500-3)
+# Butucul (alezajul canelat) al prizei de putere a tractorului, ISO 500-3. Diametrele: valoarea din tabel si abaterile
+# (min, max) -> se lucreaza la mijlocul tolerantei. E = latimea golului pe cercul de divizare: intre E min efectiv si
+# E max actual. Rolele de masurare (dp) si cotele intre role MRI verificate cu tabelele 6 / 8 din standard.
+PTO_SPLINES = {
+    "Tip 1 - 6 caneluri drepte, 1 3/8\" (540 rot/min)":
+        dict(kind="str", z=6, DEI=(34.95, -0.05, 0.0), DII=(29.80, -0.15, 0.0), E=(8.69, 8.76)),
+    "Tip 2 - 21 caneluri evolventice, 1 3/8\" (1000 rot/min)":
+        dict(kind="inv", z=21, m=1.5875, alpha=30.0, DEI=(34.925, 0.0, 0.036), DII=(31.75, 0.0, 0.15),
+             E=(2.494, 2.565), DFI=34.62, dp=(2.75, 2.743)),
+    "Tip 3 - 20 caneluri evolventice, 1 3/4\" (1000 rot/min)":
+        dict(kind="inv", z=20, m=2.1167, alpha=30.0, DEI=(44.45, 0.0, 0.038), DII=(40.2, 0.0, 0.15),
+             E=(3.325, 3.396), DFI=44.044, dp=(3.75, 3.658)),
+}
+
+
+def _inv(a):
+    return math.tan(a) - a
+
+
+def _inv_inv(v):
+    """Unghiul a cu tan(a) - a = v (Newton)."""
+    a = max(0.05, min(1.4, (3 * v) ** (1 / 3)))
+    for _ in range(60):
+        a -= (_inv(a) - v) / (math.tan(a) ** 2)
+    return a
+
+
+def spline_mri(z, m, alpha_deg, E, dp):
+    """Cota intre doua role de Ø dp la canelura INTERIOARA evolventica (z dinti, modul m, unghi α, golul E pe
+    cercul de divizare): inv φ = E/D + inv α - dp/Db, centrele rolelor pe Db/cos φ; z impar: rolele nu sunt
+    diametral opuse (x cos(90°/z))."""
+    D = z * m
+    Db = D * math.cos(math.radians(alpha_deg))
+    phi = _inv_inv(E / D + _inv(math.radians(alpha_deg)) - dp / Db)
+    Dc = Db / math.cos(phi)
+    return Dc - dp if z % 2 == 0 else Dc * math.cos(math.pi / (2 * z)) - dp
+
+
+def spline_hub_profile(kind, z, DEI, DII, E, m=0.0, alpha_deg=30.0, npts=30, rot_deg=0.0):
+    """Conturul alezajului canelat (butuc), centrul in origine: (varfuri [(x, y, bulge)], avertismente).
+    kind "str" = caneluri drepte: golul de latime E (paralel cu axa lui) din cercul DII pana la cercul DEI;
+    kind "inv" = evolventic: golul are pe cercul de divizare D = z m latimea E, flancurile sunt evolvente
+    (puncte, npts pe flanc), DII si DEI = arce exacte. Golul 0 este pe axa X rotit cu rot_deg."""
+    z = int(z)
+    if z < 3:
+        raise ValueError("numarul de caneluri trebuie ≥ 3")
+    r1, r2 = DII / 2, DEI / 2
+    if not 0 < r1 < r2:
+        raise ValueError("diametrul interior DII trebuie sa fie mai mic decat diametrul exterior DEI")
+    if E <= 0:
+        raise ValueError("latimea golului E trebuie > 0")
+    rot, step, warn = math.radians(rot_deg), 2 * math.pi / z, []
+    V = []
+    if kind == "str":
+        h = E / 2
+        if h >= r1:
+            raise ValueError("canelura e mai lata decat diametrul interior")
+        a1, a2 = math.asin(h / r1), math.asin(h / r2)
+        if 2 * a1 >= step:
+            raise ValueError("canelurile se suprapun (E prea mare pentru z si DII)")
+        for i in range(z):
+            th = rot + i * step
+            c, s = math.cos(th), math.sin(th)
+            loc = lambda x, y: (x * c - y * s, x * s + y * c)
+            x1, x2 = math.sqrt(r1 * r1 - h * h), math.sqrt(r2 * r2 - h * h)
+            A, B, C, D_ = loc(x1, -h), loc(x2, -h), loc(x2, h), loc(x1, h)
+            V += [(A[0], A[1], 0.0), (B[0], B[1], math.tan(a2 / 2)), (C[0], C[1], 0.0),
+                  (D_[0], D_[1], math.tan((step - 2 * a1) / 4))]
+        return V, warn
+    if m <= 0:
+        raise ValueError("modulul trebuie > 0")
+    a = math.radians(alpha_deg)
+    R = z * m / 2
+    rb = R * math.cos(a)
+    base = E / (2 * R) + _inv(a)
+
+    def psi(r):
+        return base - (_inv(math.acos(rb / r)) if r > rb else 0.0)
+    if r1 < rb:
+        warn.append("DII sub cercul de baza: flancul continua radial sub Db")
+    if psi(r2) <= 0:
+        lo, hi = max(r1, rb), r2                         # golul se inchide inainte de DEI: varf ascutit
+        for _ in range(80):
+            mid = (lo + hi) / 2
+            lo, hi = (mid, hi) if psi(mid) > 0 else (lo, mid)
+        r2 = lo
+        warn.append(f"golul se inchide la Ø {2 * r2:.4f} (sub DEI)")
+    if step - 2 * psi(r1) <= 0:
+        raise ValueError("dintii butucului dispar pe DII (E prea mare)")
+    npts = max(5, int(npts))
+    rs = [r1 + (r2 - r1) * (1 - math.cos(math.pi * k / (2 * (npts - 1)))) for k in range(npts)]  # des la DII
+    for i in range(z):
+        th = rot + i * step
+        p2 = psi(r2)
+        for k, r in enumerate(rs):                       # flancul "-" spre DEI
+            t = th - psi(r)
+            V.append((r * math.cos(t), r * math.sin(t), math.tan(p2 / 2) if k == npts - 1 else 0.0))
+        for k, r in enumerate(reversed(rs)):             # flancul "+" spre DII
+            t = th + psi(r)
+            V.append((r * math.cos(t), r * math.sin(t), math.tan((step - 2 * psi(r1)) / 4) if k == npts - 1 else 0.0))
+    return V, warn
+
+
 def fara_diacritice(s):
     """Elimina diacriticele romanesti (a-caciula, i-caciula, s, t cu virgula sau sedila)."""
     return "" if s is None else str(s).translate(_NO_DIA)
@@ -8728,6 +8832,45 @@ def sim_server(base=None):
     return srv.server_address[1]
 
 
+class MacroTab(ttk.Frame):
+    """Tab-ul Macro din panoul din stanga: toate macro-urile intr-un singur loc (un buton mare + descrierea scurta
+    pentru fiecare). Fiecare buton deschide fereastra macro-ului; panoul se poate ascunde cu butonul 🧩 Macro."""
+    ITEMS = [("coords", "⌨  Coordonate", "open_coords", "Puncte si elemente scrise numeric: linii, cercuri, arce, "
+                                                          "canale, cu X Y / @dX dY / lungime si unghi."),
+             ("gear", "⚙  Roata dintata", "open_gear", "Roata cilindrica cu dinti drepti: flanc evolventic, "
+                                                        "racordare la picior, alezaj cu pana, tabel cu date."),
+             ("sprocket", "⛓  Roata pentru lant", "open_sprocket", "Lant cu role ISO 606 (seria B si A): profil "
+                                                                    "exact din arce, cota peste role MR."),
+             ("spline", "✳  Canelura priza de putere", "open_spline", "Butuc canelat ISO 500-3 tip 1 / 2 / 3 "
+                                                                      "(6, 21, 20 caneluri) sau canelura proprie."),
+             ("key", "⌀  Alezaj + canal de pana", "open_key", "Alezaj sau arbore cu canal de pana DIN 6885, "
+                                                              "cote parametrice."),
+             ("polygon", "⬡  Poligon regulat", "open_polygon", "n laturi pe cercul exterior sau tangente la cercul "
+                                                               "interior."),
+             ("holes", "⊕  Tabel gauri", "open_holes", "Tabelul gaurilor (X, Y, Ø, filet) in desen si in Excel "
+                                                       "pentru CNC.")]
+
+    def __init__(self, parent, app):
+        super().__init__(parent, padding=8)
+        self.app = app
+        st = ttk.Style(self)
+        st.configure("Macro.TButton", font=("Segoe UI", 11, "bold"), anchor="w", padding=(10, 6))
+        ttk.Label(self, text="Macro-uri", font=("Segoe UI", 12, "bold"), foreground="#1f4e79").pack(anchor="w")
+        ttk.Label(self, text="Click pe un macro: se deschide fereastra lui, rezultatul se pune in desenul curent.",
+                  foreground="#555", wraplength=380, justify="left").pack(anchor="w", pady=(0, 6))
+        self.btns = {}
+        for key, txt, meth, desc in self.ITEMS:
+            f = ttk.Frame(self)
+            f.pack(fill="x", pady=3)
+            b = ttk.Button(f, text=txt, style="Macro.TButton", cursor="hand2", takefocus=False,
+                           command=lambda m=meth: getattr(self.app, m)())
+            b.pack(fill="x")
+            ttk.Label(f, text=desc, foreground="#555", wraplength=380, justify="left").pack(anchor="w", padx=(12, 0))
+            if key in HELP:
+                app._tips.append(Tooltip(b, HELP[key]))
+            self.btns[key] = b
+
+
 class PostTab(ttk.Frame):
     """Tab-ul Postprocesor (in stanga, langa Baza desene): masina (Fidia centru vertical sau Fermat WFT 13 cu
     Heidenhain TNC 640), setarile programului, lista operatiilor si programul generat."""
@@ -9491,6 +9634,231 @@ class SprocketDialog(tk.Toplevel):
         app.render(keep_view=False)
         app.update_info()
         app.set_status(f"Roata pentru lant {self.chain.get()} z={r['z']} generata (d = {r['d']:.4f}, da = {r['da']:.4f})."
+                       + (" Atentie: " + "; ".join(warn) if warn else "") + "  Ctrl+Z = anuleaza")
+
+
+class SplineDialog(tk.Toplevel):
+    """Macro: canelura interioara (butuc) pentru priza de putere ISO 500-3 tip 1 / 2 / 3 sau o canelura scrisa de
+    mana (drepte sau evolventice). Diametrele si golul E la mijlocul tolerantei; optional cercul exterior al
+    butucului, cerc de divizare + axe si tabel cu datele (cota intre role MRI)."""
+    OTHER_I, OTHER_S = "Alta canelura evolventica", "Alta canelura cu flancuri drepte"
+
+    def __init__(self, app):
+        super().__init__(app)
+        self.app = app
+        self.title("Canelura interioara – priza de putere ISO 500-3")
+        self.transient(app)
+        self.resizable(False, False)
+        frm = ttk.Frame(self, padding=10)
+        frm.pack(fill="both", expand=True)
+        self.v, self.ent = {}, {}
+        r_ = 0
+
+        def row(lbl, w):
+            nonlocal r_
+            ttk.Label(frm, text=lbl + ":").grid(row=r_, column=0, sticky="w", pady=2)
+            w.grid(row=r_, column=1, sticky="we", padx=4, pady=2)
+            r_ += 1
+        self.std = tk.StringVar(value=list(PTO_SPLINES)[0])
+        cb = ttk.Combobox(frm, textvariable=self.std, state="readonly", width=46,
+                          values=list(PTO_SPLINES) + [self.OTHER_I, self.OTHER_S])
+        row("Canelura", cb)
+        cb.bind("<<ComboboxSelected>>", lambda ev: self.on_std())
+        for lbl, key, val in (("Numar caneluri z", "z", "6"), ("Modul m [mm]", "m", ""),
+                              ("Unghi de presiune α [°]", "alpha", "30"),
+                              ("Ø exterior DEI (fundul canelurii) [mm]", "DEI", ""),
+                              ("Ø interior DII (varful dintilor) [mm]", "DII", ""),
+                              ("Latimea golului E [mm]", "E", ""), ("Ø rola de masurare dp [mm]", "dp", ""),
+                              ("Ø exterior butuc (0 = fara)", "hub", "0"), ("Rotire [°] (0 = gol pe axa X)", "rot", "0"),
+                              ("Puncte pe flanc", "npts", "30")):
+            var = tk.StringVar(value=val)
+            e = ttk.Entry(frm, textvariable=var, width=14)
+            row(lbl, e)
+            e.bind("<Return>", lambda ev: self.generate())
+            var.trace_add("write", lambda *a: self.update_info())
+            self.v[key], self.ent[key] = var, e
+        self.circ = tk.BooleanVar(value=True)
+        ttk.Checkbutton(frm, text="Cerc de divizare + axe (strat CONSTRUCTIE)", variable=self.circ).grid(
+            row=r_, column=0, columnspan=2, sticky="w", pady=(4, 0))
+        self.table = tk.BooleanVar(value=True)
+        ttk.Checkbutton(frm, text="Tabel cu datele canelurii in dreapta desenului", variable=self.table).grid(
+            row=r_ + 1, column=0, columnspan=2, sticky="w")
+        n = r_ + 2
+        inf = ttk.Frame(frm)
+        inf.grid(row=0, column=2, rowspan=n, sticky="nsew", padx=(14, 0))
+        self.info = tk.Text(inf, width=74, height=28, font=("Consolas", 9), relief="solid", bd=1,
+                            wrap="word", padx=8, pady=6, background="#fbfcfe")
+        sb = ttk.Scrollbar(inf, orient="vertical", command=self.info.yview)
+        self.info.configure(yscrollcommand=sb.set)
+        self.info.pack(side="left", fill="both", expand=True)
+        sb.pack(side="right", fill="y")
+        self.info.tag_configure("h", font=("Segoe UI", 10, "bold"), foreground="#1f4e79", spacing1=6, spacing3=2)
+        self.info.tag_configure("v", foreground="#000", font=("Consolas", 9, "bold"))
+        self.info.tag_configure("n", foreground="#555")
+        self.info.tag_configure("w", foreground="#b00", font=("Segoe UI", 9, "bold"))
+        b = ttk.Frame(frm)
+        b.grid(row=n, column=0, columnspan=3, sticky="we", pady=(10, 0))
+        ttk.Button(b, text="Genereaza in desen", command=self.generate).pack(side="left")
+        ttk.Button(b, text="Inchide", command=self.destroy).pack(side="right")
+        self.on_std()
+
+    def kind(self):
+        """'str' = flancuri drepte, 'inv' = evolventice (dupa canelura aleasa)."""
+        d = PTO_SPLINES.get(self.std.get())
+        return d["kind"] if d else ("str" if self.std.get() == self.OTHER_S else "inv")
+
+    def on_std(self):
+        """Canelura ISO aleasa -> z, m, α, DEI, DII, E, dp la mijlocul tolerantei; m / α / dp blocate la drepte."""
+        d = PTO_SPLINES.get(self.std.get())
+        g = lambda v: f"{round(v, 4):g}".replace(".", ",")
+        if d:
+            mid = lambda t: t[0] + (t[1] + t[2]) / 2
+            vals = {"z": str(d["z"]), "DEI": g(mid(d["DEI"])), "DII": g(mid(d["DII"])), "E": g(sum(d["E"]) / 2)}
+            if d["kind"] == "inv":
+                vals.update(m=g(d["m"]), alpha=g(d["alpha"]), dp=g(d["dp"][0]))
+            for k_, val in vals.items():
+                self.v[k_].set(val)
+        st = "normal" if self.kind() == "inv" else "disabled"
+        for k_ in ("m", "alpha", "dp", "npts"):
+            self.ent[k_].configure(state=st)
+        self.update_info()
+
+    def params(self):
+        """Valorile ferestrei -> dict (kind, z, m, alpha, DEI, DII, E, dp, hub, rot, npts)."""
+        p = {"kind": self.kind()}
+        for k_ in ("z", "m", "alpha", "DEI", "DII", "E", "dp", "hub", "rot", "npts"):
+            s_ = self.v[k_].get().strip().replace(",", ".")
+            if not s_ and (k_ in ("hub", "rot", "dp") or (p["kind"] == "str" and k_ in ("m", "alpha", "npts"))):
+                p[k_] = 0.0
+                continue
+            try:
+                p[k_] = calc(s_)
+            except ValueError as ex:
+                raise ValueError(f"„{k_}”: {ex}")
+        if abs(p["z"] - round(p["z"])) > 1e-9:
+            raise ValueError("numarul de caneluri trebuie intreg")
+        p["z"], p["npts"] = int(round(p["z"])), int(round(p["npts"] or 30))
+        if p["kind"] == "inv" and not 5 <= p["npts"] <= 1000:
+            raise ValueError("puncte pe flanc: intre 5 si 1000")
+        if p["hub"] and p["hub"] <= p["DEI"]:
+            raise ValueError("diametrul exterior al butucului trebuie > DEI")
+        return p
+
+    def profile(self, p):
+        return spline_hub_profile(p["kind"], p["z"], p["DEI"], p["DII"], p["E"], p["m"], p["alpha"], p["npts"],
+                                  p["rot"])
+
+    def rows(self, p):
+        """Datele canelurii: [(denumire, simbol, valoare)] pentru informatii si tabel."""
+        f = lambda v: f"{v:.4f}".rstrip("0").rstrip(".").replace(".", ",")
+        d = PTO_SPLINES.get(self.std.get())
+        r = [("Canelura", "", (self.std.get().split(" - ")[0] + " ISO 500-3") if d else "-"),
+             ("Numar caneluri", "z", str(p["z"]))]
+        if p["kind"] == "inv":
+            D = p["z"] * p["m"]
+            r += [("Modul", "m", f(p["m"])), ("Unghi de presiune", "α", f(p["alpha"]) + "°"),
+                  ("Diametru de divizare", "D", f(D)), ("Diametru de baza", "Db", f(D * math.cos(math.radians(p["alpha"]))))]
+        r += [("Diametru exterior (fund)", "DEI", f(p["DEI"])), ("Diametru interior", "DII", f(p["DII"])),
+              ("Latimea golului", "E", f(p["E"]))]
+        if p["kind"] == "inv" and p["dp"] > 0:
+            r += [("Cota intre role Ø" + f(p["dp"]), "MRI", f(spline_mri(p["z"], p["m"], p["alpha"], p["E"], p["dp"])))]
+        return r
+
+    def update_info(self):
+        T = self.info
+        T.configure(state="normal")
+        T.delete("1.0", "end")
+        try:
+            p = self.params()
+        except (ValueError, ZeroDivisionError) as ex:
+            T.insert("end", "Valori invalide\n", "h")
+            T.insert("end", str(ex), "w")
+            T.configure(state="disabled")
+            return
+        T.insert("end", self.std.get() + "\n", "h")
+        for lbl, sym, val in self.rows(p)[1:]:
+            T.insert("end", f"{sym:<5}", "v")
+            T.insert("end", f"{lbl:<34}", "n")
+            T.insert("end", f"{val:>12}\n", "v")
+        d = PTO_SPLINES.get(self.std.get())
+        if d:
+            f = lambda v: f"{v:g}".replace(".", ",")
+            T.insert("end", "\nValorile din ISO 500-3 (butuc)\n", "h")
+            for k_ in ("DEI", "DII"):
+                nom, lo, hi = d[k_]
+                T.insert("end", f"{k_:<5}", "v")
+                T.insert("end", f"{f(nom)}  abateri {f(lo)} / +{f(hi)}  -> mijloc {f(round(nom + (lo + hi) / 2, 4))}\n", "n")
+            T.insert("end", "E    ", "v")
+            T.insert("end", f"E min efectiv {f(d['E'][0])}, E max actual {f(d['E'][1])} -> mijloc "
+                            f"{f(round(sum(d['E']) / 2, 4))}\n", "n")
+            if d["kind"] == "inv":
+                T.insert("end", "DFI  ", "v")
+                T.insert("end", f"diametrul de forma ≥ {f(d['DFI'])} (evolventa trebuie sa ajunga pana acolo)\n", "n")
+                for dp in d["dp"]:
+                    T.insert("end", "MRI  ", "v")
+                    lo_, hi_ = (spline_mri(d["z"], d["m"], d["alpha"], e_, dp) for e_ in d["E"])
+                    T.insert("end", f"rola Ø{f(dp)}: {lo_:.3f} - {hi_:.3f}\n".replace(".", ","), "n")
+        T.insert("end", "\nCum se construieste\n", "h")
+        if p["kind"] == "inv":
+            T.insert("end", "Golul canelurii are pe cercul de divizare D = z m latimea E; flancurile sunt evolvente "
+                            "ale cercului de baza Db = D cos α (puncte), fundul pe DEI si varful dintilor pe DII sunt "
+                            "arce exacte. Doua role de Ø dp in golurile cele mai departate: MRI = cota intre role.\n", "n")
+        else:
+            T.insert("end", "Fiecare canelura are flancurile paralele cu axa ei, la ±E/2; fundul e arc pe DEI, "
+                            "dintii butucului sunt arce pe DII. Masurare: latimea E cu calibru.\n", "n")
+        try:
+            V, warn = self.profile(p)
+            if warn:
+                T.insert("end", "\nAtentie: " + "; ".join(warn) + "\n", "w")
+            else:
+                T.insert("end", f"\nProfil: {len(V)} varfuri, inchis.\n", "n")
+        except ValueError as ex:
+            T.insert("end", "\nNu se poate construi: " + str(ex) + "\n", "w")
+        T.configure(state="disabled")
+
+    def apply(self):
+        """Buton Genereaza in desen (si actiunea "apply" din tutoriale)."""
+        self.generate()
+
+    def generate(self):
+        app = self.app
+        try:
+            p = self.params()
+            V, warn = self.profile(p)
+        except (ValueError, ZeroDivisionError) as ex:
+            messagebox.showerror("Canelura interioara", str(ex), parent=self)
+            return
+        if app.doc is None:
+            app.new_drawing()
+        doc, msp = app.doc, app.doc.modelspace()
+        ents = [msp.add_lwpolyline(V, format="xyb", close=True)]
+        if p["hub"] > 0:
+            ents.append(msp.add_circle((0, 0), p["hub"] / 2))
+        rmax = max(p["hub"], p["DEI"]) / 2
+        if self.circ.get():
+            if "CONSTRUCTIE" not in doc.layers:
+                lt = "CENTER" if "CENTER" in doc.linetypes else "CONTINUOUS"
+                doc.layers.add("CONSTRUCTIE", color=8, linetype=lt)
+            at = {"layer": "CONSTRUCTIE"}
+            L = rmax + max(5.0, 0.15 * rmax)
+            if p["kind"] == "inv":
+                ents.append(msp.add_circle((0, 0), p["z"] * p["m"] / 2, dxfattribs=at))
+            ents.append(msp.add_line((-L, 0), (L, 0), dxfattribs=at))
+            ents.append(msp.add_line((0, -L), (0, L), dxfattribs=at))
+        if self.table.get():
+            if "TABEL" not in doc.layers:
+                doc.layers.add("TABEL", color=7)
+            h = min(TEXT_HEIGHTS, key=lambda v: abs(math.log(v / max(2 * rmax / 30, 1.0))))
+            tb = draw_table(msp, rmax + max(8 * h, 0.25 * 2 * rmax), rmax, "DATE CANELURA INTERIOARA",
+                            self.rows(p), [17 * h, 4 * h, 15 * h], h, "TABEL")
+            tag_table(doc, tb)
+            ents += tb
+        app.added_dims.append(ents)
+        app.modified = True
+        app.collect_geometry()
+        app.render(keep_view=False)
+        app.update_info()
+        app.set_status(f"Canelura interioara z={p['z']} DEI {p['DEI']:g} / DII {p['DII']:g} generata ({len(V)} varfuri)."
                        + (" Atentie: " + "; ".join(warn) if warn else "") + "  Ctrl+Z = anuleaza")
 
 
@@ -13325,6 +13693,13 @@ HELP = {
                 "dupa ISO 606.\nProfilul exact (arce): asezarea rolei ri pe unghiul α, flancuri re, cap da; "
                 "optional alezaj cu canal de pana DIN 6885, cerc de divizare + axe si tabelul cu date "
                 "(d, da, df, MR = cota peste role).",
+    "macro": "Macro\nArata / ascunde panoul Macro din stanga, cu toate macro-urile: Coordonate, Roata dintata, "
+             "Roata pentru lant, Canelura priza de putere, Alezaj + pana, Poligon regulat, Tabel gauri.",
+    "spline": "Canelura interioara - priza de putere (ISO 500-3)\nButucul canelat al prizei de putere: tip 1 "
+              "(6 caneluri drepte 1 3/8\"), tip 2 (21 caneluri evolventice 1 3/8\"), tip 3 (20 caneluri evolventice "
+              "1 3/4\") sau o canelura scrisa de mana. Diametrele si golul E la mijlocul tolerantei; flancuri "
+              "evolventice, arce exacte pe DEI / DII; optional cercul exterior al butucului si tabel cu cota intre "
+              "role MRI.",
     "holes": "Tabel gauri\nListeaza centrele si diametrele gaurilor; le numeroteaza in desen si le exporta in Excel.",
     "drill": "Gaurire G8x (postprocesor Fidia)\n1. Bifati pozitiile din tabelul de gauri.\n2. Alegeti ciclul: G82 "
              "gaurire, G83 gaurire adanca, G84 tarodare, G85 / G86 alezare.\n3. Alegeti scula: HSS, HSS-Co sau "
@@ -13806,7 +14181,7 @@ TUTORIALS = [
      "In loc de <150 puteti tasta 120 = cate grade parcurge canalul de la inceput."),
     ("Desenare", "Fereastra Coordonate", (-20, 120, -20, 70), [("coords",)],
      "Desenare doar din valori: punct, linie, cerc, arc, dreptunghi, canale. In campuri merg calcule.",
-     [("Butonul Coordonate... din grupul Macro deschide fereastra.", [("coords",)]),
+     [("Butonul 🧩 Macro (randul de sus) deschide panoul Macro; acolo ⌨ Coordonate deschide fereastra.", [("coords",)]),
       ("Alegeti tabul (ex. Cerc), completati campurile si apasati Deseneaza.", [])],
      "Util cand aveti toate cotele din desenul de executie."),
     ("Modificare", "Trim (taiere)", (-20, 120, -40, 40), [("tool", "trim")],
@@ -14141,7 +14516,7 @@ TUTORIALS = [
      "singur. Un contur DESCHIS e semnalat cu rosu: de obicei lipseste o bucata din selectie."),
     ("Macro", "Poligon regulat", (-60, 120, -75, 60), [("call", "open_polygon")],
      "Poligon cu n laturi: varfurile pe un cerc (cerc exterior) sau laturile tangente la un cerc (cerc interior).",
-     [("Butonul Poligon (grupul Desenare): hexagon (n = 6) pe cercul exterior Ø50, centrul 0;0.",
+     [("Panoul 🧩 Macro -> ⬡ Poligon regulat: hexagon (n = 6) pe cercul exterior Ø50, centrul 0;0.",
        [("call", "open_polygon"), ("set", "poly_dialog", "n", "6"), ("set", "poly_dialog", "dia", "50"),
         ("apply", "poly_dialog")]),
       ("Acelasi cerc Ø50 ca cerc interior, n = 6, cu cercul desenat: hexagonul cu cheia 50.",
@@ -14155,7 +14530,7 @@ TUTORIALS = [
     ("Macro", "Roata pentru lant", (-60, 140, -60, 60), [("call", "open_sprocket")],
      "Roata pentru lant cu role dupa ISO 606: alegeti lantul si numarul de dinti, programul calculeaza "
      "diametrele si deseneaza profilul exact al dintilor (numai arce), cu alezaj si pana daca vreti.",
-     [("Butonul ⛓ Roata lant (randul de jos al barei): lantul 08B (1/2\"), p = 12,7, d1 = 8,51.",
+     [("Panoul 🧩 Macro -> ⛓ Roata pentru lant: lantul 08B (1/2\"), p = 12,7, d1 = 8,51.",
        [("call", "open_sprocket")]),
       ("Numarul de dinti z = 17: d = p / sin(180°/17) = 69,1158 mm; in dreapta se vad da, df, ri, α, re si MR.",
        [("set", "sprocket_dialog", "z", "17")]),
@@ -14164,13 +14539,25 @@ TUTORIALS = [
        [("apply", "sprocket_dialog")])],
      "Forma golului Minima / Medie / Maxima alege valorile ISO 606 ale razei de asezare ri si ale unghiului α. "
      "MR = cota peste role, pentru masurarea rotii cu doua role de Ø d1. La Alt lant scrieti p si d1."),
+    ("Macro", "Canelura priza de putere", (-40, 110, -40, 40), [("call", "open_spline")],
+     "Butucul canelat al prizei de putere a tractorului dupa ISO 500-3: tip 1 cu 6 caneluri drepte, tip 2 cu 21 "
+     "si tip 3 cu 20 caneluri evolventice (30°). Diametrele si golul E se iau la mijlocul tolerantei.",
+     [("Panoul 🧩 Macro -> ✳ Canelura priza de putere: tip 1, 6 caneluri drepte, DEI 34,925, DII 29,725, "
+       "E 8,725.", [("call", "open_spline")]),
+      ("Alegeti tip 2: 21 caneluri, modul 1,5875, D = 33,3375; cu rola Ø2,75 cota intre role MRI = 29,31.",
+       [("set", "spline_dialog", "std", list(PTO_SPLINES)[1]), ("call", "_spline_std")]),
+      ("Ø exterior butuc 60: se deseneaza si cercul exterior.", [("set", "spline_dialog", "hub", "60")]),
+      ("Genereaza in desen: alezajul canelat, cercul exterior, cercul de divizare cu axele si tabelul.",
+       [("apply", "spline_dialog")])],
+     "La Alta canelura scrieti z, modul, unghiul, DEI, DII si E. Pentru electroeroziune cu fir profilul e o "
+     "singura polilinie inchisa; evolventa are Puncte pe flanc (30 implicit)."),
     ("Macro", "Alezaj + canal de pana", (-30, 150, -50, 110), [("call", "open_key")],
      "Alezaj (butuc) sau arbore cu canal de pana paralela. Dimensiunile canalului b, t1, t2 se completeaza "
      "singure dupa diametru (DIN 6885-1); se pot schimba de mana.",
      [("O placa 0;0 @120;80 si un cerc Ø40 (R20) in 60;40.",
        [("tool", "rect"), ("typ", "0;0"), ("typ", "@120;80"), ("tool", "circle"), ("typ", "60;40"), ("typ", "20")]),
       ("Selectare: click pe cerc (il selecteaza).", [("tool", ""), ("click", 80, 40)]),
-      ("Butonul Alezaj+pana (grupul Macro): diametrul 40 si centrul 60;40 vin de la cerc; standard: b = 12, "
+      ("Panoul 🧩 Macro -> ⌀ Alezaj + canal de pana: diametrul 40 si centrul 60;40 vin de la cerc; standard: b = 12, "
        "t2 = 3,3.", [("call", "open_key")]),
       ("Genereaza in desen: cercul devine alezaj cu canal, cu cotele Ø40, 12 si 43,3.",
        [("apply", "key_dialog")])],
@@ -15583,10 +15970,7 @@ class App(tk.Tk):
         tool(g, "▦ Pocket", "pocket")
         tool(g, "◎ Trocoidal", "troc")
         g = group(r1, "Macro")
-        action(g, "⌨ Coordonate", self.open_coords, "coords")
-        action(g, "⚙ Roata", self.open_gear, "gear")
-        action(g, "Alezaj+pana", self.open_key, "key")
-        action(g, "⊕ Tabel gauri", self.open_holes, "holes")
+        self.macro_btn = action(g, "🧩 Macro ▸", lambda: self.toggle_panel("macro"), "macro")
         g = group(r1, "Pozitionare")
         self.coinc_btn = tool(g, "⊜ Coincidenta", "coinc")
         mb = ttk.Button(g, text="▾", width=2, style="Tool.TButton", cursor="hand2", takefocus=False)
@@ -15618,7 +16002,6 @@ class App(tk.Tk):
                 self.slot_btn = b
                 mb.configure(command=lambda w=mb: self.slot_menu(w))
                 self._tips.append(Tooltip(mb, "Canal alungit: drept sau pe cerc"))
-        action(g, "⬡ Poligon", self.open_polygon, "polygon")
         g = group(r2, "Cotare")
         for lbl, m in (("↔ Orizontala", "horiz"), ("↕ Verticala", "vert"), ("⤢ Aliniata", "aligned"),
                        ("Ø Diametru", "diam"), ("R Raza", "rad"), ("∠ Unghiulara", "angle")):
@@ -15710,11 +16093,6 @@ class App(tk.Tk):
                            background="#eef1f5", activebackground="#eef1f5")
         c.pack(side="left")
         self._tips.append(Tooltip(c, HELP["zeros"]))
-        ttk.Separator(r3, orient="vertical").pack(side="left", fill="y", padx=10)
-        b = ttk.Button(r3, text="⛓ Roata lant", command=self.open_sprocket, style="Tool.TButton", cursor="hand2",
-                       takefocus=False)
-        b.pack(side="left", padx=2)
-        self._tips.append(Tooltip(b, HELP["sprocket"]))
         self._fmt_job = None
         self.decimals.trace_add("write", lambda *a: self._schedule_dim_format())
         self.strip_zeros.trace_add("write", lambda *a: self._schedule_dim_format())
@@ -15735,6 +16113,8 @@ class App(tk.Tk):
         pw.add(self.left_nb, weight=0)
         left = ttk.Frame(self.left_nb, padding=4)
         self.left_nb.add(left, text="🗄 Baza desene")
+        self.macro_tab = MacroTab(self.left_nb, self)
+        self.left_nb.add(self.macro_tab, text="🧩 Macro")
         self.post_tab = PostTab(self.left_nb, self)
         if self.post_on:
             self.left_nb.add(self.post_tab, text="⚙ Postprocesor")
@@ -15787,8 +16167,9 @@ class App(tk.Tk):
         hdr.pack(fill="x")
         self.panel_btns = {}
         for key_, txt_, tip_ in (("db", "🗄 Baza desene", "Arata / ascunde panoul Baza desene (din stanga)"),
+                                 ("macro", "🧩 Macro", "Arata / ascunde panoul Macro (din stanga): toate macro-urile"),
                                  ("post", "⚙ Postprocesor", "Arata / ascunde panoul Postprocesor (din stanga)"))[
-                                 :2 if self.post_on else 1]:
+                                 :3 if self.post_on else 2]:
             b_ = ttk.Button(hdr, text=txt_, style="Tool.TButton", cursor="hand2", takefocus=False,
                             command=lambda k_=key_: self.toggle_panel(k_))
             b_.pack(side="left", padx=(4, 0), pady=2)
@@ -20343,17 +20724,19 @@ class App(tk.Tk):
         return str(self.left_nb) in [str(p) for p in self.pw.panes()]
 
     def panel_current(self):
-        """'db' / 'post' = tab-ul afisat, None = panoul e ascuns."""
+        """'db' / 'macro' / 'post' = tab-ul afisat, None = panoul e ascuns."""
         if not self.panel_visible():
             return None
-        return "post" if self.left_nb.select() == str(self.post_tab) else "db"
+        cur = self.left_nb.select()
+        return "post" if cur == str(self.post_tab) else "macro" if cur == str(self.macro_tab) else "db"
 
     def show_panel(self, key):
         if key == "post" and not getattr(self, "post_on", True):
             key = "db"
         if not self.panel_visible():
             self.pw.insert(0, self.left_nb, weight=0)
-        self.left_nb.select(self.post_tab if key == "post" else self.left_nb.tabs()[0])
+        self.left_nb.select(self.post_tab if key == "post" else self.macro_tab if key == "macro"
+                            else self.left_nb.tabs()[0])
         self._panel_btn_style()
 
     def hide_panel(self):
@@ -20372,6 +20755,9 @@ class App(tk.Tk):
         cur = self.panel_current()
         for k_, b_ in getattr(self, "panel_btns", {}).items():
             b_.configure(style="ToolBold.TButton" if k_ == cur else "Tool.TButton")
+        if getattr(self, "macro_btn", None) is not None:
+            self.macro_btn.configure(style="ToolBold.TButton" if cur == "macro" else "Tool.TButton",
+                                     text="🧩 Macro ◂" if cur == "macro" else "🧩 Macro ▸")
 
     def cancel_pick(self):
         self._cancel_pick()
@@ -22394,6 +22780,18 @@ class App(tk.Tk):
             return
         self.sprocket_dialog = SprocketDialog(self)
 
+    def open_spline(self):
+        """Macro Canelura interioara pentru priza de putere (ISO 500-3): fereastra SplineDialog."""
+        if getattr(self, "spline_dialog", None) is not None and self.spline_dialog.winfo_exists():
+            self.spline_dialog.lift()
+            return
+        self.spline_dialog = SplineDialog(self)
+
+    def _spline_std(self):
+        """Tutorial: reface fereastra Canelura dupa schimbarea canelurii din lista."""
+        if getattr(self, "spline_dialog", None) is not None and self.spline_dialog.winfo_exists():
+            self.spline_dialog.on_std()
+
     def open_polygon(self):
         if getattr(self, "poly_dialog", None) is not None and self.poly_dialog.winfo_exists():
             self.poly_dialog.destroy()
@@ -22986,6 +23384,14 @@ def autotest(report):
         assert abs(r["d"] - 69.115828) < 1e-5 and len(V) == 68 and not w, (r["d"], len(V), w)
         return f"08B z17: d = {r['d']:.4f}, {len(V)} arce"
     chk("roata pentru lant ISO 606", sprocket)
+
+    def spline():
+        d = PTO_SPLINES[list(PTO_SPLINES)[1]]
+        V, w = spline_hub_profile("inv", 21, 34.943, 31.825, 2.5295, d["m"], 30)
+        mri = spline_mri(21, d["m"], 30, 2.565, 2.75)
+        assert len(V) == 21 * 60 and not w and abs(mri - 29.380) < 1.5e-3, (len(V), w, mri)
+        return f"tip 2 z21: {len(V)} varfuri, MRI {mri:.3f}, tab Macro {len(app.macro_tab.btns)} macro-uri"
+    chk("canelura priza de putere ISO 500-3", spline)
     chk("filet / tolerante", lambda: (thread_data(*thread_parse("M10"))["drill"], iso_fit("H7", 25)))
     chk("cota", lambda: (app.doc.modelspace().add_linear_dim(base=(50, -10), p1=(0, 0), p2=(100, 0),
                                                              dimstyle="EZDXF", override=app.dim_override())

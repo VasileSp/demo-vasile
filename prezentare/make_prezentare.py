@@ -303,7 +303,7 @@ header(s, "Interfata", "Bara de unelte - totul la un click")
 p, _ = pic(s, img("bara"), 0.6, 1.6, 12.1, 1.85)
 A.add(s, p, "wipe", trig="after", dur=800, dir="l")
 items(s, 0.7, 3.85, 12.0, [
-    ("Randul 1", "Fisier (Deschide, Nou, Salveaza, In baza), Vizualizare, Masina, Macro, Pozitionare"),
+    ("Randul 1", "Fisier (Deschide, Nou, Salveaza, In baza), Vizualizare, Masina, 🧩 Macro (tab-ul din stanga), Pozitionare"),
     ("Randul 2", "Desenare (Punct ... Poligon) si Cotare (Orizontala ... Editeaza cota)"),
     ("Randul 3", "Modificare (Trim / Separare ... ↶ Anuleaza), Tehnologie (Filet, Tolerante), Ajutor (Tutoriale, Manual)"),
     ("Randul 4", "Orto F8, Agatare F3, Grila F7, Axe, Cote, Constructie, Profil, zecimale"),
@@ -504,6 +504,11 @@ for i, (nm, cap) in enumerate([("roata", "Roata dintata cu tabelul datelor"),
     c = caption(s, x, 5.9, w, cap)
     A.add(s, p, "rise", trig="after", dur=550)
     A.add(s, c, "fade", trig="with", dur=500)
+b = txt(s, 0.6, 6.45, 12.1, 0.75,
+        ["Toate macro-urile sunt in tab-ul 🧩 Macro din stanga: Coordonate, Roata dintata, Roata pentru lant (ISO 606),",
+         "Canelura priza de putere (ISO 500-3), Alezaj + pana, Poligon regulat, Tabel gauri."],
+        size=14, color=GRAY, align=PP_ALIGN.CENTER)
+A.add(s, b, "fade", trig="after", dur=700)
 
 # ================================================================ 11. tehnologie
 s = new_slide(trans="push")
