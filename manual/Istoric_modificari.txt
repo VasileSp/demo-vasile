@@ -1,6 +1,12 @@
 DXF Manager - istoricul modificarilor
 ======================================
-Versiunea curenta: 4.74 (15.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 4.75 (15.12.2026). Cele mai noi modificari sunt primele.
+
+v4.75  -  15.12.2026
+    Varianta portabila DXF Laser (python portabil\build_portabil.py --laser -> Desktop\DXF_Laser,
+    DXF_Laser.exe): fara postprocesor CNC (tab-ul si butonul Postprocesor, Gaurire G8x, Frezare),
+    fara simulatoare 3D si fara Stanta; titlul ferestrei DXF Laser. Varianta portabila doar DXF
+    include acum simulatorul 3D Fidia (fara simulatorul Fermat).
 
 v4.74  -  15.12.2026
     Directivele 3D (Extrudare, Buzunar, Gauri, Brida), operatiile automate, vizualizarea si

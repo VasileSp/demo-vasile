@@ -340,6 +340,7 @@ GENERIC = {
 }
 
 SPECIAL = {
+    "_uses_post": {"obj": "tutorialul sau o parte din el (tuplu / lista) in care se cauta actiunea (\"call\", ...) a postprocesorului"},
     "feat_zgrid": {"lib": "tabelul de scule (None = cel salvat)"},
     "clamp_rect": {"W": "latimea bridei (pe Y) [mm]", "H": "inaltimea bridei peste Z0 [mm]"},
     "SectionDialog._build": {"path_e": "traseul (LINE / polilinie)", "letter": "litera sectiunii",

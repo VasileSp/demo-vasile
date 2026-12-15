@@ -3,6 +3,8 @@
 Rulare (din folderul proiectului):
     python portabil\\build_portabil.py              varianta DOAR DXF (implicit; la fel ca --doar-dxf)
     python portabil\\build_portabil.py --complet    varianta COMPLETA: DXF Manager + Stanta (stanta.py)
+    python portabil\\build_portabil.py --laser      varianta DXF LASER: fara postprocesor, simulatoare si stanta
+                                                  (Desktop\\DXF_Laser\\, DXF_Laser.exe, titlul "DXF Laser")
 
 Rezultat:  Desktop\\DXF_Manager_Portabil\\           (doar DXF; + DXF_Manager_Portabil.zip langa el)
            Desktop\\DXF_Manager_Portabil_Complet\\   (complet; + .zip): in plus butonul Stanta,
@@ -33,8 +35,10 @@ REPO = os.path.dirname(HERE)
 DESKTOP = os.path.join(os.path.expanduser("~"), "Desktop")
 LIVE = os.path.join(DESKTOP, "DXF_Manager")                # copia de lucru (programul + desenele utilizatorului)
 COMPLET = "--complet" in sys.argv                        # altfel: doar DXF (implicit / --doar-dxf)
-DEST = os.path.join(DESKTOP, "DXF_Manager_Portabil" + ("_Complet" if COMPLET else ""))
-WORK = os.path.join(os.path.dirname(REPO), "_build_portabil" + ("_complet" if COMPLET else ""))   # intermediare (in afara git)
+LASER = "--laser" in sys.argv and not COMPLET            # DXF Laser: fara postprocesor / simulatoare / stanta
+EXE = "DXF_Laser" if LASER else "DXF_Manager"
+DEST = os.path.join(DESKTOP, "DXF_Laser" if LASER else "DXF_Manager_Portabil" + ("_Complet" if COMPLET else ""))
+WORK = os.path.join(os.path.dirname(REPO), "_build_portabil" + ("_complet" if COMPLET else "_laser" if LASER else ""))
 
 CITESTE = """DXF Manager - varianta portabila
 ================================
@@ -60,8 +64,11 @@ cele din Desktop\\DXF_Manager.
 
 def run_pyinstaller():
     os.makedirs(WORK, exist_ok=True)
+    if LASER:                                    # modulul de varianta citit de post_enabled() / app_title()
+        with open(os.path.join(WORK, "dxf_varianta.py"), "w", encoding="utf-8") as f:
+            f.write('FARA_POST = True\nTITLU = "DXF Laser"\n')
     cmd = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--windowed", "--onedir",
-           "--name", "DXF_Manager", "--contents-directory", "biblioteci",
+           "--name", EXE, "--contents-directory", "biblioteci",
            "--collect-data", "ezdxf", "--collect-submodules", "ezdxf",
            "--collect-submodules", "shapely", "--hidden-import", "PIL._tkinter_finder",
            # matplotlib incarca dinamic backend-urile de salvare (PDF-ul desenelor!) - PyInstaller nu le vede singur
@@ -70,18 +77,19 @@ def run_pyinstaller():
            "--distpath", os.path.join(WORK, "dist"), "--workpath", os.path.join(WORK, "build"),
            "--specpath", WORK]
     cmd += ["--hidden-import", "stanta"] if COMPLET else ["--exclude-module", "stanta"]
+    cmd += ["--paths", WORK, "--hidden-import", "dxf_varianta"] if LASER else ["--exclude-module", "dxf_varianta"]
     cmd.append(os.path.join(REPO, "dxf_manager.py"))
     print("PyInstaller ...")
     r = subprocess.run(cmd, cwd=WORK)
     if r.returncode:
         sys.exit("EROARE: PyInstaller a esuat")
-    return os.path.join(WORK, "dist", "DXF_Manager")
+    return os.path.join(WORK, "dist", EXE)
 
 
 def assemble(built):
     os.makedirs(DEST, exist_ok=True)
     # programul + bibliotecile (se inlocuiesc complet)
-    shutil.copy2(os.path.join(built, "DXF_Manager.exe"), os.path.join(DEST, "DXF_Manager.exe"))
+    shutil.copy2(os.path.join(built, EXE + ".exe"), os.path.join(DEST, EXE + ".exe"))
     lib = os.path.join(DEST, "biblioteci")
     if os.path.isdir(lib):
         shutil.rmtree(lib)
@@ -118,7 +126,7 @@ def assemble(built):
         shutil.copytree(vsrc, os.path.join(DEST, "voce"), dirs_exist_ok=True)
     # simulatoarele 3D (butonul Simulator 3D din tab-ul Postprocesor): Fidia in ambele variante; Fermat doar in cea
     # completa (modelul 3D al masinii Fermat nu se distribuie in varianta doar DXF)
-    for sd, want in (("simulator_fidia", True), ("simulator_fermat", COMPLET)):
+    for sd, want in (("simulator_fidia", not LASER), ("simulator_fermat", COMPLET)):
         dst = os.path.join(DEST, sd)
         if os.path.isdir(dst):
             shutil.rmtree(dst)
@@ -138,12 +146,23 @@ def assemble(built):
         extra = ("\nVarianta COMPLETA: butonul Stanta (deasupra desenului, dreapta) proiecteaza stante progresive\n"
                  "de decupare plana. Manualul: manual\\Manual_Stanta.pdf; prezentarea: manual\\Prezentare_Stanta.pptx;\n"
                  "piesa de proba: exemple\\exemplu_stanta.dxf.\n")
+    elif LASER:
+        extra = ("\nVarianta DXF LASER: desenare, cotare, baza de desene, PDF, nota de comanda, tabel gauri, export\n"
+                 "profil - FARA postprocesor CNC, simulatoare 3D si Stanta. Capitolele Postprocesor din manual nu se\n"
+                 "aplica acestei variante.\n")
     else:
         extra = "\nVarianta DOAR DXF (fara modulul Stanta si fara simulatorul Fermat).\n"
-    extra += ("\nSimulator 3D Fidia: tab-ul Postprocesor -> butonul Simulator 3D (se deschide in browser; trebuie\n"
+    if not LASER:
+        extra += ("\nSimulator 3D Fidia: tab-ul Postprocesor -> butonul Simulator 3D (se deschide in browser; trebuie\n"
               "internet pentru biblioteca 3D). Fisierele lui sunt in simulator_fidia\\ - nu le mutati.\n")
+    txt = CITESTE
+    if LASER:
+        txt = (txt.replace("DXF Manager - varianta portabila\n================================",
+                           "DXF Laser - varianta portabila\n==============================")
+               .replace("DXF_Manager.exe", "DXF_Laser.exe").replace("DXF_Manager.exe ", "DXF_Laser.exe ")
+               .replace("  simulator_fidia\\     simulatorul 3D al centrului Fidia (butonul Simulator 3D)\n", ""))
     with open(os.path.join(DEST, "CITESTE.txt"), "w", encoding="utf-8", newline="\r\n") as f:
-        f.write(CITESTE + extra)
+        f.write(txt + extra)
 
 
 def make_zip():

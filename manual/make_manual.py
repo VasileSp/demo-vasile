@@ -23,9 +23,10 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.74"
+VERSIUNE = "4.75"
 DATA = "15.12.2026"
 ISTORIC = [
+    ("4.75", "15.12.2026", "Varianta portabila DXF Laser (python portabil\\build_portabil.py --laser -> Desktop\\DXF_Laser, DXF_Laser.exe): fara postprocesor CNC (tab-ul si butonul Postprocesor, Gaurire G8x, Frezare), fara simulatoare 3D si fara Stanta; titlul ferestrei DXF Laser. Varianta portabila doar DXF include acum simulatorul 3D Fidia (fara simulatorul Fermat)."),
     ("4.74", "15.12.2026", "Directivele 3D (Extrudare, Buzunar, Gauri, Brida), operatiile automate, vizualizarea si sectiunea pe traseu scoase din DXF Manager: lucrul 3D se face in aplicatia separata Atelier 3D (calc3d.py + atelier3d.py), care foloseste postprocesoarele si simulatoarele din DXF Manager."),
     ("4.73", "15.12.2026", "Vizualizare 3D a piesei tinte in fereastra Directive 3D (rotire cu mouse-ul, bride); buzunar deschis (latura pe conturul piesei): freza iese din piesa pe latura libera; serverul simulatorului nu mai imparte portul cu alt program deschis."),
     ("4.72", "15.12.2026", "Directiva Brida (dreptunghi pe stratul BRIDE, inaltime peste Z0; plasare cu click): Z de siguranta peste bride, gauri de sub brida scoase, filtru de zona pe frezari (ocolire pe sus, Fidia + Fermat); bridele in simulatoare + alarma COLIZIUNE cu BRIDA. Cotele sectiunii fara zerouri la coada."),
@@ -466,6 +467,10 @@ def continut():
            ["manual\\", "Acest manual (si butonul Manual din program)."],
            ["exemple\\", "Un desen de proba (exemplu_flansa.dxf)."],
            ["CITESTE.txt", "Explicatia folderului."]], [5, 11.4])
+    P(f"Varianta {B('DXF Laser')} (folderul DXF_Laser, programul {K('DXF_Laser.exe')}) este aceeasi, fara "
+      "postprocesorul CNC (panoul Postprocesor, Gaurire G8x, Frezare contur / pocket), fara simulatoarele 3D si "
+      "fara Stanta: desenare, cotare, baza de desene, PDF, nota de comanda, tabel gauri si export profil. "
+      "Capitolele despre postprocesor din acest manual nu se aplica variantei DXF Laser.")
     BOX("Varianta portabila are baza ei de desene (date\\) si NU se sincronizeaza cu GitHub. Pentru copie de "
         "siguranta copiati folderul date\\. La o versiune noua a programului (python portabil\\build_portabil.py), "
         "baza si desenele din folderul portabil se pastreaza; se inlocuiesc doar programul, bibliotecile, "

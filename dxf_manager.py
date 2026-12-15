@@ -13281,6 +13281,36 @@ NEXT_HINT = {
 
 
 # ------------------------------------------------------------ modul optional: Stanta (stanta.py)
+def post_enabled():
+    """True daca programul are postprocesorul (tab-ul Postprocesor, Gaurire G8x, Frezare, simulatoarele 3D).
+    Varianta portabila DXF Laser (build_portabil.py --laser) il scoate prin modulul compilat `dxf_varianta`
+    (FARA_POST = True); cu variabila de mediu DXF_FARA_POST=1 programul se poarta ca acea varianta (verificari)."""
+    if os.environ.get("DXF_FARA_POST"):
+        return False
+    try:
+        import dxf_varianta
+    except ImportError:
+        return True
+    return not getattr(dxf_varianta, "FARA_POST", False)
+
+
+def _uses_post(obj):
+    """True daca un tutorial (sau o parte din el) are actiunea ("call", ...) a postprocesorului."""
+    if isinstance(obj, tuple) and len(obj) >= 2 and obj[0] == "call" and obj[1] in (
+            "open_drill", "open_mill", "post_new_program"):
+        return True
+    return isinstance(obj, (list, tuple)) and any(_uses_post(x) for x in obj)
+
+
+def app_title():
+    """Titlul ferestrei principale: "DXF Manager" sau numele variantei (dxf_varianta.TITLU, ex. "DXF Laser")."""
+    try:
+        import dxf_varianta
+        return getattr(dxf_varianta, "TITLU", "DXF Manager")
+    except ImportError:
+        return "DXF Laser" if os.environ.get("DXF_FARA_POST") else "DXF Manager"
+
+
 def load_stanta():
     """Modulul optional stanta.py (stante progresive de decupare) -> modulul sau None.
     Lipseste in varianta portabila "doar DXF" (build_portabil.py --doar-dxf); cu variabila de mediu
@@ -14881,7 +14911,10 @@ class App(tk.Tk):
 
     def __init__(self):
         super().__init__()
-        self.title("DXF Manager")
+        self.title(app_title())
+        self.post_on = post_enabled()                # False in varianta DXF Laser (fara postprocesor)
+        if not self.post_on:                         # tutorialele postprocesorului nu au sens fara el
+            TUTORIALS[:] = [t_ for t_ in TUTORIALS if not _uses_post(t_)]
         self.geometry("1400x850")
         try:
             self.state("zoomed")
@@ -15160,7 +15193,8 @@ class App(tk.Tk):
         left = ttk.Frame(self.left_nb, padding=4)
         self.left_nb.add(left, text="🗄 Baza desene")
         self.post_tab = PostTab(self.left_nb, self)
-        self.left_nb.add(self.post_tab, text="⚙ Postprocesor")
+        if self.post_on:
+            self.left_nb.add(self.post_tab, text="⚙ Postprocesor")
         sf = ttk.LabelFrame(left, text="Cautare in baza", padding=4)
         sf.pack(fill="x")
         self.s_field = tk.StringVar(value="Toate campurile")
@@ -15210,7 +15244,8 @@ class App(tk.Tk):
         hdr.pack(fill="x")
         self.panel_btns = {}
         for key_, txt_, tip_ in (("db", "🗄 Baza desene", "Arata / ascunde panoul Baza desene (din stanga)"),
-                                 ("post", "⚙ Postprocesor", "Arata / ascunde panoul Postprocesor (din stanga)")):
+                                 ("post", "⚙ Postprocesor", "Arata / ascunde panoul Postprocesor (din stanga)"))[
+                                 :2 if self.post_on else 1]:
             b_ = ttk.Button(hdr, text=txt_, style="Tool.TButton", cursor="hand2", takefocus=False,
                             command=lambda k_=key_: self.toggle_panel(k_))
             b_.pack(side="left", padx=(4, 0), pady=2)
@@ -19629,6 +19664,8 @@ class App(tk.Tk):
         return "post" if self.left_nb.select() == str(self.post_tab) else "db"
 
     def show_panel(self, key):
+        if key == "post" and not getattr(self, "post_on", True):
+            key = "db"
         if not self.panel_visible():
             self.pw.insert(0, self.left_nb, weight=0)
         self.left_nb.select(self.post_tab if key == "post" else self.left_nb.tabs()[0])
@@ -22045,6 +22082,8 @@ class App(tk.Tk):
 
     def open_drill(self):
         """Postprocesor Fidia: fereastra Gaurire G8x (pozitii din tabelul de gauri, ciclu, scula)."""
+        if not self.post_on:
+            return
         if self.doc is None:
             messagebox.showinfo("Gaurire", "Deschideti intai un desen cu gauri.")
             return
@@ -22060,6 +22099,8 @@ class App(tk.Tk):
 
     def open_mill(self):
         """Postprocesor Fidia: fereastra Frezare contur exterior / interior / pocket (traseul centrului frezei)."""
+        if not self.post_on:
+            return
         if self.doc is None:
             messagebox.showinfo("Frezare", "Deschideti intai un desen cu contururi inchise.")
             return
@@ -22243,6 +22284,8 @@ def autotest(report):
         return (f"pocket D8, Fidia {n} linii, Fermat TNC 640 {len(h)} linii, simulator 3D "
                 + ("prezent" if sim else "LIPSESTE (folderul simulator_fidia)"))
     chk("frezare contur / pocket (Fidia + Fermat)", mill)
+    chk("varianta", lambda: f"{app_title()}: postprocesor {'da' if app.post_on else 'NU'}, panouri "
+                            f"{len(app.left_nb.tabs())}, tutoriale {len(TUTORIALS)}")
     chk("filet / tolerante", lambda: (thread_data(*thread_parse("M10"))["drill"], iso_fit("H7", 25)))
     chk("cota", lambda: (app.doc.modelspace().add_linear_dim(base=(50, -10), p1=(0, 0), p2=(100, 0),
                                                              dimstyle="EZDXF", override=app.dim_override())

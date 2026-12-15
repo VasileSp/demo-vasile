@@ -362,6 +362,15 @@ din depozit nu tin de acest proiect - nu le atinge).
   proiect .a3d (JSON, folderul piese3d\), Export STEP / STL. Muchiile vizibile: polygon offset pe mapper. Pornire
   `Atelier3D.bat`; `requirements_atelier3d.txt`. Verificari `manual/verificari_atelier3d.py` 17/17. Fara manual / prezentare
   proprii inca. Prima incercare 3D (piesa3d.py in Tk, 10.12) a fost respinsa: arata captura devreme, intreaba.
+- v4.75 (15.12.2026, DESKTOP-E07CDQ5): VARIANTA PORTABILA DXF LASER (cerinta: "portabil numit dxf_laser fara simulatoare si
+  postprocesor si fara stanta"). In program: `post_enabled()` (False cu modulul compilat `dxf_varianta` FARA_POST = True sau
+  env DXF_FARA_POST=1), `app_title()` (dxf_varianta.TITLU "DXF Laser"), `_uses_post(obj)`; App: `self.post_on` -> PostTab
+  creat dar NEadaugat in left_nb, fara butonul panoului "post", `show_panel("post")` -> "db", open_drill / open_mill ies,
+  tutorialele cu ("call", open_drill/open_mill/post_new_program) scoase. Autotest: randul "varianta". build_portabil.py
+  `--laser` -> scrie dxf_varianta.py in ..\_build_portabil_laser (--paths + --hidden-import), exe DXF_Laser.exe,
+  Desktop\DXF_Laser (+ .zip 178 MB), fara simulatoare, CITESTE propriu. Autotest exe: "DXF Laser: postprocesor NU, panouri 1,
+  tutoriale 48", stanta neinclusa, TOTAL OK. Date copiate din clona (Desktop\DXF_Manager lipseste aici). Manual: text nou in
+  sectiunea Varianta portabila + ISTORIC, PDF NErefacut (lipsesc capturile pe acest PC); prezentarea NErefacuta.
 - Lista procedurilor (06.12.2026): `manual/make_proceduri.py` + `manual/proceduri_text.py` -> `Proceduri_DXF_Manager.pdf` (80 pagini: 220 functii, 26 clase, 477 metode, grupate pe sectiunile "# ====" din program; fiecare cu semnatura, linia, descrierea si tabelul parametrilor: nume, implicit, explicatie). Toate procedurile au descriere si toti parametrii explicatie.
 - v4.32 (04.12.2026): Tabel gauri editabil - HoleDialog: `dec` Spinbox 0-8, `h` (marime text, A-/A+ = `scale_table(1/1.25 | 1.25)`), `on_format` -> `apply_to_table` (reface tabelul din desen pe loc, undo "replace"). `ovr` {(x, y) round 4: {"d"/"f": text}} = valori scrise de mana; `cell(i, col)`, `set_cell`, `edit_selected` (fereastra `edit_win`), `reset_selected`, dublu click / click dreapta in Treeview. XDATA titlu: dupa cele 6 valori vechi (1040, h) + (1000, "OVR|c|x|y|text"); `load_settings` le citeste. Celulele Ø/Filet se latesc dupa text. App: `hole_table_at(x, y)` - click dreapta (fara mod) pe LINE/TEXT din TABEL_GAURI deschide fereastra, numarul gaurii = randul selectat. Excel neschimbat (valori numerice).
 - v4.29 (02.12.2026): `_add_lwpolyline_any` inlocuieste global `BaseLayout.add_lwpolyline` (dupa importuri): in desen R12 (dxfversion <= AC1009) face `add_polyline2d` xyseb (atribute doar `_R12_ATTRIBS`). Cauza: c1jos.dxf (R12) - Dreptunghi dadea "LWPOLYLINE requires DXF R2000". Codul care citeste polilinii trebuie sa trateze si POLYLINE (`points()`, `is_closed`). Detectia canalului (`pl.dxftype() != "LWPOLYLINE"`) nu recunoaste canalele din R12.
