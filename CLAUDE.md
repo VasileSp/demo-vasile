@@ -371,6 +371,19 @@ din depozit nu tin de acest proiect - nu le atinge).
   Desktop\DXF_Laser (+ .zip 178 MB), fara simulatoare, CITESTE propriu. Autotest exe: "DXF Laser: postprocesor NU, panouri 1,
   tutoriale 48", stanta neinclusa, TOTAL OK. Date copiate din clona (Desktop\DXF_Manager lipseste aici). Manual: text nou in
   sectiunea Varianta portabila + ISTORIC, PDF NErefacut (lipsesc capturile pe acest PC); prezentarea NErefacuta.
+- v4.76 (15.12.2026, DESKTOP-E07CDQ5): OFFSET PE ELEMENT + CASETA OFFSET (cerinta: "offset si individual fata de elementele
+  profilului, sa-mi afiseze elementul, sa aleg dintr-o caseta de langa mouse partea"). `OffsetBox` (`app.off_box`, place() pe
+  canvas, stil DynInput): dist, Fata de Profil / Element (`app.off_scope`, resetat la "profil" in on_mode), Partea "+" / "-" /
+  "2" (`app.off_side`, nume din `offset_side_names`: Exterior/Interior, Spre exterior/Spre centru, Sus/Jos.., la element de
+  profil inchis "Interior (Sus)"), Aplica -> `offset_apply`. `offset_target(x, y, scope)` (element = primitiva cea mai
+  apropiata, si dintr-o polilinie), `_hl_art` portocaliu = evidentierea sub mouse (overlay blit). Scrierea veche (distanta +
+  Enter -> `off_quick`, click = direct) pastrata; DynInput ascunsa cat e caseta deschisa. Tutorial actiune ("offbox", {...} /
+  "apply"). ROATA PENTRU LANT: `CHAIN_ISO606`, `sprocket_data(p, d1, z, b1, k)` (ISO 606: d, da min/max, ri, α, re, MR),
+  `sprocket_profile` (numai arce: asezare ri pe α centrata pe cercul de divizare, flanc CONVEX re cu centrul pe dreapta
+  rola->T dincolo de T, cap pe da sau dinte ascutit), `SprocketDialog` (app.sprocket_dialog, `open_sprocket`, buton
+  "⛓ Roata lant" pe randul 4 dupa separator -> 1285 px, HELP["sprocket"]), alezaj + pana DIN 6885 automata, tabel.
+  Tutoriale noi (52) + voce. Autotest "roata pentru lant ISO 606"; imagini.py 176/176 invizibil. Manual: text + ISTORIC,
+  PDF NErefacut (lipsesc capturile pe acest PC); prezentarea NErefacuta. Portabilele NEreconstruite.
 - Lista procedurilor (06.12.2026): `manual/make_proceduri.py` + `manual/proceduri_text.py` -> `Proceduri_DXF_Manager.pdf` (80 pagini: 220 functii, 26 clase, 477 metode, grupate pe sectiunile "# ====" din program; fiecare cu semnatura, linia, descrierea si tabelul parametrilor: nume, implicit, explicatie). Toate procedurile au descriere si toti parametrii explicatie.
 - v4.32 (04.12.2026): Tabel gauri editabil - HoleDialog: `dec` Spinbox 0-8, `h` (marime text, A-/A+ = `scale_table(1/1.25 | 1.25)`), `on_format` -> `apply_to_table` (reface tabelul din desen pe loc, undo "replace"). `ovr` {(x, y) round 4: {"d"/"f": text}} = valori scrise de mana; `cell(i, col)`, `set_cell`, `edit_selected` (fereastra `edit_win`), `reset_selected`, dublu click / click dreapta in Treeview. XDATA titlu: dupa cele 6 valori vechi (1040, h) + (1000, "OVR|c|x|y|text"); `load_settings` le citeste. Celulele Ø/Filet se latesc dupa text. App: `hole_table_at(x, y)` - click dreapta (fara mod) pe LINE/TEXT din TABEL_GAURI deschide fereastra, numarul gaurii = randul selectat. Excel neschimbat (valori numerice).
 - v4.29 (02.12.2026): `_add_lwpolyline_any` inlocuieste global `BaseLayout.add_lwpolyline` (dupa importuri): in desen R12 (dxfversion <= AC1009) face `add_polyline2d` xyseb (atribute doar `_R12_ATTRIBS`). Cauza: c1jos.dxf (R12) - Dreptunghi dadea "LWPOLYLINE requires DXF R2000". Codul care citeste polilinii trebuie sa trateze si POLYLINE (`points()`, `is_closed`). Detectia canalului (`pl.dxftype() != "LWPOLYLINE"`) nu recunoaste canalele din R12.

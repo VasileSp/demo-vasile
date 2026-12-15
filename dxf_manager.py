@@ -2178,6 +2178,134 @@ _NO_DIA = str.maketrans("ăâîșțşţĂÂÎȘȚŞŢ",
                         "aaistst" + "AAISTST")
 
 
+# ======================================================================= roata pentru lant (ISO 606)
+# Lanturi cu role ISO 606: seria B (europeana, DIN 8187) si seria A (ANSI, DIN 8188). (pas p, Ø rola d1, latime
+# interioara b1) [mm]. Profilul dintelui dupa ISO 606 (cap. "Roti de lant"): rola sta pe un arc de asezare ri
+# centrat in punctul de pe cercul de divizare, unghiul de asezare α, flancul = arc convex de raza re tangent la arcul
+# de asezare (centrul pe dreapta centrul rolei - punctul de contact, in dinte), capul pe cercul da.
+CHAIN_ISO606 = {
+    "05B (8 x 5)": (8.0, 5.0, 3.0), "06B (3/8\")": (9.525, 6.35, 5.72), "08B (1/2\")": (12.7, 8.51, 7.75),
+    "10B (5/8\")": (15.875, 10.16, 9.65), "12B (3/4\")": (19.05, 12.07, 11.68), "16B (1\")": (25.4, 15.88, 17.02),
+    "20B (1 1/4\")": (31.75, 19.05, 19.56), "24B (1 1/2\")": (38.1, 25.4, 25.4), "28B (1 3/4\")": (44.45, 27.94, 30.99),
+    "32B (2\")": (50.8, 29.21, 30.99),
+    "08A (ANSI 40)": (12.7, 7.92, 7.85), "10A (ANSI 50)": (15.875, 10.16, 9.4), "12A (ANSI 60)": (19.05, 11.91, 12.57),
+    "16A (ANSI 80)": (25.4, 15.88, 15.75), "20A (ANSI 100)": (31.75, 19.05, 18.9), "24A (ANSI 120)": (38.1, 22.23, 25.22),
+    "28A (ANSI 140)": (44.45, 25.4, 25.22), "32A (ANSI 160)": (50.8, 28.58, 31.55),
+    "081 (bicicleta)": (12.7, 7.75, 3.3),
+}
+
+
+def sprocket_data(p, d1, z, b1=0.0, k=0.5):
+    """Dimensiunile ISO 606 ale rotii de lant: d, da min / max, df, ri, α, re (min / max) si valorile alese cu k
+    (0 = min, 0,5 = mediu, 1 = max; la re: k = 0 -> re max = flanc mai drept / dinte mai gros), latimea dintelui,
+    cota peste role MR. Unghiurile in grade, lungimile in mm."""
+    if p <= 0 or d1 <= 0 or d1 >= p:
+        raise ValueError("pasul trebuie > 0 si Ø rolei intre 0 si pas")
+    if z < 5 or z != int(z):
+        raise ValueError("numarul de dinti trebuie intreg ≥ 5")
+    z = int(z)
+    d = p / math.sin(math.pi / z)
+    lin = lambda a, b: a + k * (b - a)
+    r = dict(p=p, d1=d1, z=z, d=d, df=d - d1, b1=b1,
+             da_min=d + p * (1 - 1.6 / z) - d1, da_max=d + 1.25 * p - d1,
+             ri_min=0.505 * d1, ri_max=0.505 * d1 + 0.069 * d1 ** (1 / 3),
+             a_min=120 - 90 / z, a_max=140 - 90 / z,
+             re_min=0.008 * d1 * (z * z + 180), re_max=0.12 * d1 * (z + 2))
+    r["ri"], r["alpha"] = lin(r["ri_min"], r["ri_max"]), lin(r["a_min"], r["a_max"])
+    r["re"] = lin(r["re_max"], r["re_min"]) if r["re_max"] > r["re_min"] else lin(r["re_min"], r["re_max"])
+    r["da"] = lin(r["da_min"], r["da_max"])
+    r["bf1"] = (0.93 if p <= 12.7 else 0.95) * b1
+    r["MR"] = d + d1 if z % 2 == 0 else d * math.cos(math.pi / (2 * z)) + d1
+    return r
+
+
+def _arc_bulge(c, a, b, ccw):
+    """Bulge-ul arcului de cerc cu centrul c de la a la b (ccw = sens trigonometric)."""
+    t1, t2 = math.atan2(a[1] - c[1], a[0] - c[0]), math.atan2(b[1] - c[1], b[0] - c[0])
+    sw = (t2 - t1) % (2 * math.pi) if ccw else -((t1 - t2) % (2 * math.pi))
+    return math.tan(sw / 4)
+
+
+def _circ_inter(c1, r1, c2, r2):
+    """Intersectiile a doua cercuri (lista de 0 / 2 puncte)."""
+    dx, dy = c2[0] - c1[0], c2[1] - c1[1]
+    D = math.hypot(dx, dy)
+    if D < 1e-12 or D > r1 + r2 + 1e-12 or D < abs(r1 - r2) - 1e-12:
+        return []
+    a = (r1 * r1 - r2 * r2 + D * D) / (2 * D)
+    h = math.sqrt(max(r1 * r1 - a * a, 0.0))
+    mx, my = c1[0] + a * dx / D, c1[1] + a * dy / D
+    return [(mx - h * dy / D, my + h * dx / D), (mx + h * dy / D, my - h * dx / D)]
+
+
+def sprocket_profile(p, d1, z, ri, alpha_deg, re, da, rot_deg=0.0):
+    """Profilul exterior al rotii de lant (ISO 606), centrul in origine: (varfuri [(x, y, bulge)], avertismente).
+    Numai arce exacte: asezarea rolei (ri, unghi α), flancurile (re) si capul pe cercul da. Golul 0 este pe axa
+    X rotit cu rot_deg. Daca flancurile se intalnesc sub da, dintele ramane ascutit (avertisment)."""
+    z = int(z)
+    d = p / math.sin(math.pi / z)
+    R, ra, warn = d / 2, da / 2, []
+    if ri < d1 / 2:
+        raise ValueError("raza de asezare ri trebuie ≥ d1/2 (rola nu incape)")
+    if re <= ri:
+        raise ValueError("raza flancului re trebuie > ri")
+    if ra <= R - ri + 1e-6:
+        raise ValueError("diametrul de cap da e prea mic (sub fundul golului)")
+    half = math.radians(alpha_deg) / 2
+    gaps = []
+    for i in range(z):
+        th = math.radians(rot_deg) + 2 * math.pi * i / z
+        P = (R * math.cos(th), R * math.sin(th))
+        Ts = []
+        for sg in (-1, 1):                                 # -1 = partea cu unghi polar mai mic
+            dr = th + math.pi - sg * half
+            Ts.append((P[0] + ri * math.cos(dr), P[1] + ri * math.sin(dr)))
+        ccw = (Ts[0][0] - P[0]) * (Ts[1][1] - P[1]) - (Ts[0][1] - P[1]) * (Ts[1][0] - P[0]) > 0
+        side = []
+        for T, back in ((Ts[0], True), (Ts[1], False)):
+            u = ((P[0] - T[0]) / ri, (P[1] - T[1]) / ri)
+            C = (T[0] - re * u[0], T[1] - re * u[1])      # centrul flancului: in dinte, pe dreapta P-T (flanc convex)
+            cand = _circ_inter(C, re, (0.0, 0.0), ra)
+            if not cand:
+                raise ValueError("flancul nu ajunge la cercul de cap - micsorati da sau marim re")
+            # flancul continua tangent arcul de asezare (in T), spre exterior: la flancul - se merge inapoi
+            t = (-(T[1] - P[1]), T[0] - P[0]) if ccw else (T[1] - P[1], -(T[0] - P[0]))
+            if back:
+                t = (-t[0], -t[1])
+            rs = 1.0 if (T[0] - C[0]) * t[1] - (T[1] - C[1]) * t[0] > 0 else -1.0
+            a0 = math.atan2(T[1] - C[1], T[0] - C[0])
+            F = min(cand, key=lambda q: (rs * (math.atan2(q[1] - C[1], q[0] - C[0]) - a0)) % (2 * math.pi))
+            side.append((T, C, F))
+        gaps.append((th, P, side))
+    # dintele dintre golul i si i+1: flancul + al golului i si flancul - al golului i+1
+    tips = []
+    for i in range(z):
+        (_, _, (_, (_, Ca, Fa))), (_, _, ((_, Cb, Fb), _)) = gaps[i], gaps[(i + 1) % z]
+        aa, ab = math.atan2(Fa[1], Fa[0]), math.atan2(Fb[1], Fb[0])
+        if (ab - aa) % (2 * math.pi) > math.pi:            # flancurile se incruciseaza sub cap: dinte ascutit
+            X = [q for q in _circ_inter(Ca, re, Cb, re) if math.hypot(*q) < ra + 1e-9]
+            if not X:
+                raise ValueError("dintii nu se pot construi cu aceste valori")
+            tips.append(("pt", max(X, key=lambda q: math.hypot(*q))))
+        else:
+            tips.append(("arc", Fa, Fb))
+    if any(t[0] == "pt" for t in tips):
+        warn.append("dinti ascutiti: capul real e sub da (micsorati da)")
+    V = []
+    for i in range(z):
+        th, P, ((Tm, Cm, Fm), (Tp, Cp, Fp)) = gaps[i]
+        prev = tips[i - 1]
+        A = Fm if prev[0] == "arc" else prev[1]            # inceputul flancului - (pe cap sau varful ascutit)
+        V.append((A[0], A[1], _arc_bulge(Cm, A, Tm, (A[0] - Cm[0]) * (Tm[1] - Cm[1]) - (A[1] - Cm[1]) * (Tm[0] - Cm[0]) > 0)))
+        V.append((Tm[0], Tm[1], _arc_bulge(P, Tm, Tp, True if (Tm[0] - P[0]) * (Tp[1] - P[1]) - (Tm[1] - P[1]) * (Tp[0] - P[0]) > 0 else False)))
+        t = tips[i]
+        B = Fp if t[0] == "arc" else t[1]
+        V.append((Tp[0], Tp[1], _arc_bulge(Cp, Tp, B, (Tp[0] - Cp[0]) * (B[1] - Cp[1]) - (Tp[1] - Cp[1]) * (B[0] - Cp[0]) > 0)))
+        if t[0] == "arc":
+            V.append((B[0], B[1], _arc_bulge((0.0, 0.0), B, t[2], True)))
+    return V, warn
+
+
 def fara_diacritice(s):
     """Elimina diacriticele romanesti (a-caciula, i-caciula, s, t cu virgula sau sedila)."""
     return "" if s is None else str(s).translate(_NO_DIA)
@@ -9145,6 +9273,227 @@ class GearDialog(tk.Toplevel):
                        + (" Atentie: " + "; ".join(warn) if warn else "") + "  Ctrl+Z = anuleaza")
 
 
+class SprocketDialog(tk.Toplevel):
+    """Macro: roata pentru lant cu role (ISO 606, seria B europeana / seria A ANSI), profilul dintilor din arce
+    exacte, centrul in origine; optional alezaj cu canal de pana DIN 6885, cerc de divizare + axe si tabel."""
+    FORMS = [("Minima (gol strans, ri / α minime)", 0.0), ("Medie (recomandat)", 0.5),
+             ("Maxima (gol larg, ri / α maxime)", 1.0)]
+    OTHER = "Alt lant (p, d1 scrise)"
+
+    def __init__(self, app):
+        super().__init__(app)
+        self.app = app
+        self.title("Roata pentru lant – profil ISO 606")
+        self.transient(app)
+        self.resizable(False, False)
+        frm = ttk.Frame(self, padding=10)
+        frm.pack(fill="both", expand=True)
+        self.v = {}
+        r_ = 0
+
+        def row(lbl, w):
+            nonlocal r_
+            ttk.Label(frm, text=lbl + ":").grid(row=r_, column=0, sticky="w", pady=2)
+            w.grid(row=r_, column=1, sticky="we", padx=4, pady=2)
+            r_ += 1
+        self.chain = tk.StringVar(value="08B (1/2\")")
+        cb = ttk.Combobox(frm, textvariable=self.chain, state="readonly", width=22,
+                          values=list(CHAIN_ISO606) + [self.OTHER])
+        row("Lant ISO 606", cb)
+        cb.bind("<<ComboboxSelected>>", lambda ev: self.on_chain())
+        for lbl, key, val in (("Pas p [mm]", "p", ""), ("Ø rola d1 [mm]", "d1", ""),
+                              ("Latime interioara b1 [mm]", "b1", ""), ("Numar dinti z", "z", "20")):
+            var = tk.StringVar(value=val)
+            e = ttk.Entry(frm, textvariable=var, width=14)
+            row(lbl, e)
+            e.bind("<Return>", lambda ev: self.generate())
+            var.trace_add("write", lambda *a: self.update_info())
+            self.v[key] = var
+        self.form = tk.StringVar(value=self.FORMS[1][0])
+        cb = ttk.Combobox(frm, textvariable=self.form, state="readonly", width=34, values=[f[0] for f in self.FORMS])
+        row("Forma golului", cb)
+        cb.bind("<<ComboboxSelected>>", lambda ev: self.update_info())
+        for lbl, key, val in (("Ø cap da (gol = din forma)", "da", ""), ("Rotire [°] (0 = gol pe axa X)", "rot", "0"),
+                              ("Ø alezaj (0 = fara)", "bore", "0")):
+            var = tk.StringVar(value=val)
+            e = ttk.Entry(frm, textvariable=var, width=14)
+            row(lbl, e)
+            e.bind("<Return>", lambda ev: self.generate())
+            var.trace_add("write", lambda *a: self.update_info())
+            self.v[key] = var
+        self.key = tk.BooleanVar(value=True)
+        ttk.Checkbutton(frm, text="Canal de pana DIN 6885 in alezaj", variable=self.key,
+                        command=self.update_info).grid(row=r_, column=0, columnspan=2, sticky="w", pady=(4, 0))
+        self.circ = tk.BooleanVar(value=True)
+        ttk.Checkbutton(frm, text="Cerc de divizare + axe (strat CONSTRUCTIE)", variable=self.circ).grid(
+            row=r_ + 1, column=0, columnspan=2, sticky="w")
+        self.table = tk.BooleanVar(value=True)
+        ttk.Checkbutton(frm, text="Tabel cu datele rotii in dreapta desenului", variable=self.table).grid(
+            row=r_ + 2, column=0, columnspan=2, sticky="w")
+        n = r_ + 3
+        inf = ttk.Frame(frm)
+        inf.grid(row=0, column=2, rowspan=n, sticky="nsew", padx=(14, 0))
+        self.info = tk.Text(inf, width=74, height=28, font=("Consolas", 9), relief="solid", bd=1,
+                            wrap="word", padx=8, pady=6, background="#fbfcfe")
+        sb = ttk.Scrollbar(inf, orient="vertical", command=self.info.yview)
+        self.info.configure(yscrollcommand=sb.set)
+        self.info.pack(side="left", fill="both", expand=True)
+        sb.pack(side="right", fill="y")
+        self.info.tag_configure("h", font=("Segoe UI", 10, "bold"), foreground="#1f4e79", spacing1=6, spacing3=2)
+        self.info.tag_configure("v", foreground="#000", font=("Consolas", 9, "bold"))
+        self.info.tag_configure("n", foreground="#555")
+        self.info.tag_configure("w", foreground="#b00", font=("Segoe UI", 9, "bold"))
+        b = ttk.Frame(frm)
+        b.grid(row=n, column=0, columnspan=3, sticky="we", pady=(10, 0))
+        ttk.Button(b, text="Genereaza in desen", command=self.generate).pack(side="left")
+        ttk.Button(b, text="Inchide", command=self.destroy).pack(side="right")
+        self.on_chain()
+
+    def on_chain(self):
+        """Lantul ales din lista -> pasul, Ø rolei si latimea interioara (campuri editabile la Alt lant)."""
+        c = CHAIN_ISO606.get(self.chain.get())
+        if c:
+            for k_, val in zip(("p", "d1", "b1"), c):
+                self.v[k_].set(f"{val:g}".replace(".", ","))
+        self.update_info()
+
+    def params(self):
+        """Valorile ferestrei -> dict (p, d1, b1, z, k, da, rot, bore) + datele ISO 606 (sprocket_data) in "r"."""
+        p = {}
+        for k_ in ("p", "d1", "b1", "z", "da", "rot", "bore"):
+            s_ = self.v[k_].get().strip().replace(",", ".")
+            try:
+                p[k_] = calc(s_) if s_ else (None if k_ == "da" else 0.0)
+            except ValueError as ex:
+                raise ValueError(f"„{k_}”: {ex}")
+        if abs(p["z"] - round(p["z"])) > 1e-9:
+            raise ValueError("numarul de dinti trebuie intreg")
+        p["z"] = int(round(p["z"]))
+        p["k"] = dict(self.FORMS).get(self.form.get(), 0.5)
+        r = sprocket_data(p["p"], p["d1"], p["z"], p["b1"], p["k"])
+        if p["da"]:
+            r["da"] = p["da"]
+        p["r"] = r
+        return p
+
+    def update_info(self):
+        T = self.info
+        T.configure(state="normal")
+        T.delete("1.0", "end")
+        try:
+            p = self.params()
+        except (ValueError, ZeroDivisionError) as ex:
+            T.insert("end", "Valori invalide\n", "h")
+            T.insert("end", str(ex), "w")
+            T.configure(state="disabled")
+            return
+        r = p["r"]
+        f = lambda v: f"{v:.4f}".rstrip("0").rstrip(".")
+
+        def line(sym, formula, val, expl):
+            T.insert("end", f"{sym:<5}", "v")
+            T.insert("end", f"{formula:<30}", "n")
+            T.insert("end", f"{val:>12}", "v")
+            T.insert("end", f"   {expl}\n", "n")
+        T.insert("end", f"Lant {self.chain.get()}   p = {f(r['p'])}   d1 = {f(r['d1'])}   z = {r['z']}\n", "h")
+        line("d", "p / sin(180°/z)", f(r["d"]), "diametrul de divizare (centrele rolelor)")
+        line("da", "ales din forma / scris", f(r["da"]), f"diametrul de cap (ISO: {f(r['da_min'])} ... {f(r['da_max'])})")
+        line("df", "d - d1", f(r["df"]), "diametrul de fund (golul cu ri = d1/2)")
+        line("ri", "0,505 d1 + ...", f(r["ri"]), f"raza de asezare a rolei ({f(r['ri_min'])} ... {f(r['ri_max'])})")
+        line("α", "120°-90°/z ... 140°-90°/z", f(r["alpha"]) + "°", f"unghiul de asezare ({f(r['a_min'])} ... {f(r['a_max'])}°)")
+        line("re", "0,008 d1 (z²+180) ...", f(r["re"]), f"raza flancului ({f(min(r['re_min'], r['re_max']))} ... "
+                                                         f"{f(max(r['re_min'], r['re_max']))})")
+        dfa = r["d"] - 2 * r["ri"]
+        line("dfa", "d - 2 ri", f(dfa), "diametrul real de fund (cu ri ales)")
+        line("MR", "d + d1 / d cos(90°/z) + d1", f(r["MR"]),
+             "cota peste role (masurare cu 2 role Ø d1, z " + ("par" if r["z"] % 2 == 0 else "impar") + ")")
+        if r["b1"]:
+            line("bf1", "0,93 / 0,95 b1", f(r["bf1"]), "latimea dintelui (lant simplu)")
+        T.insert("end", "\nCum se construieste dintele (ISO 606)\n", "h")
+        T.insert("end", "Fiecare rola sta pe un arc de raza ri centrat pe cercul de divizare, intins pe unghiul α. "
+                        "Din capetele lui pleaca flancurile: arce convexe de raza re, tangente la arcul de asezare, "
+                        "pana la cercul de cap da. Daca flancurile se intalnesc sub da, dintele ramane ascutit.\n", "n")
+        try:
+            V, warn = sprocket_profile(r["p"], r["d1"], r["z"], r["ri"], r["alpha"], r["re"], r["da"], p["rot"])
+            if p["bore"] > 0:
+                if p["bore"] >= dfa - 2 * max(2.0, 0.1 * r["p"]):
+                    warn.append("alezajul e prea mare pentru diametrul de fund")
+                if self.key.get() and key_std(p["bore"]) is None:
+                    warn.append("nu exista pana DIN 6885 pentru acest alezaj")
+            if warn:
+                T.insert("end", "\nAtentie: " + "; ".join(warn) + "\n", "w")
+            else:
+                T.insert("end", f"\nProfil: {len(V)} arce, inchis.\n", "n")
+        except ValueError as ex:
+            T.insert("end", "\nNu se poate construi: " + str(ex) + "\n", "w")
+        T.configure(state="disabled")
+
+    def apply(self):
+        """Buton Genereaza in desen (si actiunea "apply" din tutoriale)."""
+        self.generate()
+
+    def generate(self):
+        app = self.app
+        try:
+            p = self.params()
+            r = p["r"]
+            V, warn = sprocket_profile(r["p"], r["d1"], r["z"], r["ri"], r["alpha"], r["re"], r["da"], p["rot"])
+            key = None
+            if p["bore"] > 0:
+                if p["bore"] >= r["d"] - 2 * r["ri"]:
+                    raise ValueError("alezajul e mai mare decat diametrul de fund")
+                if self.key.get():
+                    ks = key_std(p["bore"])
+                    if ks is None:
+                        raise ValueError("nu exista pana DIN 6885 pentru acest alezaj (debifati canalul)")
+                    key = bore_with_key(p["bore"], ks[0], ks[3])
+        except (ValueError, ZeroDivisionError) as ex:
+            messagebox.showerror("Roata pentru lant", str(ex), parent=self)
+            return
+        if app.doc is None:
+            app.new_drawing()
+        doc, msp = app.doc, app.doc.modelspace()
+        ents = [msp.add_lwpolyline(V, format="xyb", close=True)]
+        if p["bore"] > 0:
+            ents.append(msp.add_lwpolyline(key, format="xyb", close=True) if key else
+                        msp.add_circle((0, 0), p["bore"] / 2))
+        if self.circ.get():
+            if "CONSTRUCTIE" not in doc.layers:
+                lt = "CENTER" if "CENTER" in doc.linetypes else "CONTINUOUS"
+                doc.layers.add("CONSTRUCTIE", color=8, linetype=lt)
+            at = {"layer": "CONSTRUCTIE"}
+            L = r["da"] / 2 + r["p"]
+            ents.append(msp.add_circle((0, 0), r["d"] / 2, dxfattribs=at))
+            ents.append(msp.add_line((-L, 0), (L, 0), dxfattribs=at))
+            ents.append(msp.add_line((0, -L), (0, L), dxfattribs=at))
+        if self.table.get():
+            if "TABEL" not in doc.layers:
+                doc.layers.add("TABEL", color=7)
+            h = min(TEXT_HEIGHTS, key=lambda v: abs(math.log(v / max(r["da"] / 30, 1.0))))
+            f6 = lambda v: f"{v:.4f}".replace(".", ",")
+            g6 = lambda v: f"{v:g}".replace(".", ",")
+            rows = [("Lant ISO 606", "", self.chain.get() if self.chain.get() != self.OTHER else "-"),
+                    ("Pas", "p", g6(r["p"])), ("Diametru rola", "d1", g6(r["d1"])),
+                    ("Numar de dinti", "z", str(r["z"])),
+                    ("Diametru de divizare", "d", f6(r["d"])), ("Diametru de cap", "da", f6(r["da"])),
+                    ("Diametru de fund", "df", f6(r["d"] - 2 * r["ri"])),
+                    ("Raza de asezare", "ri", f6(r["ri"])), ("Unghi de asezare", "α", g6(round(r["alpha"], 3)) + "°"),
+                    ("Raza flancului", "re", f6(r["re"])), ("Cota peste role", "MR", f6(r["MR"]))]
+            if r["b1"]:
+                rows.append(("Latime dinte", "bf1", f6(r["bf1"])))
+            tb = draw_table(msp, r["da"] / 2 + max(8 * h, 0.25 * r["da"]), r["da"] / 2,
+                            "DATE ROATA PENTRU LANT", rows, [17 * h, 4 * h, 15 * h], h, "TABEL")
+            tag_table(doc, tb)
+            ents += tb
+        app.added_dims.append(ents)
+        app.modified = True
+        app.collect_geometry()
+        app.render(keep_view=False)
+        app.update_info()
+        app.set_status(f"Roata pentru lant {self.chain.get()} z={r['z']} generata (d = {r['d']:.4f}, da = {r['da']:.4f})."
+                       + (" Atentie: " + "; ".join(warn) if warn else "") + "  Ctrl+Z = anuleaza")
+
+
 class PolygonDialog(tk.Toplevel):
     """Macro: poligon regulat cu n laturi inscris in cercul exterior sau circumscris cercului interior."""
     FIELDS = [("Numar de laturi n", "n", "6"), ("Diametrul cercului", "dia", "50"), ("Centru X", "cx", "0"),
@@ -12971,6 +13320,11 @@ HELP = {
                "aceasta se reface tangent; la Ø cercul isi schimba raza.\n"
                "• Bifa 'Cota impusa' = cota constransa: programul cauta o solutie care o pastreaza.\n"
                "• Text, tolerante, zecimale, inaltime text, mutarea liniei de cota.",
+    "sprocket": "Roata pentru lant (ISO 606)\nAlegeti lantul (seria B europeana 05B...32B sau seria A ANSI 08A...32A, "
+                "ori Alt lant cu p si d1 scrise) si numarul de dinti z; forma golului minima / medie / maxima "
+                "dupa ISO 606.\nProfilul exact (arce): asezarea rolei ri pe unghiul α, flancuri re, cap da; "
+                "optional alezaj cu canal de pana DIN 6885, cerc de divizare + axe si tabelul cu date "
+                "(d, da, df, MR = cota peste role).",
     "holes": "Tabel gauri\nListeaza centrele si diametrele gaurilor; le numeroteaza in desen si le exporta in Excel.",
     "drill": "Gaurire G8x (postprocesor Fidia)\n1. Bifati pozitiile din tabelul de gauri.\n2. Alegeti ciclul: G82 "
              "gaurire, G83 gaurire adanca, G84 tarodare, G85 / G86 alezare.\n3. Alegeti scula: HSS, HSS-Co sau "
@@ -13088,9 +13442,12 @@ HELP = {
                "Amandoua se prelungesc (sau se scurteaza) pana in punctul lor de intersectie.\n"
                "Daca al doilea e un cerc (sau o polilinie inchisa, o linie infinita), se prelungeste doar primul\n"
                "pana la el.",
-    "offset": "Offset (paralela) pe tot conturul\nTastati distanta + Enter: 5 = spre exterior, -5 = spre interior,\n"
-              "s5 (sau ±5, +-5) = simetric: o copie de fiecare parte, la 5 mm.\n"
-              "Click pe contur (linie, arc, cerc, polilinie) - se ia tot conturul legat.\n"
+    "offset": "Offset (copie paralela) fata de profil sau fata de un singur element\n"
+              "Elementul de sub mouse se coloreaza portocaliu. Click pe el -> langa mouse apare caseta Offset:\n"
+              "distanta, Fata de: Profil (tot conturul legat) / Element (doar linia sau arcul atins, si dintr-o\n"
+              "polilinie), Partea: Exterior / Interior / Ambele (la elemente deschise: Sus, Jos, Stanga, Dreapta,\n"
+              "spre centru...). Enter = aplica, Esc = renunta.\n"
+              "Rapid: tastati distanta + Enter si click: 5 = spre exterior, -5 = spre interior, s5 (±5, +-5) = simetric.\n"
               "Contur deschis: exteriorul formei inchise imaginar intre capete; linie dreapta: + = sus / dreapta.\n"
               "Click pe o axa X / Y: paralela la axa (s5 = doua linii simetrice fata de axa).",
     "join": "Uneste segmentele\nTrageti o fereastra peste segmente (stanga->dreapta = cuprinse complet,\n"
@@ -13158,8 +13515,8 @@ MODE_HINT = {
     "pocket": "Pocket: click pe conturul inchis de golit (insulele din interior se gasesc singure)",
     "troc": "Frezare trocoidala: click pe profilul de urmarit (linie, arc, polilinie, cerc)",
     "extend2": "Prelungire la intersectie: click pe primul element, langa capatul de prelungit",
-    "offset": "Offset: tastati distanta + Enter (5 = spre exterior, -5 = spre interior, s5 = simetric), "
-              "apoi click pe contur",
+    "offset": "Offset: click pe element (portocaliu sub mouse) -> caseta: distanta, profil / element, partea, "
+              "Enter; sau tastati distanta + Enter (5 / -5 / s5) si click",
     "join": "Uneste: trageti o fereastra peste segmente, click pe un element sau T + Enter = tot desenul",
     "fillet": "Racordare: click pe coltul de rotunjit (patratul verde arata coltul), apoi raza + Enter",
     "chamfer": "Chamfer: tastati distanta (ex. 5 sau 5;3) + Enter, apoi click pe cele 2 linii",
@@ -13496,6 +13853,23 @@ TUTORIALS = [
       ("Simetric: tastati s3 + Enter si click pe conturul exterior (cel de la +5): apar doua copii, la 3 mm "
        "de o parte si de alta.", [("typ", "s3"), ("click", 40, -5)])],
      "Copia se vede in timp real inainte de click. s3 se poate scrie si ±3 sau +-3."),
+    ("Modificare", "Offset pe element (caseta de langa mouse)", (-20, 100, -20, 70), [("tool", "offset")],
+     "Offset fata de tot profilul sau fata de un singur element al lui (o latura, un arc). Elementul de sub "
+     "mouse se coloreaza portocaliu; click pe el deschide langa mouse caseta Offset: distanta, Fata de "
+     "Profil / Element si partea in care se face copia.",
+     [("Dreptunghi 0;0  @80;50.", _RECT),
+      ("Alegeti Offset si duceti mouse-ul pe latura de jos: tot profilul se coloreaza portocaliu.",
+       [("tool", "offset")]),
+      ("Click pe latura de jos: langa mouse apare caseta Offset.", [("click", 40, 0)]),
+      ("Fata de Element, distanta 10, partea Interior (Sus): numai latura de jos e copiata, 10 mm mai sus.",
+       [("offbox", {"scope": "element", "side": "+", "dist": "10"})]),
+      ("✔ Aplica (sau Enter): apare linia 0;10 - 80;10.", [("offbox", "apply")]),
+      ("Click pe latura din dreapta, Fata de Profil, distanta 5, partea Exterior, Aplica: tot conturul la 5 mm "
+       "in afara.", [("click", 80, 25), ("offbox", {"scope": "profil", "side": "+", "dist": "5"}),
+                     ("offbox", "apply")])],
+     "Partea are nume dupa element: Exterior / Interior la contururi inchise si cercuri, Spre exterior / Spre "
+     "centru la arce, Sus / Jos / Stanga / Dreapta la linii; Ambele = doua copii. Scrierea veche merge si ea: "
+     "tastati distanta (5, -5, s3) + Enter, apoi click = copia direct, fara caseta. Esc inchide caseta."),
     ("Modificare", "Uneste segmentele", (-20, 100, -20, 70), [("tool", "join")],
      "Transforma liniile si arcele legate cap la cap intr-o singura polilinie (necesar la Offset, Pocket, "
      "Export pe un contur desenat din bucati).",
@@ -13778,6 +14152,18 @@ TUTORIALS = [
         ("set", "poly_dialog", "cy", "-45"), ("set", "poly_dialog", "inner", False),
         ("set", "poly_dialog", "circ", False), ("set", "poly_dialog", "rot", "180"), ("apply", "poly_dialog")])],
      "In dreapta ferestrei: latura, razele, aria, unghiul interior si cota intre fete / intre colturi."),
+    ("Macro", "Roata pentru lant", (-60, 140, -60, 60), [("call", "open_sprocket")],
+     "Roata pentru lant cu role dupa ISO 606: alegeti lantul si numarul de dinti, programul calculeaza "
+     "diametrele si deseneaza profilul exact al dintilor (numai arce), cu alezaj si pana daca vreti.",
+     [("Butonul ⛓ Roata lant (randul de jos al barei): lantul 08B (1/2\"), p = 12,7, d1 = 8,51.",
+       [("call", "open_sprocket")]),
+      ("Numarul de dinti z = 17: d = p / sin(180°/17) = 69,1158 mm; in dreapta se vad da, df, ri, α, re si MR.",
+       [("set", "sprocket_dialog", "z", "17")]),
+      ("Alezaj Ø20 cu canal de pana DIN 6885 (b = 6, t2 = 2,8).", [("set", "sprocket_dialog", "bore", "20")]),
+      ("Genereaza in desen: profilul, alezajul, cercul de divizare cu axele si tabelul cu date.",
+       [("apply", "sprocket_dialog")])],
+     "Forma golului Minima / Medie / Maxima alege valorile ISO 606 ale razei de asezare ri si ale unghiului α. "
+     "MR = cota peste role, pentru masurarea rotii cu doua role de Ø d1. La Alt lant scrieti p si d1."),
     ("Macro", "Alezaj + canal de pana", (-30, 150, -50, 110), [("call", "open_key")],
      "Alezaj (butuc) sau arbore cu canal de pana paralela. Dimensiunile canalului b, t1, t2 se completeaza "
      "singure dupa diametru (DIN 6885-1); se pot schimba de mana.",
@@ -14097,6 +14483,18 @@ class TutorialDialog(tk.Toplevel):
             a.open_coords()
         elif k == "call":                      # ("call", metoda App)
             getattr(a, act[1])()
+        elif k == "offbox":                    # caseta Offset: ("offbox", {dist, scope, side}) / ("offbox", "apply")
+            ob = a.off_box
+            if ob.visible:
+                if act[1] == "apply":
+                    ob.apply()
+                else:
+                    if "scope" in act[1]:
+                        ob.set_scope(act[1]["scope"])
+                    if "side" in act[1]:
+                        ob.set_side(act[1]["side"])
+                    if "dist" in act[1]:
+                        ob.dist.set(act[1]["dist"])
         elif k in ("set", "apply"):
             d = getattr(a, act[1], None)
             if d is None or not d.winfo_exists():
@@ -14342,6 +14740,8 @@ class DynInput:
         if a.doc is None or getattr(a, "thread_place", None):
             return None
         m = a.mode.get()
+        if m == "offset" and getattr(a, "off_box", None) is not None and a.off_box.visible:
+            return None                                  # caseta Offset (fixa) inlocuieste caseta mobila
         if getattr(a, "_sd", None):
             return "Intindere: valoarea cotei", "v"
         if m in SEL_TOOLS and a.xphase == "angle":
@@ -14351,7 +14751,8 @@ class DynInput:
     def sync(self, force=False):
         """Reface campurile cand s-a schimbat instrumentul sau pasul (numarul de puncte date)."""
         sp = self.spec()
-        key = (self.app.mode.get(), len(self.app.picks), self.app.xphase, sp, id(getattr(self.app, "_sd", None)))
+        key = (self.app.mode.get(), len(self.app.picks), self.app.xphase, sp, id(getattr(self.app, "_sd", None)),
+               getattr(getattr(self.app, "off_box", None), "visible", False))
         if key == self.key and not force:
             return
         had = self.has_focus()
@@ -14687,6 +15088,143 @@ class DynInput:
             return False
         except ValueError:
             return True
+
+
+class OffsetBox:
+    """Caseta Offset de langa mouse, deschisa de click-ul pe un element: distanta, fata de PROFIL (tot conturul
+    legat) sau de un singur ELEMENT al lui, partea (exterior / interior / ambele, sau directia la elemente
+    deschise) si Aplica (Enter). Stil DynInput; previzualizarea se vede pe desen."""
+    BG, ACC, FG, LBL, ENT, EDGE = DynInput.BG, DynInput.ACC, DynInput.FG, DynInput.LBL, DynInput.ENT, DynInput.EDGE
+    OFF_BG, ON_BG, ON_FG = "#1d2c44", "#00c8ff", "#0e1624"
+
+    def __init__(self, app, parent):
+        self.app, self.parent = app, parent
+        self.visible = False
+        self.pt = None                                   # punctul de click (coordonatele desenului)
+        f = self.f = tk.Frame(parent, background=self.BG, highlightthickness=1, highlightbackground=self.ACC,
+                              padx=8, pady=6)
+        tk.Label(f, text="OFFSET", font=("Segoe UI", 9, "bold"), background=self.BG, foreground=self.ACC
+                 ).grid(row=0, column=0, columnspan=4, sticky="w")
+
+        def lbl(t, r):
+            tk.Label(f, text=t, font=("Segoe UI", 8, "bold"), background=self.BG, foreground=self.LBL
+                     ).grid(row=r, column=0, sticky="w", padx=(0, 6), pady=2)
+        lbl("DISTANTA", 1)
+        self.dist = tk.StringVar()
+        self.e = tk.Entry(f, textvariable=self.dist, width=10, font=("Consolas", 11), relief="flat", bd=2,
+                          background=self.ENT, foreground=self.FG, insertbackground=self.ACC,
+                          selectbackground="#0b5f80", highlightthickness=1, highlightbackground=self.EDGE,
+                          highlightcolor=self.ACC)
+        self.e.grid(row=1, column=1, columnspan=3, sticky="w", pady=2)
+        self.dist.trace_add("write", lambda *_a: self.visible and self.app.update_preview())
+        for k_ in ("<Return>", "<KP_Enter>"):
+            self.e.bind(k_, lambda ev: (self.apply(), "break")[1])
+        self.e.bind("<Escape>", lambda ev: (self.close(), "break")[1])
+        lbl("FATA DE", 2)
+        self.b_scope = {k: self._btn(t, lambda k=k: self.set_scope(k), 2, c)
+                        for c, (k, t) in enumerate((("profil", "Profil"), ("element", "Element")), 1)}
+        lbl("PARTEA", 3)
+        self.b_side = {k: self._btn("", lambda k=k: self.set_side(k), 3, c)
+                       for c, k in enumerate(("+", "-", "2"), 1)}
+        self.b_ok = self._btn("✔ Aplica", self.apply, 4, 1)
+        self.b_no = self._btn("✖", self.close, 4, 2)
+        self.b_ok.configure(background="#0b5f80", foreground="#ffffff")
+        self.info = tk.Label(f, text="", font=("Segoe UI", 8), background=self.BG, foreground="#5f7894",
+                             justify="left", anchor="w")
+        self.info.grid(row=5, column=0, columnspan=4, sticky="w", pady=(4, 0))
+
+    def _btn(self, t, cmd, r, c):
+        b = tk.Button(self.f, text=t, command=cmd, font=("Segoe UI", 9), relief="flat", bd=0, padx=8, pady=2,
+                      background=self.OFF_BG, foreground=self.FG, activebackground=self.ACC,
+                      activeforeground=self.ON_FG, cursor="hand2", takefocus=False)
+        b.grid(row=r, column=c, sticky="we", padx=1, pady=2)
+        return b
+
+    def _paint(self):
+        a = self.app
+        for k, b in self.b_scope.items():
+            on = a.off_scope == k
+            b.configure(background=self.ON_BG if on else self.OFF_BG, foreground=self.ON_FG if on else self.FG)
+        names = a.offset_side_names(*self.pt) if self.pt else ("Partea +", "Partea -")
+        for k, b in self.b_side.items():
+            on = a.off_side == k
+            b.configure(text={"+": names[0], "-": names[1], "2": "Ambele"}[k],
+                        background=self.ON_BG if on else self.OFF_BG, foreground=self.ON_FG if on else self.FG)
+        tgt = a.offset_target(*self.pt, a.off_scope) if self.pt else None
+        what = ("" if not isinstance(tgt, dict) else
+                f"{tgt['what']}" + ("" if a.off_scope == "element" else f", {len(tgt['ents'])} element(e)"))
+        self.info.configure(text=(what + "\n" if what else "") + "ENTER aplica  ·  ESC renunta")
+
+    def set_scope(self, k):
+        self.app.off_scope = k
+        self._paint()
+        self.app.update_preview()
+        self.e.focus_set()
+
+    def set_side(self, k):
+        self.app.off_side = k
+        self._paint()
+        self.app.update_preview()
+        self.e.focus_set()
+
+    def value(self):
+        """Distanta din caseta (pozitiva) sau None."""
+        try:
+            v = abs(calc(self.dist.get().replace(",", ".")))
+        except ValueError:
+            return None
+        return v if v > 1e-12 else None
+
+    def open(self, x, y, px=None):
+        """Deschide caseta pentru elementul de la (x, y); px = pozitia in pixelii ferestrei desenului."""
+        a = self.app
+        self.pt = (x, y)
+        if not self.dist.get().strip() and getattr(a, "offset_dist", None):
+            self.dist.set(f"{abs(a.offset_dist):g}")
+        self.visible = True
+        a.di.reset()
+        self._paint()
+        cw = self.parent
+        if px is None:
+            try:
+                px = (cw.winfo_pointerx() - cw.winfo_rootx(), cw.winfo_pointery() - cw.winfo_rooty())
+            except Exception:
+                px = (40, 40)
+        W, H = max(cw.winfo_width(), 50), max(cw.winfo_height(), 50)
+        self.f.update_idletasks()
+        fw, fh = self.f.winfo_reqwidth(), self.f.winfo_reqheight()
+        X, Y = px[0] + 24, px[1] + 24
+        if X + fw > W - 4:
+            X = max(4, px[0] - 24 - fw)
+        if Y + fh > H - 4:
+            Y = max(4, px[1] - 24 - fh)
+        self.f.place(x=X, y=Y)
+        self.f.lift()
+        self.e.focus_set()
+        self.e.select_range(0, "end")
+        self.e.icursor("end")
+        a.update_preview()
+
+    def apply(self):
+        d = self.value()
+        if d is None:
+            self.app.set_status("Offset: scrieti distanta in caseta (ex. 5) si Enter")
+            self.e.focus_set()
+            return False
+        if self.app.offset_apply(self.pt, d, self.app.off_side, self.app.off_scope):
+            self.close()
+            return True
+        return False
+
+    def close(self):
+        if not self.visible:
+            return
+        self.visible = False
+        self.pt = None
+        self.f.place_forget()
+        self.app.di.reset()
+        self.app.canvas.get_tk_widget().focus_set()
+        self.app.update_preview()
 
 
 class DimInline:
@@ -15172,6 +15710,11 @@ class App(tk.Tk):
                            background="#eef1f5", activebackground="#eef1f5")
         c.pack(side="left")
         self._tips.append(Tooltip(c, HELP["zeros"]))
+        ttk.Separator(r3, orient="vertical").pack(side="left", fill="y", padx=10)
+        b = ttk.Button(r3, text="⛓ Roata lant", command=self.open_sprocket, style="Tool.TButton", cursor="hand2",
+                       takefocus=False)
+        b.pack(side="left", padx=2)
+        self._tips.append(Tooltip(b, HELP["sprocket"]))
         self._fmt_job = None
         self.decimals.trace_add("write", lambda *a: self._schedule_dim_format())
         self.strip_zeros.trace_add("write", lambda *a: self._schedule_dim_format())
@@ -15285,6 +15828,8 @@ class App(tk.Tk):
         # caseta de introducere dinamica (langa cursor); campul ei liber tine locul liniei de comanda
         self.di = DynInput(self, cw)
         self.dim_inline = DimInline(self, cw)
+        self.off_box = OffsetBox(self, cw)               # caseta Offset (distanta, profil / element, partea)
+        self.off_scope, self.off_side, self.off_quick = "profil", "+", False
         self.cmd_entry = self.di.gen
         cw.bind("<Enter>", lambda e: None if (self.di.has_focus() or self.focus_get() is self.dim_inline.e)
                 else cw.focus_set(), add="+")
@@ -18143,40 +18688,50 @@ class App(tk.Tk):
             return f"simetric ±{d:g} (ambele parti)"
         return f"{d:+g} ({'spre exterior' if d > 0 else 'spre interior'})"
 
-    def offset_plans(self, x, y):
+    def offset_plans(self, x, y, d=None, sym=None, scope=None):
         """Ca offset_plan, dar pentru offset simetric intoarce ambele parti reunite."""
-        if not getattr(self, "offset_sym", False):
-            return self.offset_plan(x, y)
-        d = self.offset_dist
-        a, b = self.offset_plan(x, y, d), self.offset_plan(x, y, -d)
+        sym = getattr(self, "offset_sym", False) if sym is None else sym
+        if not sym:
+            return self.offset_plan(x, y, d, scope)
+        d = abs(self.offset_dist if d is None else d)
+        a, b = self.offset_plan(x, y, d, scope), self.offset_plan(x, y, -d, scope)
         if a is None or b is None:
             return None
         if isinstance(a, str) or isinstance(b, str):
             return ("+" if isinstance(a, str) else "-") + f"{d:g}: " + (a if isinstance(a, str) else b)
         return a[0], a[1] + b[1], a[2] + b[2], [a[2], b[2]]
 
-    def offset_plan(self, x, y, d=None):
-        """Offset pentru conturul de sub (x, y): (entitati_sursa, primitive_noi_cu_atribute, segmente) sau text."""
+    def offset_target(self, x, y, scope=None):
+        """Ce se copiaza paralel la click in (x, y): dict(e, ents, segs, closed, at, kind, what) sau text / None.
+        scope "profil" = tot conturul legat (ca inainte); "element" = doar elementul de sub mouse (la polilinie:
+        doar latura / arcul ei de sub mouse). kind: axis / circle / chain."""
+        scope = scope or getattr(self, "off_scope", "profil")
         e = self.pick_entity(x, y, types=("LINE", "CIRCLE", "ARC", "LWPOLYLINE", "POLYLINE"),
                              filt=lambda o: is_profile_entity(o) or is_axis_line(o))
         if e is None:
             return None
-        d = self.offset_dist if d is None else d
         at = ent_attribs(e)
         if is_axis_line(e):
-            # paralela la o axa X / Y: linie normala de profil (strat 0, linie continua), pe toata lungimea axei
-            new = offset_chain([{"k": "L", "s": (e.dxf.start.x, e.dxf.start.y), "e": (e.dxf.end.x, e.dxf.end.y)}],
-                               False, d)
-            if isinstance(new, str):
-                return new
-            return [e], chain_items([[q] for q in segs_to_chain(new)], "LWPOLYLINE", {}), new
+            g = {"k": "L", "s": (e.dxf.start.x, e.dxf.start.y), "e": (e.dxf.end.x, e.dxf.end.y)}
+            return dict(e=e, ents=[e], segs=[g], closed=False, at={}, kind="axis", what="axa")
         if e.dxftype() == "CIRCLE":
-            R = e.dxf.radius + d
-            if R <= 1e-9:
-                return f"distanta prea mare: cercul R{e.dxf.radius:.6g} ar disparea"
-            c = (e.dxf.center.x, e.dxf.center.y)
+            c, R = (e.dxf.center.x, e.dxf.center.y), e.dxf.radius
             g = {"k": "A", "s": (c[0] + R, c[1]), "e": (c[0] + R, c[1]), "c": c, "R": R, "ccw": True}
-            return [e], [(("A", c, R, 0.0, 360.0, True), at)], [g]
+            return dict(e=e, ents=[e], segs=[g], closed=True, at=at, kind="circle", what=f"cerc Ø{2 * R:g}")
+        if scope == "element":
+            prims = ent_prims(e)
+            if not prims:
+                return None
+            P = min(prims, key=lambda q: prim_dist(q, (x, y)))
+            res = order_segments([P])
+            if res is None:
+                return "elementul nu se poate copia paralel"
+            segs, closed = res
+            what = ("linie" if P[0] == "L" else "cerc" if closed else "arc") + (
+                " din polilinie" if e.dxftype() in ("LWPOLYLINE", "POLYLINE") and len(prims) > 1 else "")
+            if P[0] != "L":
+                what += f" R{P[2]:g}"
+            return dict(e=e, ents=[e], segs=segs, closed=closed, at=at, kind="chain", what=what, single=True)
         ents = chain_of(e, [o for o in self.doc.modelspace()
                             if is_profile_entity(o) and o.dxftype() in ("LINE", "ARC", "LWPOLYLINE", "POLYLINE")])
         prims = [P for o in ents for P in ent_prims(o)]
@@ -18185,35 +18740,136 @@ class App(tk.Tk):
             ents, prims = [e], ent_prims(e)            # contur ramificat: doar elementul atins
             res = order_segments(prims)
             if res is None:
-                return "conturul are ramificatii – offsetul se face pe un contur simplu"
+                return "conturul are ramificatii – offsetul se face pe un contur simplu (sau alegeti Element)"
         segs, closed = res
-        new = offset_chain(segs, closed, d)
+        return dict(e=e, ents=ents, segs=segs, closed=closed, at=at, kind="chain",
+                    what="profil " + ("inchis" if closed else "deschis"))
+
+    def offset_plan(self, x, y, d=None, scope=None):
+        """Offset pentru conturul / elementul de sub (x, y): (entitati_sursa, primitive_noi_cu_atribute,
+        segmente) sau text."""
+        t = self.offset_target(x, y, scope)
+        if not isinstance(t, dict):
+            return t
+        d = self.offset_dist if d is None else d
+        e, at = t["e"], t["at"]
+        if t["kind"] == "axis":
+            # paralela la o axa X / Y: linie normala de profil (strat 0, linie continua), pe toata lungimea axei
+            new = offset_chain(t["segs"], False, d)
+            if isinstance(new, str):
+                return new
+            return [e], chain_items([[q] for q in segs_to_chain(new)], "LWPOLYLINE", {}), new
+        if t["kind"] == "circle":
+            g = t["segs"][0]
+            R = g["R"] + d
+            if R <= 1e-9:
+                return f"distanta prea mare: cercul R{g['R']:.6g} ar disparea"
+            c = g["c"]
+            g2 = {"k": "A", "s": (c[0] + R, c[1]), "e": (c[0] + R, c[1]), "c": c, "R": R, "ccw": True}
+            return [e], [(("A", c, R, 0.0, 360.0, True), at)], [g2]
+        new = offset_chain(t["segs"], t["closed"], d)
         if isinstance(new, str):
             return new
         chain = segs_to_chain(new)
-        if len(ents) == 1 and ents[0].dxftype() in ("LWPOLYLINE", "POLYLINE"):
+        ents = t["ents"]
+        if t.get("single"):
+            items = chain_items([chain] if len(chain) > 1 else [[q] for q in chain], "LWPOLYLINE", at)
+        elif len(ents) == 1 and ents[0].dxftype() in ("LWPOLYLINE", "POLYLINE"):
             items = chain_items([chain], ents[0].dxftype(), at)
         else:
             items = chain_items([[q] for q in chain], "LWPOLYLINE", at)
         return ents, items, new
 
-    def offset_click(self, x, y):
-        if not getattr(self, "offset_dist", None):
-            self.set_status("Offset: tastati intai distanta (+ = spre exterior, - = spre interior, "
-                            "s5 = simetric) si Enter")
-            self.di.focus()
-            return
-        res = self.offset_plans(x, y)
+    def offset_side_names(self, x, y, scope=None):
+        """Numele celor doua parti ale offsetului pentru elementul de la (x, y): (parte +, parte -).
+        Contur inchis / cerc: Exterior / Interior; arc: spre exterior / spre centru; altfel directia (Sus, Jos,
+        Stanga, Dreapta) in care se muta copia."""
+        t = self.offset_target(x, y, scope)
+        if not isinstance(t, dict):
+            return "Partea +", "Partea -"
+        if t["closed"]:
+            return "Exterior", "Interior"
+        segs = t["segs"]
+        size = max(1e-3, max(math.dist(g["s"], g["e"]) for g in segs), *(g.get("R", 0) for g in segs))
+        new = offset_chain(segs, False, size * 0.01)
+        if isinstance(new, str) or not new:
+            return "Partea +", "Partea -"
+        if len(segs) == 1 and segs[0]["k"] == "A" and new[0]["k"] == "A":
+            big = new[0]["R"] > segs[0]["R"]
+            return ("Spre exterior", "Spre centru") if big else ("Spre centru", "Spre exterior")
+
+        def mid(gs):
+            xs_, ys_ = segs_xy(gs, n=2)
+            u = [(a_, b_) for a_, b_ in zip(xs_, ys_) if not (isinstance(a_, float) and math.isnan(a_))]
+            return sum(p[0] for p in u) / len(u), sum(p[1] for p in u) / len(u)
+        (x0, y0), (x1, y1) = mid(segs), mid(new)
+        vx, vy = x1 - x0, y1 - y0
+
+        def word(vx, vy):
+            ang = math.degrees(math.atan2(vy, vx)) % 360
+            return ["Dreapta", "Dreapta-sus", "Sus", "Stanga-sus", "Stanga", "Stanga-jos", "Jos",
+                    "Dreapta-jos"][int(((ang + 22.5) % 360) // 45)]
+        names = [word(vx, vy), word(-vx, -vy)]
+        if t.get("single"):                              # element dintr-un profil inchis: si exterior / interior
+            pr = self.offset_target(x, y, "profil")
+            if isinstance(pr, dict) and pr["closed"]:
+                try:
+                    from shapely.geometry import Point, Polygon
+                    u_, v_ = segs_xy(pr["segs"])
+                    ring = [(a_, b_) for a_, b_ in zip(u_, v_) if not (isinstance(a_, float) and math.isnan(a_))]
+                    inside = Polygon(ring).buffer(0).contains(Point(x1, y1))
+                    names = [f"{'Interior' if inside else 'Exterior'} ({names[0]})",
+                             f"{'Exterior' if inside else 'Interior'} ({names[1]})"]
+                except Exception:
+                    pass
+        return tuple(names)
+
+    def offset_apply(self, pt, d, side, scope):
+        """Aplica offsetul din caseta: d > 0, side "+" / "-" / "2" (ambele), scope profil / element."""
+        self.offset_dist = -abs(d) if side == "-" else abs(d)
+        self.offset_sym = side == "2"
+        res = self.offset_plans(pt[0], pt[1], scope=scope)
         if res is None:
-            self.set_status("Offset: click pe o linie, cerc, arc sau polilinie (se ia tot conturul legat)")
-            return
+            self.set_status("Offset: elementul nu mai este aici")
+            return False
         if isinstance(res, str):
             self.set_status("Offset: " + res)
-            return
+            return False
         ents, items = res[0], res[1]
-        self.replace_entities([], items, f"Offset {self.offset_txt()} "
-                                         f"pe un contur cu {len(ents)} elemente. Click pe alt contur sau "
-                                         "alta distanta + Enter. Ctrl+Z = anuleaza")
+        self.replace_entities([], items, f"Offset {self.offset_txt()} fata de "
+                                         + ("un element" if scope == "element" else
+                                            f"un profil cu {len(ents)} elemente")
+                                         + ". Click pe alt element pentru urmatorul offset. Ctrl+Z = anuleaza")
+        return True
+
+    def offset_click(self, x, y):
+        """Click in modul Offset: daca s-a tastat chiar inainte o distanta (+ Enter) -> offset direct (ca la
+        linia de comanda); altfel se deschide caseta Offset langa mouse pentru elementul atins."""
+        if getattr(self, "off_quick", False) and getattr(self, "offset_dist", None):
+            res = self.offset_plans(x, y)
+            if res is None:
+                self.set_status("Offset: click pe o linie, cerc, arc sau polilinie")
+                return
+            if isinstance(res, str):
+                self.set_status("Offset: " + res)
+                return
+            self.off_quick = False
+            ents, items = res[0], res[1]
+            self.replace_entities([], items, f"Offset {self.offset_txt()} fata de "
+                                             + ("un element" if self.off_scope == "element" else
+                                                f"un contur cu {len(ents)} elemente")
+                                             + ". Click pe alt element sau alta distanta + Enter. Ctrl+Z = anuleaza")
+            return
+        t = self.offset_target(x, y)
+        if t is None:
+            self.off_box.close()
+            self.set_status("Offset: click pe o linie, cerc, arc sau polilinie (elementul se coloreaza portocaliu "
+                            "sub mouse)")
+            return
+        if isinstance(t, str):
+            self.set_status("Offset: " + t)
+            return
+        self.off_box.open(x, y)
 
     # ---- centre temporare: atingerea unui cerc / arc afiseaza centrul timp de TC_LIFE secunde
     TC_LIFE = 15.0
@@ -18986,6 +19642,9 @@ class App(tk.Tk):
             if sym:
                 v = abs(v)
             self.offset_dist, self.offset_sym, self.offset_sel = v, sym, None
+            self.off_quick = True                        # urmatorul click aplica direct distanta tastata
+            self.off_side = "2" if sym else "-" if v < 0 else "+"
+            self.off_box.dist.set(f"{abs(v):g}")
             self.set_status(f"Offset {self.offset_txt()}: click pe conturul de copiat (se vede in timp real)")
             return
         if m == "coinc":
@@ -19247,6 +19906,8 @@ class App(tk.Tk):
                                               bbox=dict(boxstyle="round,pad=0.15", fc="#f4fff0", ec="#00a000",
                                                         lw=0.8), visible=False)
             (self._preview,) = self.ax.plot([], [], "--", color="#0070ff", lw=1, zorder=1e6)
+            (self._hl_art,) = self.ax.plot([], [], "-", color="#ff8c00", lw=4, alpha=0.55, zorder=1e6 - 1,
+                                           solid_capstyle="round")      # elementul / profilul de sub mouse
             self._prop_lbl = self.ax.annotate("", (0, 0), xytext=(14, -14), textcoords="offset points",
                                               va="top", fontsize=9, color="#0b3d91", zorder=1e6 + 4,
                                               bbox=dict(boxstyle="round,pad=0.3", fc="#eef4ff", ec="#5b7fc7",
@@ -19260,7 +19921,8 @@ class App(tk.Tk):
     def _overlay_arts(self):
         """Elementele de ecran care urmaresc mouse-ul (marcaj agatare, eticheta, previzualizare, proprietati)."""
         return [a_ for a_ in (self._marker, getattr(self, "_tc_art", None), getattr(self, "_snap_lbl", None),
-                              self._preview, getattr(self, "_prop_lbl", None)) if a_ is not None]
+                              self._preview, getattr(self, "_hl_art", None), getattr(self, "_prop_lbl", None))
+                if a_ is not None]
 
     def _on_full_draw(self, ev):
         """Dupa fiecare desenare completa: se pastreaza imaginea desenului (fara elementele care urmaresc
@@ -19296,6 +19958,8 @@ class App(tk.Tk):
         x, y = self._cursor
         xs, ys, info = [], [], ""
         dec = int(self.decimals.get())
+        if getattr(self, "_hl_art", None) is not None:
+            self._hl_art.set_data([], [])
         tp = getattr(self, "thread_place", None)
         if tp and not tp["dlg"].winfo_exists():
             self.thread_place = tp = None
@@ -19467,9 +20131,24 @@ class App(tk.Tk):
                         xs += list(u) + [np.nan]
                         ys += list(v) + [np.nan]
                 info = f"click = {len(grp)} elemente legate; sau trageti o fereastra"
-        elif m == "offset" and getattr(self, "offset_dist", None):
+        elif m == "offset":
             rx, ry = getattr(self, "_raw_cursor", (x, y))
-            res = self.offset_plans(rx, ry)
+            ob = self.off_box
+            if ob.visible:                               # caseta deschisa: elementul ales + partea aleasa
+                hx, hy = ob.pt
+                d_ = ob.value()
+                res = None if d_ is None else self.offset_plans(
+                    hx, hy, -d_ if self.off_side == "-" else d_, self.off_side == "2", self.off_scope)
+            else:
+                hx, hy = rx, ry
+                res = (self.offset_plans(rx, ry) if getattr(self, "off_quick", False)
+                       and getattr(self, "offset_dist", None) else None)
+            t_ = self.offset_target(hx, hy)
+            if isinstance(t_, dict):
+                hu, hv = segs_xy(t_["segs"])
+                self._hl_art.set_data(hu, hv)
+                if not ob.visible:
+                    info = f"{t_['what']} ({'profil' if self.off_scope == 'profil' else 'element'})"
             if isinstance(res, str):
                 info = res
             elif res:
@@ -19477,7 +20156,8 @@ class App(tk.Tk):
                     u, v = segs_xy(part)
                     xs += list(u) + [np.nan]
                     ys += list(v) + [np.nan]
-                info = f"offset {self.offset_txt()}"
+                info = (f"offset {self.offset_txt()}" if not ob.visible else
+                        f"offset {ob.dist.get()} - Enter = aplica")
         elif m in ("extend", "extend2") and self.picks:
             rx, ry = getattr(self, "_raw_cursor", (x, y))
             P1 = self.picks[0][3]
@@ -19600,6 +20280,11 @@ class App(tk.Tk):
 
     def on_mode(self):
         self._dim_ref = None
+        if getattr(self, "off_box", None) is not None:
+            self.off_box.close()
+        self.off_quick, self.off_scope = False, "profil"       # la fiecare alegere a instrumentului: tot profilul
+        if getattr(self, "_hl_art", None) is not None:
+            self._hl_art.set_data([], [])
         self.dim_inline.close(redraw=False)
         self.stretch_cancel()
         self.thread_place = None
@@ -19696,6 +20381,8 @@ class App(tk.Tk):
 
     def _cancel_pick(self):
         self._dim_ref = None
+        if getattr(self, "off_box", None) is not None and self.off_box.visible:
+            self.off_box.close()
         if getattr(self, "_sd", None):
             self.stretch_cancel()
             self.set_status("Intindere anulata.  " + MODE_HINT.get(self.mode.get(), ""))
@@ -21700,6 +22387,13 @@ class App(tk.Tk):
             return
         self.gear_dialog = GearDialog(self)
 
+    def open_sprocket(self):
+        """Macro Roata pentru lant (ISO 606): fereastra SprocketDialog."""
+        if getattr(self, "sprocket_dialog", None) is not None and self.sprocket_dialog.winfo_exists():
+            self.sprocket_dialog.lift()
+            return
+        self.sprocket_dialog = SprocketDialog(self)
+
     def open_polygon(self):
         if getattr(self, "poly_dialog", None) is not None and self.poly_dialog.winfo_exists():
             self.poly_dialog.destroy()
@@ -22286,6 +22980,12 @@ def autotest(report):
     chk("frezare contur / pocket (Fidia + Fermat)", mill)
     chk("varianta", lambda: f"{app_title()}: postprocesor {'da' if app.post_on else 'NU'}, panouri "
                             f"{len(app.left_nb.tabs())}, tutoriale {len(TUTORIALS)}")
+    def sprocket():
+        r = sprocket_data(12.7, 8.51, 17, 7.75)
+        V, w = sprocket_profile(12.7, 8.51, 17, r["ri"], r["alpha"], r["re"], r["da"])
+        assert abs(r["d"] - 69.115828) < 1e-5 and len(V) == 68 and not w, (r["d"], len(V), w)
+        return f"08B z17: d = {r['d']:.4f}, {len(V)} arce"
+    chk("roata pentru lant ISO 606", sprocket)
     chk("filet / tolerante", lambda: (thread_data(*thread_parse("M10"))["drill"], iso_fit("H7", 25)))
     chk("cota", lambda: (app.doc.modelspace().add_linear_dim(base=(50, -10), p1=(0, 0), p2=(100, 0),
                                                              dimstyle="EZDXF", override=app.dim_override())

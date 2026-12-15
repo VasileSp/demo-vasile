@@ -801,6 +801,40 @@ def main():
     check("Exercitiu roata m2.5 z24: d=60, da=65, df=53.75", abs(d["d"] - 60) < 1e-9 and abs(d["da"] - 65) < 1e-9
           and abs(d["df"] - 53.75) < 1e-9)
 
+    # ---------------- Roata pentru lant (ISO 606)
+    D.new()
+    a.open_sprocket(); sd = a.sprocket_dialog
+    sd.v["z"].set("17"); sd.v["bore"].set("20"); a.update()
+    r_ = sd.params()["r"]
+    sd.generate(); sd.destroy()
+    pl_ = [e for e in D.ents("LWPOLYLINE") if len(e) > 20]
+    import ezdxf as _ez
+    from shapely.geometry import Polygon as _Pg, Point as _Pt
+    ok_ = False
+    if pl_:
+        q_ = [(v.x, v.y) for v in _ez.path.make_path(pl_[0]).flattening(0.001)][:-1]
+        pg_ = _Pg(q_)
+        R_ = r_["d"] / 2
+        dist_ = [pg_.exterior.distance(_Pt(R_ * math.cos(2 * math.pi * i / 17), R_ * math.sin(2 * math.pi * i / 17)))
+                 for i in range(17)]
+        rmax_ = max(math.hypot(*q) for q in q_)
+        ok_ = pg_.is_valid and max(abs(x - r_["ri"]) for x in dist_) < 2e-3 and abs(rmax_ - r_["da"] / 2) < 1e-6
+    check("Roata lant 08B z17: d=69.1158, rola pe ri in toate golurile, cap pe da, profil valid",
+          abs(r_["d"] - 69.115828) < 1e-5 and ok_)
+    check("Roata lant: MR z impar = d cos(90/z) + d1", abs(r_["MR"] - (r_["d"] * math.cos(math.pi / 34) + 8.51)) < 1e-9)
+
+    # ---------------- Offset pe element (caseta de langa mouse)
+    D.new(); D.view(-20, 100, -20, 70)
+    D.tool("rect"); D.typ("0;0"); D.typ("@80;50"); D.tool("offset")
+    D.click(40, 0)
+    ob_ = a.off_box
+    names_ = a.offset_side_names(40, 0, "element")
+    ob_.set_scope("element"); ob_.set_side("+"); ob_.dist.set("10"); ob_.apply(); a.update()
+    ln_ = [((round(e.dxf.start.x, 6), round(e.dxf.start.y, 6)), (round(e.dxf.end.x, 6), round(e.dxf.end.y, 6)))
+           for e in D.ents("LINE")]
+    check("Offset pe element: latura de jos +10 spre interior -> linia 0;10 - 80;10",
+          names_[0].startswith("Interior") and ln_ in ([((0, 10), (80, 10))], [((80, 10), (0, 10))]))
+
     # ---------------- cota liniara: doar piesa ei se intinde
     D.new(); D.view(-100, 120, -30, 80)
     a.open_polygon(); pd_ = a.poly_dialog

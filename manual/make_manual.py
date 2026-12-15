@@ -23,9 +23,10 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.75"
+VERSIUNE = "4.76"
 DATA = "15.12.2026"
 ISTORIC = [
+    ("4.76", "15.12.2026", "Offset fata de un singur element al profilului (latura, arc) sau fata de tot profilul: elementul / profilul de sub mouse se coloreaza portocaliu, click deschide langa mouse caseta Offset (distanta, Fata de Profil / Element, partea: Exterior / Interior, Sus / Jos, Spre centru..., Ambele). Scrierea veche (distanta + Enter, apoi click) merge in continuare. Macro nou Roata pentru lant (buton ⛓ Roata lant pe randul de jos): lanturi ISO 606 seria B si A, profil exact din arce (ri, α, re, da), alezaj cu pana DIN 6885, cerc de divizare + axe, tabel cu date si cota peste role MR."),
     ("4.75", "15.12.2026", "Varianta portabila DXF Laser (python portabil\\build_portabil.py --laser -> Desktop\\DXF_Laser, DXF_Laser.exe): fara postprocesor CNC (tab-ul si butonul Postprocesor, Gaurire G8x, Frezare), fara simulatoare 3D si fara Stanta; titlul ferestrei DXF Laser. Varianta portabila doar DXF include acum simulatorul 3D Fidia (fara simulatorul Fermat)."),
     ("4.74", "15.12.2026", "Directivele 3D (Extrudare, Buzunar, Gauri, Brida), operatiile automate, vizualizarea si sectiunea pe traseu scoase din DXF Manager: lucrul 3D se face in aplicatia separata Atelier 3D (calc3d.py + atelier3d.py), care foloseste postprocesoarele si simulatoarele din DXF Manager."),
     ("4.73", "15.12.2026", "Vizualizare 3D a piesei tinte in fereastra Directive 3D (rotire cu mouse-ul, bride); buzunar deschis (latura pe conturul piesei): freza iese din piesa pe latura libera; serverul simulatorului nu mai imparte portul cu alt program deschis."),
@@ -831,7 +832,14 @@ def continut():
                       "inainte de click. Colturile raman ascutite, arcele isi schimba raza, tangentele raman "
                       "tangente. Cerc: raza + distanta. Click pe o AXA (X sau Y, butonul Axe): paralela la "
                       "axa, pe toata lungimea ei, ca linie normala pe stratul 0 (5 = in sus / la dreapta, -5 = in "
-                      "jos / la stanga, s5 = doua linii simetrice fata de axa); axa ramane neschimbata."],
+                      "jos / la stanga, s5 = doua linii simetrice fata de axa); axa ramane neschimbata. "
+                      "CASETA OFFSET: fara distanta scrisa inainte, elementul de sub mouse se coloreaza "
+                      "portocaliu (tot profilul) si click pe el deschide langa mouse caseta Offset: DISTANTA, "
+                      "FATA DE Profil (tot conturul legat) sau Element (numai latura / arcul de sub mouse, chiar "
+                      "si dintr-o polilinie) si PARTEA: Exterior / Interior (contur inchis, cerc), Spre exterior / "
+                      "Spre centru (arc), Sus / Jos / Stanga / Dreapta (linie; la un element al unui profil "
+                      "inchis si Interior / Exterior), Ambele = doua copii. Copia se vede pe desen; Enter sau "
+                      "✔ Aplica o pune, Esc inchide caseta."],
            ["Uneste", "selectati segmentele: trageti o FEREASTRA (de la stanga la dreapta = doar elementele "
                       "cuprinse complet; de la dreapta la stanga = si cele atinse), sau click pe un element "
                       "(tot conturul legat de el), sau T + Enter (tot desenul). Se deschide fereastra Uneste: "
@@ -1344,6 +1352,24 @@ def continut():
       "detaliata a tuturor marimilor (diametre, pas, cota peste dinti Wk, numar minim de dinti etc.).")
     IMG_("roata_dialog.png", 16, "Fereastra macro-ului: parametrii in stanga, explicatiile in dreapta.")
     IMG_("roata.png", 14, "Roata m=2, z=20 generata, cu tabelul de date.")
+
+    H2("Roata pentru lant (ISO 606)")
+    P(f"{K('⛓ Roata lant')} (randul de jos al barei) genereaza roata pentru lant cu role, cu centrul in origine. "
+      "Lantul se alege din lista (seria B europeana 05B ... 32B, seria A ANSI 08A ... 32A, 081 bicicleta) sau "
+      "Alt lant cu pasul p si diametrul rolei d1 scrise; apoi numarul de dinti z si forma golului (Minima / "
+      "Medie / Maxima = valorile limita ISO 606 ale razei de asezare si ale unghiului de asezare).")
+    TABLE([["Marime", "Relatia (ISO 606)"],
+           ["d (divizare)", "p / sin(180°/z) - cercul centrelor rolelor"],
+           ["da (cap)", "intre d + p(1 - 1,6/z) - d1 si d + 1,25p - d1 (se poate scrie de mana)"],
+           ["df (fund)", "d - d1; real d - 2 ri"],
+           ["ri (asezare)", "0,505 d1 ... 0,505 d1 + 0,069 d1^(1/3)"],
+           ["α (unghi asezare)", "120° - 90°/z ... 140° - 90°/z"],
+           ["re (flanc)", "0,008 d1 (z² + 180) ... 0,12 d1 (z + 2)"],
+           ["MR (peste role)", "z par: d + d1; z impar: d cos(90°/z) + d1"]], [4.5, 12])
+    P("Profilul e facut numai din arce exacte: rola sta pe arcul de raza ri centrat pe cercul de divizare, "
+      "intins pe unghiul α; din capetele lui pleaca flancurile convexe de raza re, tangente, pana la cercul de "
+      "cap. Daca flancurile se intalnesc sub da, dintele ramane ascutit (avertisment). Optional: alezaj cu canal "
+      "de pana DIN 6885, cerc de divizare + axe (strat CONSTRUCTIE) si tabelul cu datele rotii.")
 
     KEY_STD_ = [(6, 8, 2, 2, 1.2, 1.0), (8, 10, 3, 3, 1.8, 1.4), (10, 12, 4, 4, 2.5, 1.8), (12, 17, 5, 5, 3.0, 2.3),
     (17, 22, 6, 6, 3.5, 2.8), (22, 30, 8, 7, 4.0, 3.3), (30, 38, 10, 8, 5.0, 3.3), (38, 44, 12, 8, 5.0, 3.3),

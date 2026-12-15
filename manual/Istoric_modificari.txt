@@ -1,6 +1,15 @@
 DXF Manager - istoricul modificarilor
 ======================================
-Versiunea curenta: 4.75 (15.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 4.76 (15.12.2026). Cele mai noi modificari sunt primele.
+
+v4.76  -  15.12.2026
+    Offset fata de un singur element al profilului (latura, arc) sau fata de tot profilul: elementul
+    / profilul de sub mouse se coloreaza portocaliu, click deschide langa mouse caseta Offset
+    (distanta, Fata de Profil / Element, partea: Exterior / Interior, Sus / Jos, Spre centru...,
+    Ambele). Scrierea veche (distanta + Enter, apoi click) merge in continuare. Macro nou Roata
+    pentru lant (buton ⛓ Roata lant pe randul de jos): lanturi ISO 606 seria B si A, profil exact
+    din arce (ri, α, re, da), alezaj cu pana DIN 6885, cerc de divizare + axe, tabel cu date si cota
+    peste role MR.
 
 v4.75  -  15.12.2026
     Varianta portabila DXF Laser (python portabil\build_portabil.py --laser -> Desktop\DXF_Laser,
