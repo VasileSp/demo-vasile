@@ -87,6 +87,20 @@ def main():
         print("EROARE la git pull (fara internet sau conflict):\n", ex)
         return 1
 
+    # modelul 3D Fermat nu mai e in depozitul public (.gitignore): dupa pull se readuce dintr-o copie locala
+    mdl = os.path.join(REPO, "simulator_fermat", "masina-wft13.json")
+    if not os.path.isfile(mdl):
+        for alt in (os.path.join(LIVE, "simulator_fermat", "masina-wft13.json"),
+                    os.path.join(os.path.dirname(REPO), "simulator-wft13", "masina-wft13.json")):
+            if os.path.isfile(alt) and os.path.normcase(os.path.abspath(alt)) != os.path.normcase(mdl):
+                os.makedirs(os.path.dirname(mdl), exist_ok=True)
+                copy(alt, mdl)
+                msgs.append("modelul 3D Fermat readus din copia locala")
+                break
+        else:
+            msgs.append("ATENTIE: lipseste simulator_fermat/masina-wft13.json (modelul 3D Fermat). Il luati din depozitul "
+                        "PRIVAT: git clone https://github.com/VasileSp/simulator-wft13.git langa folderul dxf_manager")
+
     if have_live:
         # 2) programul din depozit -> copia de lucru
         for rel in PROGRAM:

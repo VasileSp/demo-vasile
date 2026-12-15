@@ -416,7 +416,9 @@ din depozit nu tin de acest proiect - nu le atinge).
 
 ## Simulator 3D Fermat WFT 13 (14.12.2026)
 - `simulator_fermat/` = copie locala a artifactului claude.ai "Simulator WFT 13" (slug 862e912a-aed8-421f-b4a4-4afaddcd1660):
-  `index.html` + `masina-wft13.json` (modelul 3D al masinii). Pornire: dublu-clic pe `Simulator_WFT13.bat`
+  `index.html` + `masina-wft13.json` (modelul 3D al masinii). MODELUL NU E IN GIT (cerinta 15.12.2026: depozitul demo-vasile e
+  PUBLIC; modelul vine din GibbsCAM) - e in .gitignore; copia e in depozitul PRIVAT `VasileSp/simulator-wft13`;
+  `sincronizare.py` il readuce dupa pull din copia de pe Desktop sau din `..\simulator-wft13\`. Nu-l adaugati inapoi in git. Pornire: dublu-clic pe `Simulator_WFT13.bat`
   (server local python pe portul 8613 + browser; deschis direct ca fisier, modelul 3D nu se incarca). three.js vine de pe
   CDN (jsdelivr) -> trebuie internet. Daca artifactul se schimba, se descarca din nou ambele fisiere aici - ATENTIE: index.html are
   adaugata local (v4.69) citirea programului Klartext de la DXF Manager (genNC, parseH, loadH); se refac la o descarcare noua.
