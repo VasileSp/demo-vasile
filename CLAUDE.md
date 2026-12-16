@@ -48,6 +48,8 @@ din depozit nu tin de acest proiect - nu le atinge).
   - manualul / prezentarea DXF Manager NU descriu stanta (doar mentioneaza butonul din varianta completa);
   - DXF Manager trebuie sa mearga si FARA stanta.py: `load_stanta()` (None -> fara buton, fara tutorial;
     `DXF_FARA_STANTA=1` simuleaza varianta); tutorialul stantei este `stanta.TUTORIAL` (adaugat in TUTORIALS la pornire).
+- Versiunea: `VERSIUNE` / `DATA_VERSIUNE` din dxf_manager.py (fereastra Despre) = `VERSIUNE` / `DATA` din
+  manual/make_manual.py - cresteti-le impreuna.
 - Dupa modificari: `python -m py_compile dxf_manager.py`; copia de pe Desktop se actualizeaza prin
   `sincronizare.py` (nu mai e nevoie de copiere manuala).
 - Bara de instrumente are 4 randuri si trebuie sa incapa in ~1500 px (verifica `manual/img/bara.png`).
@@ -398,6 +400,23 @@ din depozit nu tin de acest proiect - nu le atinge).
   razele de racordare din figuri nu erau lizibile -> colturi ascutite. Tutorial nou (53) + voce; autotest "canelura priza
   de putere"; imagini.py 179/179 invizibil. Manual: sectiune noua + tab Macro + ISTORIC, PDF NErefacut; prezentarea:
   text nou pe slide-ul Macro, NErefacuta (lipsesc capturile pe acest PC; si bara.png / fereastra.png trebuie refacute).
+- v4.78 (16.12.2026, DESKTOP-E07CDQ5): CANELURA - fereastra refacuta (cerinta: "nu sunt explicati bine parametrii, nu pare
+  ca merge corect"; geometria verificata = corecta): `SplineDialog.FIELDS` (cheie, eticheta, implicit, explicatie sub camp),
+  figura matplotlib in fereastra (`draw_fig`: stanga profilul + role + MRI, dreapta un gol marit cu DEI / DII / D / Db / E / dp
+  notate; `set_focus` -> campul cu focus portocaliu `HI`), la drepte m / α / dp / tol GOALE si blocate. Flancul evolventic din
+  ARCE: `spline_hub_profile(..., tol)` + `fit_arcs(f, t0, t1, tol)` / `_arc3_bulge` / `_arc3_dev` (arce prin 3 puncte ale
+  curbei, impartire pana la abaterea <= tol); dialogul: campul "Toleranta flanc" 0,001 (0 = 30 puncte) -> tip 2: 126
+  elemente (era 1260 puncte), abaterea masurata 0,0002. Tabel: Ø scris %%c. DESPRE: `VERSIUNE` / `DATA_VERSIUNE` / `AUTOR`
+  ("By eng Spirea Vasile") in dxf_manager.py (TREBUIE crescute impreuna cu VERSIUNE / DATA din make_manual.py - imagini.py
+  verifica), `App.open_about`, buton "ⓘ Despre" pe randul 4 dreapta (`about_btn`), `variant_text()`. VARIANTA LITE (cerinta:
+  "versiune care sa poata fi trimisa pe facebook, fara postprocesoare si stantare, minimum posibil"): `minim_enabled()`
+  (dxf_varianta.MINIM sau env DXF_MINIM=1): fara Forta stantare (buton + tutorial, `_uses_post(t, names)`), fara butonul
+  Manual; bifa Voce doar daca exista voce\. `merge_pdfs` -> pypdf daca lipseste pymupdf. `build_portabil.py --minim` ->
+  Desktop\DXF_Manager_Lite (DXF_Manager_Lite.exe, titlu "DXF Manager Lite"): `MINIM_EXCLUDE` (pymupdf, pandas, pyarrow,
+  lxml, Qt, ssl...), `MINIM_PRUNE` (PIL avif/webp, sursele ezdxf, fonturi Serif/Mono/cm, OpenSSL), baza GOALA (desenele
+  firmei nu pleaca), fara manual / voce / simulatoare, CITESTE propriu -> 90 MB, zip 45 MB (DXF Laser: 341 MB / 178 MB).
+  Autotest exe TOTAL OK (baza 0, unire PDF cu pypdf). imagini.py 182/182 invizibil. Manual PDF si prezentarea NErefacute
+  (lipsesc capturile pe acest PC); celelalte portabile NEreconstruite (nu au inca butonul Despre).
 - Lista procedurilor (06.12.2026): `manual/make_proceduri.py` + `manual/proceduri_text.py` -> `Proceduri_DXF_Manager.pdf` (80 pagini: 220 functii, 26 clase, 477 metode, grupate pe sectiunile "# ====" din program; fiecare cu semnatura, linia, descrierea si tabelul parametrilor: nume, implicit, explicatie). Toate procedurile au descriere si toti parametrii explicatie.
 - v4.32 (04.12.2026): Tabel gauri editabil - HoleDialog: `dec` Spinbox 0-8, `h` (marime text, A-/A+ = `scale_table(1/1.25 | 1.25)`), `on_format` -> `apply_to_table` (reface tabelul din desen pe loc, undo "replace"). `ovr` {(x, y) round 4: {"d"/"f": text}} = valori scrise de mana; `cell(i, col)`, `set_cell`, `edit_selected` (fereastra `edit_win`), `reset_selected`, dublu click / click dreapta in Treeview. XDATA titlu: dupa cele 6 valori vechi (1040, h) + (1000, "OVR|c|x|y|text"); `load_settings` le citeste. Celulele Ø/Filet se latesc dupa text. App: `hole_table_at(x, y)` - click dreapta (fara mod) pe LINE/TEXT din TABEL_GAURI deschide fereastra, numarul gaurii = randul selectat. Excel neschimbat (valori numerice).
 - v4.29 (02.12.2026): `_add_lwpolyline_any` inlocuieste global `BaseLayout.add_lwpolyline` (dupa importuri): in desen R12 (dxfversion <= AC1009) face `add_polyline2d` xyseb (atribute doar `_R12_ATTRIBS`). Cauza: c1jos.dxf (R12) - Dreptunghi dadea "LWPOLYLINE requires DXF R2000". Codul care citeste polilinii trebuie sa trateze si POLYLINE (`points()`, `is_closed`). Detectia canalului (`pl.dxftype() != "LWPOLYLINE"`) nu recunoaste canalele din R12.

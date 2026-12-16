@@ -1,6 +1,16 @@
 DXF Manager - istoricul modificarilor
 ======================================
-Versiunea curenta: 4.77 (15.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 4.78 (16.12.2026). Cele mai noi modificari sunt primele.
+
+v4.78  -  16.12.2026
+    Canelura priza de putere: fiecare camp are sub el explicatia lui, iar o figura in fereastra
+    arata pe profilul real ce inseamna DEI, DII, D, Db, E, rola dp si cota MRI (campul in care
+    scrieti se coloreaza portocaliu); la canelurile drepte campurile care nu se folosesc sunt goale;
+    flancurile evolventice se fac din arce de cerc (Toleranta flanc 0,001 mm: 126 de elemente in loc
+    de 1260 de puncte la tip 2). Buton nou ⓘ Despre (randul 4, dreapta): versiunea, data, varianta
+    si autorul. Varianta portabila minima DXF Manager Lite (build_portabil.py --minim), pentru
+    trimis: fara postprocesor, simulatoare, stanta, forta de stantare, manual si voce, cu baza de
+    desene goala; unirea PDF-urilor merge si fara PyMuPDF (pypdf).
 
 v4.77  -  15.12.2026
     Tab nou Macro in panoul din stanga (butonul 🧩 Macro din bara si de deasupra desenului):

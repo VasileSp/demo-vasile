@@ -833,7 +833,7 @@ def main():
     spd.std.set(list(M.PTO_SPLINES)[2]); spd.on_std(); a.update()
     p_ = spd.params()
     spd.generate(); spd.destroy()
-    pl_ = [e for e in D.ents("LWPOLYLINE") if len(e) > 100]
+    pl_ = [e for e in D.ents("LWPOLYLINE") if len(e) > 50]
     ok_ = False
     if pl_:
         from shapely.geometry import LineString as _Ls
@@ -849,6 +849,34 @@ def main():
     check("Canelura PTO: MRI = tabelul ISO 500-3 (tip 3 rola 3,658: 37,153; tip 2 rola 2,75: 29,380)",
           abs(M.spline_mri(20, 2.1167, 30, 3.396, 3.658) - 37.153) < 1.5e-3
           and abs(M.spline_mri(21, 1.5875, 30, 2.565, 2.75) - 29.380) < 1.5e-3)
+    # flancul din arce: aceeasi forma ca evolventa exacta (puncte foarte dese), abaterea <= toleranta
+    _d2 = list(M.PTO_SPLINES.values())[1]
+    _args = ("inv", 21, 34.943, 31.825, 2.5295, _d2["m"], 30)
+    _Va, _ = M.spline_hub_profile(*_args, tol=0.001)
+    _Vp, _ = M.spline_hub_profile(*_args, npts=600)
+    _flat = lambda V: [(v.x, v.y) for v in _ez.path.make_path(_ez.new().modelspace().add_lwpolyline(
+        V, format="xyb", close=True)).flattening(0.00002)][:-1]
+    _ga, _gp = _Pg(_flat(_Va)), _Pg(_flat(_Vp))
+    _dev = _gp.exterior.hausdorff_distance(_ga.exterior)
+    _narc = sum(1 for v in _Va if abs(v[2]) > 1e-12)
+    check(f"Canelura PTO tip 2: flancuri din arce ({len(_Va)} elemente, {_narc} arce), abaterea fata de evolventa "
+          f"{_dev:.5f} <= 0,001".replace(".", ","), len(_Va) == 126 and _narc == 126 and _dev <= 0.001)
+    a.open_spline(); spd = a.spline_dialog
+    spd.std.set(list(M.PTO_SPLINES)[0]); spd.on_std(); spd.set_focus("E"); a.update(); spd.draw_fig()
+    ok_s = spd.v["m"].get() == "" and str(spd.ent["m"].cget("state")) == "disabled" and \
+        len(spd.ax_z.texts) >= 3 and any(t.get_text().startswith("E = ") and t.get_color() == spd.HI for t in spd.ax_z.texts)
+    spd.std.set(list(M.PTO_SPLINES)[2]); spd.on_std(); a.update(); spd.draw_fig()
+    ok_s = ok_s and spd.v["m"].get() == "2,1167" and any("MRI" in t.get_text() for t in spd.ax_all.texts)
+    spd.destroy()
+    import re as _re
+    _mm = _re.search(r'^VERSIUNE = "([^"]+)"', open(os.path.join(HERE, "make_manual.py"), encoding="utf-8").read(), _re.M)
+    a.open_about(); _ab = a.about_dialog; a.update()
+    _txt = [w_.cget("text") for w_ in _ab.winfo_children()[0].winfo_children() if isinstance(w_, M.tk.Label)]
+    _ab.destroy()
+    check(f"Despre: versiunea {M.VERSIUNE} = manualul, data, autorul",
+          _mm is not None and _mm.group(1) == M.VERSIUNE and any(M.VERSIUNE in t and M.DATA_VERSIUNE in t for t in _txt)
+          and "By eng Spirea Vasile" in _txt)
+    check("Fereastra Canelura: explicatii + figura (campul ales colorat; drepte fara m / α / dp; MRI pe figura)", ok_s)
 
     # ---------------- Offset pe element (caseta de langa mouse)
     D.new(); D.view(-20, 100, -20, 70)

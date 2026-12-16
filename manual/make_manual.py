@@ -23,9 +23,10 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.77"
-DATA = "15.12.2026"
+VERSIUNE = "4.78"
+DATA = "16.12.2026"
 ISTORIC = [
+    ("4.78", "16.12.2026", "Canelura priza de putere: fiecare camp are sub el explicatia lui, iar o figura in fereastra arata pe profilul real ce inseamna DEI, DII, D, Db, E, rola dp si cota MRI (campul in care scrieti se coloreaza portocaliu); la canelurile drepte campurile care nu se folosesc sunt goale; flancurile evolventice se fac din arce de cerc (Toleranta flanc 0,001 mm: 126 de elemente in loc de 1260 de puncte la tip 2). Buton nou ⓘ Despre (randul 4, dreapta): versiunea, data, varianta si autorul. Varianta portabila minima DXF Manager Lite (build_portabil.py --minim), pentru trimis: fara postprocesor, simulatoare, stanta, forta de stantare, manual si voce, cu baza de desene goala; unirea PDF-urilor merge si fara PyMuPDF (pypdf)."),
     ("4.77", "15.12.2026", "Tab nou Macro in panoul din stanga (butonul 🧩 Macro din bara si de deasupra desenului): Coordonate, Roata dintata, Roata pentru lant, Canelura priza de putere, Alezaj + pana, Poligon regulat si Tabel gauri intr-un singur loc; butoanele lor au iesit din bara. Macro nou Canelura interioara pentru priza de putere (ISO 500-3 tip 1: 6 caneluri drepte, tip 2: 21 si tip 3: 20 caneluri evolventice, sau canelura proprie): diametrele si golul la mijlocul tolerantei, flancuri evolventice, cota intre role MRI, cerc exterior al butucului, tabel."),
     ("4.76", "15.12.2026", "Offset fata de un singur element al profilului (latura, arc) sau fata de tot profilul: elementul / profilul de sub mouse se coloreaza portocaliu, click deschide langa mouse caseta Offset (distanta, Fata de Profil / Element, partea: Exterior / Interior, Sus / Jos, Spre centru..., Ambele). Scrierea veche (distanta + Enter, apoi click) merge in continuare. Macro nou Roata pentru lant (buton ⛓ Roata lant pe randul de jos): lanturi ISO 606 seria B si A, profil exact din arce (ri, α, re, da), alezaj cu pana DIN 6885, cerc de divizare + axe, tabel cu date si cota peste role MR."),
     ("4.75", "15.12.2026", "Varianta portabila DXF Laser (python portabil\\build_portabil.py --laser -> Desktop\\DXF_Laser, DXF_Laser.exe): fara postprocesor CNC (tab-ul si butonul Postprocesor, Gaurire G8x, Frezare), fara simulatoare 3D si fara Stanta; titlul ferestrei DXF Laser. Varianta portabila doar DXF include acum simulatorul 3D Fidia (fara simulatorul Fermat)."),
@@ -473,6 +474,10 @@ def continut():
       "postprocesorul CNC (panoul Postprocesor, Gaurire G8x, Frezare contur / pocket), fara simulatoarele 3D si "
       "fara Stanta: desenare, cotare, baza de desene, PDF, nota de comanda, tabel gauri si export profil. "
       "Capitolele despre postprocesor din acest manual nu se aplica variantei DXF Laser.")
+    P(f"Varianta {B('DXF Manager Lite')} (folderul DXF_Manager_Lite, programul {K('DXF_Manager_Lite.exe')}) este "
+      "cea mai mica, facuta pentru a fi trimisa altor persoane: ca DXF Laser, dar si fara Forta stantare, fara "
+      "manual si fara vocea tutorialelor; baza de desene porneste GOALA (desenele firmei nu pleaca cu ea). Se "
+      "construieste cu python portabil\\build_portabil.py --minim.")
     BOX("Varianta portabila are baza ei de desene (date\\) si NU se sincronizeaza cu GitHub. Pentru copie de "
         "siguranta copiati folderul date\\. La o versiune noua a programului (python portabil\\build_portabil.py), "
         "baza si desenele din folderul portabil se pastreaza; se inlocuiesc doar programul, bibliotecile, "
@@ -488,7 +493,7 @@ def continut():
            ["Randul 3", "Modificare (trim, prelungire, offset, uneste, racordare, tesire, oglindire, rotire, "
                         "translatie, stergere), Tehnologie (Filet, Tolerante) si Ajutor (Tutoriale, Manual)."],
            ["Randul 4", "Orto, Agatare, Grila si pasul ei, casetele Axe si Cote, Constructie si Profil, inaltimea "
-                        "textului cotelor, zecimale."],
+                        "textului cotelor, zecimale; in dreapta butonul ⓘ Despre."],
            ["Stanga", "Panoul cu trei taburi: Baza desene (cautarea in baza, lista desenelor, butoanele Export "
                       "PDF si Nota de comanda), Macro (toate macro-urile: Coordonate, Roata dintata, Roata pentru "
                       "lant, Canelura priza de putere, Alezaj + pana, Poligon regulat, Tabel gauri) si Postprocesor "
@@ -524,6 +529,8 @@ def continut():
       "intra in DXF sau in PDF.")
     IMG_("origine.png", 4.5, "Simbolul originii (punct zero piesa).")
     H2("Tutoriale (F1) si Manual PDF")
+    P(f"Butonul {K('ⓘ Despre')} (randul 4, dreapta) arata numele programului, versiunea, data, varianta si "
+      "autorul.")
     P(f"Grupul Ajutor (randul 3 al barei) are doua butoane. {K('Manual')} deschide acest manual "
       "(fisierul Manual_DXF_Manager.pdf de langa program sau din folderul manual) in programul de PDF al "
       "calculatorului.")
@@ -1399,8 +1406,21 @@ def continut():
           [3.4, 0.8, 3.8, 2.8, 2.8, 2.8])
     P("Programul ia diametrele si golul E la MIJLOCUL tolerantei (se pot schimba in fereastra). La canelurile "
       "evolventice golul are pe cercul de divizare D = z m exact latimea E, flancurile sunt evolvente ale "
-      "cercului de baza Db = D cos α (Puncte pe flanc), fundul pe DEI si varfurile dintilor pe DII sunt arce "
-      "exacte. La flancuri drepte fiecare canelura are laturile paralele cu axa ei, la ±E/2.")
+      "cercului de baza Db = D cos α, facute din arce de cerc cu abaterea cel mult Toleranta flanc (0,001 mm; "
+      "0 = 30 de puncte pe flanc), fundul pe DEI si varfurile dintilor pe DII sunt arce exacte. La flancuri "
+      "drepte fiecare canelura are laturile paralele cu axa ei, la ±E/2.")
+    TABLE([["Camp", "Ce inseamna"],
+           ["z", "numarul de goluri ale alezajului (= dintii arborelui prizei)"],
+           ["m, α", "modulul si unghiul de presiune (doar evolventa): D = z m, Db = D cos α"],
+           ["DEI", "cel mai MARE diametru al alezajului = fundul golurilor"],
+           ["DII", "cel mai MIC diametru = varfurile dintilor butucului"],
+           ["E", "latimea golului: pe cercul de divizare D (evolventa) sau intre flancurile paralele (drepte)"],
+           ["dp", "rola de masurare; da doar cota intre role MRI, nu schimba profilul"],
+           ["Ø exterior butuc", "0 = doar canelura; altfel si cercul exterior al piesei"],
+           ["Rotire", "0 = primul gol centrat pe axa +X"],
+           ["Toleranta flanc", "abaterea maxima a arcelor fata de evolventa exacta"]], [3.4, 13])
+    P("In dreapta ferestrei o figura arata profilul intreg (cu rolele si MRI) si un gol marit cu toate "
+      "marimile notate; campul in care scrieti se coloreaza portocaliu in figura.")
     P("Masurare: cota intre doua role de Ø dp asezate in golurile cele mai departate, MRI: inv φ = E/D + inv α - "
       "dp/Db, centrele rolelor pe Db/cos φ; z par: MRI = Db/cos φ - dp, z impar: (Db/cos φ) cos(90°/z) - dp. "
       "Valorile din standard (tip 2: rola Ø2,75 -> 29,240 - 29,380; tip 3: rola Ø3,658 -> 37,012 - 37,153) "

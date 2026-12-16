@@ -5,6 +5,11 @@ Rulare (din folderul proiectului):
     python portabil\\build_portabil.py --complet    varianta COMPLETA: DXF Manager + Stanta (stanta.py)
     python portabil\\build_portabil.py --laser      varianta DXF LASER: fara postprocesor, simulatoare si stanta
                                                   (Desktop\\DXF_Laser\\, DXF_Laser.exe, titlul "DXF Laser")
+    python portabil\\build_portabil.py --minim      varianta MINIMA "DXF Manager Lite" (pentru trimis, ex. Facebook):
+                                                  fara postprocesor, simulatoare, stanta, forta de stantare,
+                                                  manual si voce; baza de desene GOALA (desenele firmei nu
+                                                  pleaca); biblioteci mari scoase (pymupdf -> pypdf, pandas...)
+                                                  (Desktop\\DXF_Manager_Lite\\ + .zip)
 
 Rezultat:  Desktop\\DXF_Manager_Portabil\\           (doar DXF; + DXF_Manager_Portabil.zip langa el)
            Desktop\\DXF_Manager_Portabil_Complet\\   (complet; + .zip): in plus butonul Stanta,
@@ -36,9 +41,28 @@ DESKTOP = os.path.join(os.path.expanduser("~"), "Desktop")
 LIVE = os.path.join(DESKTOP, "DXF_Manager")                # copia de lucru (programul + desenele utilizatorului)
 COMPLET = "--complet" in sys.argv                        # altfel: doar DXF (implicit / --doar-dxf)
 LASER = "--laser" in sys.argv and not COMPLET            # DXF Laser: fara postprocesor / simulatoare / stanta
-EXE = "DXF_Laser" if LASER else "DXF_Manager"
-DEST = os.path.join(DESKTOP, "DXF_Laser" if LASER else "DXF_Manager_Portabil" + ("_Complet" if COMPLET else ""))
-WORK = os.path.join(os.path.dirname(REPO), "_build_portabil" + ("_complet" if COMPLET else "_laser" if LASER else ""))
+MINIM = "--minim" in sys.argv and not COMPLET and not LASER   # DXF Manager Lite: cat mai mic, fara date
+EXE = "DXF_Laser" if LASER else "DXF_Manager_Lite" if MINIM else "DXF_Manager"
+DEST = os.path.join(DESKTOP, "DXF_Laser" if LASER else "DXF_Manager_Lite" if MINIM else
+                    "DXF_Manager_Portabil" + ("_Complet" if COMPLET else ""))
+WORK = os.path.join(os.path.dirname(REPO), "_build_portabil" + ("_complet" if COMPLET else "_laser" if LASER else
+                                                                 "_minim" if MINIM else ""))
+# bibliotecile instalate pe calculator pe care programul NU le foloseste (PyInstaller le-ar lua prin dependinte
+# optionale) - scoase din varianta Lite; pymupdf (94 MB) e inlocuit de pypdf la unirea PDF-urilor
+MINIM_EXCLUDE = ["pymupdf", "fitz", "pymupdf4llm", "pymupdf_layout", "pandas", "pyarrow", "lxml", "scipy",
+                 "IPython", "jupyter", "notebook", "PySide6", "PyQt5", "PyQt6", "shiboken6", "pyvista", "pyvistaqt",
+                 "vtk", "vtkmodules", "build123d", "OCP", "jinja2", "docutils", "sphinx", "pytest", "numba",
+                 "sklearn", "sympy", "cv2", "tornado", "zmq", "edge_tts", "aiohttp", "pptx", "docx", "pygments",
+                 "babel", "botocore", "boto3", "h5py", "tables", "xarray", "dask", "pyinstaller", "PyInstaller",
+                 "tkinter.test", "pydoc_data", "lib2to3", "test", "matplotlib.tests", "numpy.tests",
+                 "stanta", "atelier3d", "calc3d", "ssl", "_ssl", "_hashlib"]
+# fisiere sterse din biblioteci\ dupa compilare in varianta Lite (programul nu le foloseste): imagini AVIF / WebP,
+# sursele C ale ezdxf, fonturile matplotlib Serif / Mono / Computer Modern, datele de exemplu, OpenSSL (hashlib
+# foloseste atunci variantele lui interne)
+MINIM_PRUNE = ["PIL/_avif*.pyd", "PIL/_webp*.pyd", "ezdxf/acc/*.c", "ezdxf/acc/*.pyx", "ezdxf/acc/*.pxd",
+               "ezdxf/acc/*.h", "ezdxf/acc/*.hpp", "ezdxf/acc/*.cpp", "matplotlib/mpl-data/fonts/ttf/DejaVuSerif*",
+               "matplotlib/mpl-data/fonts/ttf/DejaVuSansMono*", "matplotlib/mpl-data/fonts/ttf/cm*.ttf",
+               "matplotlib/mpl-data/sample_data", "libssl-3*.dll", "libcrypto-3*.dll", "_ssl.pyd", "_hashlib.pyd"]
 
 CITESTE = """DXF Manager - varianta portabila
 ================================
@@ -61,12 +85,36 @@ Varianta portabila NU se sincronizeaza singura cu GitHub: desenele de aici sunt 
 cele din Desktop\\DXF_Manager.
 """
 
+CITESTE_MINIM = """DXF Manager Lite
+================
+
+Program gratuit pentru desene DXF: vizualizare, desenare si modificare (mini-CAD), cotare, baza de desene,
+export PDF la scara cu cartus, nota de comanda, tabel de gauri, macro-uri (roti dintate, roti pentru lant,
+caneluri, alezaje cu pana, poligoane).
+
+Pornire: dezarhivati tot folderul (click dreapta pe arhiva -> Extragere totala), apoi dublu-click pe
+DXF_Manager_Lite.exe. Nu trebuie instalat nimic. Merge pe Windows 10 / 11 (64 biti).
+La prima pornire Windows poate afisa "Windows a protejat PC-ul" (programul nu e semnat digital):
+apasati "Mai multe informatii" -> "Executati oricum".
+
+Ce este in folder:
+  DXF_Manager_Lite.exe   programul
+  biblioteci\\           bibliotecile programului - NU stergeti si nu mutati nimic din el
+  date\\                 baza de desene (se creeaza la prima pornire) si desenele salvate in ea
+  exemple\\              un desen de proba (exemplu_flansa.dxf)
+
+Ajutor: butonul Tutoriale (F1) arata pas cu pas fiecare instrument. Butonul Despre arata versiunea.
+
+By eng Spirea Vasile
+"""
+
 
 def run_pyinstaller():
     os.makedirs(WORK, exist_ok=True)
-    if LASER:                                    # modulul de varianta citit de post_enabled() / app_title()
+    if LASER or MINIM:                           # modulul de varianta citit de post_enabled() / app_title()
         with open(os.path.join(WORK, "dxf_varianta.py"), "w", encoding="utf-8") as f:
-            f.write('FARA_POST = True\nTITLU = "DXF Laser"\n')
+            f.write('FARA_POST = True\nTITLU = "DXF Laser"\n' if LASER else
+                    'FARA_POST = True\nMINIM = True\nTITLU = "DXF Manager Lite"\n')
     cmd = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--windowed", "--onedir",
            "--name", EXE, "--contents-directory", "biblioteci",
            "--collect-data", "ezdxf", "--collect-submodules", "ezdxf",
@@ -76,8 +124,14 @@ def run_pyinstaller():
            "--hidden-import", "matplotlib.backends.backend_ps", "--hidden-import", "matplotlib.backends.backend_agg",
            "--distpath", os.path.join(WORK, "dist"), "--workpath", os.path.join(WORK, "build"),
            "--specpath", WORK]
-    cmd += ["--hidden-import", "stanta"] if COMPLET else ["--exclude-module", "stanta"]
-    cmd += ["--paths", WORK, "--hidden-import", "dxf_varianta"] if LASER else ["--exclude-module", "dxf_varianta"]
+    if MINIM:
+        for m_ in MINIM_EXCLUDE:
+            cmd += ["--exclude-module", m_]
+        cmd += ["--hidden-import", "pypdf"]
+    else:
+        cmd += ["--hidden-import", "stanta"] if COMPLET else ["--exclude-module", "stanta"]
+    cmd += ["--paths", WORK, "--hidden-import", "dxf_varianta"] if LASER or MINIM else ["--exclude-module",
+                                                                                      "dxf_varianta"]
     cmd.append(os.path.join(REPO, "dxf_manager.py"))
     print("PyInstaller ...")
     r = subprocess.run(cmd, cwd=WORK)
@@ -94,9 +148,30 @@ def assemble(built):
     if os.path.isdir(lib):
         shutil.rmtree(lib)
     shutil.copytree(os.path.join(built, "biblioteci"), lib)
+    if MINIM:
+        import glob
+        n_ = 0
+        for pat in MINIM_PRUNE:
+            for f in glob.glob(os.path.join(lib, pat)):
+                n_ += 1
+                shutil.rmtree(f) if os.path.isdir(f) else os.remove(f)
+        print(f"Lite: {n_} fisiere / foldere nefolosite sterse din biblioteci")
     # datele: numai daca nu exista deja (nu suprascriem desenele utilizatorului)
     date = os.path.join(DEST, "date")
     src_root = LIVE if os.path.isfile(os.path.join(LIVE, "desene.db")) else REPO
+    if MINIM:                                    # Lite: baza GOALA (programul o creeaza), desenele firmei nu pleaca
+        if os.path.isdir(date):
+            shutil.rmtree(date)
+        for sd in ("manual", "voce", "simulator_fidia", "simulator_fermat", "export"):
+            if os.path.isdir(os.path.join(DEST, sd)):
+                shutil.rmtree(os.path.join(DEST, sd))
+        os.makedirs(os.path.join(date, "desene"), exist_ok=True)
+        ex = os.path.join(DEST, "exemple")
+        os.makedirs(ex, exist_ok=True)
+        shutil.copy2(os.path.join(REPO, "exemplu_flansa.dxf"), os.path.join(ex, "exemplu_flansa.dxf"))
+        with open(os.path.join(DEST, "CITESTE.txt"), "w", encoding="utf-8", newline="\r\n") as f:
+            f.write(CITESTE_MINIM)
+        return
     if not os.path.isfile(os.path.join(date, "desene.db")):
         os.makedirs(date, exist_ok=True)
         if os.path.isfile(os.path.join(src_root, "desene.db")):
@@ -169,7 +244,7 @@ def make_zip():
     z = DEST + ".zip"
     if os.path.exists(z):
         os.remove(z)
-    with zipfile.ZipFile(z, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+    with zipfile.ZipFile(z, "w", zipfile.ZIP_DEFLATED, compresslevel=9 if MINIM else 6) as zf:
         for dp, _, files in os.walk(DEST):
             for f in files:
                 full = os.path.join(dp, f)
