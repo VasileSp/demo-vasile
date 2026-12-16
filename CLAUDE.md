@@ -419,6 +419,20 @@ din depozit nu tin de acest proiect - nu le atinge).
   (lipsesc capturile pe acest PC). La cererea utilizatorului reconstruite tot pe 16.12.2026 si DOAR DXF
   (Desktop\DXF_Manager_Portabil, zip 180 MB, baza 2 desene pastrata) si DXF Laser (zip 181 MB, baza 9 pastrata):
   autotest exe TOTAL OK la ambele (4.78, cu Despre). Varianta --complet NEconstruita.
+- v4.79 (16.12.2026, DESKTOP-E07CDQ5): OPTIMIZARE LATENTA (cerinta: "a capatat o latenta mare"). Masurat pe PolP1P3.dxf:
+  deschidere 2,37 s -> 0,97 s, redesenare (render) 227 -> 127 ms, miscarea mouse-ului fara mod 16 -> 2 ms, la desenare
+  28 -> 8 ms (mediana). `_fast_fonts()` (la import): fontul de rezerva ezdxf = arial.ttf (era ARIALUNI.TTF, 38917
+  caractere, ~0,3 s / incarcare) + `get_ttf_font` cu cache dupa fisier. `_ScreenBackend(MatplotlibBackend)` = backend-ul
+  din `render` (DOAR ecran; PDF / doc_png raman pe MatplotlibBackend): liniile / curbele / punctele se strang pe (culoare,
+  grosime) in LineCollection / PathCollection / un Line2D, scrise in `_flush` inaintea suprafetelor pline si la finalize
+  (verificat pe 10 desene: diferente <= 130 pixeli). `render`: limitele datelor din `_artists_extent(ax)` (varfurile
+  cailor) in loc de bbox.extents. Miscare: `_blit_overlay` copiaza pe ecran doar `_overlay_box()` (zona noua + `_ov_box`
+  veche; `_on_full_draw` pune `_ov_box` = zona desenata); `_fast_label(ann)` pe `_snap_lbl` / `_prop_lbl`: imaginea
+  etichetei pastrata pe continut (matplotlib 3.11 compune fiecare litera la fiecare desenare, 7-27 ms), `ann._fl_box` =
+  zona ocupata. Verificat: imagini.py 182/182, verificari caseta / cota_desen / forta / intindere / ordonare / profil /
+  stanta toate corecte, autotest TOTAL OK (ATENTIE: autotestul si verificarile scriu in acelasi export\ - nu le rulati in
+  paralel), ecranul Tk = imaginea completa dupa miscari (fara urme). Manual PDF / prezentarea NErefacute (doar ISTORIC);
+  portabilele NEreconstruite.
 - Lista procedurilor (06.12.2026): `manual/make_proceduri.py` + `manual/proceduri_text.py` -> `Proceduri_DXF_Manager.pdf` (80 pagini: 220 functii, 26 clase, 477 metode, grupate pe sectiunile "# ====" din program; fiecare cu semnatura, linia, descrierea si tabelul parametrilor: nume, implicit, explicatie). Toate procedurile au descriere si toti parametrii explicatie.
 - v4.32 (04.12.2026): Tabel gauri editabil - HoleDialog: `dec` Spinbox 0-8, `h` (marime text, A-/A+ = `scale_table(1/1.25 | 1.25)`), `on_format` -> `apply_to_table` (reface tabelul din desen pe loc, undo "replace"). `ovr` {(x, y) round 4: {"d"/"f": text}} = valori scrise de mana; `cell(i, col)`, `set_cell`, `edit_selected` (fereastra `edit_win`), `reset_selected`, dublu click / click dreapta in Treeview. XDATA titlu: dupa cele 6 valori vechi (1040, h) + (1000, "OVR|c|x|y|text"); `load_settings` le citeste. Celulele Ø/Filet se latesc dupa text. App: `hole_table_at(x, y)` - click dreapta (fara mod) pe LINE/TEXT din TABEL_GAURI deschide fereastra, numarul gaurii = randul selectat. Excel neschimbat (valori numerice).
 - v4.29 (02.12.2026): `_add_lwpolyline_any` inlocuieste global `BaseLayout.add_lwpolyline` (dupa importuri): in desen R12 (dxfversion <= AC1009) face `add_polyline2d` xyseb (atribute doar `_R12_ATTRIBS`). Cauza: c1jos.dxf (R12) - Dreptunghi dadea "LWPOLYLINE requires DXF R2000". Codul care citeste polilinii trebuie sa trateze si POLYLINE (`points()`, `is_closed`). Detectia canalului (`pl.dxftype() != "LWPOLYLINE"`) nu recunoaste canalele din R12.

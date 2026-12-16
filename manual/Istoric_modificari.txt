@@ -1,6 +1,13 @@
 DXF Manager - istoricul modificarilor
 ======================================
-Versiunea curenta: 4.78 (16.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 4.79 (16.12.2026). Cele mai noi modificari sunt primele.
+
+v4.79  -  16.12.2026
+    Viteza: desenele se deschid de 2-2,5 ori mai repede (textele cu fonturi lipsa folosesc Arial in
+    loc de Arial Unicode, fiecare font se incarca o singura data); redesenarea dupa o operatie ~40 %
+    mai rapida (liniile, curbele si punctele cu aceeasi culoare se deseneaza impreuna); miscarea
+    mouse-ului de 3-8 ori mai rapida (se reimprospateaza doar zona din jurul cursorului, etichetele
+    de langa mouse se pastreaza ca imagine). Aspectul desenului neschimbat.
 
 v4.78  -  16.12.2026
     Canelura priza de putere: fiecare camp are sub el explicatia lui, iar o figura in fereastra

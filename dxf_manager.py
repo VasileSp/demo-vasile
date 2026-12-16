@@ -64,8 +64,190 @@ def _add_lwpolyline_any(self, points, format="xyseb", *, close=False, dxfattribs
 
 
 _BaseLayout.add_lwpolyline = _add_lwpolyline_any
+
+
+def _fast_fonts():
+    """Viteza la deschiderea desenelor: textele cu fonturi lipsa (txt, isocp.shx...) primesc in ezdxf fontul de
+    rezerva Arial Unicode (38917 caractere, ~0,3 s la fiecare incarcare, de 2-3 ori pe desen) -> aici Arial
+    (aceleasi forme pentru literele folosite) si fiecare fisier de font se incarca o singura data."""
+    try:
+        from ezdxf.fonts import fonts as _fonts_
+        fm = _fonts_.font_manager
+        if fm.has_font("arial.ttf"):
+            fm._fallback_font_name = "arial.ttf"
+        orig, by_path = fm.get_ttf_font, {}
+
+        def get_ttf_font(font_name, font_number=0):
+            try:
+                p = str(fm._font_cache.get(font_name, fm.fallback_font_name()).file_path).lower()
+            except Exception:
+                return orig(font_name, font_number)
+            if (p, font_number) not in by_path:
+                by_path[(p, font_number)] = orig(font_name, font_number)
+            return by_path[(p, font_number)]
+        fm.get_ttf_font = get_ttf_font
+    except Exception:
+        pass
+
+
+_fast_fonts()
+
+
+from matplotlib.lines import Line2D  # noqa: E402
+from matplotlib.transforms import Bbox, IdentityTransform  # noqa: E402
+from matplotlib.collections import LineCollection, PathCollection  # noqa: E402
+from ezdxf.npshapes import to_matplotlib_path  # noqa: E402
+
+
+class _ScreenBackend(MatplotlibBackend):
+    """Backend-ul ezdxf pentru ecran, mai rapid: liniile, curbele si punctele cu aceeasi culoare / grosime se strang
+    intr-o singura colectie matplotlib (un Line2D / PathPatch pe element costa ~0,5 ms; un POINT desenat cu
+    ax.scatter ~2 ms). Colectiile se scriu inaintea fiecarei suprafete pline si la final (ordinea fata de
+    suprafetele pline se pastreaza). Acelasi aspect pe ecran; PDF-ul / imaginile folosesc backend-ul obisnuit."""
+
+    def __init__(self, *a, **k):
+        super().__init__(*a, **k)
+        self._segs, self._paths, self._pts = {}, {}, {}
+
+    def draw_point(self, pos, properties):
+        self._pts.setdefault(properties.color, []).append((pos.x, pos.y))
+
+    def draw_line(self, start, end, properties):
+        if start.isclose(end):
+            self.draw_point(start, properties)
+        else:
+            self._segs.setdefault((properties.color, self.get_lineweight(properties)), []).append(
+                ((start.x, start.y), (end.x, end.y)))
+
+    def draw_path(self, path, properties):
+        try:
+            mp_ = to_matplotlib_path([path])
+        except ValueError:
+            return
+        self._paths.setdefault((properties.color, self.get_lineweight(properties)), []).append(mp_)
+
+    def _flush(self):
+        for (c_, lw_), segs in self._segs.items():
+            self.ax.add_collection(LineCollection(segs, linewidths=lw_, colors=c_, zorder=self._get_z()),
+                                   autolim=False)
+        for (c_, lw_), paths in self._paths.items():
+            self.ax.add_collection(PathCollection(paths, facecolors="none", edgecolors=c_, linewidths=lw_,
+                                                  zorder=self._get_z()), autolim=False)
+        for c_, pts in self._pts.items():
+            xy_ = np.asarray(pts, float)
+            self.ax.add_line(Line2D(xy_[:, 0], xy_[:, 1], linestyle="none", marker="o", markersize=0.1 ** 0.5,
+                                    color=c_, markeredgewidth=matplotlib.rcParams["lines.linewidth"],
+                                    zorder=self._get_z()))
+        self._segs, self._paths, self._pts = {}, {}, {}
+
+    def draw_filled_paths(self, paths, properties):
+        self._flush()
+        super().draw_filled_paths(paths, properties)
+
+    def draw_filled_polygon(self, points, properties):
+        self._flush()
+        super().draw_filled_polygon(points, properties)
+
+    def draw_solid_lines(self, lines, properties):
+        for s_, e_ in lines:
+            self.draw_line(s_, e_, properties)
+
+    def draw_image(self, *a, **k):
+        self._flush()
+        super().draw_image(*a, **k)
+
+    def finalize(self):
+        self._flush()
+        super().finalize()
+
+
+def _fast_label(ann):
+    """Eticheta de langa mouse (annotate cu chenar) se deseneaza dintr-o imagine pastrata: textul se compune o
+    singura data pentru fiecare continut (matplotlib 3.11 compune fiecare litera la fiecare desenare, ~7-25 ms
+    pe eticheta, adica la fiecare miscare a mouse-ului); la miscare imaginea doar se aseaza langa punct.
+    Eticheta ramane un Annotation obisnuit (text, vizibilitate, pozitie, get_window_extent)."""
+    from matplotlib.backends.backend_agg import RendererAgg
+    orig, cache = ann.draw, {}
+
+    def draw(renderer):
+        ann._fl_box = None
+        if not ann.get_visible() or not ann.get_text() or not isinstance(renderer, RendererAgg):
+            return orig(renderer)
+        try:
+            bp = ann.get_bbox_patch()
+            key = (ann.get_text(), ann.get_fontsize(), str(ann.get_color()), ann.get_ha(), ann.get_va(),
+                   tuple(ann.xyann), str(ann.get_fontweight()), renderer.dpi,
+                   None if bp is None else (tuple(bp.get_facecolor()), tuple(bp.get_edgecolor()),
+                                            bp.get_linewidth()))
+            ox, oy = ann.axes.transData.transform(ann.xy)
+            ent = cache.get(key)
+            if ent is None:
+                W, H = int(renderer.width), int(renderer.height)
+                off = RendererAgg(W, H, renderer.dpi)
+                orig(off)
+                bbs = [ann.get_window_extent(off)] + ([bp.get_window_extent(off)] if bp is not None else [])
+                bb = Bbox.union(bbs).padded(3)
+                if bb.x0 < 0 or bb.y0 < 0 or bb.x1 > W or bb.y1 > H:
+                    return orig(renderer)               # taiata de marginea figurii: desenare normala
+                x0, x1, y0, y1 = int(bb.x0), int(np.ceil(bb.x1)), int(bb.y0), int(np.ceil(bb.y1))
+                buf = np.asarray(off.buffer_rgba())
+                ent = (buf[H - y1:H - y0, x0:x1][::-1].copy(), x0 - ox, y0 - oy)   # draw_image: randul 0 = jos
+                if len(cache) > 64:
+                    cache.clear()
+                cache[key] = ent
+            img, dx, dy = ent
+            gc = renderer.new_gc()
+            x_, y_ = round(ox + dx), round(oy + dy)
+            renderer.draw_image(gc, x_, y_, img)
+            gc.restore()
+            ann._fl_box = Bbox.from_bounds(x_, y_, img.shape[1], img.shape[0])   # zona ocupata (blit partial)
+            ann.stale = False
+        except Exception:
+            orig(renderer)
+
+    ann.draw = draw
+    return ann
+
+
+def _artists_extent(ax):
+    """Gabaritul (x0, y0, x1, y1) al curbelor desenate in axe, din varfurile / punctele de control ale cailor
+    (o margine putin mai larga la arce, suficient pentru limitele datelor). None daca nu e nimic desenat."""
+    lo, hi = [], []
+    for p_ in ax.patches:
+        try:
+            v_ = p_.get_path().vertices
+            if p_.get_data_transform() is not ax.transData or \
+                    not isinstance(p_.get_patch_transform(), IdentityTransform):
+                v_ = ax.transData.inverted().transform(p_.get_transform().transform(v_))
+        except Exception:
+            continue
+        if len(v_):
+            lo.append(np.nanmin(v_, axis=0))
+            hi.append(np.nanmax(v_, axis=0))
+    for l_ in ax.lines:
+        try:
+            v_ = np.asarray(l_.get_xydata(), float)
+        except Exception:
+            continue
+        if v_.ndim == 2 and len(v_):
+            lo.append(np.nanmin(v_, axis=0))
+            hi.append(np.nanmax(v_, axis=0))
+    for c_ in ax.collections:
+        try:
+            for pth in c_.get_paths():
+                if len(pth.vertices):
+                    lo.append(np.nanmin(pth.vertices, axis=0))
+                    hi.append(np.nanmax(pth.vertices, axis=0))
+        except Exception:
+            continue
+    if not lo:
+        return None
+    a_, b_ = np.nanmin(lo, axis=0), np.nanmax(hi, axis=0)
+    if not (np.all(np.isfinite(a_)) and np.all(np.isfinite(b_))):
+        return None
+    return a_[0], a_[1], b_[0], b_[1]
 # versiunea programului (butonul Despre); aceeasi ca VERSIUNE / DATA din manual/make_manual.py (imagini.py verifica)
-VERSIUNE = "4.78"
+VERSIUNE = "4.79"
 DATA_VERSIUNE = "16.12.2026"
 AUTOR = "By eng Spirea Vasile"
 # tastele rapide matplotlib (l, g, s, p, o, ...) ar incurca tastarea coordonatelor
@@ -17007,17 +17189,17 @@ class App(tk.Tk):
             # vederea e fixata; limitele datelor se pun o singura data, din gabaritul desenului
             self.ax._update_patch_limits = lambda patch: None
             try:
-                Frontend(RenderContext(self.doc), MatplotlibBackend(self.ax, adjust_figure=False),
+                Frontend(RenderContext(self.doc), _ScreenBackend(self.ax, adjust_figure=False),
                          config=cfg).draw_layout(
                     self.doc.modelspace(), finalize=True,
                     filter_func=lambda e: not is_cons_entity(e) and not is_fix_point(e)
                     and (show_d or e.dxftype() != "DIMENSION"))
             finally:
                 del self.ax._update_patch_limits
-            try:
-                ext_ = bbox.extents(self.doc.modelspace(), fast=True)
-                if ext_.has_data:
-                    self.ax.update_datalim([(ext_.extmin.x, ext_.extmin.y), (ext_.extmax.x, ext_.extmax.y)])
+            try:                                        # din curbele deja desenate (bbox.extents relua tot desenul)
+                ext_ = _artists_extent(self.ax)
+                if ext_ is not None:
+                    self.ax.update_datalim([ext_[:2], ext_[2:]])
             except Exception:
                 pass
         except Exception as ex:
@@ -20590,6 +20772,8 @@ class App(tk.Tk):
             # desenului (blit) -> miscarea mouse-ului nu mai redeseneaza tot desenul
             for a_ in self._overlay_arts():
                 a_.set_animated(True)
+            _fast_label(self._snap_lbl)
+            _fast_label(self._prop_lbl)
             self._bg = None
 
     def _overlay_arts(self):
@@ -20602,12 +20786,14 @@ class App(tk.Tk):
         """Dupa fiecare desenare completa: se pastreaza imaginea desenului (fara elementele care urmaresc
         mouse-ul), apoi acestea se deseneaza peste ea."""
         try:
+            self._ov_box = None
             self._bg = self.canvas.copy_from_bbox(self.fig.bbox)
             if self.dim_inline.visible:                 # dupa zoom / deplasare editorul cotei ramane pe text
                 self.after_idle(self.dim_inline.place)
             if self._marker is not None and self._marker.axes is self.ax:
                 for a_ in self._overlay_arts():
                     self.ax.draw_artist(a_)
+                self._ov_box = self._overlay_box()      # zona de sters la urmatoarea miscare (blit partial)
         except Exception:
             self._bg = None
 
@@ -20621,9 +20807,54 @@ class App(tk.Tk):
             self.canvas.restore_region(bg)
             for a_ in self._overlay_arts():
                 self.ax.draw_artist(a_)
-            self.canvas.blit(self.fig.bbox)
+            # se copiaza pe ecran doar zona elementelor (pozitia noua + cea veche), nu toata figura (~10 ms)
+            box = self._overlay_box()
+            prev, self._ov_box = getattr(self, "_ov_box", None), box
+            if box is None and prev is None:
+                return
+            if box is None or prev is None:
+                box = box or prev
+            else:
+                box = Bbox.union([box, prev])
+            box = Bbox.intersection(box, self.fig.bbox)
+            if box is None or box.width <= 0 or box.height <= 0:
+                return
+            self.canvas.blit(box)
         except Exception:
+            self._ov_box = None
             self.canvas.draw_idle()
+
+    def _overlay_box(self):
+        """Dreptunghiul (pixeli, cu margine) care cuprinde elementele vizibile ce urmaresc mouse-ul; None daca nu se
+        vede niciunul. La o eroare -> toata figura."""
+        boxes = []
+        try:
+            r_ = self.canvas.get_renderer()
+            for a_ in self._overlay_arts():
+                if not a_.get_visible():
+                    continue
+                if isinstance(a_, Line2D):
+                    xd_ = a_.get_xdata(orig=False)
+                    if len(xd_) == 0:
+                        continue
+                    pad = 4 + max(a_.get_markersize(), a_.get_linewidth() * 2)
+                else:
+                    if not a_.get_text():
+                        continue
+                    if getattr(a_, "_fl_box", None) is not None:     # eticheta desenata din imaginea pastrata
+                        boxes.append(a_._fl_box.padded(2))
+                        continue
+                    pad = 8
+                    p_ = a_.get_bbox_patch()
+                    if p_ is not None:
+                        boxes.append(p_.get_window_extent(r_).padded(pad))
+                bb = a_.get_window_extent(r_)
+                if not np.all(np.isfinite(bb.get_points())):
+                    return self.fig.bbox
+                boxes.append(bb.padded(pad))
+        except Exception:
+            return self.fig.bbox
+        return Bbox.union(boxes) if boxes else None
 
     def update_preview(self, draw=True):
         """Forma provizorie (linie elastica) pentru instrumentul curent."""

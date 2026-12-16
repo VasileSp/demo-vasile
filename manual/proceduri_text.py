@@ -340,6 +340,14 @@ GENERIC = {
 }
 
 SPECIAL = {
+    "_artists_extent": {"ax": "axele matplotlib in care s-a desenat desenul"},
+    "_fast_label": {"ann": "eticheta matplotlib (annotate) de langa mouse"},
+    "_ScreenBackend.draw_point": {"properties": "culoarea / grosimea calculate de ezdxf pentru element"},
+    "_ScreenBackend.draw_line": {"properties": "culoarea / grosimea calculate de ezdxf pentru element"},
+    "_ScreenBackend.draw_path": {"properties": "culoarea / grosimea calculate de ezdxf pentru element"},
+    "_ScreenBackend.draw_filled_paths": {"properties": "culoarea calculata de ezdxf pentru suprafata plina"},
+    "_ScreenBackend.draw_filled_polygon": {"properties": "culoarea calculata de ezdxf pentru suprafata plina"},
+    "_ScreenBackend.draw_solid_lines": {"properties": "culoarea / grosimea comuna a liniilor"},
     "_uses_post": {"obj": "tutorialul sau o parte din el (tuplu / lista) in care se cauta actiunea (\"call\", ...) a postprocesorului",
                    "names": "metodele cautate in actiunile (\"call\", ...); implicit cele ale postprocesorului"},
     "feat_zgrid": {"lib": "tabelul de scule (None = cel salvat)"},
@@ -757,6 +765,17 @@ SPECIAL = {
 }
 
 DESC = {
+    "_ScreenBackend.__init__": "Pregateste listele in care se strang liniile, curbele si punctele (pe culoare si grosime).",
+    "_ScreenBackend.draw_point": "Retine un punct (POINT); se deseneaza la final, toate punctele de o culoare intr-un singur Line2D.",
+    "_ScreenBackend.draw_line": "Retine o linie in colectia culorii / grosimii ei (linia de lungime zero = punct).",
+    "_ScreenBackend.draw_path": "Retine o curba (arc, polilinie, spline) in colectia culorii / grosimii ei.",
+    "_ScreenBackend._flush": "Scrie in axe colectiile strange pana acum: LineCollection, PathCollection si punctele.",
+    "_ScreenBackend.draw_filled_paths": "Suprafata plina (hasura, sageata): intai se scriu colectiile, ca ordinea de desenare sa ramana.",
+    "_ScreenBackend.draw_filled_polygon": "Poligon plin: intai se scriu colectiile, apoi poligonul.",
+    "_ScreenBackend.draw_solid_lines": "Mai multe linii cu aceleasi proprietati -> colectia lor.",
+    "_ScreenBackend.draw_image": "Imagine din desen: intai se scriu colectiile, apoi imaginea.",
+    "_ScreenBackend.finalize": "La sfarsitul desenarii se scriu colectiile ramase.",
+    "App._overlay_box": "Dreptunghiul in pixeli al elementelor care urmaresc mouse-ul (pentru reimprospatarea doar a acelei zone).",
     "sec_tag": "Marcheaza un element al sectiunii (XDATA DXFMGR_SEC: litera, rol, privire inversa, origine).",
     "sec_entities": "Elementele sectiunilor din desen (filtrate dupa litera si rol path / geo).",
     "sec_letters": "Literele sectiunilor din desen.",
