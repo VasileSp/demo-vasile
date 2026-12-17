@@ -548,7 +548,9 @@ const G3=(()=>{
  /* materialele capului (berbec / ax) separate, ca sa poata fi facute transparente */
  mat.hframe=mat.frame.clone();mat.hframe2=mat.frame2.clone();mat.hdark=mat.dark.clone();mat.cblue=mat.blue.clone();mat.cdark=mat.dark.clone();
  const HEAD_MATS=[mat.hframe,mat.hframe2,mat.hdark,mat.cblue,mat.cdark,mat.hold];
- function headSee(on){for(const m of HEAD_MATS){m.transparent=on;m.opacity=on?0.14:1;m.depthWrite=!on;m.needsUpdate=true}
+ /* varful axului (conuri, inel, port-scula) mai transparent: din vederea Sus straturile lui se suprapun peste piesa */
+ const NOSE_MATS=[mat.hframe2,mat.hdark,mat.hold];
+ function headSee(on){for(const m of HEAD_MATS){m.transparent=on;m.opacity=on?(NOSE_MATS.includes(m)?0.2:0.45):1;m.depthWrite=!on;m.needsUpdate=true}
   if(typeof N!='undefined')for(const g of[N.head,N.car])for(const o of g.children)if(o!==N.tool&&o!==N.head){o.castShadow=!on;if(o.userData.trim)o.visible=!on}}
  const mesh=(g,m,x,y,z,par)=>{const o=new THREE.Mesh(g,m);o.position.set(x,y,z);o.castShadow=o.receiveShadow=true;par&&par.add(o);return o};
  const box=(w,d,h,m,x=0,y=0,z=0,par)=>mesh(new THREE.BoxGeometry(w,d,h),m,x,y,z,par);

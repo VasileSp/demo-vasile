@@ -440,7 +440,7 @@ din depozit nu tin de acest proiect - nu le atinge).
   fara datele programului vechi. `headerInfo` citeste si comentarii scule scrise de mana `(T3 D10 FREZA)` (FREZA / BURGHIU /
   TAROD / ALEZOR / BARA / CENTRUITOR, P pas optional). Capul axei Z: berbec 380 pana la zr=560, apoi `taper` 210 -> 380 si
   conuri subtiri (r 105 -> 80 -> 62, inel 55) in locul flansei 460; materiale proprii mat.hframe / hframe2 / hdark / cblue /
-  cdark (+ mat.hold) -> `headSee(on)` (opacity 0,14, fara umbra, piesele `userData.trim` ascunse); bifa "Cap transparent"
+  cdark (+ mat.hold) -> `headSee(on)` (opacity 0,45 corp / 0,2 varful axului NOSE_MATS - 0,14 era prea transparent, fara umbra, piesele `userData.trim` ascunse); bifa "Cap transparent"
   (`#vHead`, localStorage fidiaSim3.head, implicit pornita). Verificat in browser (editare, program nou, vedere Sus / Piesa).
   PORTABILE reconstruite la v4.79 pe 16.12.2026 (la cererea utilizatorului): DOAR DXF (simulatorul nou copiat si in zip), DXF Laser,
   Lite - autotest exe TOTAL OK la toate.
