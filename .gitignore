@@ -1,0 +1,7 @@
+# Se sincronizeaza doar fisierele noastre (nu bazele Esprit / continutul HDD-ului masinii)
+/*
+!/.gitignore
+!/STARE_PROIECT.md
+!/CLAUDE.md
+!/CITESTE_SYNC.txt
+!/instrumente/

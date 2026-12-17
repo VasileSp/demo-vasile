@@ -1,0 +1,15 @@
+Sincronizare proiect Sodick (generator NC placa activa)
+
+Prima data, pe calculatorul din fabrica (in PowerShell, pe Desktop):
+  cd $HOME\Desktop
+  git clone -b sodick-electroeroziune https://github.com/VasileSp/demo-vasile.git Sodick
+
+Daca folderul Desktop\Sodick exista deja si e repo git:
+  cd $HOME\Desktop\Sodick
+  git pull
+
+Apoi deschide Claude in folderul Desktop\Sodick: citeste singur STARE_PROIECT.md.
+
+Instrumente (au nevoie de bazele Esprit XML in subfoldere):
+  python instrumente\inventar_baze.py
+  python instrumente\afiseaza_conditie.py "<fisier.xml>" 0.25 Brass Steel 20 Die Close 3orMore
