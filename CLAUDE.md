@@ -433,6 +433,17 @@ din depozit nu tin de acest proiect - nu le atinge).
   stanta toate corecte, autotest TOTAL OK (ATENTIE: autotestul si verificarile scriu in acelasi export\ - nu le rulati in
   paralel), ecranul Tk = imaginea completa dupa miscari (fara urme). Manual PDF / prezentarea NErefacute (doar ISTORIC);
   portabilele NEreconstruite.
+- SIMULATOR FIDIA (16.12.2026, tot v4.79; cerinte: "sa pot edita programul in fereastra simulatorului sau sa scriu eu un program";
+  "capul de jos al axei Z sa se vada piesa mai bine"): tabul Program are `#pbar` (Editeaza / Program nou / Salveaza .nc) si
+  `#edit` (textarea `#edT`, Ctrl+Enter = `editApply`, Esc, Tab = 4 spatii, Ctrl+E pe pagina). `load(data, keep)`: keep =
+  {stock, tools} pastreaza semifabricatul si sculele editate la reincarcarea programului modificat; Program nou = `NEW_PROG`
+  fara datele programului vechi. `headerInfo` citeste si comentarii scule scrise de mana `(T3 D10 FREZA)` (FREZA / BURGHIU /
+  TAROD / ALEZOR / BARA / CENTRUITOR, P pas optional). Capul axei Z: berbec 380 pana la zr=560, apoi `taper` 210 -> 380 si
+  conuri subtiri (r 105 -> 80 -> 62, inel 55) in locul flansei 460; materiale proprii mat.hframe / hframe2 / hdark / cblue /
+  cdark (+ mat.hold) -> `headSee(on)` (opacity 0,14, fara umbra, piesele `userData.trim` ascunse); bifa "Cap transparent"
+  (`#vHead`, localStorage fidiaSim3.head, implicit pornita). Verificat in browser (editare, program nou, vedere Sus / Piesa).
+  PORTABILE reconstruite la v4.79 pe 16.12.2026 (la cererea utilizatorului): DOAR DXF (simulatorul nou copiat si in zip), DXF Laser,
+  Lite - autotest exe TOTAL OK la toate.
 - Lista procedurilor (06.12.2026): `manual/make_proceduri.py` + `manual/proceduri_text.py` -> `Proceduri_DXF_Manager.pdf` (80 pagini: 220 functii, 26 clase, 477 metode, grupate pe sectiunile "# ====" din program; fiecare cu semnatura, linia, descrierea si tabelul parametrilor: nume, implicit, explicatie). Toate procedurile au descriere si toti parametrii explicatie.
 - v4.32 (04.12.2026): Tabel gauri editabil - HoleDialog: `dec` Spinbox 0-8, `h` (marime text, A-/A+ = `scale_table(1/1.25 | 1.25)`), `on_format` -> `apply_to_table` (reface tabelul din desen pe loc, undo "replace"). `ovr` {(x, y) round 4: {"d"/"f": text}} = valori scrise de mana; `cell(i, col)`, `set_cell`, `edit_selected` (fereastra `edit_win`), `reset_selected`, dublu click / click dreapta in Treeview. XDATA titlu: dupa cele 6 valori vechi (1040, h) + (1000, "OVR|c|x|y|text"); `load_settings` le citeste. Celulele Ø/Filet se latesc dupa text. App: `hole_table_at(x, y)` - click dreapta (fara mod) pe LINE/TEXT din TABEL_GAURI deschide fereastra, numarul gaurii = randul selectat. Excel neschimbat (valori numerice).
 - v4.29 (02.12.2026): `_add_lwpolyline_any` inlocuieste global `BaseLayout.add_lwpolyline` (dupa importuri): in desen R12 (dxfversion <= AC1009) face `add_polyline2d` xyseb (atribute doar `_R12_ATTRIBS`). Cauza: c1jos.dxf (R12) - Dreptunghi dadea "LWPOLYLINE requires DXF R2000". Codul care citeste polilinii trebuie sa trateze si POLYLINE (`points()`, `is_closed`). Detectia canalului (`pl.dxftype() != "LWPOLYLINE"`) nu recunoaste canalele din R12.

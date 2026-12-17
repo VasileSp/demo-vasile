@@ -7,7 +7,10 @@ v4.79  -  16.12.2026
     loc de Arial Unicode, fiecare font se incarca o singura data); redesenarea dupa o operatie ~40 %
     mai rapida (liniile, curbele si punctele cu aceeasi culoare se deseneaza impreuna); miscarea
     mouse-ului de 3-8 ori mai rapida (se reimprospateaza doar zona din jurul cursorului, etichetele
-    de langa mouse se pastreaza ca imagine). Aspectul desenului neschimbat.
+    de langa mouse se pastreaza ca imagine). Aspectul desenului neschimbat. Simulatorul Fidia:
+    programul se poate edita sau scrie de la zero in fereastra simulatorului (Editeaza / Program nou
+    / Salveaza .nc); capul axei Z mai subtire si transparent (bifa Cap transparent), piesa se vede
+    sub el.
 
 v4.78  -  16.12.2026
     Canelura priza de putere: fiecare camp are sub el explicatia lui, iar o figura in fereastra

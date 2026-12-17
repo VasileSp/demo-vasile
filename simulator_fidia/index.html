@@ -54,6 +54,11 @@ main{display:flex;flex-direction:column;min-width:0;min-height:0}
 #paste{position:fixed;inset:0;background:#000a;display:none;align-items:center;justify-content:center;z-index:9}
 #paste>div{background:var(--pn);border:1px solid var(--ln);border-radius:8px;padding:14px;width:min(760px,94vw)}
 #paste textarea{width:100%;height:55vh;background:#10141a;color:var(--ink);border:1px solid var(--ln);font:12px Consolas,monospace}
+#pbar{display:flex;gap:6px;padding:6px 8px;border-bottom:1px solid var(--ln);flex-wrap:wrap}#pbar button{padding:3px 8px}
+#p-prog.on{display:flex;flex-direction:column}#code{flex:1;overflow:auto;min-height:0}
+#edit{flex:1;display:none;flex-direction:column;min-height:0;padding:6px 8px;gap:6px}
+#edT{flex:1;min-height:0;resize:none;background:#10141a;color:var(--ink);border:1px solid var(--acc);border-radius:4px;font:12px/1.55 Consolas,"Cascadia Mono",monospace;padding:4px 6px;white-space:pre;overflow:auto;tab-size:4}
+#edit .note{color:var(--mu);font-size:12px}
 #drop{position:fixed;inset:0;border:4px dashed var(--acc);display:none;z-index:8;pointer-events:none}
 </style>
 </head>
@@ -69,7 +74,13 @@ main{display:flex;flex-direction:column;min-width:0;min-height:0}
 <div class="wrap">
 <aside>
  <div class="tabs"><button class="on" data-t="prog">Program</button><button data-t="set">Setari</button><button data-t="al" id="tAl">Alarme</button></div>
- <div class="pane on" id="p-prog"><div id="code"></div></div>
+ <div class="pane on" id="p-prog">
+  <div id="pbar"><button id="bEdit" title="Modificati programul si reluati simularea (Ctrl+E)">&#9998; Editeaza</button><button id="bNew" title="Scrieti un program de la zero">Program nou</button><button id="bSave" title="Salveaza programul curent ca fisier .nc">Salveaza .nc</button></div>
+  <div id="code"></div>
+  <div id="edit"><textarea id="edT" spellcheck="false" wrap="off"></textarea>
+   <div class="note">Sculele: comentariu <b>(T3 D10 FREZA)</b> &middot; tipuri FREZA, BURGHIU, TAROD, ALEZOR, BARA, CENTRUITOR (sau in tabul Setari). Ctrl+Enter = simuleaza.</div>
+   <div style="display:flex;gap:6px;justify-content:flex-end"><button id="eCancel">Renunta</button><button id="eOk" class="on">Simuleaza</button></div></div>
+ </div>
  <div class="pane" id="p-set"><div class="set">
   <h3>Semifabricat (cote program)</h3>
   <div class="g2">
@@ -105,6 +116,7 @@ main{display:flex;flex-direction:column;min-width:0;min-height:0}
    <button data-v="iso">Izometric</button><button data-v="top">Sus</button><button data-v="front">Fata</button><button data-v="part">Piesa</button>
    <label><input type="checkbox" id="vMach" checked> Masina</label>
    <label><input type="checkbox" id="vPath" checked> Traiectorie</label>
+   <label title="capul axei Z transparent, ca sa se vada piesa sub el"><input type="checkbox" id="vHead" checked> Cap transparent</label>
    <span id="tgl" style="display:none"><label title="arata piesa ceruta (directivele 3D) in locul materialului simulat"><input type="checkbox" id="vTg"> Tinta</label>
    <label title="la sfarsitul programului: galben = material ramas, rosu = taiat in plus"><input type="checkbox" id="vDev"> Abateri</label></span>
   </div>
@@ -162,6 +174,10 @@ function headerInfo(blocks){
   if((m=c.match(/Z0 = SUPRAFATA PIESEI \(?\s*([-\d.]+)/)))info.z0=parseFloat(m[1]);
   if(/CLFINCR=ON/.test(c))info.incr=true;else if(/CLFINCR=OF/.test(c))info.incr=false;
   if(/IC=ON/.test(c))info.ij=true;else if(/IC=OF/.test(c))info.ij=false;
+  if((m=c.match(/^T(\d+)\s*D\s*([\d.]+)\s*(FREZA|BURGHIU|TAROD|ALEZOR|BARA|CENTRUITOR)?(?:.*?\bP\s*([\d.]+))?/))){
+   const ty={FREZA:'mill',BURGHIU:'drill',TAROD:'tap',ALEZOR:'ream',BARA:'bore',CENTRUITOR:'center'}[m[3]]||'mill';
+   if(!info.tools[m[1]])info.tools[m[1]]={D:parseFloat(m[2]),type:ty};if(m[4])info.tools[m[1]].P=parseFloat(m[4]);
+  }
   if((m=c.match(/^OP \d+: (G8\d)?.*?SCULA T(\d+) (FREZA )?D([\d.]+)/))){
    const cyc=m[1],T=m[2],D=parseFloat(m[4]);
    const type=m[3]?'mill':cyc=='G84'?'tap':cyc=='G85'?'ream':cyc=='G86'?'bore':cyc?'drill':'mill';
@@ -313,11 +329,12 @@ function autoStock(segs,tools,z0){let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9,zmin=z0;
  if(x0>x1){x0=-50;x1=50;y0=-50;y1=50}
  const m=5;return{x0:Math.floor(x0-m),y0:Math.floor(y0-m),x1:Math.ceil(x1+m),y1:Math.ceil(y1+m),top:z0,th:Math.max(10,Math.ceil(z0-zmin+5))}}
 
-function load(data){
+function load(data,keep){
  src=data;
  const text=data.nc.join('\n');BL=parseNC(text);
  const hi=headerInfo(BL),d=defaults(),saved=JSON.parse(localStorage.getItem(LS+'cfg')||'{}');
  const tools={};for(const[k,v]of Object.entries(hi.tools))tools[k]={...v};for(const[k,v]of Object.entries(data.tools||{}))tools[k]={...v};
+ if(keep)for(const[k,v]of Object.entries(keep.tools))if(!hi.tools[k]||!v.auto)tools[k]={...v};
  CFG={...d,...saved,tools,incr:data.incr??hi.incr??false,ij:data.ij_incr??hi.ij??false,z0:data.z0??hi.z0??0};
  const pre=interpret(BL,{...CFG,tools:CFG.tools});
  let st=data.stock;
@@ -327,6 +344,7 @@ function load(data){
  else CFG.stock=auto;
  const key=LS+'stock.'+(data.name||hi.name||'');const ks=JSON.parse(localStorage.getItem(key)||'null');
  if(ks&&!data.fresh)CFG.stock.th=ks.th;
+ if(keep&&keep.stock)CFG.stock={...keep.stock};
  $('#pname').textContent=(data.name||hi.name||'program')+(data.piece?'  -  '+data.piece:'')+'   ('+BL.length+' linii)';
  fillSettings();build();
 }
@@ -431,7 +449,7 @@ function updUI(){const P=posAt(TIME);
   $('#dT').textContent=s.T?`T${s.T} D${tl?tl.D:'?'}`:'-';$('#dS').textContent=s.S||0;$('#dF').textContent=s.k=='r'?'RAPID':s.F;
   $('#dM').textContent=s.spin;$('#dM').style.color=s.spin=='M05'?'var(--mu)':'var(--ok)';
   if(s.line!=curLine){const o=$('#code .cur');o&&o.classList.remove('cur');const n=$(`#code [data-l="${s.line}"]`);
-   if(n){n.classList.add('cur');const c=$('#p-prog'),top=n.offsetTop-c.offsetTop;if(top<c.scrollTop+20||top>c.scrollTop+c.clientHeight-40)c.scrollTop=top-c.clientHeight/3}curLine=s.line}}
+   if(n){n.classList.add('cur');const c=$('#code'),top=n.offsetTop-c.offsetTop;if(top<c.scrollTop+20||top>c.scrollTop+c.clientHeight-40)c.scrollTop=top-c.clientHeight/3}curLine=s.line}}
  G3.upd(P)}
 
 let last=0;function loop(ts){if(playing){const dt=Math.min(0.1,(ts-last)/1000);TIME+=dt*+$('#speed').value;
@@ -449,6 +467,50 @@ $('#code').onclick=e=>{const d=e.target.closest('[data-l]');if(d)goLine(+d.datas
 $('#alarms').onclick=e=>{const d=e.target.closest('[data-l]');if(d){tab('prog');goLine(+d.dataset.l)}};
 const tab=t=>{document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t==t));document.querySelectorAll('.pane').forEach(p=>p.classList.toggle('on',p.id=='p-'+t))};
 document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>tab(b.dataset.t));
+/* editarea / scrierea programului */
+const NEW_PROG=`(PROGRAM NOU)
+(T1 D10 FREZA)
+(T2 D8.5 BURGHIU)
+(Z0 = SUPRAFATA PIESEI [0.]; R E ABSOLUTE [CLFINCR=OF])
+N10 G17
+N20 G80
+N30 G00 Z100.
+N40 M06 T1
+N50 S3000 M03
+N60 M08
+N70 G00 X0 Y0
+N80 G00 Z2.
+N90 G01 Z-2. F200
+N100 G01 X50. F600
+N110 G01 Y30.
+N120 G01 X0
+N130 G01 Y0
+N140 G00 Z100.
+N150 M09
+N160 M05
+N170 M30
+`;
+let editing=false;
+const progText=()=>BL.map(b=>b.raw).join('\n');
+function editOpen(text){editing=true;setPlay(false);tab('prog');$('#code').style.display='none';$('#edit').style.display='flex';
+ const t=$('#edT');t.value=text;t.focus();
+ const l=Math.max(0,curLine);if(text&&l>0){const p=text.split('\n').slice(0,l).join('\n').length+1;t.setSelectionRange(p,p);t.scrollTop=Math.max(0,l-5)*18.6}}
+function editClose(){editing=false;$('#edit').style.display='none';$('#code').style.display=''}
+function editApply(){const text=$('#edT').value,keep={stock:{...CFG.stock},tools:JSON.parse(JSON.stringify(CFG.tools))};
+ const nou=$('#edT').dataset.nou=='1',nc=text.replace(/\r/g,'').split('\n');editClose();
+ /* program nou: fara sculele / semifabricatul / piesa programului vechi (semifabricatul se calculeaza din traseu) */
+ if(nou||!src)load({nc,name:'program nou',fresh:false});else load({...src,nc,fresh:false},keep);
+ $('#edT').dataset.nou='';setPlay(false);seek(0,true)}
+$('#bEdit').onclick=()=>{$('#edT').dataset.nou='';editOpen(progText())};
+$('#bNew').onclick=()=>{$('#edT').dataset.nou='1';editOpen(NEW_PROG)};
+$('#eCancel').onclick=()=>{$('#edT').dataset.nou='';editClose()};
+$('#eOk').onclick=editApply;
+$('#edT').addEventListener('keydown',e=>{
+ if(e.key=='Enter'&&e.ctrlKey){e.preventDefault();editApply()}
+ else if(e.key=='Escape'){e.preventDefault();editClose()}
+ else if(e.key=='Tab'){e.preventDefault();const t=e.target,a=t.selectionStart;t.setRangeText('    ',a,t.selectionEnd,'end')}});
+$('#bSave').onclick=()=>{const text=(editing?$('#edT').value:progText()).replace(/\r?\n/g,'\r\n');
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'text/plain'}));a.download=((src&&src.name)||'program').replace(/[\\/:*?"<>|]/g,'_')+'.nc';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)};
 $('#bApply').onclick=()=>{readSettings();setPlay(false);build()};
 $('#bOpen').onclick=()=>$('#file').click();
 const openText=(text,name)=>{load({nc:text.replace(/\r/g,'').split('\n'),name:name.replace(/\.[^.]*$/,''),fresh:false});setPlay(false)};
@@ -461,6 +523,7 @@ addEventListener('dragover',e=>{e.preventDefault();$('#drop').style.display='blo
 addEventListener('dragleave',e=>{if(!e.relatedTarget)$('#drop').style.display='none'});
 addEventListener('drop',e=>{e.preventDefault();$('#drop').style.display='none';const f=e.dataTransfer.files[0];if(f)f.text().then(t=>openText(t,f.name))});
 addEventListener('keydown',e=>{if(e.target.tagName=='INPUT'||e.target.tagName=='TEXTAREA')return;
+ if(e.key=='e'&&e.ctrlKey){e.preventDefault();$('#bEdit').click();return}
  if(e.code=='Space'){e.preventDefault();setPlay(!playing)}else if(e.code=='ArrowRight')$('#bNext').click();else if(e.code=='ArrowLeft')$('#bPrev').click()});
 
 /* ======================================================= 3D */
@@ -482,6 +545,11 @@ const G3=(()=>{
   bel:M('#3a4047',{m:.1,r:.7}),glass:new THREE.MeshStandardMaterial({color:'#9fc3e0',metalness:0,roughness:.1,transparent:true,opacity:.18}),
   hold:M('#5b6670',{m:.7,r:.3}),tool:M('#ff7a1a',{m:.4,r:.4}),tap:M('#e8c04a',{m:.6,r:.3}),
   stock:new THREE.MeshStandardMaterial({vertexColors:true,metalness:.45,roughness:.4,side:THREE.DoubleSide}),par:M('#4f5b66',{m:.6,r:.4}),clamp:M('#c62828',{m:.5,r:.35})};
+ /* materialele capului (berbec / ax) separate, ca sa poata fi facute transparente */
+ mat.hframe=mat.frame.clone();mat.hframe2=mat.frame2.clone();mat.hdark=mat.dark.clone();mat.cblue=mat.blue.clone();mat.cdark=mat.dark.clone();
+ const HEAD_MATS=[mat.hframe,mat.hframe2,mat.hdark,mat.cblue,mat.cdark,mat.hold];
+ function headSee(on){for(const m of HEAD_MATS){m.transparent=on;m.opacity=on?0.14:1;m.depthWrite=!on;m.needsUpdate=true}
+  if(typeof N!='undefined')for(const g of[N.head,N.car])for(const o of g.children)if(o!==N.tool&&o!==N.head){o.castShadow=!on;if(o.userData.trim)o.visible=!on}}
  const mesh=(g,m,x,y,z,par)=>{const o=new THREE.Mesh(g,m);o.position.set(x,y,z);o.castShadow=o.receiveShadow=true;par&&par.add(o);return o};
  const box=(w,d,h,m,x=0,y=0,z=0,par)=>mesh(new THREE.BoxGeometry(w,d,h),m,x,y,z,par);
  const rbox=(w,d,h,m,x=0,y=0,z=0,r=25,par)=>mesh(new RoundedBoxGeometry(w,d,h,3,Math.min(r,w/2-1,d/2-1,h/2-1)),m,x,y,z,par);
@@ -530,22 +598,26 @@ const G3=(()=>{
   /* lant port-cabluri pe traversa */
   const ch=add(G(),N.gan);for(let y=-Ly/2+250;y<Ly/2-250;y+=90){const b=box(70,80,110,mat.dark,beamX+40,y,zb+bH+95);ch.add(b)}
   /* caruciorul (Y) */
-  add(rbox(560,780,1050,mat.blue,0,0,zB-40,40),N.car);
-  add(rbox(600,820,60,mat.dark,0,0,zB+505,20),N.car);
-  add(rbox(420,640,50,mat.dark,0,0,zB-590,15),N.car);
-  add(box(6,500,300,mat.glass,-283,0,zB+200),N.car);
+  add(rbox(560,780,1050,mat.cblue,0,0,zB-40,40),N.car);
+  add(rbox(600,820,60,mat.cdark,0,0,zB+505,20),N.car).userData.trim=1;
+  add(rbox(420,640,50,mat.cdark,0,0,zB-590,15),N.car).userData.trim=1;
+  add(box(6,500,300,mat.glass,-283,0,zB+200),N.car).userData.trim=1;
   /* berbecul (Z) cu capul axului */
   const Lr=zb+bH+500;dims.Lr=Lr;
-  add(rbox(380,380,Lr,mat.frame,0,0,230+Lr/2,20),N.head);
-  for(const sx of[-1,1])for(const sy2 of[-1,1])add(box(16,16,Lr,mat.dark,sx*186,sy2*186,230+Lr/2),N.head);
-  add(rbox(460,460,170,mat.frame2,0,0,145,30),N.head);
-  add(cyl(165,175,60,mat.dark,N.head,40),N.head);
-  add(cyl(110,110,30,mat.steel,N.head,8),N.head);
+  /* capul de jos SUBTIRE (con spre scula) + material transparent: piesa se vede sub el */
+  const zr=560;
+  add(rbox(380,380,Lr+230-zr,mat.hframe,0,0,zr+(Lr+230-zr)/2,20),N.head);
+  for(const sx of[-1,1])for(const sy2 of[-1,1])add(box(16,16,Lr+230-zr,mat.hdark,sx*186,sy2*186,zr+(Lr+230-zr)/2),N.head).userData.trim=1;
+  add(taper(210,210,zr-260,380/210,380/210,mat.hframe,0,0,260+(zr-260)/2),N.head);
+  add(cyl(105,80,200,mat.hframe2,N.head,160),N.head);
+  add(cyl(80,62,50,mat.hdark,N.head,35),N.head);
+  add(cyl(55,55,10,mat.hdark,N.head,5),N.head);
   /* paralele sub piesa */
   if(CFG.par>0)for(const sy of[-1,1]){const pw=parW(),p=box(W*1.02,pw,CFG.par,mat.par,(s.x0+s.x1)/2,sy*(Hh/2-pw/2)+(s.y0+s.y1)/2,s.bot-CFG.par/2);add(p,N.part)}
   /* bridele (directivele 3D): pe fata piesei, pana la varful lor */
   for(const c of CL){const h=Math.max(1,c.top-s.top);add(box(c.x1-c.x0,c.y1-c.y0,h,mat.clamp,(c.x0+c.x1)/2,(c.y0+c.y1)/2,s.top+h/2),N.part)}
   N.part.position.set(CFG.ox,CFG.oy,CFG.par-s.bot);
+  headSee(!$('#vHead')||$('#vHead').checked);
  }
  function buildStock(){
   if(stockMesh){N.part.remove(stockMesh);stockMesh.geometry.dispose()}
@@ -622,6 +694,8 @@ const G3=(()=>{
  new ResizeObserver(()=>{const w=cv.clientWidth,h=cv.clientHeight;if(!w||!h)return;ren.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();render()}).observe(cv);
  document.querySelectorAll('.vbtn [data-v]').forEach(b=>b.onclick=()=>view(b.dataset.v));
  $('#vMach').onchange=e=>{for(const o of machParts)if(o.parent!==N.part)o.visible=e.target.checked;N.head.visible=true;render()};
+ $('#vHead').onchange=e=>{headSee(e.target.checked);localStorage.setItem(LS+'head',e.target.checked?'1':'0');render()};
+ $('#vHead').checked=localStorage.getItem(LS+'head')!=='0';headSee($('#vHead').checked);
  $('#vPath').onchange=e=>{if(pathObj)pathObj.visible=e.target.checked;render()};
  $('#vTg').onchange=e=>{TGMODE=e.target.checked;updStock(true);render()};
  $('#vDev').onchange=e=>{if(e.target.checked){$('#vTg').checked=false;TGMODE=false;seek(SIM.total,true)}updStock(true);render()};
