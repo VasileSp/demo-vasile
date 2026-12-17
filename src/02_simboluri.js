@@ -175,7 +175,7 @@ function cuplu(p,s){const s0=5*alunecare(p),sg=s<0?-1:1;s=Math.max(1e-4,Math.abs
 const cmul=(a,b)=>[a[0]*b[0]-a[1]*b[1],a[0]*b[1]+a[1]*b[0]];
 const A1=[-.5,Math.sqrt(3)/2],A2=[-.5,-Math.sqrt(3)/2];
 const mod3=(a,b,c)=>Math.hypot(a[0]+b[0]+c[0],a[1]+b[1]+c[1])/3;
-function updMot(S,c,dt,V,Uw,fk=1){fk=Math.max(.02,fk);const s=S.s(c),p=c.par,Tq=w=>(vd*vd*cuplu(p,fk-w)-vi*vi*cuplu(p,fk+w))/fk/fk,wm=1.02*Math.max(1,fk);
+function updMot(S,c,dt,V,Uw,fk=1,p=c.par){fk=Math.max(.02,fk);const s=S.s(c),Tq=w=>(vd*vd*cuplu(p,fk-w)-vi*vi*cuplu(p,fk+w))/fk/fk,wm=1.02*Math.max(1,fk);
   const vd=mod3(V[0],cmul(A1,V[1]),cmul(A2,V[2]))/Uw,vi=mod3(V[0],cmul(A2,V[1]),cmul(A1,V[2]))/Uw;
   s.w=s.w||0;s.dir=vd>=vi?1:-1;const T=Tq(s.w),L=num(p.sarc,80)/100*(s.supra?1.7:1);
   const r=L*(.25+.75*s.w*s.w)+.04,jt=Math.max(.05,num(p.tp,1.5))*1.6;
@@ -199,6 +199,53 @@ def('M6','Motor trifazat (6 borne, Y/Δ)','Sarcini','M',[['U1',-10,-15],['V1',0,
   draw(g,c,s){for(const q of [-1,1]){g.poly([[-10,q*15],[-10,q*11],[-5.7,q*5.7]]);g.line(0,q*15,0,q*8);g.poly([[10,q*15],[10,q*11],[5.7,q*5.7]])}g.line(8,0,15,0);motDraw(g,c,s,'3~',8,17,-9,'l')},
   stamp(S,c){const s=S.s(c),y=motY(c.par,Math.round((s.w||0)*300)/300,s.dir||1,S.fr(S.nod(c,0))/50),k=InM(c.par)/Math.sqrt(3)/num(c.par.U,400);INF.forEach(([a,b])=>S.ram(c,a,b,[y[0]*k,y[1]*k]))},
   upd(S,c,dt){updMot(S,c,dt,INF.map(([a,b])=>S.dv(S.nod(c,a),S.nod(c,b))),num(c.par.U,400),S.fr(S.nod(c,0))/50)}});
+// ---- motor Dahlander: o singura infasurare cu prize la mijloc; turatia mica in triunghi (1U 1V 1W), turatia mare in dublu stea (2U 2V 2W, cu 1U 1V 1W scurtcircuitate) ----
+const parMD=[P('P','Putere la turatia mare [kW]',3),P('U','Tensiune nominala [V]',400),P('cos','cos φ la turatia mare',.88),P('eta','Randament la turatia mare [%]',84),P('n','Turatie mare [rot/min]',2880),P('P1','Putere la turatia mica [kW]',2.2),P('cos1','cos φ la turatia mica',.8),P('eta1','Randament la turatia mica [%]',82),P('n1','Turatie mica [rot/min]',1440),P('kp','Ip / In',6),P('sarc','Incarcare [%]',80),P('tp','Timp de pornire [s]',1.5),P('Lc','Lungime cablu [m]',30),P('cab','Cablu (gol = calculat automat)','','txt')];
+const mdLent=p=>({...p,P:p.P1,n:p.n1,cos:p.cos1,eta:p.eta1});
+const InMD1=p=>InM(mdLent(p));
+// jumatatile de infasurare: 2U la mijlocul laturii 1U-1V, 2V la mijlocul 1V-1W, 2W la mijlocul 1W-1U
+const MDJ=[[0,3],[3,1],[1,4],[4,2],[2,5],[5,0]];
+const mdRap=p=>ns(num(p.n,2880))/ns(num(p.n1,1440));
+def('MD','Motor Dahlander (2 turatii, Δ / YY)','Sarcini','M',[['1U',-10,-15],['1V',0,-15],['1W',10,-15],['2U',-10,15],['2V',0,15],['2W',10,15],['PE',15,0,'r']],[-10,-15,15,15],{par:parMD,motor:1,
+  draw(g,c,s){for(const q of [-1,1]){g.poly([[-10,q*15],[-10,q*11],[-5.7,q*5.7]]);g.line(0,q*15,0,q*8);g.poly([[10,q*15],[10,q*11],[5.7,q*5.7]])}g.line(8,0,15,0);motDraw(g,c,s,'3~',8,17,-9,'l');g.text('Δ/YY',0,5.9,1.7);
+    if(s?.st.act){g.st('#1d4ed8');g.text(s.st.mode==2?'turatie mare (YY)':'turatie mica (Δ)',17,4.6,2.2,{b:1,al:'l'})}},
+  stamp(S,c){const s=S.s(c),p=c.par,U=num(p.U,400),hi=s.mode==2,q=hi?p:mdLent(p),y=motY(q,Math.round((s.w||0)*(hi?1:mdRap(p))*300)/300,s.dir||1,S.fr(S.nod(c,0))/50),k=hi?InM(p)*S3/(2*U):2*InM(q)/(S3*U);
+    MDJ.forEach(([a,b])=>S.ram(c,a,b,[y[0]*k,y[1]*k]))},
+  // conexiunea se recunoaste dupa tensiuni: triunghi = tensiune intre 1U 1V 1W; dublu stea = 1U 1V 1W la acelasi potential, tensiune pe 2U 2V 2W
+  upd(S,c,dt){const s=S.s(c),p=c.par,U=num(p.U,400),d=(a,b)=>S.dv(S.nod(c,a),S.nod(c,b)),L=[d(0,1),d(1,2),d(2,0)],H=[d(3,4),d(4,5),d(5,3)],m=V=>V.reduce((a,v)=>a+Math.hypot(...v),0),ul=m(L),uh=m(H);
+    const mod=uh>.3*U&&ul<.3*uh?2:ul>.3*U?1:s.mode||1;if(s.mode&&mod!=s.mode&&s.act)S.ev('is',`${c.tag}: trece pe turatia ${mod==2?'mare (dublu stea)':'mica (triunghi)'}`);s.mode=mod;
+    const r=mdRap(p),fk=S.fr(S.nod(c,0))/50;if(mod==2)updMot(S,c,dt,H,U,fk);else{s.w=(s.w||0)*r;updMot(S,c,dt,L,U,fk,mdLent(p));s.w/=r}},
+  info:(S,c)=>{const s=S.s(c);return`\nTuratia mica: ${c.par.P1} kW, ${c.par.n1} rot/min, In = ${fmt(InMD1(c.par))} A (triunghi, alimentat pe 1U 1V 1W)\nTuratia mare: ${c.par.P} kW, ${c.par.n} rot/min, In = ${fmt(InM(c.par))} A (dublu stea, alimentat pe 2U 2V 2W, cu 1U 1V 1W legate intre ele)`+(s.act?`\nAcum: ${s.mode==2?'turatia mare':'turatia mica'}, ${Math.round(Math.abs(s.w)*ns(num(c.par.n,2880)))} rot/min, ${fmt(s.I,1)} A`:'')}});
+// ---- motor asincron cu rotor bobinat (cu inele): rotorul iese la bornele K L M; curentul rotoric il da circuitul exterior (rezistente de pornire, scurtcircuitare) ----
+const parMRB=[P('P','Putere [kW]',7.5),P('U','Tensiune nominala [V]',400),P('cos','cos φ',.83),P('eta','Randament [%]',88),P('n','Turatie nominala [rot/min]',1440),P('U2','Tensiune rotorica cu inelele deschise [V]',250),P('sarc','Incarcare [%]',80),P('tp','Timp de pornire [s]',1.5),P('Lc','Lungime cablu [m]',30),P('cab','Cablu (gol = calculat automat)','','txt')];
+// schema echivalenta: R2 si X2 (pe faza, in marimi rotorice) din puterea, cos φ si alunecarea nominala; ym = curentul de magnetizare
+function rbDate(p){const U=num(p.U,400),U2=Math.max(10,num(p.U2,250)),In=InM(p),cf=num(p.cos,.8),sn=alunecare(p),sk=Math.min(.6,5*sn),a=U/U2,E=U2/S3,I2=a*In*cf,R2=sn*E/I2/Math.hypot(1,sn/sk),X2=R2/sk,
+  Im=Math.max(.1*In,In*(Math.sqrt(Math.max(0,1-cf*cf))-cf*sn/sk)),Pn=3*(sn*E)**2*R2/(R2*R2+(sn*X2)**2)/sn;return{U,a,E,In,I2,R2,X2,sn,sk,ym:Im/(U/S3),Pn}}
+// cuplul raportat la cel nominal, la alunecarea s; ze = impedanta exterioara a rotorului pe faza, E0 = tensiunile de faza ale statorului
+function cupluRB(d,s,ze,E0){const sa=(s<0?-1:1)*Math.max(1e-4,Math.abs(s));let P=0;for(let k=0;k<3;k++){const R=d.R2+ze[k][0],X=sa*d.X2+ze[k][1],e=sa*E0[k]/d.a;P+=e*e*R/(R*R+X*X)}return P/sa/d.Pn}
+const cdiv=(a,b)=>{const m=b[0]*b[0]+b[1]*b[1];return[(a[0]*b[0]+a[1]*b[1])/m,(a[1]*b[0]-a[0]*b[1])/m]};
+const ZDESC=[1e9,0];
+def('MRB','Motor trifazat cu rotor bobinat (inele)','Sarcini','M',[['U1',-10,-15],['V1',0,-15],['W1',10,-15],['K',-10,15],['L',0,15],['M',10,15],['PE',15,0,'r']],[-10,-15,15,15],{par:parMRB,motor:1,
+  draw(g,c,s){g.poly([[-10,-15],[-10,-11],[-5.7,-5.7]]);g.line(0,-15,0,-8);g.poly([[10,-15],[10,-11],[5.7,-5.7]]);g.poly([[-10,15],[-10,11],[-5.7,5.7]]);g.line(0,15,0,8);g.poly([[10,15],[10,11],[5.7,5.7]]);g.line(8,0,15,0);
+    const st=g.c,w=g.w;motDraw(g,c,s,'3~',8,17,-9,'l');g.c=st;g.w=.3;g.circle(0,0,6.6);g.line(-5.7,5.7,-4.67,4.67);g.line(0,8,0,6.6);g.line(5.7,5.7,4.67,4.67);g.w=w;g.c=st;
+    if(s?.st.I2>.01){g.st('#7c2d12');g.text('rotor '+fmt(s.st.I2,1)+' A',17,4.6,2.2,{b:1,al:'l'})}},
+  stamp(S,c){const s=S.s(c),d=rbDate(c.par),n=S.nodInt(c),nr=S.nodInt({id:c.id+'#r'}),sl=s.sl??1,se=(sl<0?-1:1)*Math.max(.003,Math.abs(sl)),Y=s.yl||[[0,0],[0,0],[0,0]],V=s.v1||[[0,0],[0,0],[0,0]],
+      z=d.R2*d.R2+(se*d.X2)**2,yr=[d.R2/z,-se*d.X2/z],q=se/d.a/d.a;s.se=se;
+    for(let k=0;k<3;k++){S.ramn(c,k,n,[Y[k][0]*q,-d.ym+Y[k][1]*q]);S.R.push({c,i:3+k,j:null,a:S.nod(c,3+k),b:nr,y:yr,eac:[V[k][0]*se/d.a,V[k][1]*se/d.a],edc:0,ydc:1/d.R2})}},
+  upd(S,c,dt){const s=S.s(c),p=c.par,d=rbDate(p),n=S.nodInt(c),V=[0,1,2].map(k=>S.dv(S.nod(c,k),n)),E0=V.map(v=>Math.hypot(...v)),Uf=d.U/S3;
+    // admitanta circuitului rotoric pe fiecare faza = curent rotoric / t.e.m. rotorica; de aici impedanta exterioara (rezistentele de pornire)
+    s.yl=s.yl||[[0,0],[0,0],[0,0]];s.ze=s.ze||[ZDESC,ZDESC,ZDESC];let i2=0;
+    for(const r of S.R)if(r.c==c&&r.eac&&r.i>=3){const k=r.i-3,I=[-r.ir,-r.ii];i2=Math.max(i2,Math.hypot(...I));if(Math.hypot(...r.eac)>1e-3*d.E*Math.abs(s.se||1)){const y=cdiv(I,r.eac);s.yl[k]=y;
+      if(Math.hypot(...y)<1e-7)s.ze[k]=ZDESC;else{const z=cdiv([1,0],y);s.ze[k]=[Math.max(0,z[0]-d.R2),z[1]-s.se*d.X2]}}}
+    const vd=mod3(V[0],cmul(A1,V[1]),cmul(A2,V[2])),vi=mod3(V[0],cmul(A2,V[1]),cmul(A1,V[2])),dir=vd>=vi?1:-1;s.dir=dir;s.w=s.w||0;
+    const Tq=w=>dir*cupluRB(d,1-dir*w,s.ze,E0),L=num(p.sarc,80)/100*(s.supra?1.7:1),r=L*(.25+.75*s.w*s.w)+.04,jt=Math.max(.05,num(p.tp,1.5))*1.6,T=Tq(s.w);
+    if(s.bloc)s.w=0;else if(Math.abs(s.w)<.01&&Math.abs(T)<=r)s.w=0;
+    else{const sg=Math.abs(s.w)<.01?Math.sign(T):Math.sign(s.w),m=Math.max(1,Math.ceil(dt/jt/.01));let w=s.w;
+      for(let i=0;i<m;i++){const t=i?Tq(w):T;const v=w+dt/m/jt*(t-sg*r);w=(v*w<0&&Math.abs(t)<r)?0:Math.max(-1.02,Math.min(1.02,v))}s.w=w}
+    s.sl=1-dir*s.w;s.v1=V;s.ang=(s.ang||0)+s.w*dt*400;s.v=Math.max(vd,vi)/Uf;s.act=Math.abs(s.w)>.02;s.I=Math.max(...[0,1,2].map(k=>Math.hypot(...S.ipin(c,k))));s.I2=i2;
+    s.Rx=s.ze.reduce((a,z)=>a+z[0],0)/3;
+    if(vd>.5*Uf&&i2<.02*d.I2&&Math.abs(s.w)<.05){s.ld=(s.ld||0)+dt;if(s.ld>.5&&!s.av){s.av=1;S.ev('def',`${c.tag}: circuitul rotoric (K L M) este deschis - motorul nu dezvolta cuplu si nu porneste`)}}else{s.ld=0;s.av=0}},
+  info:(S,c)=>{const s=S.s(c),d=rbDate(c.par);return`\nRotor: ${fmt(d.I2,1)} A nominal, R2 = ${fmt(d.R2,3)} Ω/faza, X2 = ${fmt(d.X2,3)} Ω/faza (la 50 Hz)`+(s.v>.2?`\nAcum: stator ${fmt(s.I,1)} A, rotor ${fmt(s.I2||0,1)} A, alunecare ${fmt(s.sl*100,1)} %, rezistenta exterioara ${s.Rx>1e6?'circuit deschis':fmt(s.Rx,2)+' Ω/faza'}`:'')}});
 const rotor2=(id,n,t,par,cc)=>doi(id,n,'Sarcini','M',par,[-8,-10,8,10],(g,c,s)=>{g.line(0,-10,0,-7);g.line(0,10,0,7);motDraw(g,c,s,t,7,10,-2,'l')},{motor:1,upd(S,c,dt){const s=S.s(c),v=(cc?S.dcs(c,0,1):S.u(c,0,1).ac)/num(c.par.U,230),z=Math.max(-1.1,Math.min(1.1,Math.abs(v)<.3?0:v));s.w=(s.w||0)+(z-(s.w||0))*Math.min(1,dt/.4);s.ang=(s.ang||0)+s.w*dt*400;s.act=Math.abs(s.w)>.03;s.I=S.imax(c)}});
 rotor2('M1','Motor monofazat','1~',[P('U','Tensiune [V]',230),P('P','Putere absorbita [W]',750),P('n','Turatie [rot/min]',1400)]);
 rotor2('MCC','Motor de curent continuu','=',[P('U','Tensiune [V]',24),P('P','Putere absorbita [W]',100),P('n','Turatie [rot/min]',2850)],1);

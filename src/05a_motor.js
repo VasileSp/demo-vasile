@@ -1,6 +1,6 @@
 // ---------- aparatajul din circuitul unui motor, redimensionat cand se schimba datele motorului ----------
 const CONV=[1.5,2.3,3.1,4.1,5.5,7.5,9.5,12,16,23,31,38,45,61,75,91,112,150,180,216,260,325,400,480];
-const eMotor3=c=>c.tip=='M3'||c.tip=='M6';
+const eMotor3=c=>['M3','M6','MD','MRB'].includes(c.tip);
 // pentru fiecare aparat de forta: motoarele alimentate prin el si fractia din curentul nominal
 function aparatajMotoare(doc){const N=retele(doc),C=[...N.comp.values()].map(x=>x[0]),nod=(c,i)=>N.pin.get(c.id+':'+i);const leg=new Map(),add=(n,x)=>{if(!leg.has(n))leg.set(n,[]);leg.get(n).push(x)};
   const PT=C.filter(c=>DEF[c.tip].np>=3);for(const c of PT)for(let i=0;i<3;i++){const a=nod(c,i),b=nod(c,i+DEF[c.tip].np);add(a,[b,c]);add(b,[a,c])}
@@ -9,6 +9,11 @@ function aparatajMotoare(doc){const N=retele(doc),C=[...N.comp.values()].map(x=>
   const sus=st=>{const A=new Set(),v=new Set(st),s=[...st];while(s.length){const n=s.pop();for(const[b,c]of leg.get(n)||[]){if(areSursa&&dist.has(n)&&!(dist.get(b)<dist.get(n)))continue;A.add(c);if(!v.has(b)){v.add(b);s.push(b)}}}return A};
   const R=new Map(),pune=(c,m,k)=>{if(!R.has(c))R.set(c,[]);R.get(c).push([m,k])};
   for(const m of C.filter(eMotor3)){const A=sus([0,1,2].map(i=>nod(m,i)));if(m.tip=='M3'){A.forEach(c=>pune(c,m,1));continue}
+    // rotor bobinat: aparatele din circuitul rotoric duc curentul rotoric
+    if(m.tip=='MRB'){A.forEach(c=>pune(c,m,1));const d=rbDate(m.par);sus([3,4,5].map(i=>nod(m,i))).forEach(c=>{if(!A.has(c))pune(c,m,d.I2/d.In)});continue}
+    // Dahlander: pe 1U 1V 1W curentul turatiei mici, pe 2U 2V 2W al turatiei mari; puntea de stea duce jumatate din el
+    if(m.tip=='MD'){const B=sus([3,4,5].map(i=>nod(m,i))),f1=InMD1(m.par)/InM(m.par),l=[0,1,2].map(i=>nod(m,i));new Set([...A,...B]).forEach(c=>pune(c,m,A.has(c)&&B.has(c)?Math.max(1,f1):B.has(c)?1:f1));
+      for(const c of PT)if(c.tip=='KP3'&&!A.has(c)&&!B.has(c)&&[0,1,2,3,4,5].some(i=>l.includes(nod(c,i))))pune(c,m,.5);continue}
     const g=[3,4,5].map(i=>nod(m,i)),B=sus(g);new Set([...A,...B]).forEach(c=>pune(c,m,!B.size||A.has(c)&&B.has(c)?1:1/S3));
     for(const c of PT)if(c.tip=='KP3'&&!A.has(c)&&!B.has(c)&&[0,1,2,3,4,5].some(i=>g.includes(nod(c,i))))pune(c,m,1/3)}
   return R}

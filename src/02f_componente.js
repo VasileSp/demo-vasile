@@ -18,6 +18,11 @@ trei('CND3','Condensatoare trifazate in stea','C',[P('C','Capacitate pe faza [µ
   (S,c)=>`\nXC = 1/(ω·C) = ${fmt(1/capB(c),2)} Ω la 50 Hz (scade cu frecventa: atrage armonicile)\nI = ${fmt(S.imax(c),2)} A, Q = ${fmt(3*S.imax(c)**2/capB(c)/1000,2)} kvar, curentul este inaintea tensiunii cu 90°.`);
 trei('IND3','Bobine trifazate in stea (reactor)','L',[P('L','Inductanta pe faza [mH]',1),P('R','Rezistenta pe faza [ohm]',.01)],indD,(S,c)=>[yRL(S,c,num(c.par.R,.01),num(c.par.L,1)/1000)],c=>c.par.L+' mH',
   (S,c)=>`\nXL = ${fmt(2*Math.PI*50*num(c.par.L,1)/1000,4)} Ω la 50 Hz, I = ${fmt(S.imax(c),2)} A`);
+// trepte de rezistente pentru circuitul rotoric: trei rezistente separate (1-2, 3-4, 5-6), se leaga in serie cu alte trepte sau cu o stea RZ3
+def('RR3','Rezistente trifazate in serie (trepte de pornire rotorica)','Componente','R',pini3(),[-13,-10,13,10],{par:[P('R','Rezistenta pe faza [ohm]',2)],val:c=>c.par.R+' Ω',
+  draw(g,c,s){const a=s?.st.act&&!g.mono;P3.forEach(x=>{g.line(x,-10,x,-5.6);g.line(x,10,x,5.6);g.rect(x-1.6,-5.6,3.2,11.2,a?'#ffb38a':null)})},
+  stamp(S,c){const y=1/Math.max(1e-3,num(c.par.R,2));for(let i=0;i<3;i++)S.ram(c,i,i+3,[y,0])},upd(S,c){S.s(c).act=S.imax(c)>.2},
+  info:(S,c)=>`\nI = ${fmt(S.imax(c),1)} A, P = ${fmt(3*S.imax(c)**2*num(c.par.R,2)/1000,2)} kW (cat timp sunt in circuit se incalzesc)`});
 // ---- consumatori neliniari: absorb si curenti armonici (spectre tipice, fractiune din fundamentala) ----
 const SP={'6 pulsuri fara bobina':{5:.60,7:.38,11:.08,13:.06,17:.04,19:.03,23:.02,25:.02},'6 pulsuri cu bobina de retea':{5:.30,7:.10,11:.06,13:.04,17:.03,19:.02,23:.015,25:.01},'12 pulsuri':{11:.08,13:.05,23:.02,25:.015},
   'monofazat (PC, LED, surse)':{3:.75,5:.5,7:.27,9:.12,11:.07,13:.05,15:.04,17:.03,19:.02,21:.015,23:.01,25:.01}};

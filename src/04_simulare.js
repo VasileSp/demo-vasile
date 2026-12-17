@@ -5,7 +5,7 @@ class Sim{
     for(const c of this.comps){const d=DEF[c.tip];this.s(c);if(c.tag&&!d.faraTag){this.d(c.tag);if(d.master)this.master[c.tag]=c}}
     for(const c of this.comps)DEF[c.tip].ini?.(this,c);
     // reteaua este dimensionata dupa motoare: la pornirea lor caderea de tensiune ramane sub 5 %
-    const ip=this.comps.reduce((s,c)=>s+(c.tip=='M3'||c.tip=='M6'?InM(c.par)*num(c.par.kp,7):0),0);this.gs=Math.max(50,ip/11.5);this.isc=Math.max(2000,1.5*ip);this.nn=this.N.L.length;this.int=new Map();this.rezolva();this.urmareste()}
+    const ip=this.comps.reduce((s,c)=>s+(eMotor3(c)?InM(c.par)*num(c.par.kp,7):0),0);this.gs=Math.max(50,ip/11.5);this.isc=Math.max(2000,1.5*ip);this.nn=this.N.L.length;this.int=new Map();this.rezolva();this.urmareste()}
   s(c){return this.st[c.id]??={}}
   d(t){return this.dev[t]??={on:false,q:false,poz:0}}
   // contact actionat? (contactele temporizate urmeaza iesirea temporizata a releului)

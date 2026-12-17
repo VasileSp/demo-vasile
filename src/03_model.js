@@ -65,7 +65,7 @@ function tagNou(doc,tip){const d=DEF[tip];if(d.faraTag)return'';const T=aparate(
   let n=1;if(d.clema){while(T['X1:'+n])n++;return'X1:'+n}
   while(T[d.pre+n])n++;return d.pre+n}
 const valoare=c=>{const p=c.par;switch(c.tip){case'MCB1':case'MCB2':case'MCB3':case'MCB4':return p.curba+p.In+' A';case'SIG1':case'SIG3':return p.tip+' '+p.In+' A';case'DISJ':case'RT':return(p.gama?p.gama+' A':p.In+' A');case'SEP3':case'KP3':case'KP1':return p.In+' A';case'RCD':return p.In+' A / '+p.Id+' mA';
-  case'M3':case'M6':return p.P+' kW';case'M1':case'MCC':case'REZ':case'REZ3':return p.P+' W';case'PSU':return p.U1+'/'+p.U+' V '+p.I+' A';case'TRAFO':return p.U1+'/'+p.U+' V '+p.S+' VA';case'BAT':return p.U+' V';case'RZ':return p.R+' Ω';case'CND':return p.C+' µF';case'LAMPA':case'HUPA':case'EV':case'FRANA':case'BOB':case'BOBR':case'TON':case'TOFF':case'CLIP':case'IMP':return p.U+' V'}return DEF[c.tip].val?.(c)||(p.U?p.U+' V':'')};
+  case'M3':case'M6':case'MRB':return p.P+' kW';case'MD':return p.P1+' / '+p.P+' kW';case'M1':case'MCC':case'REZ':case'REZ3':return p.P+' W';case'PSU':return p.U1+'/'+p.U+' V '+p.I+' A';case'TRAFO':return p.U1+'/'+p.U+' V '+p.S+' VA';case'BAT':return p.U+' V';case'RZ':return p.R+' Ω';case'CND':return p.C+' µF';case'LAMPA':case'HUPA':case'EV':case'FRANA':case'BOB':case'BOBR':case'TON':case'TOFF':case'CLIP':case'IMP':return p.U+' V'}return DEF[c.tip].val?.(c)||(p.U?p.U+' V':'')};
 
 // ---------- desenarea unei planse (aceeasi pentru ecran, PDF, DXF) ----------
 const indPoz=(W,H)=>[W-190,H-46];
@@ -82,7 +82,7 @@ function deseneazaCadru(g,doc,fi,W,H,fara){g.loc(0,0);g.st('#000',.25);g.rect(5,
   for(const[k,x,y,w,h,e,m]of INDIC){const st=x==22;g.rect(x0+(st?0:x),y0+y,st?60:w,h);if(st){g.line(x0+22,y0+y,x0+22,y0+y+h);g.text(e,x0+1.2,y0+y+h/2,2.1,{al:'l'})}else if(e)g.text(e,x0+x+1,y0+y+1.8,1.6,{al:'l'});
     if(fara)continue;const v=valInd(doc,fi,k),b=['firma','titlu','nrdesen','proiect'].includes(k),hh=incape(v,m,w-3,b);g.text(v,st?x0+x+1.5:x0+x+w/2,y0+y+h/2+(e&&!st?1.2:0),hh,{al:st?'l':'c',b})}}
 function eticheta(c,doc,o){const d=DEF[c.tip];if(d.faraTag)return null;const b=cutie(c),r=[];
-  r.push([c.tag,d.clema?2:2.8,1]);if(!d.clema){const v=valoare(c);if(v)r.push([v,2,0]);if(c.tip=='M3'||c.tip=='M6'){const k=c.par.cab||cablu(InM(c.par),num(c.par.U,400),num(c.par.cos,.85),num(c.par.Lc,30))?.t;if(k)r.push(['Cablu '+k,2,0])}if(c.desc)c.desc.split('\n').forEach(t=>r.push([t,2,0]));
+  r.push([c.tag,d.clema?2:2.8,1]);if(!d.clema){const v=valoare(c);if(v)r.push([v,2,0]);if(eMotor3(c)){const k=c.par.cab||cablu(InM(c.par),num(c.par.U,400),num(c.par.cos,.85),num(c.par.Lc,30))?.t;if(k)r.push(['Cablu '+k,2,0])}if(c.desc)c.desc.split('\n').forEach(t=>r.push([t,2,0]));
     if(d.contact&&!d.master&&o.T){const m=o.T[c.tag]?.master[0];if(m&&o.ref!==false)r.push(['('+pozitie(doc,m[0],m[1])+')',1.8,0])}}
   const h=r.reduce((s,t)=>s+t[1]*1.35,0),w=Math.max(...r.map(t=>latText(t[0],t[1],t[2])));
   const oriz=c.r%180!=0;let x,y,al;if(d.clema){x=c.x+1.6;y=c.y-2.6;al='l'}else if(oriz){x=(b[0]+b[2])/2;y=b[1]-h;al='c'}else if(d.motor||d.np>=3&&!d.master){x=b[0]-1;y=c.y-h/2;al='r'}else{x=b[0]-.8;y=c.y-h/2;al='r'}
@@ -201,7 +201,7 @@ function verifica(doc){const R=[],N=retele(doc),T=aparate(doc);const add=(g,t,c,
 // ---------- lista de aparate si lista de conexiuni ----------
 function listaAparate(doc){const T=aparate(doc),R=[];for(const t of Object.keys(T).sort((a,b)=>a.localeCompare(b,'ro',{numeric:true}))){const a=T[t],tot=[...a.master,...a.alte],m=tot[0]||a.contacte[0],c=m[0],d=DEF[c.tip];
   const pw=a.contacte.find(x=>DEF[x[0].tip].np)?.[0];let n=d.n,v=valoare(c);if(c.tip=='BOB'&&pw){n='Contactor '+DEF[pw.tip].np+'P';v=`${pw.par.In} A, bobina ${c.par.U} V`}else if(d.master=='cmd'&&a.master.length>1)n=a.master.map(x=>DEF[x[0].tip].n).join(' + ');
-  if(c.tip=='TON'||c.tip=='TOFF')v+=`, t=${c.par.t} s`;if(c.tip=='LAMPA')v=c.par.cul+', '+v;if(d.motor&&c.par.cos)v=`${c.par.P} kW, ${c.par.U} V, ${c.par.n} rpm, In=${fmt(InM(c.par))} A`;
+  if(c.tip=='TON'||c.tip=='TOFF')v+=`, t=${c.par.t} s`;if(c.tip=='LAMPA')v=c.par.cul+', '+v;if(d.motor&&c.par.cos)v=c.tip=='MD'?`${c.par.P1} / ${c.par.P} kW, ${c.par.U} V, ${c.par.n1} / ${c.par.n} rpm, In=${fmt(InMD1(c.par))} / ${fmt(InM(c.par))} A`:`${c.par.P} kW, ${c.par.U} V, ${c.par.n} rpm, In=${fmt(InM(c.par))} A`+(c.tip=='MRB'?`, rotor ${c.par.U2} V / ${fmt(rbDate(c.par).I2,1)} A`:'');
   const aux=a.contacte.filter(x=>!DEF[x[0].tip].np),q={};aux.forEach(x=>{const k=DEF[x[0].tip].k.toUpperCase();q[k]=(q[k]||0)+1});
   R.push([t,n,v,Object.entries(q).map(([k,z])=>z+k).join(' + ')||'-',c.desc.replace(/\n/g,' '),pozitie(doc,c,m[1])])}return R}
 function listaConexiuni(doc){const N=retele(doc),B=borne(doc),R=[];for(const n of N.L){if(!n.fire.length)continue;const p=n.pini.filter(x=>!DEF[x[0].tip].surse&&!DEF[x[0].tip].eticheta).map(x=>(x[0].tag||'?')+(DEF[x[0].tip].clema?'':':'+B.get(x[0].id)[x[1]]));if(p.length)R.push([n.nume,p.join('  -  '),[...new Set(n.fire.map(f=>f[1]+1))].join(', ')])}
