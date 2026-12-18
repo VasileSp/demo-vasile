@@ -143,6 +143,28 @@ fn=os.path.join(os.environ["TEMP"],"cst_test.dxf"); a.doc.saveas(fn)
 import ezdxf; d2=ezdxf.readfile(fn); chk("pastrate in DXF", len(dm.cstr_all(d2))>=1, len(dm.cstr_all(d2)))
 # 10 tab
 a.show_panel("cstr"); a.update(); chk("tab lista", len(a.cstr_tab.tree.get_children())>=1, a.panel_current())
+# Trim pe polilinii (cerc din 2 arce, canal) intre doua tangente: taietura trece peste varfuri
+msp=new()
+cp=msp.add_polyline2d([(-313.5,-100),(-278.5,-100)],close=True)
+for v,b in zip(cp.vertices,(1,1)): v.dxf.bulge=b
+sp=msp.add_polyline2d([(-219,-105),(-231,-105),(-231,-171),(-219,-171)],close=True)
+for v,b in zip(sp.vertices,(1,0,1,0)): v.dxf.bulge=b
+T1=dm.tangent_lines((-296,-100),17.5,(-225,-105),6.0); T2=dm.tangent_lines((-296,-100),17.5,(-225,-171),6.0)
+top=max(T1[:2],key=lambda t:t[0][1]); bot=min(T2[:2],key=lambda t:t[0][1])
+msp.add_line(*top); msp.add_line(*bot); a.render(); a.update()
+a.trim_at(-219,-140)
+P=[x for x in a.doc.modelspace() if x.dxftype()=="POLYLINE" and any(q[0]=="L" for q in dm.ent_prims(x))]
+chk("Trim canal: o singura polilinie deschisa intre tangente", len(P)==1 and len(dm.ent_prims(P[0]))==3 and not P[0].is_closed,
+    [dm.ent_prims(x) for x in P])
+a.trim_at(-296+17.5,-100)
+C=[x for x in a.doc.modelspace() if x.dxftype()=="POLYLINE" and all(q[0]=="A" and abs(q[2]-17.5)<1e-6 for q in dm.ent_prims(x))]
+on=lambda ang: len(C)==1 and any(dm.prim_dist(q,(-296+17.5*math.cos(math.radians(ang)),-100+17.5*math.sin(math.radians(ang))))<1e-6 for q in dm.ent_prims(C[0]))
+chk("Trim cerc-polilinie: arcul dintre tangente scos peste varf", len(C)==1 and not on(0) and not on(-20) and not on(20) and on(180), [dm.ent_prims(x) for x in C])
+msp=new(); cp=msp.add_polyline2d([(-313.5,-100),(-278.5,-100)],close=True)
+for v in cp.vertices: v.dxf.bulge=1
+msp.add_line((-330,-90),(-296,-90)); a.render(); a.update()
+a.trim_at(-296,-82.5)
+chk("Trim contur inchis cu o singura taietura: cere a doua taietura", "mai trebuie" in a.status.cget("text"), a.status.cget("text"))
 print("TOTAL", ok, "corecte" if not ok[1] else "GRESITE")
 a.destroy()
 sys.exit(1 if ok[1] else 0)

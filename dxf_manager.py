@@ -884,6 +884,95 @@ def trim_prim(T, cutters, pick):
     return out
 
 
+def merge_chains(chains, tol=1e-6):
+    """Lanturile care se ating la capete (in orice sens) se unesc intr-unul singur."""
+    near = lambda p, q: math.dist(p, q) <= tol
+    rev = lambda ch: [(e, s, -b) for s, e, b in reversed(ch)]
+    chains = [list(c) for c in chains]
+    joined = True
+    while joined and len(chains) > 1:
+        joined = False
+        for i in range(len(chains)):
+            for j in range(len(chains)):
+                if i == j:
+                    continue
+                A, B = chains[i], chains[j]
+                if near(A[-1][1], B[0][0]):
+                    m = A + B
+                elif near(A[-1][1], B[-1][1]):
+                    m = A + rev(B)
+                elif near(A[0][0], B[0][0]):
+                    m = rev(A) + B
+                else:
+                    continue
+                chains = [c for k, c in enumerate(chains) if k not in (i, j)] + [m]
+                joined = True
+                break
+            if joined:
+                break
+    return chains
+
+
+def _seg_end_pts(P):
+    """Capetele unei primitive L / A (arc CCW: unghiul de start, unghiul de sfarsit)."""
+    if P[0] == "L":
+        return tuple(P[1][:2]), tuple(P[2][:2])
+    return _pt_at(P, P[3]), _pt_at(P, P[3] + _span(P))
+
+
+def _seg_pick_near(P, v):
+    """Un punct pe primitiva P foarte aproape de capatul ei v (spre interior)."""
+    a, b = _seg_end_pts(P)
+    at_start = math.dist(a, v) <= math.dist(b, v)
+    if P[0] == "L":
+        t = 1e-6 if at_start else 1 - 1e-6
+        return (P[1][0] + t * (P[2][0] - P[1][0]), P[1][1] + t * (P[2][1] - P[1][1]))
+    d = 1e-6 * _span(P)
+    return _pt_at(P, P[3] + d if at_start else P[3] + _span(P) - d)
+
+
+def trim_poly_walk(prims, k, res, whole, cutters, tol=1e-6):
+    """Trim pe polilinie ca pe un singur obiect. Segmentul k a fost taiat (res = ce ramane din el; whole = nu
+    l-a taiat nimic). Daca bucata scoasa ajunge intr-un varf prin care nu trece niciun taietor, taietura
+    continua pe segmentul vecin (segmente intregi scoase), pana la prima intersectie.
+    Returneaza {index: [primitivele ramase]} sau None (contur inchis cu o singura taietura)."""
+    P0 = prims[k]
+    a0, b0 = _seg_end_pts(P0)
+    near = lambda p, q: math.dist(p, q) <= tol * max(1.0, abs(p[0]) + abs(p[1]))
+
+    def kept_end(v, pieces):
+        return any(near(v, q) for Q in pieces for q in _seg_end_pts(Q))
+    done = {k: res}
+    if not prims:
+        return done
+    looped = False
+    for v in [w for w in (a0, b0) if not kept_end(w, res)]:
+        prev, cur_v = k, v
+        while True:
+            if any(prim_dist(c, cur_v) <= 1e-6 * max(1.0, abs(cur_v[0]) + abs(cur_v[1])) for c in cutters):
+                break                                   # un taietor trece prin varf: taietura se opreste aici
+            nxt = [j for j in range(len(prims)) if j != prev and any(near(cur_v, q) for q in _seg_end_pts(prims[j]))]
+            nxt = [j for j in nxt if j not in done or j == k]
+            if not nxt:
+                break
+            j = nxt[0]
+            if j == k:
+                looped = True
+                break
+            others = prims[:j] + prims[j + 1:]
+            r = trim_prim(prims[j], cutters + others, _seg_pick_near(prims[j], cur_v))
+            if r is None:                               # segment netaiat: dispare intreg, se merge mai departe
+                done[j] = []
+                ea, eb = _seg_end_pts(prims[j])
+                cur_v, prev = (eb if near(ea, cur_v) else ea), j
+                continue
+            done[j] = r
+            break
+    if looped:
+        return None
+    return done
+
+
 # ------------------------------------------------------------ separare profil (intrerupere in puncte)
 def prim_closest(P, p):
     """Punctul de pe primitiva P cel mai apropiat de p."""
@@ -10640,10 +10729,14 @@ def cstr_error(c, Pa, Pb, Px=None):
     t = c["t"]
     if Pa is None or Pb is None:
         return None
+    if t in ("par", "perp") and (Pa[0] != "L" or Pb[0] != "L"):
+        return None
     if t in ("par", "perp"):
         u, v = _line_dir(Pa), _line_dir(Pb)
         return abs(u[0] * v[1] - u[1] * v[0]) if t == "par" else abs(u[0] * v[0] + u[1] * v[1])
     if t == "tan":
+        if Pa[0] == "L" and Pb[0] == "L":
+            return None
         if Pa[0] == "L" or Pb[0] == "L":
             L, A = (Pa, Pb) if Pa[0] == "L" else (Pb, Pa)
             u = _line_dir(L)
@@ -10719,6 +10812,58 @@ def cstr_carry(removed, added):
         if lst:
             cstr_write(n, lst)
         have.add(u)
+        try:
+            _cstr_remap_segs(n.doc, u, ent_prims(e), ent_prims(n))
+        except Exception:
+            pass
+
+
+def _seg_match(P, Q):
+    """Cat de bine continua segmentul nou Q segmentul vechi P (None = alt element)."""
+    if P[0] != Q[0]:
+        return None
+    if P[0] == "A":
+        if math.dist(P[1], Q[1]) > 1e-6 * max(1.0, P[2]) or abs(P[2] - Q[2]) > 1e-6 * max(1.0, P[2]):
+            return None
+        return 0.0
+    u = _line_dir(P)
+    off = max(abs(u[0] * (q[1] - P[1][1]) - u[1] * (q[0] - P[1][0])) for q in (Q[1], Q[2]))
+    L = max(1.0, math.dist(P[1], P[2]))
+    if off > 1e-6 * L:
+        return None
+    m = ((Q[1][0] + Q[2][0]) / 2, (Q[1][1] + Q[2][1]) / 2)
+    return math.dist(m, ((P[1][0] + P[2][0]) / 2, (P[1][1] + P[2][1]) / 2))
+
+
+def _cstr_remap_segs(doc, uid, old, new):
+    """Dupa Trim / separare segmentele poliliniei se renumeroteaza: constrangerile care o folosesc trec pe
+    segmentul nou care continua segmentul vechi (aceeasi linie suport / acelasi cerc); fara pereche -> se scot."""
+    if len(old) <= 1 and len(new) <= 1:
+        return
+    if len(old) == len(new) and all(P[0] == Q[0] for P, Q in zip(old, new)):
+        return                                  # aceeasi structura (cota, intindere): numerotarea ramane
+    mp = {}
+    for i, P in enumerate(old):
+        sc = [(m, j) for j, Q in enumerate(new) for m in [_seg_match(P, Q)] if m is not None]
+        mp[i] = min(sc)[1] if sc else -1
+    if all(mp.get(i) == i for i in range(len(old))):
+        return
+    for o in doc.modelspace():
+        lst = cstr_list(o)
+        if not lst:
+            continue
+        ou, ch, keep = cstr_uid(o, False), False, []
+        for c in lst:
+            if ou == uid:
+                c["sa"], ch = mp.get(c["sa"], -1), True
+            if c["b"] == uid:
+                c["sb"], ch = mp.get(c["sb"], -1), True
+            if c.get("ax") == uid:
+                c["sx"], ch = mp.get(c["sx"], -1), True
+            if min(c["sa"], c["sb"], c["sx"] if c.get("ax") else 0) >= 0:
+                keep.append(c)
+        if ch:
+            cstr_write(o, keep)
 
 
 class _CSys:
@@ -10860,8 +11005,15 @@ def cstr_solve(doc, active=(), keep_dims=(), all_dims=True, free=None, free0=Non
                     lst.append(("A", c, r, a, b))
         rep[i] = lst
     # tangentele existente la imbinari (linie - arc) raman tangente
+    on_c = set()
+
+    def stay_on(pv, c, r):
+        """Capatul liniei ramane pe cerc (in punctul de tangenta), nu ramane in aer."""
+        if (pv, c, r) not in on_c:
+            on_c.add((pv, c, r))
+            S.eq([pv[0], pv[1], c[0], c[1], r], lambda v: math.hypot(v[0] - v[2], v[1] - v[3]) - v[4])
     for A, B, ta, tb in tangent_links([prims[i] for i in seen]):
-        for T in (ta, tb):
+        for T, E in ((ta, A), (tb, B)):
             if not T:
                 continue
             Q = T[0]
@@ -10872,6 +11024,7 @@ def cstr_solve(doc, active=(), keep_dims=(), all_dims=True, free=None, free0=Non
             if ci and la and lb:
                 (cx, cy), r = ci
                 S.eq([la[0], la[1], lb[0], lb[1], cx, cy, r], _eq_tan_line)
+                stay_on(la if E is A else lb, (cx, cy), r)
 
     def ref_vars(ref):
         e, seg = ref
@@ -10896,6 +11049,10 @@ def cstr_solve(doc, active=(), keep_dims=(), all_dims=True, free=None, free0=Non
                 L, A = (ra, rb) if ra[0] == "L" else (rb, ra)
                 if A[0] in ("A", "C"):
                     S.eq([L[1][0], L[1][1], L[2][0], L[2][1], A[1][0], A[1][1], A[2]], _eq_tan_line)
+                    for pv in (L[1], L[2]):              # capatul care sta pe cerc ramane punct de tangenta
+                        d0 = math.hypot(S.x[pv[0]] - S.x[A[1][0]], S.x[pv[1]] - S.x[A[1][1]]) - S.x[A[2]]
+                        if abs(d0) <= 1e-4 * max(1.0, S.x[A[2]]):
+                            stay_on(pv, A[1], A[2])
             elif ra[0] in ("A", "C") and rb[0] in ("A", "C"):
                 sg = c["c"]["sg"]
                 S.eq([ra[1][0], ra[1][1], ra[2], rb[1][0], rb[1][1], rb[2]],
@@ -21303,8 +21460,16 @@ class App(tk.Tk):
                 return
             res = []                                # netaiat de nimic -> elementul / latura dispare intreg
         if e.dxftype() in ("LWPOLYLINE", "POLYLINE") and len(prims) > 1:
+            # ca la un singur obiect: taietura continua peste varfurile poliliniei pana la urmatoarea intersectie
+            done = trim_poly_walk(prims, k, list(res), whole, cutters)
+            if done is None:
+                self.set_status("Trim: conturul inchis e taiat intr-un singur punct – mai trebuie o taietura")
+                return
             # polilinia ramane polilinie (deschisa acolo unde s-a taiat); ordinea segmentelor se pastreaza
-            new = chain_items(prims_to_chains(prims[:k] + list(res) + prims[k + 1:]), e.dxftype(), attr)
+            seq = []
+            for i, P in enumerate(prims):
+                seq += done[i] if i in done else [P]
+            new = chain_items(merge_chains(prims_to_chains(seq)), e.dxftype(), attr)
         else:
             new = [(P, attr) for P in others + list(res)]
         what = ("latura poliliniei nu era taiata de nimic – a fost eliminata intreaga" if len(prims) > 1 else
