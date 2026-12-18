@@ -467,6 +467,17 @@ din depozit nu tin de acest proiect - nu le atinge).
   autotest "taiere cu fir (Sodick)"; imagini.py 182/182 invizibil. Manual: capitol nou (7d2), PDF / prezentarea NErefacute
   (lipsesc capturile pe acest PC); portabilele NEreconstruite (portabilele nu au biblioteca: Adauga programe model).
   DE VERIFICAT PE MASINA: sensul conicitatii, primul program (desenare traseu / proba fara eroziune).
+- v4.81 (18.12.2026): Sodick - punctul de start scris de mana (cerinta: "punctul de start trebuie sa poata fi definit
+  manual"; "programele vor fi toate pe originea G54"): WireDialog casete X / Y pentru gaura S si intrarea P (`sx/sy/px/py`,
+  `_xy_entries`, `_xy_typed` = fata de originea G54 self.o, `typed_S` / `typed_P`, Enter / FocusOut; `on_origin` rescrie
+  casetele, punctele raman pe desen); eticheta "Origine G54 (X0 Y0)". Programul ramane G54 G00 + G92 cu aceleasi cote.
+  CONICITATE: `op["tup"]` (inlocuieste tbig) = mai mare SUS (G51/G52 = partea de sus a firului, manual SPW; TN poate fi sub TP,
+  ex. TN 0 = fata de jos); `on_tech` pune bifa dupa tcode-ul modelului. MACRO PLACA ACTIVA (cerinta: "2 macrouri: partea
+  dreapta spre masa si inclinarea in sus / inclinarea spre masa"): cadrul 4 in WireDialog, `plate` none/jos/sus, `pv` h /
+  alfa / z, `rtech` (matrite conice), `plate_planes` -> jos: TP = z + h, TN = z + H, sus; sus: TP = z + H - h, TN = z, jos;
+  `make_ops` -> [degajarea (tehnologia conica, A = alfa), partea dreapta (tehnologia de la punctul 2, A 0, TN z)], aceeasi
+  gaura (ca SA_A075D241: FIG-1 conica TP 7 TN 21, FIG-2 dreapta). `apply` intoarce LISTA operatiilor. verificari_sodick 38/38,
+  imagini.py 182/182, autotest TOTAL OK. Fereastra 800x880 (ceruta 757 px).
 - Lista procedurilor (06.12.2026): `manual/make_proceduri.py` + `manual/proceduri_text.py` -> `Proceduri_DXF_Manager.pdf` (80 pagini: 220 functii, 26 clase, 477 metode, grupate pe sectiunile "# ====" din program; fiecare cu semnatura, linia, descrierea si tabelul parametrilor: nume, implicit, explicatie). Toate procedurile au descriere si toti parametrii explicatie.
 - v4.32 (04.12.2026): Tabel gauri editabil - HoleDialog: `dec` Spinbox 0-8, `h` (marime text, A-/A+ = `scale_table(1/1.25 | 1.25)`), `on_format` -> `apply_to_table` (reface tabelul din desen pe loc, undo "replace"). `ovr` {(x, y) round 4: {"d"/"f": text}} = valori scrise de mana; `cell(i, col)`, `set_cell`, `edit_selected` (fereastra `edit_win`), `reset_selected`, dublu click / click dreapta in Treeview. XDATA titlu: dupa cele 6 valori vechi (1040, h) + (1000, "OVR|c|x|y|text"); `load_settings` le citeste. Celulele Ø/Filet se latesc dupa text. App: `hole_table_at(x, y)` - click dreapta (fara mod) pe LINE/TEXT din TABEL_GAURI deschide fereastra, numarul gaurii = randul selectat. Excel neschimbat (valori numerice).
 - v4.29 (02.12.2026): `_add_lwpolyline_any` inlocuieste global `BaseLayout.add_lwpolyline` (dupa importuri): in desen R12 (dxfversion <= AC1009) face `add_polyline2d` xyseb (atribute doar `_R12_ATTRIBS`). Cauza: c1jos.dxf (R12) - Dreptunghi dadea "LWPOLYLINE requires DXF R2000". Codul care citeste polilinii trebuie sa trateze si POLYLINE (`points()`, `is_closed`). Detectia canalului (`pl.dxftype() != "LWPOLYLINE"`) nu recunoaste canalele din R12.

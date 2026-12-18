@@ -235,7 +235,7 @@ chk("Poanson: trecerea 2 merge invers (din capatul puntii)", L[i2 - 1] == "G01 X
 # ---- 3. matrita cerc R10 conica, pornire din centru
 circ = dm.circle_segs((50.0, 50.0), 10.0)
 op2 = dict(kind="wire", tech=d, kind_w="die", segs=circ, S=(50.0, 50.0), P=(60.0, 50.0), tab=0.0, tt=15.0,
-           tp=7.0, tn=21.0, A=0.6, tbig=True, o=(50.0, 50.0))
+           tp=7.0, tn=21.0, A=0.6, tup=True, o=(50.0, 50.0))
 L2 = [l.rstrip(";") for l in dm.sodick_program([op2], {"name": "M"})]
 chk("Matrita: originea mutata (G92 X0. Y0.)", "G92 X0. Y0." in L2)
 chk("Matrita: conicitate G51 A0. / A0.6 / G50 A0.", "G51 A0." in L2 and "A0.6" in L2 and "G50 A0." in L2
@@ -244,9 +244,9 @@ chk("Matrita: conicitate G51 A0. / A0.6 / G50 A0.", "G51 A0." in L2 and "A0.6" i
 arcs = [l for l in L2 if l.startswith("G02") or (l.startswith("X") and " I" in l)]
 chk("Matrita: cerc CW cu I J relative, M00 inainte de ultimul mm", L2.count("M00") == 2 and arcs
     and all(" I" in a and " J" in a for a in arcs), arcs)
-op2b = dict(op2, tbig=False)
+op2b = dict(op2, tup=False)
 L2b = [l.rstrip(";") for l in dm.sodick_program([op2b], {"name": "M"})]
-chk("Matrita: 'mai mic la TN' -> G52", "G52 A0." in L2b)
+chk("Matrita: mai mare JOS -> G52", "G52 A0." in L2b)
 # poanson + matrita in acelasi program: conditiile nu se suprapun, firul se taie intre figuri
 L3 = [l.rstrip(";") for l in dm.sodick_program([op, op2], {"name": "PM"})]
 cs = [l.split()[0] for l in L3 if re.match(r"^C\d{4}\s+=", l)]
@@ -289,8 +289,9 @@ w.set_P((0.0, 12.0))
 w.tech.set(dm.sodick_tech_text(tp[0]))
 w.on_tech()
 w.v["tab"].set("2")
-op = w.apply()
-chk("Fereastra: operatia adaugata", op is not None and len(app.post_ops) == 1 and op["tab"] == 2, app.post_ops)
+ops = w.apply()
+op = ops and ops[0]
+chk("Fereastra: operatia adaugata", op and len(app.post_ops) == 1 and op["tab"] == 2, app.post_ops)
 lines = app.post_tab.lines
 chk("Panou: programul Sodick generat (cu ';')", lines and lines[-1] == "M02;" and "( FIG-1 CUT OFF );" in lines,
     lines[-3:])
@@ -300,11 +301,60 @@ w.set_S((70.0, 10.0))
 w.set_P(None)
 w.tech.set(dm.sodick_tech_text(td[0]))
 w.on_tech()
-op = w.apply()
-chk("Fereastra: matrita pe cerc, pornire din centru", op is not None and len(app.post_ops) == 2
+chk("Fereastra: conicitatea din model (G51, G42, matrita) = mai mare sus", w.tup.get() is True)
+ops = w.apply()
+op = ops and ops[0]
+chk("Fereastra: matrita pe cerc, pornire din centru", op and len(app.post_ops) == 2
     and op["P"][0] > 75.9, op and op["P"])
+# punctul de start scris de mana, fata de originea G54
+w.origin.set(dm.HOLE_ORIGINS[3])
+w.set_picked(10.0, 5.0)
+w.sx.set("60")
+w.sy.set("5")
+w.typed_S()
+chk("Start scris de mana (fata de G54 = 10;5) -> desen 70;10", w.S == (70.0, 10.0), w.S)
+w.px.set("66")
+w.py.set("4")
+w.typed_P()
+chk("Intrare scrisa -> proiectata pe cerc", abs(math.dist(w.entry_point(), (70, 10)) - 6) < 1e-9 and
+    w.entry_point()[0] > 75.9, w.entry_point())
+# macroul placii active: partea dreapta spre masa / degajarea spre masa
+w.tech.set(dm.sodick_tech_text(tp[0]))                  # tehnologia partii drepte (oricare, testul)
+w.on_tech()
+w.v["tt"].set("20")
+w.pv["h"].set("4")
+w.pv["alfa"].set("0.75")
+w.rtech.set(dm.sodick_tech_text(td[0]))
+n0 = len(app.post_ops)
+w.plate.set("jos")
+ops = w.apply()
+chk("Placa activa (dreapta jos): 2 operatii, degajarea A0,75 TP 4 TN 20 mai mare sus",
+    ops and len(ops) == 2 and ops[0]["A"] == 0.75 and (ops[0]["tp"], ops[0]["tn"], ops[0]["tup"]) == (4, 20, True)
+    and ops[1]["A"] == 0 and ops[1]["tab"] == 0 and ops[0]["S"] == ops[1]["S"], ops and [(o["tp"], o["tn"]) for o in ops])
+Lj = [l.rstrip(";") for l in dm.sodick_program(ops, {"name": "P"})]
+chk("Placa activa (dreapta jos): G51 (matrita G42, mai mare sus), aceeasi gaura fara T90",
+    "G51 A0." in Lj and "A0.75" in Lj and "T90" not in Lj and Lj.index("( FIG-1 1ST ALL )") < Lj.index("( FIG-2 1ST REMAIN )"),
+    [l for l in Lj if l.startswith("( FIG") or l[:3] in ("G51", "G52", "TP ", "TN ")])
+w.plate.set("sus")
+ops = w.apply()
+chk("Placa activa (degajare jos): TP 16 TN 0 mai mare jos", ops and (ops[0]["tp"], ops[0]["tn"], ops[0]["tup"]) ==
+    (16, 0, False), ops and [(o["tp"], o["tn"], o.get("tup")) for o in ops])
+Ls = [l.rstrip(";") for l in dm.sodick_program(ops, {"name": "P"})]
+chk("Placa activa (degajare jos): G52", "G52 A0." in Ls and "G51 A0." not in Ls)
+w.pv["h"].set("25")
+chk("Placa activa: h >= grosime refuzat", w.apply() is None)
+w.plate.set("none")
+w.kind.set("die")
+w.origin.set(dm.HOLE_ORIGINS[0])
+w.on_origin(ask=False)
+w.tech.set(dm.sodick_tech_text(td[0]))
+w.on_tech()
+w.set_S((70.0, 10.0))
+w.set_P(None)
+del app.post_ops[2:]
+app.post_tab.refresh()
 w.set_S((100.0, 10.0))
-chk("Fereastra: matrita cu pornirea in afara = refuzata", w.apply() is None and len(app.post_ops) == 2)
+chk("Fereastra: matrita cu pornirea in afara = refuzata", w.apply() is None and len(app.post_ops) == 2, len(app.post_ops))
 saved = os.path.join(dm.OUT, "verificare_sodick.NC")
 dm.filedialog.asksaveasfilename = lambda **k: saved
 app.post_tab.save()

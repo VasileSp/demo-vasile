@@ -1,6 +1,14 @@
 DXF Manager - istoricul modificarilor
 ======================================
-Versiunea curenta: 4.80 (18.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 4.81 (18.12.2026). Cele mai noi modificari sunt primele.
+
+v4.81  -  18.12.2026
+    Taiere cu fir Sodick: punctul de start (gaura de pornire) si punctul de intrare pe contur se pot
+    scrie de mana (X Y fata de originea G54) sau alege pe desen. Macro nou pentru placa activa a
+    stantei (parte dreapta + degajare): partea dreapta spre masa cu degajarea in sus, sau degajarea
+    spre masa - se adauga automat trecerea conica (TP / TN calculate din grosime si inaltimea partii
+    drepte) si taierea partii drepte cu finisari, din aceeasi gaura. Sensul conicitatii se alege ca
+    mai mare SUS / JOS.
 
 v4.80  -  18.12.2026
     Postprocesor Sodick ALC600G (electroeroziune cu fir): masina noua in tab-ul Postprocesor si

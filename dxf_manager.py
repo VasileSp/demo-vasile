@@ -247,7 +247,7 @@ def _artists_extent(ax):
         return None
     return a_[0], a_[1], b_[0], b_[1]
 # versiunea programului (butonul Despre); aceeasi ca VERSIUNE / DATA din manual/make_manual.py (imagini.py verifica)
-VERSIUNE = "4.80"
+VERSIUNE = "4.81"
 DATA_VERSIUNE = "18.12.2026"
 AUTOR = "By eng Spirea Vasile"
 # tastele rapide matplotlib (l, g, s, p, o, ...) ar incurca tastarea coordonatelor
@@ -5616,12 +5616,13 @@ def sodick_geometry(op):
 
 
 def _sod_taper_code(op, g, kind):
-    """G51 / G52 pentru trecerea cu offsetul g. Manualul SPW: G51 = firul inclinat la stanga sensului de mers (la
-    planul secundar TN fata de planul principal TP, unde conturul e exact), G52 = la dreapta. op["tbig"] True =
-    golul matritei / poansonul mai mare la planul TN (degajare). Verificat pe SA_A075D241: matrita, G42, G51."""
+    """G51 / G52 pentru trecerea cu offsetul g. Manualul SPW: G51 = firul inclinat la stanga sensului de mers, G52 = la
+    dreapta (partea de SUS a firului, spre ghidajul de sus, fata de planul principal TP unde conturul e exact).
+    op["tup"] True = golul matritei / poansonul mai mare SUS (deasupra planului TP), False = mai mare JOS.
+    Verificat pe SA_A075D241: matrita, G42, mai mare sus (TN 21 > TP 7) -> G51."""
     wire = "L" if g == "G41" else "R"
     other = "R" if wire == "L" else "L"
-    bigger = op.get("tbig", True)
+    bigger = op.get("tup", True)
     shift = (other if kind == "die" else wire) if bigger else (wire if kind == "die" else other)
     return "G51" if shift == "L" else "G52"
 
@@ -9278,8 +9279,8 @@ class WireDialog(tk.Toplevel):
         self.app = app
         self.title("Taiere cu fir - Sodick ALC600G (tehnologie din programele masinii)")
         self.transient(app)
-        self.geometry("760x700")
-        self.minsize(700, 620)
+        self.geometry("800x880")
+        self.minsize(720, 760)
         self.sel = None                   # conturul ales: (entitati, segs, inel)
         self.S = self.P = None            # gaura de pornire / punctul de intrare pe contur (coordonatele desenului)
         self._art = []
@@ -9313,22 +9314,29 @@ class WireDialog(tk.Toplevel):
             Tooltip(rb, tip)
         r = ttk.Frame(f1)
         r.pack(fill="x", pady=(4, 0))
-        b = ttk.Button(r, text="🖱 Gaura de pornire", command=self.pick_S)
+        self.sx, self.sy, self.px, self.py = (tk.StringVar() for _ in range(4))
+        b = ttk.Button(r, text="🖱 Gaura de pornire", command=self.pick_S, width=19)
         b.pack(side="left")
-        Tooltip(b, "Click pe desen = gaura in care se infileaza firul (G92). Matrita: in interiorul conturului; "
-                   "poanson: in afara lui. Agatare activa (centrul unei gauri desenate).")
-        self.S_lbl = ttk.Label(r, text="neales", foreground="#555")
+        Tooltip(b, "Punctul de start al programului = gaura in care se infileaza firul (G92). Click pe desen "
+                   "(agatare activa: centrul unei gauri desenate) sau scrieti X si Y in casete (fata de X0 Y0, Enter). "
+                   "Matrita: in interiorul conturului; poanson: in afara lui.")
+        self._xy_entries(r, self.sx, self.sy, self.typed_S)
+        self.S_lbl = ttk.Label(r, text="neales - click pe desen sau scrieti X Y", foreground="#555")
         self.S_lbl.pack(side="left", padx=6)
-        b = ttk.Button(r, text="🖱 Intrare pe contur", command=self.pick_P)
-        b.pack(side="left", padx=(12, 0))
-        Tooltip(b, "Punctul in care firul ajunge pe contur. Implicit: cel mai apropiat punct al conturului de gaura "
-                   "de pornire.")
+        r = ttk.Frame(f1)
+        r.pack(fill="x", pady=(4, 0))
+        b = ttk.Button(r, text="🖱 Intrare pe contur", command=self.pick_P, width=19)
+        b.pack(side="left")
+        Tooltip(b, "Punctul in care firul ajunge pe contur: click pe desen sau X Y scrise (fata de X0 Y0, Enter); "
+                   "punctul se proiecteaza pe contur. Automat (casete goale) = cel mai apropiat punct al conturului "
+                   "de gaura de pornire.")
+        self._xy_entries(r, self.px, self.py, self.typed_P)
         ttk.Button(r, text="Automat", command=lambda: self.set_P(None)).pack(side="left", padx=4)
         self.P_lbl = ttk.Label(r, text="automat", foreground="#555")
         self.P_lbl.pack(side="left", padx=6)
         r = ttk.Frame(f1)
         r.pack(fill="x", pady=(4, 0))
-        ttk.Label(r, text="Origine X0 Y0:").pack(side="left")
+        ttk.Label(r, text="Origine G54 (X0 Y0):").pack(side="left")
         self.origin = tk.StringVar(value=HOLE_ORIGINS[oi])
         cb = ttk.Combobox(r, textvariable=self.origin, values=HOLE_ORIGINS, state="readonly", width=26)
         cb.pack(side="left", padx=4)
@@ -9361,7 +9369,7 @@ class WireDialog(tk.Toplevel):
         f3.pack(fill="x", pady=(6, 0))
         self.v = {k: tk.StringVar(value=val) for k, val in
                   (("tt", "10"), ("tp", "0"), ("tn", "0"), ("tab", "0"), ("A", "0"))}
-        self.tbig = tk.BooleanVar(value=True)
+        self.tup = tk.BooleanVar(value=True)
         rows = (("tt", "Grosime piesa TT [mm]:", "Grosimea piesei (linia TT). Conditiile C sunt facute pentru "
                  "grosimea programului model - alegeti o tehnologie cu aceeasi grosime."),
                 ("tp", "TP (masa - planul programului) [mm]:", "TABLE TO PROGRAM: inaltimea planului in care conturul "
@@ -9379,11 +9387,52 @@ class WireDialog(tk.Toplevel):
             e = ttk.Entry(f3, textvariable=self.v[k], width=9)
             e.grid(row=i // 2, column=(i % 2) * 2 + 1, sticky="w", padx=(3, 16))
             Tooltip(e, tip)
-        c = ttk.Checkbutton(f3, text="mai mare la planul TN (degajare)", variable=self.tbig)
+        c = ttk.Checkbutton(f3, text="conicitatea: mai mare SUS", variable=self.tup)
         c.grid(row=2, column=2, columnspan=2, sticky="w")
-        Tooltip(c, "Bifat: golul matritei / poansonul este mai mare la planul TN decat la planul TP (unde e exact).\n"
-                   "Manualul SPW: G51 = firul inclinat la stanga sensului de mers, G52 = la dreapta. Verificati sensul "
-                   "pe masina (simulare / proba fara eroziune) la primul program cu conicitate.")
+        Tooltip(c, "Bifat: golul matritei / poansonul este mai mare SUS (spre ghidajul de sus) decat la planul TP "
+                   "(unde e exact); nebifat: mai mare JOS (spre masa).\nManualul SPW: G51 = firul inclinat la stanga "
+                   "sensului de mers, G52 = la dreapta. Verificati sensul pe masina (proba fara eroziune) la primul "
+                   "program cu conicitate.")
+
+        f4 = ttk.LabelFrame(frm, text="4. Placa activa a stantei (parte dreapta + degajare) - macro", padding=6)
+        f4.pack(fill="x", pady=(6, 0))
+        self.plate = tk.StringVar(value="none")
+        for v, t_, tip in (("none", "Nu - o singura operatie cu parametrii de mai sus", ""),
+                           ("jos", "Partea dreapta spre masa, degajarea in sus",
+                            "Placa asezata cu fata taietoare pe masa: partea dreapta (h) jos, degajarea conica deasupra "
+                            "ei, golul se mareste in sus. TP = jos + h, TN = fata de sus."),
+                           ("sus", "Degajarea spre masa, partea dreapta sus",
+                            "Placa asezata cu fata taietoare in sus: partea dreapta (h) sus, degajarea conica sub ea, "
+                            "golul se mareste spre masa. TP = jos + grosime - h, TN = fata de jos.")):
+            rb = ttk.Radiobutton(f4, text=t_, value=v, variable=self.plate)
+            rb.pack(anchor="w")
+            if tip:
+                Tooltip(rb, tip)
+        r = ttk.Frame(f4)
+        r.pack(fill="x", pady=(4, 0))
+        self.pv = {k: tk.StringVar(value=val) for k, val in (("h", "3"), ("alfa", "0.5"), ("z", "0"))}
+        for k, lbl, tip in (("h", "Parte dreapta h [mm]:", "Inaltimea partii drepte (cilindrice) a golului, de la fata "
+                             "taietoare. Conturul desenului este exact pe toata inaltimea ei."),
+                            ("alfa", "Degajare [grade]:", "Unghiul degajarii (pe o parte), ex. 0,25 - 1 grad."),
+                            ("z", "Fata de jos peste masa [mm]:", "0 = placa direct pe masa; altfel inaltimea "
+                             "distantierelor.")):
+            ttk.Label(r, text=lbl).pack(side="left", padx=(0, 3))
+            e = ttk.Entry(r, textvariable=self.pv[k], width=7)
+            e.pack(side="left", padx=(0, 12))
+            Tooltip(e, tip)
+        r = ttk.Frame(f4)
+        r.pack(fill="x", pady=(4, 0))
+        ttk.Label(r, text="Tehnologia degajarii:").pack(side="left")
+        self.rtech = tk.StringVar()
+        self.rtech_cb = ttk.Combobox(r, textvariable=self.rtech, state="readonly", width=78)
+        self.rtech_cb.pack(side="left", padx=4, fill="x", expand=True)
+        Tooltip(self.rtech_cb, "Tehnologia trecerii conice (de obicei o singura trecere, din programe de matrite cu "
+                               "conicitate). Partea dreapta se taie cu tehnologia de la punctul 2 (cu finisari).")
+        self.plate_lbl = ttk.Label(f4, text="", foreground="#555", wraplength=760, justify="left")
+        self.plate_lbl.pack(fill="x", pady=(4, 0))
+        self.plate.trace_add("write", lambda *a: self.on_plate())
+        for var in list(self.pv.values()) + [self.v["tt"]]:
+            var.trace_add("write", lambda *a: self.on_plate())
 
         bb = ttk.Frame(frm)
         bb.pack(fill="x", pady=(8, 0))
@@ -9394,6 +9443,7 @@ class WireDialog(tk.Toplevel):
         self.msg.pack(fill="x", pady=(6, 0))
         self.protocol("WM_DELETE_WINDOW", self.close)
         self.kind.trace_add("write", lambda *a: (self.fill_techs(), self.draw_preview()))
+        self.fill_rtechs()
         for k in ("tab", "A"):
             self.v[k].trace_add("write", lambda *a: self.draw_preview())
         self.on_origin(ask=False)
@@ -9401,6 +9451,40 @@ class WireDialog(tk.Toplevel):
         if not self.lib:
             self.msg.configure(text="Biblioteca de tehnologii e goala: apasati 'Adauga programe model' si alegeti "
                                     "programe .NC facute pe masina.", foreground="#b00")
+
+    def _xy_entries(self, parent, vx, vy, done):
+        for lbl, var in (("X", vx), ("Y", vy)):
+            ttk.Label(parent, text=lbl).pack(side="left", padx=(8, 2))
+            e = ttk.Entry(parent, textvariable=var, width=9)
+            e.pack(side="left")
+            e.bind("<Return>", lambda ev: done())
+            e.bind("<FocusOut>", lambda ev: done())
+
+    def _xy_typed(self, vx, vy, what):
+        """Punctul scris in casete (fata de X0 Y0) -> coordonatele desenului; None daca e gol, False la eroare."""
+        tx, ty = vx.get().strip(), vy.get().strip()
+        if not tx and not ty:
+            return None
+        try:
+            x, y = calc(tx or "0"), calc(ty or "0")
+        except Exception:
+            self.msg.configure(text=f"{what}: X / Y gresite („{tx}”, „{ty}”).", foreground="#b00")
+            return False
+        return (self.o[0] + x, self.o[1] + y)
+
+    def _xy_show(self, p, vx, vy):
+        for v, k in ((vx, 0), (vy, 1)):
+            v.set("" if p is None else fmt_num(p[k] - self.o[k], 4))
+
+    def typed_S(self):
+        p = self._xy_typed(self.sx, self.sy, "Gaura de pornire")
+        if p and p != self.S:
+            self.set_S(p, lift=False)
+
+    def typed_P(self):
+        p = self._xy_typed(self.px, self.py, "Intrare pe contur")
+        if p is not False and p != self.P:
+            self.set_P(p, lift=False)
 
     # ---- origine (ca la Frezare)
     def on_origin(self, ask=True):
@@ -9411,6 +9495,9 @@ class WireDialog(tk.Toplevel):
                 return
         self.o = hole_origin(self.app.doc, idx, self.picked)
         self.orig_lbl.configure(text=f"(X={fmt_num(self.o[0], 3)}, Y={fmt_num(self.o[1], 3)})")
+        if hasattr(self, "sx"):                             # punctele raman pe desen; casetele arata noile cote
+            self._xy_show(self.S, self.sx, self.sy)
+            self._xy_show(self.P, self.px, self.py)
         self.draw_preview()
 
     def pick_origin(self):
@@ -9461,22 +9548,27 @@ class WireDialog(tk.Toplevel):
         self.app.pick_origin_cb = self._mark(lambda x, y: self.set_S((x, y)))
         self.app.focus_set()
 
-    def set_S(self, p):
+    def set_S(self, p, lift=True):
+        """Gaura de pornire (punctul de start, G92) in coordonatele desenului."""
         self.S = p
-        self.S_lbl.configure(text=f"X={fmt_num(p[0], 3)} Y={fmt_num(p[1], 3)} (desen)")
+        self._xy_show(p, self.sx, self.sy)
+        self.S_lbl.configure(text="fata de X0 Y0")
         self.draw_preview()
-        self.lift()
+        if lift:
+            self.lift()
 
     def pick_P(self):
         self.app.set_status("Fir: click pe punctul de intrare pe contur")
         self.app.pick_origin_cb = self._mark(lambda x, y: self.set_P((x, y)))
         self.app.focus_set()
 
-    def set_P(self, p):
+    def set_P(self, p, lift=True):
         self.P = p
-        self.P_lbl.configure(text="automat" if p is None else f"X={fmt_num(p[0], 3)} Y={fmt_num(p[1], 3)} (desen)")
+        self._xy_show(p, self.px, self.py)
+        self.P_lbl.configure(text="automat" if p is None else "fata de X0 Y0 (proiectat pe contur)")
         self.draw_preview()
-        self.lift()
+        if lift:
+            self.lift()
 
     def entry_point(self):
         """Punctul de intrare pe contur: cel ales (proiectat pe contur) sau cel mai apropiat de gaura de pornire."""
@@ -9512,6 +9604,9 @@ class WireDialog(tk.Toplevel):
             self.v["tp"].set(ro_num(t["tp"]))
             self.v["tn"].set(ro_num(t["tn"]))
             self.v["A"].set(ro_num(t["taper"]))
+            s0 = next((sb for b in t["blocks"] for sb in b["subs"] if sb.get("tcode")), None)
+            if s0 is not None:                              # sensul conicitatii din programul model
+                self.tup.set(s0["tcode"] == _sod_taper_code({"tup": True}, s0["g"], t["kind"]))
             if t["mode"] != "remain" and calc(self.v["tab"].get() or "0") > 0:
                 self.v["tab"].set("0")
             lines = [f"Program model: {t['file']}  figura {t['fig']}  -  "
@@ -9525,6 +9620,41 @@ class WireDialog(tk.Toplevel):
             self.tech_info.insert("1.0", "\n".join(lines))
         self.tech_info.configure(state="disabled")
         self.draw_preview()
+
+    def fill_rtechs(self):
+        ts = [t for t in self.lib if t["kind"] == "die" and t["taper"]] or [t for t in self.lib if t["kind"] == "die"]
+        vals = [sodick_tech_text(t) for t in ts]
+        self.rtech_cb.configure(values=vals)
+        if self.rtech.get() not in vals:
+            self.rtech.set(vals[0] if vals else "")
+        self.on_plate()
+
+    def plate_planes(self):
+        """(TP, TN, mai mare sus) ale trecerii conice pentru macroul placii active (H = TT, h, z)."""
+        H, h = self.num("tt", "Grosimea placii TT"), self.num("h", "Partea dreapta h", src=self.pv)
+        z = self.num("z", "Fata de jos peste masa", src=self.pv)
+        if not 0 < h < H:
+            raise ValueError(f"Partea dreapta h ({ro_num(h)}) trebuie sa fie intre 0 si grosimea placii ({ro_num(H)}).")
+        if self.plate.get() == "jos":
+            return z + h, z + H, True
+        return z + H - h, z, False
+
+    def on_plate(self):
+        if not hasattr(self, "plate_lbl"):
+            return
+        if self.plate.get() == "none":
+            self.plate_lbl.configure(text="")
+            return
+        try:
+            tp, tn, up = self.plate_planes()
+            a = self.num("alfa", "Degajarea", src=self.pv)
+            self.plate_lbl.configure(text=(
+                f"Se adauga 2 operatii din aceeasi gaura de pornire (matrita): 1) degajarea conica A{ro_num(a)}° "
+                f"cu TP {ro_num(tp)}, TN {ro_num(tn)}, golul mai mare {'sus' if up else 'jos'} (tehnologia degajarii); "
+                f"2) partea dreapta, fir vertical, cu tehnologia de la punctul 2 (prima trecere + finisari)."),
+                foreground="#555")
+        except ValueError as ex:
+            self.plate_lbl.configure(text=str(ex), foreground="#b00")
 
     def add_models(self):
         fs = filedialog.askopenfilenames(parent=self, title="Programe Sodick model (.NC)", initialdir=SODICK_MODELS
@@ -9544,20 +9674,40 @@ class WireDialog(tk.Toplevel):
                 messagebox.showwarning("Fir", f"Nu pot citi {f}:\n{ex}", parent=self)
         sodick_lib_save(self.lib)
         self.fill_techs()
+        self.fill_rtechs()
         self.msg.configure(text=f"{len(self.lib) - n0} tehnologii noi (biblioteca: {len(self.lib)}).",
                            foreground="#1f4e79")
 
     # ---- operatia
-    def num(self, k, name, neg=False):
+    def num(self, k, name, neg=False, src=None):
+        var = (src or self.v)[k]
         try:
-            v = calc(self.v[k].get() or "0")
+            v = calc(var.get() or "0")
         except Exception:
-            raise ValueError(f"{name}: valoare gresita „{self.v[k].get()}”")
+            raise ValueError(f"{name}: valoare gresita „{var.get()}”")
         if v < 0 and not neg:
             raise ValueError(f"{name} nu poate fi negativ.")
         return v
 
-    def make_op(self):
+    def make_ops(self):
+        """Operatiile de adaugat: una, sau doua la macroul placii active (degajarea conica, apoi partea dreapta)."""
+        if self.plate.get() == "none":
+            return [self.make_op()]
+        if self.kind.get() != "die":
+            raise ValueError("Placa activa: alegeti Piesa = Matrita (firul in interior).")
+        rt = next((t for t in self.lib if sodick_tech_text(t) == self.rtech.get()), None)
+        if rt is None:
+            raise ValueError("Placa activa: alegeti tehnologia degajarii.")
+        alfa = self.num("alfa", "Degajarea", src=self.pv)
+        if not 0 < alfa <= 30:
+            raise ValueError("Placa activa: degajarea trebuie sa fie intre 0 si 30 de grade.")
+        tp, tn, up = self.plate_planes()
+        straight = self.make_op(tab=0.0, A=0.0, tp=tp, tn=self.num("z", "Fata de jos", src=self.pv))
+        relief = dict(straight, tech=rt, A=alfa, tp=tp, tn=tn, tup=up)
+        return [relief, straight]
+
+    def make_op(self, **over):
+        """O operatie de taiere cu fir din valorile ferestrei; over = valori impuse (tab, A, tp, tn)."""
         if self.sel is None:
             raise ValueError("Alegeti conturul pe desen.")
         if self.S is None:
@@ -9567,6 +9717,7 @@ class WireDialog(tk.Toplevel):
             raise ValueError("Alegeti o tehnologie (biblioteca e goala: Adauga programe model).")
         tt, tp, tn = self.num("tt", "Grosimea TT"), self.num("tp", "TP", True), self.num("tn", "TN", True)
         tab, A = self.num("tab", "Puntea"), self.num("A", "Conicitatea", True)
+        tab, A, tp, tn = (over.get(k, v) for k, v in (("tab", tab), ("A", A), ("tp", tp), ("tn", tn)))
         kind = self.kind.get()
         from shapely.geometry import Point, Polygon
         poly = Polygon(self.sel[2]).buffer(0)
@@ -9588,32 +9739,36 @@ class WireDialog(tk.Toplevel):
         if A and abs(A) > 30:
             raise ValueError("Conicitatea trebuie sa fie intre 0 si 30 de grade.")
         op = dict(kind="wire", tech=t, kind_w=kind, segs=[dict(g) for g in self.sel[1]], S=tuple(self.S),
-                  P=tuple(P), tab=tab, tt=tt, tp=tp, tn=tn, A=abs(A), tbig=self.tbig.get(), o=tuple(self.o),
+                  P=tuple(P), tab=tab, tt=tt, tp=tp, tn=tn, A=abs(A), tup=self.tup.get(), o=tuple(self.o),
                   origin=self.origin_text(), doc_id=id(self.app.doc), piece=self.app.post_tab.piece())
         sodick_geometry(op)                                     # verifica geometria (puntea, punctul de intrare)
         return op
 
     def apply(self):
+        """Adauga operatia (sau cele doua ale placii active) in program. Intoarce lista operatiilor sau None."""
         try:
-            op = self.make_op()
+            ops = self.make_ops()
         except ValueError as ex:
             messagebox.showerror("Fir", str(ex), parent=self)
             return None
         app = self.app
         if app.post_tab.machine_key() != "sodick":
             app.post_tab.set_machine("sodick")
-        app.post_ops.append(op)
+        app.post_ops.extend(ops)
         app.post_tab.refresh()
         k = len(app.post_ops)
-        txt = f"Operatia {k} adaugata: {sodick_tech_text(op['tech'])}" + (f", punte {ro_num(op['tab'])} mm"
-                                                                         if op["tab"] else "")
-        warn = ""
-        if op["tech"]["tt"] and abs(op["tech"]["tt"] - op["tt"]) > 1e-6:
-            warn = (f"\nATENTIE: grosimea piesei ({ro_num(op['tt'])}) difera de grosimea programului model "
-                    f"({ro_num(op['tech']['tt'])}) - conditiile C sunt pentru grosimea modelului.")
-        self.msg.configure(text=txt + warn, foreground="#b06000" if warn else "#1f4e79")
-        app.set_status(txt + ". Programul e in tab-ul Postprocesor (stanga).")
-        return op
+        txt, warn = [], ""
+        for j, op in enumerate(ops):
+            txt.append(f"Operatia {k - len(ops) + j + 1} adaugata: {sodick_tech_text(op['tech'])}"
+                       + (f", punte {ro_num(op['tab'])} mm" if op["tab"] else "")
+                       + (f", A{ro_num(op['A'])}° mai mare {'sus' if op['tup'] else 'jos'}, TP {ro_num(op['tp'])} "
+                          f"TN {ro_num(op['tn'])}" if op["A"] else ""))
+            if op["tech"]["tt"] and abs(op["tech"]["tt"] - op["tt"]) > 1e-6:
+                warn = (f"\nATENTIE: grosimea piesei ({ro_num(op['tt'])}) difera de grosimea programului model "
+                        f"({ro_num(op['tech']['tt'])}) - conditiile C sunt pentru grosimea modelului.")
+        self.msg.configure(text="\n".join(txt) + warn, foreground="#b06000" if warn else "#1f4e79")
+        app.set_status(txt[-1] + ". Programul e in tab-ul Postprocesor (stanga).")
+        return ops
 
     # ---- previzualizare pe desen
     def clear_preview(self):

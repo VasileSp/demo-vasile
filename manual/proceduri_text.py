@@ -340,7 +340,15 @@ GENERIC = {
 }
 
 SPECIAL = {
-    "WireDialog.num": {"neg": "True = valoarea poate fi negativa (TP / TN, conicitatea)"},
+    "WireDialog._xy_entries": {"parent": "randul ferestrei", "vx": "variabila X", "vy": "variabila Y",
+                               "done": "functia apelata la Enter / iesirea din caseta"},
+    "WireDialog._xy_typed": {"vx": "variabila X", "vy": "variabila Y", "what": "numele punctului pentru mesaj"},
+    "WireDialog._xy_show": {"p": "punctul in coordonatele desenului (None = casete goale)", "vx": "variabila X",
+                            "vy": "variabila Y"},
+    "WireDialog.set_S": {"lift": "True = fereastra adusa in fata (dupa click pe desen)"},
+    "WireDialog.set_P": {"lift": "True = fereastra adusa in fata (dupa click pe desen)"},
+    "WireDialog.num": {"neg": "True = valoarea poate fi negativa (TP / TN, conicitatea)",
+                       "src": "dictionarul de variabile (implicit parametrii de la punctul 3)"},
     "_sod_side_normal": {"at_end": "True = normala la sfarsitul elementului, False = la inceput"},
     "sodick_lib_save": {"lib": "lista tehnologiilor (dict-urile date de sodick_parse)"},
     "_artists_extent": {"ax": "axele matplotlib in care s-a desenat desenul"},
@@ -768,6 +776,13 @@ SPECIAL = {
 }
 
 DESC = {
+    "WireDialog._xy_entries": "Casetele X / Y (Enter sau iesirea din caseta = punctul scris).",
+    "WireDialog._xy_typed": "Punctul scris in casete (fata de originea G54) in coordonatele desenului.",
+    "WireDialog._xy_show": "Scrie in casete punctul (fata de originea G54).",
+    "WireDialog.typed_S": "Gaura de pornire scrisa de mana in casete.",
+    "WireDialog.typed_P": "Punctul de intrare scris de mana in casete.",
+    "WireDialog.fill_rtechs": "Lista tehnologiilor pentru degajarea placii active (matrite conice).",
+    "WireDialog.on_plate": "Macroul placii active ales / schimbat: arata operatiile si planele TP / TN.",
     "sodick_parse_file": "Citeste un program Sodick .NC de pe disc si il desface in tehnologii (sodick_parse).",
     "sodick_lib_save": "Scrie biblioteca de tehnologii Sodick in sodick_tehnologii.json.",
     "_path_len": "Lungimea unui lant de elemente (linii si arce).",
