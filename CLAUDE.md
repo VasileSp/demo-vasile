@@ -538,9 +538,10 @@ din depozit nu tin de acest proiect - nu le atinge).
   ramane pe cerc (`stay_on`). cstr_error intoarce None la tipuri nepotrivite. Teste in verificari_constrangeri (34).
 - v4.89 (18.12.2026): TIMPI ESTIMATI in postprocesoare. `MACH_TIME` (rapid, schimbare scula), `fmt_time`,
   `nc_blocks_time` (simuleaza blocurile Fidia G00/G01/G02/G03/G23, I J absolute), `drill_op_time` (G82-G86 analitic),
-  `op_time` (frezarea prin `fidia_mill_blocks` cu no_for=True -> si Fermat), `wire_op_time` (SODICK_V1 mm²/min /
-  grosime, SODICK_SKIM, SODICK_AWT). Comentarii TIMP ESTIMAT in fidia_program / heidenhain_program / sodick_program,
-  coloana Timp in lista PostTab (`op_time_text`). Teste: verificari_canal_trocoidal (28), verificari_sodick (52).
+  `op_time` (frezarea prin `fidia_mill_blocks` cu no_for=True -> si Fermat). Rapid 15 m/min la ambele (spus de
+  utilizator). SODICK FARA TIMP (utilizatorul: avansul e adaptiv, timpul nu e liniar - nu-l estima). Comentarii TIMP
+  ESTIMAT in fidia_program / heidenhain_program, coloana Timp in lista PostTab (`op_time_text`, gol la fir).
+  Teste: verificari_canal_trocoidal (28).
 - Lista procedurilor (06.12.2026): `manual/make_proceduri.py` + `manual/proceduri_text.py` -> `Proceduri_DXF_Manager.pdf` (80 pagini: 220 functii, 26 clase, 477 metode, grupate pe sectiunile "# ====" din program; fiecare cu semnatura, linia, descrierea si tabelul parametrilor: nume, implicit, explicatie). Toate procedurile au descriere si toti parametrii explicatie.
 - v4.32 (04.12.2026): Tabel gauri editabil - HoleDialog: `dec` Spinbox 0-8, `h` (marime text, A-/A+ = `scale_table(1/1.25 | 1.25)`), `on_format` -> `apply_to_table` (reface tabelul din desen pe loc, undo "replace"). `ovr` {(x, y) round 4: {"d"/"f": text}} = valori scrise de mana; `cell(i, col)`, `set_cell`, `edit_selected` (fereastra `edit_win`), `reset_selected`, dublu click / click dreapta in Treeview. XDATA titlu: dupa cele 6 valori vechi (1040, h) + (1000, "OVR|c|x|y|text"); `load_settings` le citeste. Celulele Ø/Filet se latesc dupa text. App: `hole_table_at(x, y)` - click dreapta (fara mod) pe LINE/TEXT din TABEL_GAURI deschide fereastra, numarul gaurii = randul selectat. Excel neschimbat (valori numerice).
 - v4.29 (02.12.2026): `_add_lwpolyline_any` inlocuieste global `BaseLayout.add_lwpolyline` (dupa importuri): in desen R12 (dxfversion <= AC1009) face `add_polyline2d` xyseb (atribute doar `_R12_ATTRIBS`). Cauza: c1jos.dxf (R12) - Dreptunghi dadea "LWPOLYLINE requires DXF R2000". Codul care citeste polilinii trebuie sa trateze si POLYLINE (`points()`, `is_closed`). Detectia canalului (`pl.dxftype() != "LWPOLYLINE"`) nu recunoaste canalele din R12.

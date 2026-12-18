@@ -191,9 +191,6 @@ rect = [{"k": "L", "s": (0, 0), "e": (40, 0)}, {"k": "L", "s": (40, 0), "e": (40
 op = dict(kind="wire", tech=t, kind_w="punch", segs=rect, S=(-5.0, 10.0), P=(0.0, 10.0), tab=3.0, tt=20.0,
           tp=30.0, tn=0.0, A=0.0, o=(0.0, 0.0))
 L = [l.rstrip(";") for l in dm.sodick_program([op], {"name": "TEST"})]
-tw = dm.wire_op_time(op)
-chk("timp estimat fir: FIG-1 si total in antet", any("FIG-1" in l and "TIMP ESTIMAT" in l for l in L)
-    and any("TIMP ESTIMAT TOTAL" in l for l in L) and tw > dm.SODICK_AWT, tw)
 txt = "\n".join(L)
 chk("Poanson: antet cu C0000..C0003 si H0000..H0003", all(f"C000{i}   =" in txt and f"H000{i}   =" in txt
                                                          for i in range(4)))

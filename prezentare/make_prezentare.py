@@ -642,7 +642,7 @@ A.add(s, p2, "fly", trig="after", dur=700, dir="r")
 items(s, 5.9, 5.75, 6.9, [
     ("Cicluri G82-G86", "gaurire, tarodare, alezare; regimuri calculate"),
     ("Doua masini", "Fidia (.nc) sau Fermat WFT 13 (TNC 640, .H)"),
-    ("Timp estimat", "pe operatie si total, si la Sodick"),
+    ("Timp estimat", "pe fiecare operatie si total"),
 ], size=14, gap=0.42)
 
 # ================================================================ 14. frezare

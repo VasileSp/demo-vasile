@@ -4989,10 +4989,7 @@ def _nc_arc(g, o, ij_incr):
 
 # ------------------------------------------------------------ timpi estimati de executie
 # rapid [mm/min] si schimbarea sculei [s], orientativ; timpul nu contine acceleratiile si opririle exacte
-MACH_TIME = {"fidia": dict(rapid=10000.0, tc=15.0), "fermat": dict(rapid=10000.0, tc=20.0)}
-SODICK_V1 = 120.0         # viteza primei treceri cu fir [mm²/min] (otel, fir alama 0,25), orientativ
-SODICK_SKIM = 3.0         # trecerile de finisare merg de ~3 ori mai repede (mm/min) decat prima
-SODICK_AWT = 1.0          # taierea + infilarea firului la o figura [min]
+MACH_TIME = {"fidia": dict(rapid=15000.0, tc=15.0), "fermat": dict(rapid=15000.0, tc=20.0)}
 _NC_W = re.compile(r"([A-Z])([+-]?\d+(?:\.\d*)?)")
 
 
@@ -5095,19 +5092,6 @@ def op_time(op, s, machine="fidia"):
     else:
         t = drill_op_time(op, s, rapid)
     return t + mt["tc"] / 60
-
-
-def wire_op_time(op):
-    """Timpul estimat [min] al taierii cu fir a unei figuri: prima trecere cu SODICK_V1 mm²/min pe grosimea piesei,
-    trecerile de finisare de SODICK_SKIM ori mai repede, plus infilarea firului."""
-    t_ = op["tech"]
-    th = float(op.get("tt") or t_.get("tt") or 20.0) or 20.0
-    v1 = SODICK_V1 / th
-    geo = sodick_geometry(op)
-    L = _path_len(geo["path"])
-    L0 = math.dist(geo["S"], geo["A"])
-    npass = max(1, sum(len(b["subs"]) for b in t_["blocks"]))
-    return SODICK_AWT + (L0 + L) / v1 + (npass - 1) * L / (v1 * SODICK_SKIM)
 
 
 def nc_path(elems, o, ij_incr, F=None):
@@ -5890,11 +5874,8 @@ def sodick_program(ops, s):
     out.append(f"( {_sod_text(s.get('name') or 'PROGRAM')} - DXF MANAGER - SODICK ALC600G )")
     if s.get("piece"):
         out.append(f"( PIESA: {_sod_text(s['piece'])} )")
-    wt = [wire_op_time(op) for op in ops]
     for i, op in enumerate(ops):
-        out.append(f"( FIG-{i + 1}: {_sod_text(op['tech']['id'])} - TIMP ESTIMAT {_sod_text(fmt_time(wt[i]))} )")
-    out.append(f"( TIMP ESTIMAT TOTAL: {_sod_text(fmt_time(sum(wt)))} - ORIENTATIV, {SODICK_V1:.0f} MM2/MIN PRIMA "
-               "TRECERE )")
+        out.append(f"( FIG-{i + 1}: {_sod_text(op['tech']['id'])} )")
     out += [ops[0]["tech"].get("title") or SODICK_TITLE] + header_c + header_h
     geos = [sodick_geometry(op) for op in ops]
     emit = out.append
@@ -11911,9 +11892,7 @@ class PostTab(ttk.Frame):
     def op_time_text(self, op, st):
         """Timpul estimat al operatiei pentru lista (gol daca nu se poate calcula)."""
         try:
-            if op.get("kind") == "wire":
-                return fmt_time(wire_op_time(op))
-            if st is None:
+            if op.get("kind") == "wire" or st is None:      # fir: avansul e adaptiv, timpul nu se estimeaza
                 return ""
             return fmt_time(op_time(op, st, "fermat" if self.machine_key() == "fermat" else "fidia"))
         except Exception:

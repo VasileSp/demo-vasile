@@ -197,12 +197,12 @@ t1, t2 = dm.op_time(op1, s), dm.op_time(op2, s)
 tr = dm.tslot_time(op1)
 chk("timp estimat: G01 = FOR, cel putin degrosarea", abs(t1 - t2) < 1e-9 and t1 > tr, f"{t1:.3f} / {t2:.3f} / degrosare {tr:.3f} min")
 chk("timpul in program (Fidia FOR si Fermat)", any("TIMP ESTIMAT TOTAL" in t for t in p_f) and any("TIMP ESTIMAT" in t for t in hd))
-# gaurire: 2 gauri G82, adancime 10, F100, rapid 10000: 2 x 10/100 + rapid + schimbarea sculei
+# gaurire: 2 gauri G82, adancime 10, F100, rapid 15000: 2 x 10/100 + rapid + schimbarea sculei
 opd = dict(cycle="G82", pts=[(1, 0.0, 0.0), (2, 100.0, 0.0)], zs=5.0, r=2.0, depth=10.0, D=8.0, tip=False, F=100,
            S=1000, T=1, tool="HSS", H=0)
 sd_ = dict(s, z0=0.0, zend=100.0)
 td = dm.op_time(opd, sd_)
-exp = 2 * 12 / 100 + (95 + 100 + 2 * (3 + 15)) / 10000 + 15 / 60
+exp = 2 * 12 / 100 + (95 + 100 + 2 * (3 + 15)) / 15000 + 15 / 60
 chk("timp gaurire G82 = avans + rapid + schimbare scula", abs(td - exp) < 1e-9, f"{td:.4f} / {exp:.4f}")
 opt = dict(opd, cycle="G84", F=125)
 chk("tarodare G84: intrare si iesire cu avans", dm.op_time(opt, sd_) > 2 * 2 * 12 / 125, dm.op_time(opt, sd_))
