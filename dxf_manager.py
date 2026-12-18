@@ -247,7 +247,7 @@ def _artists_extent(ax):
         return None
     return a_[0], a_[1], b_[0], b_[1]
 # versiunea programului (butonul Despre); aceeasi ca VERSIUNE / DATA din manual/make_manual.py (imagini.py verifica)
-VERSIUNE = "4.88"
+VERSIUNE = "4.89"
 DATA_VERSIUNE = "18.12.2026"
 AUTOR = "By eng Spirea Vasile"
 # tastele rapide matplotlib (l, g, s, p, o, ...) ar incurca tastarea coordonatelor
@@ -4077,11 +4077,15 @@ def fidia_program(ops, s):
         th = f" {op['thr']}" if op["cycle"] == "G84" and op.get("thr") else ""
         com(f"OP {k}: {op['cycle']} {FIDIA_CYCLE[op['cycle']][1]}{th} - SCULA T{op['T']} D{nc_num(op['D'])} "
             f"{op['tool']} - {len(op['pts'])} GAURI: {fmt_positions(p[0] for p in op['pts'])}")
+    tms = [op_time(op, s, "fidia") for op in ops]
+    com(f"TIMP ESTIMAT TOTAL: {fmt_time(sum(tms))} (AVANS + RAPID {MACH_TIME['fidia']['rapid']:.0f} + SCHIMBARI "
+        "SCULA; FARA ACCELERATII)")
     blk("G17 Q1")
     blk("G80")
     blk(f"G00 Z{nc_num(zend)}")
     for k, op in enumerate(ops, 1):
         if op.get("kind") in MILL_KIND:
+            com(f"OP {k}: TIMP ESTIMAT {fmt_time(tms[k - 1])}")
             fidia_mill_blocks(k, op, s, blk, com)
             continue
         if not op["pts"]:
@@ -4090,7 +4094,7 @@ def fidia_program(ops, s):
         R, E = fidia_op_coords(op, z0, s.get("incr", False))
         com(f"OP {k}: {cyc} {FIDIA_CYCLE[cyc][1]} - D{nc_num(op['D'])}"
             + (f" {op['thr']}" if cyc == "G84" and op.get("thr") else "")
-            + f" {op['tool']} - ADANCIME {nc_num(op['depth'])}")
+            + f" {op['tool']} - ADANCIME {nc_num(op['depth'])} - TIMP ESTIMAT {fmt_time(tms[k - 1])}")
         # scula + turatia, apoi direct ciclul G8x complet pe prima gaura (ciclul modal face apropierea);
         # la urmatoarele gauri doar coordonatele care se schimba; la sfarsit G80, M09, M05
         blk(f"M06 T{op['T']}")
@@ -4983,6 +4987,129 @@ def _nc_arc(g, o, ij_incr):
             f"I{nc_num(cx)} J{nc_num(cy)}")
 
 
+# ------------------------------------------------------------ timpi estimati de executie
+# rapid [mm/min] si schimbarea sculei [s], orientativ; timpul nu contine acceleratiile si opririle exacte
+MACH_TIME = {"fidia": dict(rapid=10000.0, tc=15.0), "fermat": dict(rapid=10000.0, tc=20.0)}
+SODICK_V1 = 120.0         # viteza primei treceri cu fir [mm²/min] (otel, fir alama 0,25), orientativ
+SODICK_SKIM = 3.0         # trecerile de finisare merg de ~3 ori mai repede (mm/min) decat prima
+SODICK_AWT = 1.0          # taierea + infilarea firului la o figura [min]
+_NC_W = re.compile(r"([A-Z])([+-]?\d+(?:\.\d*)?)")
+
+
+def fmt_time(minutes):
+    """Timp in minute -> '1 h 05 min', '12 min 30 s', '45 s'."""
+    sec = int(round(max(0.0, minutes) * 60))
+    h, rest = divmod(sec, 3600)
+    m, s_ = divmod(rest, 60)
+    if h:
+        return f"{h} h {m:02d} min"
+    if m:
+        return f"{m} min {s_:02d} s" if m < 10 else f"{m} min"
+    return f"{s_} s"
+
+
+def nc_blocks_time(lines, rapid, z_start=None):
+    """Timpul [min] al blocurilor G00 / G01 / G02 / G03 / G23 (format Fidia, I J absolute): lungime / avans,
+    rapid cu viteza rapid. Primul X Y (pozitionarea dupa schimbarea sculei) se socoteste doar pe Z."""
+    x = y = None
+    z, g, F, t = z_start, "G00", None, 0.0
+    for ln in lines:
+        if ln.startswith("("):
+            continue
+        w = {}
+        for k, v in _NC_W.findall(ln):
+            if k == "G":
+                g = "G" + v.zfill(2) if len(v) < 2 else "G" + v
+            elif k not in w:
+                w[k] = float(v)
+        if "F" in w:
+            F = w["F"]
+        if not any(k in w for k in "XYZ"):
+            continue
+        nx, ny, nz = w.get("X", x), w.get("Y", y), w.get("Z", z)
+        dz = abs(nz - z) if nz is not None and z is not None else 0.0
+        if x is None or nx is None:
+            L, dxy = dz, 0.0
+        else:
+            dxy = math.hypot(nx - x, ny - y)
+            L = math.hypot(dxy, dz)
+        if g in ("G02", "G03", "G23") and x is not None and "I" in w and "J" in w:
+            cx, cy = w["I"], w["J"]
+            R = math.hypot(x - cx, y - cy)
+            if g == "G23":
+                th = math.radians(abs(w.get("P", 360.0)))
+            else:
+                a0, a1 = math.atan2(y - cy, x - cx), math.atan2(ny - cy, nx - cx)
+                th = (a1 - a0) % (2 * math.pi) if g == "G03" else (a0 - a1) % (2 * math.pi)
+                th = th or 2 * math.pi
+            L = math.hypot(R * th, dz)
+        t += L / (rapid if g == "G00" or not F else F)
+        x, y, z = nx, ny, nz
+    return t
+
+
+def drill_op_time(op, s, rapid):
+    """Timpul [min] unei operatii de gaurire G82 / G83 / G84 / G85 / G86 (fara schimbarea sculei)."""
+    if not op.get("pts"):
+        return 0.0
+    z0 = s.get("z0", 0.0)
+    R, E = fidia_op_coords(op, z0, False)
+    zs, F, cyc, H = op["zs"], max(float(op["F"]), 1.0), op["cycle"], float(op.get("H", 0) or 0)
+    d = max(R - E, 0.0)
+    t = abs(s.get("zend", 100.0) - zs) / rapid
+    prev = None
+    for _nr, x, y in op["pts"]:
+        if prev:
+            t += math.dist(prev, (x, y)) / rapid
+        prev = (x, y)
+        t += abs(zs - R) / rapid + d / F
+        if cyc == "G83":
+            pk = float(op.get("peck") or d) or d
+            n = max(1, math.ceil(d / pk - 1e-9))
+            if H > 0:
+                t += n * H / 60
+            else:
+                t += sum(2 * (i * pk) / rapid for i in range(1, n))
+            t += (zs - E) / rapid
+        elif cyc == "G84":
+            t += d / F + 2 * 0.5 / 60 + abs(zs - R) / rapid
+        elif cyc == "G85":
+            t += H / 60 + d / F + abs(zs - R) / rapid
+        elif cyc == "G86":
+            t += (H if H > 0 else 5.0) / 60 + (zs - E) / rapid + 1.0 / 60
+        else:
+            t += H / 60 + (zs - E) / rapid
+    return t
+
+
+def op_time(op, s, machine="fidia"):
+    """Timpul estimat [min] al unei operatii de gaurire / frezare, cu schimbarea sculei."""
+    mt = MACH_TIME.get(machine, MACH_TIME["fidia"])
+    rapid = mt["rapid"]
+    if op.get("kind") in MILL_KIND:
+        out = []
+        fidia_mill_blocks(0, op, dict(s, ij_incr=False, no_for=True, comments=False, nnum=False),
+                          out.append, lambda t_: None)
+        o = op.get("o", (0.0, 0.0))
+        t = nc_blocks_time(out, rapid, s.get("zend", 100.0))
+    else:
+        t = drill_op_time(op, s, rapid)
+    return t + mt["tc"] / 60
+
+
+def wire_op_time(op):
+    """Timpul estimat [min] al taierii cu fir a unei figuri: prima trecere cu SODICK_V1 mm²/min pe grosimea piesei,
+    trecerile de finisare de SODICK_SKIM ori mai repede, plus infilarea firului."""
+    t_ = op["tech"]
+    th = float(op.get("tt") or t_.get("tt") or 20.0) or 20.0
+    v1 = SODICK_V1 / th
+    geo = sodick_geometry(op)
+    L = _path_len(geo["path"])
+    L0 = math.dist(geo["S"], geo["A"])
+    npass = max(1, sum(len(b["subs"]) for b in t_["blocks"]))
+    return SODICK_AWT + (L0 + L) / v1 + (npass - 1) * L / (v1 * SODICK_SKIM)
+
+
 def nc_path(elems, o, ij_incr, F=None):
     """Elementele traseului -> blocuri G01 / G02 / G03 (arcele de peste 180° se impart in doua)."""
     out = []
@@ -5396,11 +5523,15 @@ def heidenhain_program(ops, s):
     if s.get("origin"):
         com(f"ORIGINE X0 Y0: {s['origin']}")
     com(f"Z0 = FATA PIESEI ({tnc_num(z0)}); MASA B{tnc_num(s.get('B', 0.0))}; S MAX {smax}")
+    tms = [op_time(op, s, "fermat") for op in ops]
+    com(f"TIMP ESTIMAT TOTAL: {fmt_time(sum(tms))} (AVANS + RAPID {MACH_TIME['fermat']['rapid']:.0f} + SCHIMBARI "
+        "SCULA; FARA ACCELERATII)")
     for k, op in enumerate(ops, 1):
         if op.get("kind") in MILL_KIND:
             check(op, k)
             blk(fara_diacritice(f"* - OP {k}: {MILL_KIND[op['kind']].upper()} - T{op['T']} FREZA D{nc_num(op['D'])} "
                                 f"{op['tool']} - ADANCIME {nc_num(op['depth'])}").upper())
+            com(f"TIMP ESTIMAT {fmt_time(tms[k - 1])}")
             mill = []
             fidia_mill_blocks(k, op, dict(s, ij_incr=False, no_for=True), mill.append, lambda t: mill.append("(" + t + ")"))
             for t in mill:
@@ -5416,7 +5547,8 @@ def heidenhain_program(ops, s):
         th = f" {op['thr']}" if op["cycle"] == "G84" and op.get("thr") else ""
         blk(fara_diacritice(f"* - OP {k}: CICLU {cn} ({op['cycle']}) - T{op['T']} D{nc_num(op['D'])}{th} "
                             f"{op['tool']} - {len(op['pts'])} GAURI").upper())
-        com(f"GAURI: {fmt_positions(p[0] for p in op['pts'])} - ADANCIME {nc_num(op['depth'])}")
+        com(f"GAURI: {fmt_positions(p[0] for p in op['pts'])} - ADANCIME {nc_num(op['depth'])} - TIMP ESTIMAT "
+            f"{fmt_time(tms[k - 1])}")
         tool_call(op["T"], op["S"], ("M8" if s.get("coolant", True) else "M5") if cn == 207 else None)
         blk(f"CYCL DEF {cn} {TNC_CYCLE_NAME[cn]}")
         for key, v in q.items():
@@ -5758,8 +5890,11 @@ def sodick_program(ops, s):
     out.append(f"( {_sod_text(s.get('name') or 'PROGRAM')} - DXF MANAGER - SODICK ALC600G )")
     if s.get("piece"):
         out.append(f"( PIESA: {_sod_text(s['piece'])} )")
+    wt = [wire_op_time(op) for op in ops]
     for i, op in enumerate(ops):
-        out.append(f"( FIG-{i + 1}: {_sod_text(op['tech']['id'])} )")
+        out.append(f"( FIG-{i + 1}: {_sod_text(op['tech']['id'])} - TIMP ESTIMAT {_sod_text(fmt_time(wt[i]))} )")
+    out.append(f"( TIMP ESTIMAT TOTAL: {_sod_text(fmt_time(sum(wt)))} - ORIENTATIV, {SODICK_V1:.0f} MM2/MIN PRIMA "
+               "TRECERE )")
     out += [ops[0]["tech"].get("title") or SODICK_TITLE] + header_c + header_h
     geos = [sodick_geometry(op) for op in ops]
     emit = out.append
@@ -11639,7 +11774,7 @@ class PostTab(ttk.Frame):
         tf = ttk.Frame(of)
         tf.pack(fill="x", pady=(4, 0))
         cols = (("k", "Nr.", 34), ("c", "Ciclu", 52), ("t", "Scula", 150), ("p", "Gauri", 110), ("s", "S", 52),
-                ("f", "F", 48))
+                ("f", "F", 48), ("tm", "Timp", 70))
         self.ops = ttk.Treeview(tf, columns=[c[0] for c in cols], show="headings", height=5, selectmode="browse")
         for c, t, w in cols:
             self.ops.heading(c, text=t)
@@ -11773,21 +11908,37 @@ class PostTab(ttk.Frame):
         return out
 
     # ---- operatii
+    def op_time_text(self, op, st):
+        """Timpul estimat al operatiei pentru lista (gol daca nu se poate calcula)."""
+        try:
+            if op.get("kind") == "wire":
+                return fmt_time(wire_op_time(op))
+            if st is None:
+                return ""
+            return fmt_time(op_time(op, st, "fermat" if self.machine_key() == "fermat" else "fidia"))
+        except Exception:
+            return ""
+
     def refresh(self):
         self.ops.delete(*self.ops.get_children())
+        try:
+            st = self.settings()
+        except Exception:
+            st = None
         for k, op in enumerate(self.app.post_ops, 1):
+            tm = self.op_time_text(op, st)
             if op.get("kind") == "wire":
                 t = op["tech"]
                 npass = sum(len(b["subs"]) for b in t["blocks"])
                 self.ops.insert("", "end", iid=str(k), values=(
                     k, "FIR", t["id"], f"{'poanson' if op['kind_w'] == 'punch' else 'matrita'}, {npass} tr."
                     + (f", punte {ro_num(op['tab'])}" if op["tab"] else "")
-                    + (f", A{ro_num(op['A'])}°" if op.get("A") else ""), "", ""))
+                    + (f", A{ro_num(op['A'])}°" if op.get("A") else ""), "", "", tm))
                 continue
             if op.get("kind") in MILL_KIND:
                 self.ops.insert("", "end", iid=str(k), values=(
                     k, MILL_SHORT[op["kind"]], f"T{op['T']} Ø{ro_num(op['D'])} {op['tool']}",
-                    f"adanc. {ro_num(op['depth'])}", op["S"], op["F"]))
+                    f"adanc. {ro_num(op['depth'])}", op["S"], op["F"], tm))
                 continue
             th = f" {op['thr']}" if op["cycle"] == "G84" else ""
             cyc = op["cycle"]
@@ -11795,7 +11946,7 @@ class PostTab(ttk.Frame):
                 cyc = f"{tnc_cycle(op, self.z0())[0]} ({cyc})"
             self.ops.insert("", "end", iid=str(k), values=(
                 k, cyc, f"T{op['T']} Ø{ro_num(op['D'])}{th} {op['tool']}",
-                f"{len(op['pts'])}: {fmt_positions(p[0] for p in op['pts'])}", op["S"], op["F"]))
+                f"{len(op['pts'])}: {fmt_positions(p[0] for p in op['pts'])}", op["S"], op["F"], tm))
         self.refresh_program()
 
     def refresh_program(self):

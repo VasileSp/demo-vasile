@@ -1480,3 +1480,11 @@ SPECIAL.update({
                          "new": "primitivele elementului nou care il inlocuieste"},
     "trim_poly_walk": {"whole": "True = segmentul ales nu era taiat de nimic (dispare intreg)"},
 })
+
+SPECIAL.update({
+    "drill_op_time": {"rapid": "viteza miscarilor rapide a masinii [mm/min]"},
+    "fmt_time": {"minutes": "timpul in minute"},
+    "nc_blocks_time": {"rapid": "viteza miscarilor rapide G00 [mm/min]",
+                       "z_start": "cota Z a sculei inainte de primul bloc (Z final)"},
+    "op_time": {"machine": "\"fidia\" sau \"fermat\" (rapidul si timpul schimbarii sculei)"},
+})

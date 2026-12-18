@@ -640,9 +640,10 @@ p2, _ = pic(s, img("gaurire_dialog"), 5.8, 1.6, 7.0, 4.0)
 A.add(s, p1, "fade", trig="after", dur=600)
 A.add(s, p2, "fly", trig="after", dur=700, dir="r")
 items(s, 5.9, 5.75, 6.9, [
-    ("Cicluri G82-G86", "gaurire, gaurire adanca, tarodare, alezare; scule si regimuri calculate"),
-    ("Doua masini", "Fidia (G-code .nc) sau Fermat WFT 13 orizontala (TNC 640 Klartext .H, cicluri 200-207)"),
-], size=15, gap=0.5)
+    ("Cicluri G82-G86", "gaurire, tarodare, alezare; regimuri calculate"),
+    ("Doua masini", "Fidia (.nc) sau Fermat WFT 13 (TNC 640, .H)"),
+    ("Timp estimat", "pe operatie si total, si la Sodick"),
+], size=14, gap=0.42)
 
 # ================================================================ 14. frezare
 s = new_slide(trans="fade")

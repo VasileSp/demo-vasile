@@ -1,6 +1,12 @@
 DXF Manager - istoricul modificarilor
 ======================================
-Versiunea curenta: 4.88 (18.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 4.89 (18.12.2026). Cele mai noi modificari sunt primele.
+
+v4.89  -  18.12.2026
+    Timp estimat de executie la toate ciclurile din postprocesoare (Fidia, Fermat, Sodick): in
+    coloana Timp a listei de operatii, la fiecare operatie si total in antetul programului. Gaurirea
+    G82-G86 cu avansurile, pasii, pauzele si rapidurile ciclului; frezarea din lungimea blocurilor
+    si avansuri; taierea cu fir din viteza primei treceri si numarul de treceri.
 
 v4.88  -  18.12.2026
     Trim pe polilinii ca pe un singur obiect: taietura trece peste varfuri pana la urmatoarea

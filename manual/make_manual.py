@@ -23,9 +23,10 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.88"
+VERSIUNE = "4.89"
 DATA = "18.12.2026"
 ISTORIC = [
+    ("4.89", "18.12.2026", "Timp estimat de executie la toate ciclurile din postprocesoare (Fidia, Fermat, Sodick): in coloana Timp a listei de operatii, la fiecare operatie si total in antetul programului. Gaurirea G82-G86 cu avansurile, pasii, pauzele si rapidurile ciclului; frezarea din lungimea blocurilor si avansuri; taierea cu fir din viteza primei treceri si numarul de treceri."),
     ("4.88", "18.12.2026", "Trim pe polilinii ca pe un singur obiect: taietura trece peste varfuri pana la urmatoarea intersectie (cercuri si canale din 2-4 segmente din desenele R12 se taie corect intre tangente); un contur inchis cu o singura taietura cere a doua. Constrangerile urmeaza segmentele renumerotate; linia tangenta isi tine capetele pe cercuri la schimbarea diametrului."),
     ("4.87", "18.12.2026", "Casetele care urmareau mouse-ul (valorile instrumentului si caseta Offset) sunt acum intr-o zona fixa sub desen: campurile apar dupa instrumentul ales (X Y, lungime si unghi, latime si inaltime, raza si diametru, distanta si partea la Offset) si nu mai acopera desenul. Fara instrument, zona arata un text de asteptare."),
     ("4.86", "18.12.2026", "Constrangerile merg si pe desenele vechi (R12) din baza, unde conturul si cercurile sunt polilinii POLYLINE: se aleg laturile si arcele lor, iar cercurile facute din doua arce se misca intregi (centrul si raza raman ale unui singur cerc). Razele nu se mai schimba decat daca o cota sau o constrangere o cere."),
@@ -1225,6 +1226,20 @@ def continut():
       "<b>Z0 piesa</b> (cota suprafetei, de obicei 0), <b>Z ciclu</b> (cota de pornire / retragere intre gauri, "
       "peste prinderi), <b>Z final</b> (la inceput, la schimbarea sculei si la sfarsit), <b>S max</b> (turatia "
       "maxima a axului) si casetele Racire M08, Comentarii ( ), Numerotare N, R/E incrementale.")
+    P(f"{K('Timp estimat')}: fiecare operatie are timpul estimat de executie in coloana <b>Timp</b> a listei de "
+      "operatii si in comentariile programului (TIMP ESTIMAT la fiecare operatie si TIMP ESTIMAT TOTAL in antet), "
+      "la toate masinile (Fidia, Fermat, Sodick). Timpul este orientativ:")
+    TABLE([["Operatie", "Cum se calculeaza"],
+           ["Gaurire G82 / G83 / G84 / G85 / G86", "avansul F pe adancime (la G84 si G85 si iesirea cu avans), pasii "
+            "si retragerile G83, pauzele H (G86 fara H: 5 s), rapidul intre gauri si pana la R, schimbarea sculei"],
+           ["Frezare (contur, pocket, planare, canal trocoidal)", "lungimea fiecarui bloc G01 / G02 / G03 / elice "
+            "G23 impartita la avansul lui, plus rapidul G00; la canalul trocoidal cu FOR se socotesc toate buclele"],
+           ["Masina", "rapid 10000 mm/min; schimbarea sculei 15 s la Fidia, 20 s la Fermat; fara acceleratii si "
+            "franari (timpul real e de obicei ceva mai mare)"],
+           ["Taiere cu fir (Sodick)", "prima trecere cu 120 mm²/min (otel, fir alama 0,25) impartit la grosimea "
+            "piesei, trecerile de finisare de 3 ori mai repede, plus 1 min pentru taierea si infilarea firului "
+            "la fiecare figura"]],
+          [5.0, 11.4])
     IMG_("gaurire_dialog.png", 16, "Fereastra Gaurire G8x: 1 pozitiile bifate, 2 ciclul cu explicatia lui, "
                                    "3 scula, 4 parametrii.")
     STEPS([f"Deschideti desenul cu gauri si apasati {K('Gaurire G8x')} in tab-ul Postprocesor.",
