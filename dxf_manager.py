@@ -247,7 +247,7 @@ def _artists_extent(ax):
         return None
     return a_[0], a_[1], b_[0], b_[1]
 # versiunea programului (butonul Despre); aceeasi ca VERSIUNE / DATA din manual/make_manual.py (imagini.py verifica)
-VERSIUNE = "4.82"
+VERSIUNE = "4.83"
 DATA_VERSIUNE = "18.12.2026"
 AUTOR = "By eng Spirea Vasile"
 # tastele rapide matplotlib (l, g, s, p, o, ...) ar incurca tastarea coordonatelor
@@ -4044,10 +4044,11 @@ def fidia_program(ops, s):
 # incremental fata de inceputul arcului (IC = ON) (2.1.4.3, 2.3.14), intrare elicoidala G23 X Y Z I J P
 # (2.1.4.10), cote cu punct zecimal (2.1.1.4), F intreg mm/min.
 MILL_KINDS = [("ext", "Contur exterior"), ("int", "Contur interior"), ("pocket", "Pocket (golire cu insule)")]
-MILL_KIND = dict(MILL_KINDS, face="Planare fata")     # face = planarea fetei (operatii din Atelier 3D)
+MILL_KIND = dict(MILL_KINDS, face="Planare fata",     # face = planarea fetei (operatii din Atelier 3D)
+                 trslot="Canal trocoidal")            # trslot = TslotDialog (canal alungit, intrare din exterior)
 MILL_VC = [(30, 38, 160), (20, 26, 110), (14, 18, 80), (24, 30, 120), (100, 130, 450), (50, 60, 220)]
 MILL_TOL = 0.002                       # toleranta verificarii "freza nu taie in piesa" [mm]
-MILL_SHORT = {"ext": "Ctr.ext", "int": "Ctr.int", "pocket": "Pocket", "face": "Planare"}
+MILL_SHORT = {"ext": "Ctr.ext", "int": "Ctr.int", "pocket": "Pocket", "face": "Planare", "trslot": "Troc.canal"}
 MILL_INFO = ("Alegeti operatia, apoi conturul pe desen. Traseul calculat apare pe desen: portocaliu = finisare, "
              "galben = degrosare cu adaos, albastru = golire, verde = intrare / iesire tangenta; sageata = sensul.\n"
              "Programul contine traseul CENTRULUI frezei (fara G41 / G42), in sensul avansului (frezare "
@@ -5042,7 +5043,8 @@ def fidia_mill_blocks(k, op, s, blk, com):
     o, ij = op["o"], s.get("ij_incr", False)
     z0, ra, zs = s.get("z0", 0.0), op["ra"], op["zs"]
     F, FA = op["F"], op["FA"]
-    levels = mill_levels(z0, op["depth"], op["vs"])
+    levels = (mill_levels(z0, op["depth"], op["vs"]) if op["kind"] != "trslot"
+              else tslot_levels(op["depth"], op["vs"]))
     plan = op["plan"]
     X = lambda p: f"X{nc_num(p[0] - o[0])} Y{nc_num(p[1] - o[1])}"
     zsafe = z0 + ra
@@ -5062,7 +5064,9 @@ def fidia_mill_blocks(k, op, s, blk, com):
     def entry(ps):
         return ps["li"]["s"] if ps["li"] else ps["path"][0]["s"]
 
-    if op["kind"] == "face":
+    if op["kind"] == "trslot":
+        _mill_tslot_blocks(op, s, blk, com)
+    elif op["kind"] == "face":
         _mill_face_blocks(op, s, blk, com)
     elif op["kind"] == "ext" and "S" in plan:
         _mill_ext_blocks(op, s, blk, com, levels)
@@ -5309,7 +5313,7 @@ def heidenhain_program(ops, s):
             blk(fara_diacritice(f"* - OP {k}: {MILL_KIND[op['kind']].upper()} - T{op['T']} FREZA D{nc_num(op['D'])} "
                                 f"{op['tool']} - ADANCIME {nc_num(op['depth'])}").upper())
             mill = []
-            fidia_mill_blocks(k, op, dict(s, ij_incr=False), mill.append, lambda t: mill.append("(" + t + ")"))
+            fidia_mill_blocks(k, op, dict(s, ij_incr=False, no_for=True), mill.append, lambda t: mill.append("(" + t + ")"))
             for t in mill:
                 if t.startswith("("):
                     com(t[1:-1])
@@ -10433,7 +10437,7 @@ def sim_clamps(ops):
 def fidia_sim_data(ops, s, extents=None):
     """Datele pentru simulatorul 3D Fidia: programul (lista de linii), sculele {T: D, tip, pas}, semifabricatul.
     extents = (xmin, ymin, xmax, ymax) al piesei in coordonatele DESENULUI (None = se ia din traiectorie)."""
-    return dict(machine="fidia", name=s.get("name", "PROGRAM"), piece=s.get("piece", ""), nc=fidia_program(ops, s),
+    return dict(machine="fidia", name=s.get("name", "PROGRAM"), piece=s.get("piece", ""), nc=fidia_program(ops, dict(s, no_for=True)),
                 z0=float(s.get("z0", 0.0)), incr=bool(s.get("incr")), ij_incr=bool(s.get("ij_incr")),
                 tools=sim_tools(ops), stock=sim_stock(ops, s, extents), target=s.get("target3d"),
                 clamps=sim_clamps(ops))
@@ -10621,6 +10625,10 @@ class PostTab(ttk.Frame):
         b.pack(side="left", padx=(4, 0))
         Tooltip(b, HELP.get("mill", ""))
         self.b_mill = b
+        b = ttk.Button(bb, text="◎ Canal trocoidal…", command=app.open_tslot, style="ToolBold.TButton")
+        b.pack(side="left", padx=(4, 0))
+        Tooltip(b, HELP.get("tslot", ""))
+        self.b_tslot = b
         self.b_wire = ttk.Button(bb, text="✂ Taiere cu fir…", command=app.open_wire, style="ToolBold.TButton")
         Tooltip(self.b_wire, HELP.get("wire", ""))
         self.mill_bar = bb
@@ -10688,7 +10696,7 @@ class PostTab(ttk.Frame):
                                  else "Sodick ALC600G - electroeroziune cu fir   (IQ / SPW, tehnologie din programele "
                                       "masinii)" if sodick else
                                  "Fidia - centru vertical   (plan G17 Q1, cicluri fixe G80-G86)")
-        for w in (self.b_drill, self.b_mill, self.b_wire):
+        for w in (self.b_drill, self.b_mill, self.b_tslot, self.b_wire):
             w.pack_forget()
         if sodick:
             self.b_wire.pack(side="left")
@@ -10698,6 +10706,7 @@ class PostTab(ttk.Frame):
         else:
             self.b_drill.pack(side="left")
             self.b_mill.pack(side="left", padx=(4, 0))
+            self.b_tslot.pack(side="left", padx=(4, 0))
             for w in self.sf.grid_slaves():
                 w.grid()
         if fermat:
@@ -14287,6 +14296,635 @@ class TrocDialog(tk.Toplevel):
         self.destroy()
 
 
+# ======================================================================= canal trocoidal (postprocesor Fidia)
+# Canal alungit drept (2 linii paralele + 2 capete semicirculare) golit trocoidal: bucle de raza r = W/2 - adaos - R
+# al caror centru avanseaza cu pasul p pe axa canalului; scula intra DIN EXTERIOR (bucla incepe cu freza complet
+# in afara capatului de intrare desenat) si coboara acolo la fiecare nivel. Bucla merge in sens trigonometric (CCW)
+# = frezare concordanta cu M03; jumatatea din fata (cos >= 0) taie cu F, jumatatea din spate se intoarce cu FR.
+# Finisarea pe pereti: peretele din dreapta sensului pe +u, (capatul rotund CCW), peretele din stanga inapoi.
+# Programul se scrie fie desfasurat (G01 X Y), fie compact cu bucle FOR %n = .. TO .. STEP .. / ENDFOR si
+# SIN / COS (limbajul ISOGRAPH al comenzii Fidia).
+TSLOT_SIG = 3.0                       # distanta sculei fata de capatul desenat la intrare / iesire [mm]
+TSLOT_FMTS = [("g01", "G01 desfasurat (orice comanda)"), ("for", "Bucle FOR / ENDFOR (ISOGRAPH)")]
+
+
+def _arc_sweep(g):
+    """Unghiul parcurs de un arc (radiani, 0..2pi]."""
+    a0 = math.atan2(g["s"][1] - g["c"][1], g["s"][0] - g["c"][0])
+    a1 = math.atan2(g["e"][1] - g["c"][1], g["e"][0] - g["c"][0])
+    d = (a1 - a0) % (2 * math.pi) if g["ccw"] else (a0 - a1) % (2 * math.pi)
+    return d if d > 1e-12 else 2 * math.pi
+
+
+def slot_from_segs(segs, tol=1e-4):
+    """Canal alungit drept din lantul exact al conturului: arcele au exact doua centre (C1, C2), fiecare cu 180°,
+    aceeasi raza; liniile sunt paralele cu C1C2 la distanta raza. -> dict(C1, C2, W) sau mesaj."""
+    arcs = [g for g in segs if g["k"] == "A"]
+    lines = [g for g in segs if g["k"] == "L" and math.dist(g["s"], g["e"]) > tol]
+    if not arcs:
+        return "conturul nu are capete rotunde - nu e un canal alungit"
+    groups = []
+    for g in arcs:
+        for gr in groups:
+            if math.dist(gr["c"], g["c"]) <= tol and abs(gr["R"] - g["R"]) <= tol:
+                gr["sw"] += _arc_sweep(g)
+                break
+        else:
+            groups.append({"c": tuple(g["c"]), "R": g["R"], "sw": _arc_sweep(g)})
+    if len(groups) != 2:
+        return "conturul nu e un canal alungit drept (trebuie doua capete semicirculare)"
+    if any(abs(gr["sw"] - math.pi) > 1e-3 for gr in groups) or abs(groups[0]["R"] - groups[1]["R"]) > tol:
+        return "capetele canalului trebuie sa fie semicercuri de aceeasi raza"
+    C1, C2, h = groups[0]["c"], groups[1]["c"], groups[0]["R"]
+    L = math.dist(C1, C2)
+    if L <= tol:
+        return "capetele canalului coincid (e un cerc, nu un canal)"
+    u = ((C2[0] - C1[0]) / L, (C2[1] - C1[1]) / L)
+    for g in lines:
+        for p in (g["s"], g["e"]):
+            d = abs(-(p[0] - C1[0]) * u[1] + (p[1] - C1[1]) * u[0])
+            if abs(d - h) > 10 * tol:
+                return "laturile canalului nu sunt paralele cu axa la distanta latimii / 2"
+    return {"C1": C1, "C2": C2, "W": 2 * h}
+
+
+def tslot_levels(depth, ap):
+    """Adancimile trecerilor (pozitive, de la Z0): prima ia restul, apoi cate `ap`, ultima = depth."""
+    if depth <= 0:
+        return []
+    if ap <= 0 or ap >= depth:
+        return [depth]
+    n = int(math.ceil(depth / ap - 1e-9))
+    first = depth - (n - 1) * ap
+    return [round(first + k * ap, 6) for k in range(n)]
+
+
+def tslot_plan(C_in, C_out, W, D, stock, pitch, through, tol=0.005):
+    """Geometria canalului trocoidal (coordonatele desenului). C_in = centrul capatului de INTRARE (deschis),
+    C_out = celalalt capat; through = canal strapuns (iese si prin C_out). -> dict sau ValueError."""
+    R = D / 2.0
+    r = W / 2.0 - stock - R
+    if D <= 0 or pitch <= 0 or stock < 0:
+        raise ValueError("diametrul si pasul trebuie > 0, adaosul >= 0")
+    if r < 0.05:
+        raise ValueError(f"canalul ({W:g}) e prea ingust pentru freza Ø{D:g} + adaos {stock:g} "
+                         f"(latimea trebuie > {D + 2 * stock + 0.1:g})")
+    if pitch > min(r, R):
+        raise ValueError(f"pasul pe bucla e prea mare (maxim {min(r, R):.3g} mm = raza buclei)")
+    Ls = math.dist(C_in, C_out)
+    u = ((C_out[0] - C_in[0]) / Ls, (C_out[1] - C_in[1]) / Ls)
+    nv = (-u[1], u[0])
+    N = int(math.ceil(2 * math.pi / (2 * math.acos(max(-1.0, 1 - tol / r)))))
+    N = max(24, N + N % 2)
+    s0 = -W / 2 - R - r - TSLOT_SIG                     # bucla incepe cu freza complet in afara capatului
+    s1 = Ls + W / 2 if through else Ls
+    n = max(1, int(math.ceil((s1 - s0) / pitch - 1e-9)))
+    p = (s1 - s0) / n
+    return dict(C=tuple(C_in), Cout=tuple(C_out), u=u, nv=nv, W=W, D=D, R=R, r=r, rf=W / 2 - R, stock=stock,
+                Ls=Ls, s0=s0, s1=s1, n=n, p=p, N=N, through=through, tol=tol)
+
+
+def tslot_xy(pl, sx, sy):
+    """Coordonatele locale ale canalului (sx pe axa de la capatul de intrare, sy la stanga) -> desen."""
+    C, u, nv = pl["C"], pl["u"], pl["nv"]
+    return (C[0] + sx * u[0] + sy * nv[0], C[1] + sx * u[1] + sy * nv[1])
+
+
+def tslot_rough_pts(pl):
+    """Traseul de degrosare al unui nivel: [(x, y, taie)] (taie = jumatatea din fata a buclei)."""
+    r, p, N, n, s0 = pl["r"], pl["p"], pl["N"], pl["n"], pl["s0"]
+    out = [(*tslot_xy(pl, s0, -r), True)]
+    for k in range(n + 1):
+        fix = k == n
+        sc = pl["s1"] if fix else s0 + p * k
+        for j in range(1, N + 1):
+            a = math.radians(-90.0 + 360.0 * j / N)
+            sx = sc + (0.0 if fix else p * j / N) + r * math.cos(a)
+            out.append((*tslot_xy(pl, sx, r * math.sin(a)), fix or j <= N // 2))
+    return out
+
+
+def tslot_finish_segs(pl):
+    """Finisarea peretilor (traseul centrului, segmente exacte) + punctul de intrare (in afara canalului)."""
+    rf, R = pl["rf"], pl["R"]
+    a = tslot_xy(pl, -pl["W"] / 2 - R - TSLOT_SIG, -rf)
+    b_ = tslot_xy(pl, -pl["W"] / 2 - R - TSLOT_SIG, rf)
+    if pl["through"]:
+        xe = pl["Ls"] + pl["W"] / 2 + R + TSLOT_SIG
+        p1, p2 = tslot_xy(pl, xe, -rf), tslot_xy(pl, xe, rf)
+        segs = [{"k": "L", "s": a, "e": p1}, {"k": "L", "s": p1, "e": p2}, {"k": "L", "s": p2, "e": b_}]
+    else:
+        p1, p2 = tslot_xy(pl, pl["Ls"], -rf), tslot_xy(pl, pl["Ls"], rf)
+        segs = [{"k": "L", "s": a, "e": p1}, {"k": "A", "s": p1, "e": p2, "c": pl["Cout"], "R": rf, "ccw": True},
+                {"k": "L", "s": p2, "e": b_}]
+    return a, segs
+
+
+def _fx(v):
+    """Numar pentru expresiile ISOGRAPH: 6 zecimale, fara zerourile de la coada."""
+    t = f"{v:.6f}".rstrip("0").rstrip(".")
+    return "0" if t in ("", "-0") else t
+
+
+def _lin(c0, terms):
+    """Expresie liniara c0 + sum(coef * termen), fara termenii nuli: '12.5+0.035*%4-4.85*COS(%5)'."""
+    out = _fx(c0) if abs(c0) > 1e-12 else ""
+    for c, t in terms:
+        if abs(c) < 1e-12:
+            continue
+        mag = "" if abs(abs(c) - 1) < 1e-12 else _fx(abs(c)) + "*"
+        sg = "-" if c < 0 else ("+" if out else "")
+        out += sg + mag + t
+    return out or "0"
+
+
+def tslot_time(op):
+    """Timpul estimat al degrosarii [min]."""
+    pl = op["plan"]
+    r, N = pl["r"], pl["N"]
+    Lc = sum(math.hypot(pl["p"] / N - r * math.sin(math.radians(-90 + 360 * j / N)) * 2 * math.pi / N,
+                        r * math.cos(math.radians(-90 + 360 * j / N)) * 2 * math.pi / N) for j in range(N))
+    return len(tslot_levels(op["depth"], op["vs"])) * pl["n"] * Lc * (0.5 / op["F"] + 0.5 / op["FR"])
+
+
+def _mill_tslot_blocks(op, s, blk, com):
+    """Blocurile canalului trocoidal (Fidia): degrosare pe niveluri (G01 sau FOR / ENDFOR ISOGRAPH), finisare."""
+    pl, o = op["plan"], op["o"]
+    z0, ra, zs = s.get("z0", 0.0), op["ra"], op["zs"]
+    F, FR, FF, FA = op["F"], op["FR"], op["FF"], op["FA"]
+    X = lambda q: f"X{nc_num(q[0] - o[0])} Y{nc_num(q[1] - o[1])}"
+    levels = tslot_levels(op["depth"], op["vs"])
+    use_for = op.get("fmt") == "for" and not s.get("no_for")
+    r, N, p = pl["r"], pl["N"], pl["p"]
+    start = tslot_xy(pl, pl["s0"], -r)
+    com(f"CANAL {nc_num(pl['W'])} X {nc_num(pl['Ls'] + pl['W'])} - BUCLE R{nc_num(r)} PAS {nc_num(p)} - "
+        f"{pl['n']} BUCLE X {N} SEGMENTE - " + ("STRAPUNS" if pl["through"] else "CAPAT INCHIS")
+        + f" - ADAOS PERETI {nc_num(pl['stock'])}")
+    com("NIVELURI Z: " + " ".join(nc_num(z0 - d) for d in levels))
+    blk(f"G00 {X(start)}")
+    blk(f"G00 Z{nc_num(zs)}")
+    if use_for:
+        deg = op.get("deg", True)
+        A0, DA = (-90.0, 360.0 / N) if deg else (-math.pi / 2, 2 * math.pi / N)
+        ux, uy = pl["u"]
+        cx, cy = pl["C"][0] - o[0], pl["C"][1] - o[1]
+        first, ap = levels[0], (levels[1] - levels[0]) if len(levels) > 1 else 0.0
+        com("BUCLE FOR (ISOGRAPH): %1 NIVEL %2 BUCLA %3 CENTRU %4 PAS %5 UNGHI "
+            + ("[GRADE]" if deg else "[RADIANI]") + " %6 X %7 Y %8 POZITIE PE AXA %9 Z")
+
+        def loop(j0, j1, Fv, fixed):
+            blk(f"FOR %4={j0} TO {j1} STEP 1")
+            blk(f"%5={_lin(A0, [(DA, '%4')])}")
+            blk(f"%8={_lin(0.0, [(1.0, '%3')] + ([] if fixed else [(p / N, '%4')]) + [(r, 'COS(%5)')])}")
+            blk(f"%7={_lin(0.0, [(r, 'SIN(%5)')])}")
+            blk(f"%6={_lin(cx, [(ux, '%8'), (-uy, '%7')])}")
+            blk(f"%7={_lin(cy, [(uy, '%8'), (ux, '%7')])}")
+            blk(f"G01 X%6 Y%7 F{Fv}")
+            blk("ENDFOR")
+
+        blk(f"FOR %1=1 TO {len(levels)} STEP 1")
+        blk(f"%9={_lin(z0 - first + ap, [(-ap, '%1')])}")
+        blk(f"G00 {X(start)}")
+        blk(f"G00 Z{nc_num(z0 + ra)}")
+        blk(f"G01 Z%9 F{FA}")
+        blk(f"FOR %2=0 TO {pl['n'] - 1} STEP 1")
+        blk(f"%3={_lin(pl['s0'], [(p, '%2')])}")
+        loop(1, N // 2, F, False)
+        loop(N // 2 + 1, N, FR, False)
+        blk("ENDFOR")
+        blk(f"%3={_fx(pl['s1'])}")
+        loop(1, N, F, True)
+        if not pl["through"]:
+            blk(f"G01 {X(tslot_xy(pl, pl['s1'], 0.0))} F{FR}")
+            blk(f"G01 {X(tslot_xy(pl, pl['s0'], 0.0))}")
+        blk(f"G00 Z{nc_num(z0 + ra)}")
+        blk("ENDFOR")
+    else:
+        pts = tslot_rough_pts(pl)
+        for q, d in enumerate(levels):
+            com(f"NIVEL {q + 1}: Z{nc_num(z0 - d)} - DEGROSARE TROCOIDALA")
+            if q:
+                blk(f"G00 {X(start)}")
+            blk(f"G00 Z{nc_num(z0 + ra)}")
+            blk(f"G01 Z{nc_num(z0 - d)} F{FA}")
+            Fc = None
+            prev = None
+            for x, y, cut in pts[1:]:
+                w = X((x, y))
+                if w == prev:
+                    continue
+                Fv = F if cut else FR
+                blk(f"G01 {w}" + (f" F{Fv}" if Fv != Fc else ""))
+                Fc, prev = Fv, w
+            if not pl["through"]:
+                blk(f"G01 {X(tslot_xy(pl, pl['s1'], 0.0))} F{FR}")
+                blk(f"G01 {X(tslot_xy(pl, pl['s0'], 0.0))}")
+            blk(f"G00 Z{nc_num(z0 + ra)}")
+    a, segs = tslot_finish_segs(pl)
+    for d in tslot_levels(op["depth"], op.get("vf", op["depth"])):
+        com(f"FINISARE PERETI Z{nc_num(z0 - d)} - IN SENSUL AVANSULUI")
+        blk(f"G00 {X(a)}")
+        blk(f"G00 Z{nc_num(z0 + ra)}")
+        blk(f"G01 Z{nc_num(z0 - d)} F{FA}")
+        for b in nc_path(segs, o, s.get("ij_incr", False), FF):
+            blk(b)
+        blk(f"G00 Z{nc_num(z0 + ra)}")
+    blk(f"G00 Z{nc_num(zs)}")
+
+
+class TslotDialog(tk.Toplevel):
+    """Postprocesor Fidia - Canal trocoidal: canalul alungit ales pe desen, freza (Ø, dinti, material), piesa,
+    adancimea si pasul in Z, intrarea din exterior; operatia se adauga in programul din tab-ul Postprocesor."""
+
+    def __init__(self, app):
+        super().__init__(app)
+        self.app = app
+        self.title("Canal trocoidal - Fidia (intrare din exterior)")
+        self.transient(app)
+        self.resizable(False, False)
+        self.slot, self.plan, self.picked, self._art, self._job = None, None, None, [], None
+        post = app.post_tab
+        last = getattr(app, "_last_tslot", None) or {}
+        f = ttk.Frame(self, padding=10)
+        f.pack(fill="both", expand=True)
+
+        f1 = ttk.LabelFrame(f, text="1. Canalul (desenat cu Canal alungit drept)", padding=6)
+        f1.pack(fill="x")
+        r = ttk.Frame(f1)
+        r.pack(fill="x")
+        b = ttk.Button(r, text="🖱 Alege canalul pe desen", command=self.pick, style="ToolBold.TButton")
+        b.pack(side="left")
+        Tooltip(b, "Click pe conturul canalului alungit (doua linii paralele + doua capete semicirculare).\n"
+                   "Capatul pe unde intra freza (A sau B) trebuie sa fie la marginea piesei sau in afara ei.")
+        self.sel_lbl = ttk.Label(r, text="Niciun canal ales.", foreground="#555")
+        self.sel_lbl.pack(side="left", padx=8)
+        r = ttk.Frame(f1)
+        r.pack(fill="x", pady=(4, 0))
+        ttk.Label(r, text="Intrare prin capatul:").pack(side="left")
+        self.entry = tk.StringVar(value=last.get("entry", "A"))
+        for t in ("A", "B"):
+            ttk.Radiobutton(r, text=t, value=t, variable=self.entry, command=self.refresh).pack(side="left", padx=4)
+        ttk.Label(r, text="   Capatul opus:").pack(side="left")
+        self.through = tk.BooleanVar(value=last.get("through", True))
+        ttk.Radiobutton(r, text="deschis (strapuns)", value=True, variable=self.through,
+                        command=self.refresh).pack(side="left", padx=4)
+        ttk.Radiobutton(r, text="inchis", value=False, variable=self.through,
+                        command=self.refresh).pack(side="left", padx=4)
+        r = ttk.Frame(f1)
+        r.pack(fill="x", pady=(4, 0))
+        ttk.Label(r, text="Origine X0 Y0:").pack(side="left")
+        self.origin = tk.StringVar(value=last.get("origin", HOLE_ORIGINS[0]))
+        cb = ttk.Combobox(r, textvariable=self.origin, values=HOLE_ORIGINS, state="readonly", width=26)
+        cb.pack(side="left", padx=4)
+        cb.bind("<<ComboboxSelected>>", lambda e: self.on_origin())
+        ttk.Button(r, text="🖱 Alege pe desen", command=self.pick_origin).pack(side="left", padx=2)
+        self.orig_lbl = ttk.Label(r, text="", foreground="#555")
+        self.orig_lbl.pack(side="left", padx=6)
+
+        f2 = ttk.LabelFrame(f, text="2. Scula si materialul", padding=6)
+        f2.pack(fill="x", pady=(6, 0))
+        self.v = {k: tk.StringVar(value=last.get(k, d)) for k, d in
+                  (("T", "1"), ("D", "25"), ("z", "4"), ("depth", "25"), ("vs", "2"), ("vf", ""), ("stock", "0,2"),
+                   ("pitch", "10"), ("tol", "0,005"), ("zs", post.v["zs"].get()), ("ra", "2"),
+                   ("S", ""), ("F", ""), ("FR", ""), ("FF", ""), ("FA", ""))}
+        self.tool = tk.StringVar(value=last.get("tool", TOOL_TYPES[2]))
+        self.mat = tk.StringVar(value=last.get("mat", post.mat.get()))
+        g = ttk.Frame(f2)
+        g.pack(fill="x")
+        for c, (key, lbl, tip) in enumerate((("D", "Ø freza [mm]:", "Diametrul frezei cilindro-frontale."),
+                                             ("z", "Nr. dinti:", "Numarul de dinti ai frezei (pentru avans)."),
+                                             ("T", "Scula T:", "Numarul sculei din magazie (M06 T..)."))):
+            ttk.Label(g, text=lbl).grid(row=0, column=2 * c, sticky="w", padx=(0 if c == 0 else 10, 0))
+            e = ttk.Entry(g, textvariable=self.v[key], width=8)
+            e.grid(row=0, column=2 * c + 1, sticky="w", padx=4)
+            Tooltip(e, tip)
+        ttk.Label(g, text="Material scula:").grid(row=1, column=0, sticky="w", pady=(4, 0))
+        rr = ttk.Frame(g)
+        rr.grid(row=1, column=1, columnspan=5, sticky="w", pady=(4, 0))
+        for t_ in TOOL_TYPES:
+            ttk.Radiobutton(rr, text=t_, value=t_, variable=self.tool, command=self.on_cut).pack(side="left", padx=4)
+        ttk.Label(g, text="Material piesa:").grid(row=2, column=0, sticky="w", pady=(4, 0))
+        cb = ttk.Combobox(g, textvariable=self.mat, values=PIECE_MATERIALS, state="readonly", width=24)
+        cb.grid(row=2, column=1, columnspan=4, sticky="w", padx=4, pady=(4, 0))
+        cb.bind("<<ComboboxSelected>>", lambda e: self.on_cut())
+
+        f3 = ttk.LabelFrame(f, text="3. Parametri (mm; Z0 = suprafata piesei din tab-ul Postprocesor)", padding=6)
+        f3.pack(fill="x", pady=(6, 0))
+        g = ttk.Frame(f3)
+        g.pack(fill="x")
+        rows = (("depth", "Adancime canal:", "Fundul canalului = Z0 - adancime."),
+                ("vs", "Pas in Z (degrosare):", "Adancimea unei treceri trocoidale. Prima trecere ia restul, "
+                                                "celelalte cate un pas intreg (ex. 25 cu pas 2: 1, 3, 5 ... 25)."),
+                ("vf", "Pas in Z (finisare):", "Gol = peretii se finiseaza dintr-o trecere pe toata adancimea "
+                                               "(taisul frezei trebuie sa fie destul de lung)."),
+                ("stock", "Adaos pe pereti:", "Degrosarea trocoidala lasa adaosul; finisarea peretilor il ia."),
+                ("pitch", "Pas pe bucla [% Ø]:", "Cat inainteaza o bucla, in % din diametrul frezei (5-15 %)."),
+                ("tol", "Toleranta coarda:", "Abaterea maxima a segmentelor G01 fata de cerc (numarul de "
+                                             "segmente pe bucla)."),
+                ("zs", "Z siguranta:", "Cota deplasarilor rapide."),
+                ("ra", "R apropiere:", "Distanta deasupra lui Z0 de la care coboara cu avans."))
+        for i, (key, lbl, tip) in enumerate(rows):
+            ttk.Label(g, text=lbl).grid(row=i // 2, column=(i % 2) * 2, sticky="w", pady=2,
+                                        padx=(0 if i % 2 == 0 else 14, 0))
+            e = ttk.Entry(g, textvariable=self.v[key], width=9)
+            e.grid(row=i // 2, column=(i % 2) * 2 + 1, sticky="w", padx=4)
+            Tooltip(e, tip)
+
+        f4 = ttk.LabelFrame(f, text="4. Regim (calculat din scula si material; se poate corecta)", padding=6)
+        f4.pack(fill="x", pady=(6, 0))
+        g = ttk.Frame(f4)
+        g.pack(fill="x")
+        for i, (key, lbl, tip) in enumerate((
+                ("S", "Turatia S:", "rot/min"),
+                ("F", "F bucla (taie):", "Avansul pe CENTRUL frezei pe jumatatea din fata a buclei = avansul pe "
+                                         "tais x r / (r + R)."),
+                ("FR", "F intoarcere:", "Jumatatea din spate a buclei nu taie: avans marit."),
+                ("FF", "F finisare:", "Avansul la finisarea peretilor."),
+                ("FA", "F coborare:", "Coborarea in Z (se face in afara piesei)."))):
+            ttk.Label(g, text=lbl).grid(row=i // 3, column=(i % 3) * 2, sticky="w", pady=2,
+                                        padx=(0 if i % 3 == 0 else 12, 0))
+            e = ttk.Entry(g, textvariable=self.v[key], width=8)
+            e.grid(row=i // 3, column=(i % 3) * 2 + 1, sticky="w", padx=4)
+            Tooltip(e, tip)
+        self.cut_lbl = ttk.Label(f4, text="", foreground="#555")
+        self.cut_lbl.pack(anchor="w")
+
+        f5 = ttk.LabelFrame(f, text="5. Forma programului", padding=6)
+        f5.pack(fill="x", pady=(6, 0))
+        self.fmt = tk.StringVar(value=last.get("fmt", "g01"))
+        self.deg = tk.BooleanVar(value=last.get("deg", True))
+        r = ttk.Frame(f5)
+        r.pack(fill="x")
+        for k, t in TSLOT_FMTS:
+            ttk.Radiobutton(r, text=t, value=k, variable=self.fmt, command=self.refresh).pack(side="left", padx=(0, 12))
+        r = ttk.Frame(f5)
+        r.pack(fill="x")
+        ttk.Label(r, text="Unghiul la SIN / COS:").pack(side="left")
+        ttk.Radiobutton(r, text="grade", value=True, variable=self.deg).pack(side="left", padx=4)
+        ttk.Radiobutton(r, text="radiani", value=False, variable=self.deg).pack(side="left", padx=4)
+        ttk.Label(f5, text="Simulatorul 3D si Fermat primesc mereu varianta G01.", foreground="#666").pack(anchor="w")
+
+        self.info = ttk.Label(f, text="", justify="left", wraplength=560)
+        self.info.pack(fill="x", pady=(8, 0))
+        bf = ttk.Frame(f)
+        bf.pack(fill="x", pady=(8, 0))
+        self.msg = ttk.Label(bf, text="", foreground="#2a7a2a", wraplength=330)
+        self.msg.pack(side="left")
+        ttk.Button(bf, text="Inchide", command=self.close).pack(side="right")
+        ttk.Button(bf, text="➕ Adauga in program", command=self.apply, style="ToolBold.TButton").pack(side="right",
+                                                                                                    padx=4)
+        for k in ("D", "z"):
+            self.v[k].trace_add("write", lambda *a: self.on_cut())
+        for k in ("D", "stock", "pitch", "tol"):
+            self.v[k].trace_add("write", lambda *a: self._schedule())
+        self.protocol("WM_DELETE_WINDOW", self.close)
+        self.bind("<Escape>", lambda e: self.close())
+        self.on_origin(ask=False)
+        self.on_cut()
+        self.auto_pick()
+
+    # ---- ajutatoare
+    def num(self, k, name, zero_ok=False, pos=True):
+        try:
+            v = calc(self.v[k].get())
+        except Exception:
+            raise ValueError(f"{name}: valoare invalida")
+        if pos and (v < 0 or (v == 0 and not zero_ok)):
+            raise ValueError(f"{name} trebuie sa fie > 0")
+        return v
+
+    def _schedule(self):
+        if self._job:
+            self.after_cancel(self._job)
+        self._job = self.after(300, self.refresh)
+
+    def on_cut(self):
+        """Regimul din Ø, dinti, materialul sculei si al piesei (mill_cut_data); F pe centrul buclei."""
+        try:
+            D, z = calc(self.v["D"].get()), int(calc(self.v["z"].get()))
+            assert D > 0 and z > 0
+        except Exception:
+            return
+        smax = None
+        try:
+            smax = calc(self.app.post_tab.v["smax"].get())
+        except Exception:
+            pass
+        cd = mill_cut_data(self.tool.get(), self.mat.get(), D, z, smax)
+        try:
+            W = self.slot["W"] if self.slot else D * 1.4
+            stock = calc(self.v["stock"].get())
+        except Exception:
+            W, stock = D * 1.4, 0.0
+        r = max(W / 2 - stock - D / 2, 0.05)
+        Fc = max(int(round(cd["F"] * r / (r + D / 2))), 1)
+        for k, val in (("S", cd["S"]), ("F", Fc), ("FR", min(3 * Fc, 3000)), ("FF", cd["F"]), ("FA", cd["FA"])):
+            self.v[k].set(str(val))
+        self.cut_lbl.configure(text=f"{cd['text']}; avans pe tais {cd['F']} mm/min")
+        self._schedule()
+
+    # ---- origine
+    def on_origin(self, ask=True):
+        idx = HOLE_ORIGINS.index(self.origin.get())
+        if idx == 3 and (ask or self.picked is None):
+            self.pick_origin()
+            if self.picked is None:
+                return
+        self.o = hole_origin(self.app.doc, idx, self.picked)
+        self.orig_lbl.configure(text=f"(X={fmt_num(self.o[0], 3)}, Y={fmt_num(self.o[1], 3)})")
+        self.refresh()
+
+    def pick_origin(self):
+        self.app.set_status("Canal trocoidal: click pe desen pentru originea X0 Y0 (agatare activa)")
+        self.app.pick_origin_cb = self.set_picked
+        self.app.focus_set()
+
+    def set_picked(self, x, y):
+        self.picked = (x, y)
+        self.origin.set(HOLE_ORIGINS[3])
+        self.on_origin(ask=False)
+        self.lift()
+
+    def origin_text(self):
+        return f"{self.origin.get()} (X={fmt_num(self.o[0], 3)}, Y={fmt_num(self.o[1], 3)})"
+
+    # ---- canalul
+    def slots(self):
+        """Toate canalele alungite drepte din desen: [(entitati, dict)]."""
+        filt = lambda o: is_profile_entity(o) and o.dxf.get("layer", "") not in (POCKET_LAYER, TROC_LAYER)
+        ents = [o for o in self.app.doc.modelspace() if filt(o)
+                and o.dxftype() in ("LINE", "ARC", "LWPOLYLINE", "POLYLINE")]
+        out = []
+        for ch, segs, _ring in exact_contours(ents):
+            sl = slot_from_segs(segs)
+            if isinstance(sl, dict):
+                out.append((ch, sl))
+        return out
+
+    def auto_pick(self):
+        """La deschidere: canalul selectat sau singurul canal din desen."""
+        try:
+            sl = self.slots()
+        except Exception:
+            sl = []
+        sel = [s for s in sl if any(o in self.app.sel for o in s[0])] if getattr(self.app, "sel", None) else []
+        cand = sel or (sl if len(sl) == 1 else [])
+        if cand:
+            self.set_slot(cand[0][1])
+        else:
+            self.refresh()
+
+    def pick(self):
+        self.app.set_status("Canal trocoidal: click pe conturul canalului alungit")
+        self.app.pick_origin_cb = self.picked_at
+        self.app.focus_set()
+
+    def picked_at(self, x, y):
+        app = self.app
+        filt = lambda o: is_profile_entity(o) and o.dxf.get("layer", "") not in (POCKET_LAYER, TROC_LAYER)
+        e = app.pick_entity(x, y, types=("LINE", "ARC", "LWPOLYLINE", "POLYLINE"), filt=filt)
+        msg = None
+        if e is None:
+            msg = "nu e niciun contur langa punctul ales"
+        else:
+            hit = [s for s in self.slots() if any(o is e for o in s[0])]
+            if hit:
+                self.set_slot(hit[0][1])
+            else:
+                msg = "conturul atins nu e un canal alungit drept inchis (doua linii paralele + doua semicercuri)"
+        if msg:
+            self.sel_lbl.configure(text=msg, foreground="#b00")
+            app.set_status("Canal trocoidal: " + msg)
+        self.lift()
+
+    def set_slot(self, sl):
+        self.slot = sl
+        L = math.dist(sl["C1"], sl["C2"]) + sl["W"]
+        self.sel_lbl.configure(text=f"Canal {fmt_num(sl['W'], 3)} x {fmt_num(L, 3)} mm", foreground="#2a7a2a")
+        self.on_cut()
+        self.refresh()
+
+    # ---- calcul + previzualizare
+    def compute(self):
+        if not self.slot:
+            raise ValueError("alegeti canalul pe desen")
+        D = self.num("D", "Diametrul frezei")
+        stock = self.num("stock", "Adaosul", zero_ok=True)
+        pitch = self.num("pitch", "Pasul pe bucla") * D / 100.0
+        tol = self.num("tol", "Toleranta")
+        A, B = self.slot["C1"], self.slot["C2"]
+        if self.entry.get() == "B":
+            A, B = B, A
+        return tslot_plan(A, B, self.slot["W"], D, stock, pitch, self.through.get(), tol)
+
+    def _clear(self):
+        for a in self._art:
+            try:
+                a.remove()
+            except Exception:
+                pass
+        self._art = []
+
+    def refresh(self):
+        self._job = None
+        self._clear()
+        ax = self.app.ax
+        if hasattr(self, "o"):
+            x, y = self.o
+            self._art += ax.plot([x], [y], "+", color="#d00000", ms=18, mew=2, zorder=1e6 + 3)
+            self._art.append(ax.annotate("X0 Y0", (x, y), xytext=(8, 8), textcoords="offset points",
+                                         color="#d00000", fontsize=9, fontweight="bold", zorder=1e6 + 3))
+        if self.slot:
+            for t, c in (("A", self.slot["C1"]), ("B", self.slot["C2"])):
+                self._art.append(ax.annotate(t, c, color="#0050c0", fontsize=12, fontweight="bold", ha="center",
+                                             va="center", zorder=1e6 + 3))
+        try:
+            pl = self.compute()
+        except ValueError as ex:
+            self.plan = None
+            self.info.configure(foreground="#c00", text=str(ex))
+            self.app.canvas.draw_idle()
+            return
+        self.plan = pl
+        pts = tslot_rough_pts(pl)
+        self._art += ax.plot([q[0] for q in pts], [q[1] for q in pts], "-", color="#a000a0", lw=0.5, zorder=1e6)
+        a, segs = tslot_finish_segs(pl)
+        q = mill_sample(segs, 0.3)
+        self._art += ax.plot([p[0] for p in q], [p[1] for p in q], "-", color="#e06000", lw=1.6, zorder=1e6 + 1)
+        self._art += ax.plot([pts[0][0]], [pts[0][1]], "o", ms=8, color="#2a9a2a", zorder=1e6 + 2)
+        try:
+            depth, vs = self.num("depth", "Adancimea"), self.num("vs", "Pasul in Z")
+            nl = len(tslot_levels(depth, vs))
+            F, FR = calc(self.v["F"].get()), calc(self.v["FR"].get())
+            t = tslot_time({"plan": pl, "depth": depth, "vs": vs, "F": F, "FR": FR})
+            extra = (f"\n{nl} niveluri; degrosarea ~{t / 60:.1f} h"
+                     + (f"; program G01 ~{nl * (pl['n'] + 1) * pl['N']:,} linii".replace(",", ".")
+                        if self.fmt.get() == "g01" else "; program cu bucle FOR: cateva zeci de linii"))
+        except Exception:
+            extra = ""
+        self.info.configure(foreground="#060", text=(
+            f"Bucle R{pl['r']:.3f} (= W/2 - adaos - R), pas {pl['p']:.3f} mm, {pl['n']} bucle x {pl['N']} segmente. "
+            f"Freza coboara in afara capatului de intrare (cerc verde); finisarea peretilor la "
+            f"±{pl['rf']:.3f} de axa (portocaliu)." + extra))
+        self.app.canvas.draw_idle()
+
+    # ---- operatia
+    def make_op(self):
+        if self.plan is None:
+            self.refresh()
+        if self.plan is None:
+            raise ValueError(self.info.cget("text") or "Traseul nu s-a putut calcula.")
+        try:
+            T = int(self.v["T"].get().strip())
+            assert T >= 0
+        except Exception:
+            raise ValueError("Numarul sculei T trebuie sa fie un numar intreg (ex. 1).")
+        depth = self.num("depth", "Adancimea")
+        vs = self.num("vs", "Pasul in Z")
+        vf = self.num("vf", "Pasul in Z la finisare") if self.v["vf"].get().strip() else depth
+        zs = self.num("zs", "Z siguranta", pos=False)
+        ra = self.num("ra", "R apropiere", zero_ok=True)
+        S, F, FR, FF, FA = (int(round(self.num(k, k))) for k in ("S", "F", "FR", "FF", "FA"))
+        z = int(self.num("z", "Numarul de dinti"))
+        z0 = self.app.post_tab.z0()
+        if zs <= z0 + ra:
+            raise ValueError(f"Z siguranta ({fmt_num(zs, 3)}) trebuie sa fie deasupra lui Z0 + R ({fmt_num(z0 + ra, 3)}).")
+        return dict(kind="trslot", tool=self.tool.get(), mat=self.mat.get(), T=T, D=self.plan["D"], z=z,
+                    depth=depth, vs=vs, vf=vf, zs=zs, zr=zs, ra=ra, S=S, F=F, FR=FR, FF=FF, FA=FA,
+                    plan=dict(self.plan), stock_r=self.plan["stock"], fmt=self.fmt.get(), deg=self.deg.get(),
+                    o=tuple(self.o), origin=self.origin_text(), doc_id=id(self.app.doc),
+                    piece=self.app.post_tab.piece())
+
+    def apply(self):
+        try:
+            op = self.make_op()
+        except ValueError as ex:
+            messagebox.showerror("Canal trocoidal", str(ex), parent=self)
+            return None
+        app = self.app
+        app._last_tslot = {k: self.v[k].get() for k in self.v if k not in ("S", "F", "FR", "FF", "FA")}
+        app._last_tslot.update(entry=self.entry.get(), through=self.through.get(), origin=self.origin.get(),
+                               tool=self.tool.get(), mat=self.mat.get(), fmt=self.fmt.get(), deg=self.deg.get())
+        app.post_ops.append(op)
+        app.post_tab.refresh()
+        k = len(app.post_ops)
+        txt = (f"Operatia {k} adaugata: canal trocoidal {ro_num(self.plan['W'])}, T{op['T']} Ø{ro_num(op['D'])} "
+               f"{op['tool']}, adancime {ro_num(op['depth'])}.")
+        self.msg.configure(text=txt)
+        app.set_status(txt + " Programul e in tab-ul Postprocesor (stanga).")
+        return op
+
+    def close(self):
+        if self._job:
+            self.after_cancel(self._job)
+        self._clear()
+        if self.app.pick_origin_cb in (self.picked_at, self.set_picked):
+            self.app.pick_origin_cb = None
+        self.app.canvas.draw_idle()
+        self.app.tslot_dialog = None
+        self.destroy()
+
+
 class PocketDialog(tk.Toplevel):
     """Pocket: diametru scula, pas, adaos; previzualizare si verificarea materialului ramas."""
 
@@ -15611,6 +16249,11 @@ HELP = {
     "wire": "Taiere cu fir (postprocesor Sodick ALC600G)\nConturul ales pe desen, gaura de pornire si tehnologia "
             "din bazele de conditii ale masinii (ca IQ: material, fir, grosime, numarul de treceri) sau dintr-un program model: poanson sau "
             "matrita, treceri de finisare dus-intors, punte cu M00, conicitate G51 / G52.",
+    "tslot": "Canal trocoidal (postprocesor Fidia)\nCanal alungit drept golit cu bucle trocoidale, freza intra DIN "
+             "EXTERIOR prin capatul ales (A / B); capatul opus deschis (strapuns) sau inchis.\nFereastra cere freza "
+             "(Ø, numar de dinti, material scula) si materialul piesei -> turatia si avansurile; adancimea si pasul in "
+             "Z (prima trecere ia restul); adaosul pe pereti, apoi finisarea peretilor in sensul avansului.\n"
+             "Programul: G01 desfasurat sau compact cu bucle FOR / ENDFOR si SIN / COS (ISOGRAPH).",
     "mill": "Frezare contur / pocket (postprocesor Fidia)\nContur exterior, contur interior sau pocket cu insule: "
             "traseul CENTRULUI frezei se calculeaza din start cu raza frezei (fara G41 / G42), mereu in sensul "
             "avansului (frezare concordanta), cu razele minime posibile.\n1. Alegeti operatia si conturul pe desen."
@@ -15946,7 +16589,7 @@ def minim_enabled():
     return bool(getattr(dxf_varianta, "MINIM", False))
 
 
-def _uses_post(obj, names=("open_drill", "open_mill", "post_new_program")):
+def _uses_post(obj, names=("open_drill", "open_mill", "open_tslot", "post_new_program")):
     """True daca un tutorial (sau o parte din el) are actiunea ("call", ...) a postprocesorului (sau una din names)."""
     if isinstance(obj, tuple) and len(obj) >= 2 and obj[0] == "call" and obj[1] in names:
         return True
@@ -16511,6 +17154,19 @@ TUTORIALS = [
        [("set", "troc_dialog", "D", "10"), ("set", "troc_dialog", "W", "16"), ("set", "troc_dialog", "pitch", "1.5"),
         ("apply", "troc_dialog")])],
      "Pozitia (exterior / interior / stanga / dreapta / centrat) se alege in fereastra."),
+    ("Masina", "Canal trocoidal (postprocesor Fidia)", (-50, 200, -60, 60), [("call", "open_tslot")],
+     "Programul CNC pentru un canal alungit golit trocoidal: freza intra din exterior prin capatul ales, coboara "
+     "acolo la fiecare nivel Z, apoi finiseaza peretii in sensul avansului.",
+     [("Canal alungit drept: centrele capetelor 0;0 si @120<0, latimea 35,1.",
+       [("kind", "slot", "slot"), ("typ", "0;0"), ("typ", "@120<0"), ("typ", "35.1")]),
+      ("Panoul Postprocesor -> ◎ Canal trocoidal: canalul singur din desen e ales automat (capetele A si B).",
+       [("tool", ""), ("call", "post_new_program"), ("call", "open_tslot")]),
+      ("Freza Ø25 cu 4 dinti, carbura: turatia si avansurile se calculeaza. Adancimea 10, pas in Z 2.",
+       [("set", "tslot_dialog", "D", "25"), ("set", "tslot_dialog", "z", "4"),
+        ("set", "tslot_dialog", "depth", "10"), ("set", "tslot_dialog", "vs", "2")]),
+      ("Adauga in program: operatia Troc.canal apare in lista, programul in tab-ul Postprocesor.",
+       [("apply", "tslot_dialog")])],
+     "Forma programului: G01 desfasurat sau bucle FOR / ENDFOR (ISOGRAPH) - mult mai scurt."),
     ("Masina", "Gaurire G8x (postprocesor Fidia)", (-20, 120, -20, 80), [("call", "open_drill")],
      "Programul CNC de gaurire pentru Fidia (centru vertical): pozitiile se bifeaza din tabelul de gauri, apoi "
      "ciclul G82-G86 (cu explicatii) si scula HSS / HSS-Co / Carbura; turatia S si avansul F se calculeaza.",
@@ -17799,6 +18455,7 @@ class App(tk.Tk):
         self.hole_dialog = None
         self.drill_dialog = None                     # postprocesor: fereastra Gaurire G8x
         self.mill_dialog = None                      # postprocesor: fereastra Frezare contur / pocket
+        self.tslot_dialog = None                     # postprocesor: fereastra Canal trocoidal
         self.wire_dialog = None                      # postprocesor Sodick: fereastra Taiere cu fir
         self.post_ops = []                           # postprocesor: operatiile programului CNC
 
@@ -25224,6 +25881,21 @@ class App(tk.Tk):
             self.mill_dialog.lift()
             return
         self.mill_dialog = MillDialog(self)
+
+    def open_tslot(self):
+        """Postprocesor Fidia: fereastra Canal trocoidal (canal alungit golit trocoidal, intrare din exterior)."""
+        if not self.post_on:
+            return
+        if self.doc is None:
+            messagebox.showinfo("Canal trocoidal", "Deschideti intai un desen cu un canal alungit.")
+            return
+        self.show_panel("post")
+        if self.post_tab.machine_key() == "sodick":
+            self.post_tab.set_machine("fidia")
+        if self.tslot_dialog is not None and self.tslot_dialog.winfo_exists():
+            self.tslot_dialog.lift()
+            return
+        self.tslot_dialog = TslotDialog(self)
 
     def open_wire(self):
         """Postprocesor Sodick ALC600G: fereastra Taiere cu fir (tehnologie din programele masinii)."""

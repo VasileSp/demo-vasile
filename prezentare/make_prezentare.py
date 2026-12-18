@@ -656,8 +656,9 @@ for i, (nm, cap) in enumerate([("frezare_traseu", "Contur exterior cu intrare"),
     A.add(s, p, "zoom", trig="after", dur=600)
     A.add(s, c, "fade", trig="with", dur=500)
 b = txt(s, 0.6, 6.0, 12.1, 0.8,
-        "Traseul se calculeaza din semifabricat, zona de lucru si punctul de intrare; programul generat se vede si se copiaza.",
-        size=15, color=GRAY, align=PP_ALIGN.CENTER)
+        "Traseul se calculeaza din semifabricat, zona de lucru si punctul de intrare. Canalul trocoidal: freza intra din "
+        "exterior, regimul din Ø, dinti si material, program G01 sau bucle FOR (ISOGRAPH).",
+        size=14, color=GRAY, align=PP_ALIGN.CENTER)
 A.add(s, b, "fade", trig="after", dur=600)
 
 # ================================================================ 14b. simulator 3D

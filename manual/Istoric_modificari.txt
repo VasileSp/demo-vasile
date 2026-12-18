@@ -1,6 +1,15 @@
 DXF Manager - istoricul modificarilor
 ======================================
-Versiunea curenta: 4.82 (18.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 4.83 (18.12.2026). Cele mai noi modificari sunt primele.
+
+v4.83  -  18.12.2026
+    Postprocesor Fidia - Canal trocoidal: butonul nou din tab-ul Postprocesor goleste un canal
+    alungit drept cu bucle trocoidale, cu intrarea din exterior prin capatul ales (A / B) si capatul
+    opus deschis sau inchis. Fereastra cere Ø frezei, numarul de dinti, materialul sculei si al
+    piesei (turatia si avansurile se calculeaza), adancimea si pasul in Z (prima trecere ia restul),
+    adaosul pe pereti si pasul pe bucla; finisarea peretilor in sensul avansului. Programul: G01
+    desfasurat sau compact cu bucle FOR / ENDFOR si SIN / COS (ISOGRAPH). Fermat si simulatorul
+    primesc varianta G01. Tutorial nou.
 
 v4.82  -  18.12.2026
     Taiere cu fir Sodick refacut pe bazele de conditii ale masinii (cum lucreaza IQ / Condition

@@ -23,9 +23,10 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.82"
+VERSIUNE = "4.83"
 DATA = "18.12.2026"
 ISTORIC = [
+    ("4.83", "18.12.2026", "Postprocesor Fidia - Canal trocoidal: butonul nou din tab-ul Postprocesor goleste un canal alungit drept cu bucle trocoidale, cu intrarea din exterior prin capatul ales (A / B) si capatul opus deschis sau inchis. Fereastra cere Ø frezei, numarul de dinti, materialul sculei si al piesei (turatia si avansurile se calculeaza), adancimea si pasul in Z (prima trecere ia restul), adaosul pe pereti si pasul pe bucla; finisarea peretilor in sensul avansului. Programul: G01 desfasurat sau compact cu bucle FOR / ENDFOR si SIN / COS (ISOGRAPH). Fermat si simulatorul primesc varianta G01. Tutorial nou."),
     ("4.82", "18.12.2026", "Taiere cu fir Sodick refacut pe bazele de conditii ale masinii (cum lucreaza IQ / Condition Search): tehnologia se alege din baza (iGE DB, Sodick DB, Reference DB, Option DB) dupa material, fir, Ø fir, lichid, grosime, prelucrare (Punch / Die / P/D-1st) si duze, apoi numarul de treceri (cu rugozitatea Rz). Grosimea din baza se alege singura dupa grosimea piesei. Conditiile C, offseturile H, vitezele CUTVEL si linia CSP se scriu din blocul ales, iar trecerile urmeaza structura programelor IQ. Degajarea placii active foloseste un bloc cu o trecere. Tehnologia din programe model ramane ca a doua varianta. Verificat: un program real refacut numai din baza masinii iese identic cu cel facut de IQ (exceptand punctul de apropiere)."),
     ("4.81", "18.12.2026", "Taiere cu fir Sodick: punctul de start (gaura de pornire) si punctul de intrare pe contur se pot scrie de mana (X Y fata de originea G54) sau alege pe desen. Macro nou pentru placa activa a stantei (parte dreapta + degajare): partea dreapta spre masa cu degajarea in sus, sau degajarea spre masa - se adauga automat trecerea conica (TP / TN calculate din grosime si inaltimea partii drepte) si taierea partii drepte cu finisari, din aceeasi gaura. Sensul conicitatii se alege ca mai mare SUS / JOS."),
     ("4.80", "18.12.2026", "Postprocesor Sodick ALC600G (electroeroziune cu fir): masina noua in tab-ul Postprocesor si butonul Taiere cu fir. Se alege pe desen conturul, gaura de pornire si punctul de intrare; tehnologia se ia dintr-un program facut pe masina (functia IQ): conditiile C, offseturile H si liniile fiecarei treceri se copiaza exact. Poanson sau matrita, treceri de finisare dus-intors, punte cu M00 inainte si dupa taierea ei, M00 la matrita inainte de ultimul mm, conicitate G51 / G52 cu TP / TN. Mai multe figuri intr-un program (firul se taie si se reinfileaza intre gauri). Programul se salveaza .NC. Verificat refacand programe reale ale masinii din geometria lor."),
@@ -1293,6 +1294,47 @@ def continut():
         "la centru.", "info")
     BOX("Verificati traseul in simulare la masina inainte de prima piesa: originea, Z0, Z siguranta peste prinderi "
         "si Ø frezei din magazie sa fie acelasi cu cel din fereastra (programul nu foloseste compensarea).", "warn")
+
+    # ---------------- 7c2 postprocesor Fidia: canal trocoidal
+    H1("Postprocesor Fidia: canal trocoidal")
+    P(f"{K('Canal trocoidal...')} (tab-ul Postprocesor, langa Frezare contur / pocket) goleste un <b>canal alungit "
+      "drept</b> (desenat cu Canal alungit drept: doua linii paralele si doua capete semicirculare) cu bucle "
+      "trocoidale: freza descrie cercuri mici al caror centru inainteaza putin la fiecare bucla, deci taie mereu cu "
+      "o latime mica - se poate lucra cu o freza mare intr-un canal doar putin mai lat decat ea. Freza intra "
+      "<b>din exterior</b> prin capatul ales si coboara acolo, in afara piesei, la fiecare nivel Z.")
+    TABLE([["Marime", "Cum se calculeaza"],
+           ["Raza buclei r", "latimea / 2 - adaos pe pereti - raza frezei (traseul centrului frezei)"],
+           ["Pas pe bucla", "in % din Ø frezei (5-15 %); se egalizeaza pe lungimea canalului"],
+           ["Segmente pe bucla", "din toleranta de coarda e: unghiul = 2 arccos(1 - e / r)"],
+           ["Treceri in Z", "prima ia restul, celelalte cate un pas intreg (25 cu pas 2: 1, 3, 5 ... 25)"],
+           ["Turatia S", "din Vc al materialului sculei si al piesei si Ø (ca la Frezare contur)"],
+           ["F bucla", "avansul pe tais (fz x dinti x S) x r / (r + R): avansul pe CENTRUL frezei"],
+           ["F intoarcere", "jumatatea din spate a buclei nu taie: 3 x F bucla (max 3000)"]],
+          [3.6, 12.8])
+    STEPS(["Desenati canalul cu Canal alungit drept (capatul pe unde intra freza la marginea piesei sau dincolo de "
+           f"ea). Apasati {K('Canal trocoidal...')}: daca desenul are un singur canal, el e ales singur; altfel "
+           f"{K('Alege canalul pe desen')} si click pe conturul lui. Capetele apar pe desen cu literele A si B.",
+           "Intrare prin capatul A sau B; capatul opus: <b>deschis (strapuns)</b> - buclele ies prin el, sau "
+           "<b>inchis</b> - la capat se face o bucla intreaga, iar freza iese inapoi pe axa canalului.",
+           "Originea X0 Y0 (ca la Frezare contur: originea desenului, un colt sau un punct ales pe desen).",
+           "Scula: <b>Ø freza</b>, <b>numarul de dinti</b>, <b>materialul sculei</b> (HSS / HSS-Co / Carbura), "
+           "numarul T si <b>materialul piesei</b>. Turatia S si avansurile F bucla, F intoarcere, F finisare si "
+           "F coborare se calculeaza din ele si se pot corecta.",
+           "Parametrii: adancimea canalului, pasul in Z la degrosare, pasul in Z la finisare (gol = peretii dintr-o "
+           "trecere pe toata adancimea), adaosul pe pereti, pasul pe bucla in % din Ø, toleranta de coarda, "
+           "Z siguranta si R apropiere.",
+           "Forma programului: <b>G01 desfasurat</b> (merge pe orice comanda, dar un canal lung da sute de mii de "
+           "linii) sau <b>Bucle FOR / ENDFOR (ISOGRAPH)</b> - cateva zeci de linii, coordonatele calculate de comanda "
+           "cu SIN / COS; unghiul in grade sau radiani, dupa comanda.",
+           f"{K('Adauga in program')}: operatia apare in lista cu numele Troc.canal. Pe desen: bucla mov = "
+           "degrosarea, portocaliu = finisarea peretilor, cercul verde = locul coborarii."])
+    P("Ordinea in program: M06 T, S M03, M08; pe fiecare nivel: G00 la punctul de intrare, coborare cu F coborare "
+      "in afara piesei, buclele (in sens trigonometric = frezare concordanta cu M03), la capatul inchis iesirea pe "
+      "axa; apoi finisarea peretilor: peretele din dreapta inainte, capatul rotund cu G03 (la canal inchis), "
+      "peretele din stanga inapoi.")
+    BOX("Varianta FOR: variabilele %1 ... %9 si COS / SIN se scriu ca in limbajul ISOGRAPH. Rulati intai programul "
+        "in simularea comenzii (ISOGRAPH) - daca buclele ies deformate, schimbati unghiul in radiani. Simulatorul 3D "
+        "si postprocesorul Fermat primesc mereu varianta G01.", "warn")
 
     # ---------------- 7d postprocesor Fermat
     H1("Postprocesor Fermat WFT 13 (Heidenhain TNC 640)")
