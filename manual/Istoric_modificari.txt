@@ -1,6 +1,12 @@
 DXF Manager - istoricul modificarilor
 ======================================
-Versiunea curenta: 4.85 (18.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 4.86 (18.12.2026). Cele mai noi modificari sunt primele.
+
+v4.86  -  18.12.2026
+    Constrangerile merg si pe desenele vechi (R12) din baza, unde conturul si cercurile sunt
+    polilinii POLYLINE: se aleg laturile si arcele lor, iar cercurile facute din doua arce se misca
+    intregi (centrul si raza raman ale unui singur cerc). Razele nu se mai schimba decat daca o cota
+    sau o constrangere o cere.
 
 v4.85  -  18.12.2026
     Constrangeri: la Perpendicular linia se roteste rigid in jurul punctului de intersectie cu

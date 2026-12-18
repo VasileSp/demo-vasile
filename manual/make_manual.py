@@ -23,9 +23,10 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.85"
+VERSIUNE = "4.86"
 DATA = "18.12.2026"
 ISTORIC = [
+    ("4.86", "18.12.2026", "Constrangerile merg si pe desenele vechi (R12) din baza, unde conturul si cercurile sunt polilinii POLYLINE: se aleg laturile si arcele lor, iar cercurile facute din doua arce se misca intregi (centrul si raza raman ale unui singur cerc). Razele nu se mai schimba decat daca o cota sau o constrangere o cere."),
     ("4.85", "18.12.2026", "Constrangeri: la Perpendicular linia se roteste rigid in jurul punctului de intersectie cu referinta, si cand intersectia este pe prelungiri (punct imaginar) - punctul si lungimile raman; la Paralel in jurul capatului legat de profil sau al mijlocului. La refacerea constrangerilor dupa o modificare se pastreaza la fel intersectia. Caseta Offset se pune langa cursor dar in afara figurii si a copiei (nu le mai acopera)."),
     ("4.84", "18.12.2026", "Tab nou Constrangeri (panoul din stanga si butonul de deasupra desenului): Tangent (linie - cerc / arc, cerc - cerc), Paralel, Perpendicular si Simetric fata de o axa, puse pe elementele alese pe desen. Constrangerile se salveaza in DXF si se refac dupa orice modificare (cota editata, intindere, mutare, rotire): geometria se misca cat mai putin, cotele impuse, punctele fixe si capetele comune raman; daca nu se poate, operatia se anuleaza cu mesaj. Lista constrangerilor cu starea lor, simboluri pe desen, stergere, aplicare din nou. Tangentele dintre doua cercuri se pastreaza si fara constrangeri cand se schimba distanta dintre centre. Miscarea mouse-ului mai rapida (evenimentele se comaseaza). Tutorial nou."),
     ("4.83", "18.12.2026", "Postprocesor Fidia - Canal trocoidal: butonul nou din tab-ul Postprocesor goleste un canal alungit drept cu bucle trocoidale, cu intrarea din exterior prin capatul ales (A / B) si capatul opus deschis sau inchis. Fereastra cere Ø frezei, numarul de dinti, materialul sculei si al piesei (turatia si avansurile se calculeaza), adancimea si pasul in Z (prima trecere ia restul), adaosul pe pereti si pasul pe bucla; finisarea peretilor in sensul avansului. Programul: G01 desfasurat sau compact cu bucle FOR / ENDFOR si SIN / COS (ISOGRAPH). Fermat si simulatorul primesc varianta G01. Tutorial nou."),
@@ -1143,6 +1144,8 @@ def continut():
                                            "acesta e pe prelungiri) pana devine perpendiculara pe prima"],
            ["Simetric", "doua linii sau doua cercuri / arce, apoi axa (o linie)",
             "al doilea element = oglindirea primului fata de axa (la cercuri si aceeasi raza)"]], [3.2, 6.2, 7.0])
+    P("Elementele pot fi linii, arce, cercuri si laturile / arcele poliliniilor (si poliliniile vechi din desenele "
+      "R12); un cerc desenat ca polilinie din doua arce se muta intreg, cu aceeasi raza. ")
     P("Primul element ales este referinta si ramane pe loc; al doilea se aseaza dupa el. Elementul de sub click se "
       "evidentiaza (violet; axa cu verde). Esc renunta. In lista panoului fiecare constrangere are starea ei "
       "(respectata sau abaterea ramasa); selectarea unui rand arata elementele pe desen, iar pe desen apare simbolul "

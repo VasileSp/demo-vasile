@@ -247,7 +247,7 @@ def _artists_extent(ax):
         return None
     return a_[0], a_[1], b_[0], b_[1]
 # versiunea programului (butonul Despre); aceeasi ca VERSIUNE / DATA din manual/make_manual.py (imagini.py verifica)
-VERSIUNE = "4.85"
+VERSIUNE = "4.86"
 DATA_VERSIUNE = "18.12.2026"
 AUTOR = "By eng Spirea Vasile"
 # tastele rapide matplotlib (l, g, s, p, o, ...) ar incurca tastarea coordonatelor
@@ -10831,19 +10831,26 @@ def cstr_solve(doc, active=(), keep_dims=(), all_dims=True, free=None, free0=Non
     free0 = free if free0 is None else free0
     S = _CSys()
     rep = {}                                    # id -> [(tip, indici variabile, ccw)]
+    circ = {}
     for i in seen:
         e, P = prims[i]
         w = 1e6 if e.dxf.get("layer", "") in (AXES_LAYER, CONS_LAYER) else 1e9 if i in act else \
             1.0 if fre is None or i in fre else 1e9
         lst = []
+        pcirc = len(P) > 1 and all(Q[0] == "A" and _nkey(Q[1]) == _nkey(P[0][1]) and abs(Q[2] - P[0][2]) < 1e-6
+                                   for Q in P) and abs(sum(_span(Q) for Q in P) - 360.0) < 1e-4
         for Q in P:
             if Q[0] == "L":
                 a, b = S.point(Q[1], w), S.point(Q[2], w)
                 lst.append(("L", a, b))
             else:
-                c = (S.var(Q[1][0], w), S.var(Q[1][1], w))
-                r = S.var(Q[2], 20.0 * w)
-                if Q[5]:
+                ck = (_nkey(Q[1]), round(Q[2], 6))       # arce ale aceluiasi cerc (ex. cerc = polilinie din
+                if ck not in circ:                        # doua arce): acelasi centru si aceeasi raza
+                    circ[ck] = ((S.var(Q[1][0], w), S.var(Q[1][1], w)), S.var(Q[2], 1e9))
+                c, r = circ[ck]
+                for i_ in (c[0], c[1], r):
+                    S.w[i_] = max(S.w[i_], w if i_ != r else 1e9)
+                if Q[5] or pcirc:                         # cerc (si polilinie-cerc din arce): rigid
                     lst.append(("C", c, r))
                 else:
                     a, b = S.point(_pt_at(Q, Q[3]), w), S.point(_pt_at(Q, Q[4]), w)
@@ -11070,6 +11077,11 @@ def _poly_new_vertices(e, Pnew, moved):
     old = _poly_vertices(e)
     Pold = list(ent_prims(e))
     closed = e.closed if e.dxftype() == "LWPOLYLINE" else e.is_closed
+    if Pnew and all(Q[0] == "A" and Q[5] for Q in Pnew) and Pold and Pold[0][0] == "A":
+        c0, r0 = Pold[0][1], Pold[0][2]                   # polilinie-cerc: mutare + scalare in jurul centrului
+        c1, r1 = Pnew[0][1], Pnew[0][2]
+        k = r1 / r0 if r0 > 1e-12 else 1.0
+        return [(c1[0] + (x - c0[0]) * k, c1[1] + (y - c0[1]) * k, bl) for x, y, bl in old]
     out = []
     for i, (x, y, bl) in enumerate(old):
         q = moved.get(_nkey((x, y)), (x, y))
@@ -11077,8 +11089,10 @@ def _poly_new_vertices(e, Pnew, moved):
         j = (i + 1) % len(old)
         if abs(bl) > 1e-12 and (closed or i + 1 < len(old)):
             a_, b_ = _nkey((x, y)), _nkey(old[j][:2])
+            if bl < 0:                                      # arc orar: inceputul trigonometric e varful urmator
+                a_, b_ = b_, a_
             for Qo, Qn in zip(Pold, Pnew):
-                if Qo[0] == "A" and not Qo[5] and {_nkey(_pt_at(Qo, Qo[3])), _nkey(_pt_at(Qo, Qo[4]))} == {a_, b_}:
+                if Qo[0] == "A" and not Qo[5] and (_nkey(_pt_at(Qo, Qo[3])), _nkey(_pt_at(Qo, Qo[4]))) == (a_, b_):
                     nb = math.copysign(math.tan(math.radians(_span(Qn)) / 4), bl)
                     break
         out.append((q[0], q[1], nb))

@@ -1469,3 +1469,8 @@ SPECIAL.update({
                    "keep_dims": "cotele care trebuie pastrate neaparat (cota editata)",
                    "pivots": "True = Paralel / Perpendicular rotesc liniile rigid in jurul intersectiei"},
 })
+
+SPECIAL.update({
+    "_poly_new_vertices": {"Pnew": "primitivele noi, in ordinea ent_prims(e)",
+                           "moved": "{cheie punct vechi: punct nou} din cstr_solve"},
+})

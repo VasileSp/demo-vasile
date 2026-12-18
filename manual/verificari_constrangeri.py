@@ -63,6 +63,20 @@ f_=a.off_box.f; X_,Y_,w_,h_=f_.winfo_x(),f_.winfo_y(),f_.winfo_width(),f_.winfo_
 ov_=max(0,min(X_+w_,fb_[2])-max(X_,fb_[0]))*max(0,min(Y_+h_,fb_[3])-max(Y_,fb_[1]))
 chk("caseta Offset nu acopera figura", ov_==0, (X_,Y_,w_,h_,fb_))
 a.off_box.close()
+# 1c polilinii vechi (POLYLINE, ca in desenele R12 din baza): cerc din doua arce + contur deschis
+msp=new()
+pc=msp.add_polyline2d([(80,0,1.0),(40,0,1.0)], format="xyb", close=True)        # cerc R20, centrul 60;0
+pl=msp.add_polyline2d([(0,40,0),(100,40,0),(100,80,0)], format="xyb")
+ln=msp.add_line((20,30),(90,30))
+a.cstr_add("tan",(ln,0),(pc,0))
+pc=[x for x in a.doc.modelspace() if x.dxftype()=="POLYLINE" and x.is_closed][0]
+pr=dm.ent_prims(pc)
+chk("tangent la cerc POLYLINE (doua arce = acelasi cerc)", errs()[0]<1e-6 and math.dist(pr[0][1],pr[1][1])<1e-7
+    and abs(pr[0][2]-20)<1e-6, (errs(), pr))
+ob=a.doc.modelspace().add_line((110,50),(150,70))
+pl=[x for x in a.doc.modelspace() if x.dxftype()=="POLYLINE" and not x.is_closed][0]
+a.cstr_add("perp",(pl,1),(ob,0))
+chk("perpendicular pe latura unei POLYLINE", all(v<1e-6 for v in errs()), errs())
 # 2 perpendicular
 msp=new(); l1=msp.add_line((0,0),(100,10)); l2=msp.add_line((50,0),(60,50))
 a.cstr_add("perp",(l1,0),(l2,0)); e=errs(); chk("perpendicular", e[0]<1e-7, e)
