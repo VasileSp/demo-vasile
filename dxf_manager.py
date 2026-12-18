@@ -247,7 +247,7 @@ def _artists_extent(ax):
         return None
     return a_[0], a_[1], b_[0], b_[1]
 # versiunea programului (butonul Despre); aceeasi ca VERSIUNE / DATA din manual/make_manual.py (imagini.py verifica)
-VERSIUNE = "4.84"
+VERSIUNE = "4.85"
 DATA_VERSIUNE = "18.12.2026"
 AUTOR = "By eng Spirea Vasile"
 # tastele rapide matplotlib (l, g, s, p, o, ...) ar incurca tastarea coordonatelor
@@ -10790,10 +10790,12 @@ def _arc_from(c, r, a, b, ccw=True):
     return (a1, a2) if ccw else (a2, a1)
 
 
-def cstr_solve(doc, active=(), keep_dims=(), all_dims=True, free=None, free0=None):
+def cstr_solve(doc, active=(), keep_dims=(), all_dims=True, free=None, free0=None, pivots=True):
     """Rezolva constrangerile desenului. active = entitatile modificate de operatia care a declansat rezolvarea
     (geometria lor se misca cel mai putin); keep_dims = cotele de pastrat neaparat (cota editata); free = elementele
-    care se aseaza (constrangerea noua) - celelalte se misca doar daca altfel nu se poate.
+    care se aseaza (constrangerea noua) - celelalte se misca doar daca altfel nu se poate; pivots = la Paralel /
+    Perpendicular liniile se rotesc RIGID in jurul punctului de intersectie (real sau pe prelungiri); la paralele
+    in jurul capatului legat de restul profilului sau al mijlocului.
     -> (modificari {id(entitate): (entitate, primitive noi)}, mutari {cheie punct: punct nou}, raze {cheie centru:
     (centru nou, raza veche, raza noua)}, abatere maxima) sau ValueError."""
     cs = [c for c in cstr_all(doc) if c["b"] is not None and (c["c"]["t"] != "sym" or c["x"] is not None)]
@@ -10876,6 +10878,12 @@ def cstr_solve(doc, active=(), keep_dims=(), all_dims=True, free=None, free0=Non
         if t in ("par", "perp") and ra[0] == "L" and rb[0] == "L":
             f = _eq_par if t == "par" else _eq_perp
             S.eq([ra[1][0], ra[1][1], ra[2][0], ra[2][1], rb[1][0], rb[1][1], rb[2][0], rb[2][1]], f)
+            if pivots:
+                xy = lambda pv: (S.x[pv[0]], S.x[pv[1]])
+                A1, A2, B1, B2 = xy(ra[1]), xy(ra[2]), xy(rb[1]), xy(rb[2])
+                X_ = None if t == "par" else _line_cross(A1, A2, B1, B2)
+                for ln, (p1, p2) in ((ra, (A1, A2)), (rb, (B1, B2))):
+                    _pin_line(S, ln, X_ if X_ is not None else _line_pivot(p1, p2, ln, keys, prims, seen))
         elif t == "tan":
             if ra[0] == "L" or rb[0] == "L":
                 L, A = (ra, rb) if ra[0] == "L" else (rb, ra)
@@ -10944,10 +10952,12 @@ def cstr_solve(doc, active=(), keep_dims=(), all_dims=True, free=None, free0=Non
             S.eq([v[1]], lambda q, y0=p[1]: q[0] - y0)
     x, err = _solve_min_move(S)
     if err > 1e-6:
+        if pivots:                               # rotirea in jurul intersectiei nu ajunge (alte constrangeri)
+            return cstr_solve(doc, active, keep_dims, all_dims, free, free0, pivots=False)
         if free is not None:                     # restul desenului se poate misca si el
-            return cstr_solve(doc, active, keep_dims, all_dims, free=None)
+            return cstr_solve(doc, active, keep_dims, all_dims, free=None, free0=free0, pivots=True)
         if all_dims:
-            return cstr_solve(doc, active, keep_dims, all_dims=False, free=free0)
+            return cstr_solve(doc, active, keep_dims, all_dims=False, free=free0, free0=free0, pivots=True)
         raise ValueError("constrangerile nu pot fi respectate impreuna cu cotele impuse / punctele fixe "
                          f"(abatere {err:.3g})")
     X = lambda i: float(x[i])
@@ -10955,7 +10965,7 @@ def cstr_solve(doc, active=(), keep_dims=(), all_dims=True, free=None, free0=Non
     changes, moved, radii = {}, {}, {}
     for k, (ix, iy) in S.pt.items():
         q = (X(ix), X(iy))
-        if math.dist(q, k) > 1e-9:
+        if math.dist(q, k) > 1e-7:
             moved[k] = (round(q[0], 10) + 0.0, round(q[1], 10) + 0.0)
     for i in seen:
         e, P = prims[i]
@@ -10970,17 +10980,52 @@ def cstr_solve(doc, active=(), keep_dims=(), all_dims=True, free=None, free0=Non
                 else:
                     a1, a2 = _arc_from(c, r, P_(it[3]), P_(it[4]))
                     N = ("A", c, r, a1, a2, False)
-                if math.dist(c, Q[1]) > 1e-9 or abs(r - Q[2]) > 1e-9:
+                if math.dist(c, Q[1]) > 1e-7 or abs(r - Q[2]) > 1e-7:
                     radii[_nkey(Q[1])] = (c, Q[2], r)
             if N[0] == "L":
-                ch = ch or math.dist(N[1], Q[1]) > 1e-9 or math.dist(N[2], Q[2]) > 1e-9
+                ch = ch or math.dist(N[1], Q[1]) > 1e-7 or math.dist(N[2], Q[2]) > 1e-7
             else:
-                ch = ch or math.dist(N[1], Q[1]) > 1e-9 or abs(N[2] - Q[2]) > 1e-9 or \
+                ch = ch or math.dist(N[1], Q[1]) > 1e-7 or abs(N[2] - Q[2]) > 1e-7 or \
                     (not N[5] and (abs((N[3] - Q[3] + 180) % 360 - 180) > 1e-7 or abs((N[4] - Q[4] + 180) % 360 - 180) > 1e-7))
             newP.append(N)
         if ch:
             changes[i] = (e, newP)
     return changes, moved, radii, err
+
+
+def _line_cross(a1, a2, b1, b2):
+    """Intersectia dreptelor infinite a1a2 si b1b2 (None la paralele)."""
+    d1, d2 = (a2[0] - a1[0], a2[1] - a1[1]), (b2[0] - b1[0], b2[1] - b1[1])
+    den = d1[0] * d2[1] - d1[1] * d2[0]
+    if abs(den) <= 1e-9 * (math.hypot(*d1) * math.hypot(*d2) or 1.0):
+        return None
+    t = ((b1[0] - a1[0]) * d2[1] - (b1[1] - a1[1]) * d2[0]) / den
+    return (a1[0] + t * d1[0], a1[1] + t * d1[1])
+
+
+def _line_pivot(p1, p2, ln, keys, prims, seen):
+    """Pivotul unei linii fara intersectie: capatul legat de alt element (profilul nu se deformeaza), altfel
+    mijlocul."""
+    for p in (p1, p2):
+        if len([j for j in keys.get(_nkey(p), ()) if j in seen]) > 1:
+            return p
+    return ((p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2)
+
+
+def _pin_line(S, ln, P):
+    """Ecuatii de rotire RIGIDA a liniei ln in jurul punctului P: dreapta trece prin P, capetele raman la aceeasi
+    distanta de P."""
+    px, py = P
+    a, b = ln[1], ln[2]
+    S.eq([a[0], a[1], b[0], b[1]], lambda v: ((v[2] - v[0]) * (py - v[1]) - (v[3] - v[1]) * (px - v[0]))
+         / (math.hypot(v[2] - v[0], v[3] - v[1]) or 1.0))
+    for q in (a, b):
+        d0 = math.hypot(S.x[q[0]] - px, S.x[q[1]] - py)
+        if d0 < 1e-9:
+            S.eq([q[0]], lambda v, c=px: v[0] - c)
+            S.eq([q[1]], lambda v, c=py: v[0] - c)
+        else:
+            S.eq([q[0], q[1]], lambda v, d0=d0: math.hypot(v[0] - px, v[1] - py) - d0)
 
 
 def _eq_par(v):
@@ -18938,8 +18983,27 @@ class OffsetBox:
             return None
         return v if v > 1e-12 else None
 
-    def open(self, x, y, px=None):
-        """Deschide caseta pentru elementul de la (x, y); px = pozitia in pixelii ferestrei desenului."""
+    def _fig_box(self, target):
+        """Dreptunghiul in pixelii widgetului ocupat de element / contur si de copia lui (distanta curenta)."""
+        a = self.app
+        try:
+            pts = np.array(mill_sample(target["segs"], 0.5), float)
+            if pts.size == 0:
+                return None
+            d = self.value() or 0.0
+            x0, y0 = pts.min(axis=0) - d
+            x1, y1 = pts.max(axis=0) + d
+            T = a.ax.transData.transform([(x0, y0), (x1, y1)])
+            r = getattr(a.canvas, "device_pixel_ratio", 1) or 1
+            Hf = a.fig.bbox.height
+            xs, ys = sorted([T[0][0] / r, T[1][0] / r]), sorted([(Hf - T[0][1]) / r, (Hf - T[1][1]) / r])
+            return xs[0] - 8, ys[0] - 8, xs[1] + 8, ys[1] + 8
+        except Exception:
+            return None
+
+    def open(self, x, y, px=None, target=None):
+        """Deschide caseta pentru elementul de la (x, y); px = pozitia in pixelii ferestrei desenului. Caseta se pune
+        langa cursor, dar in afara figurii (elementul ales + copia lui), ca sa nu o acopere."""
         a = self.app
         self.pt = (x, y)
         if not self.dist.get().strip() and getattr(a, "offset_dist", None):
@@ -18961,6 +19025,21 @@ class OffsetBox:
             X = max(4, px[0] - 24 - fw)
         if Y + fh > H - 4:
             Y = max(4, px[1] - 24 - fh)
+        fb = self._fig_box(target) if target is not None else None
+        if fb is not None:
+            bx0, by0, bx1, by1 = fb
+            cl = lambda v, lo, hi: min(max(v, lo), max(lo, hi))
+            cand = [(bx1 + 6, cl(px[1] - fh / 2, 4, H - fh - 4)), (bx0 - 6 - fw, cl(px[1] - fh / 2, 4, H - fh - 4)),
+                    (cl(px[0] - fw / 2, 4, W - fw - 4), by1 + 6), (cl(px[0] - fw / 2, 4, W - fw - 4), by0 - 6 - fh),
+                    (4, 4), (W - fw - 4, 4), (4, H - fh - 4), (W - fw - 4, H - fh - 4)]
+
+            def cost(c):
+                cx, cy = c
+                ov = max(0, min(cx + fw, bx1) - max(cx, bx0)) * max(0, min(cy + fh, by1) - max(cy, by0))
+                out = cx < 0 or cy < 0 or cx + fw > W or cy + fh > H
+                return (out, ov > 0, ov, math.hypot(cx + fw / 2 - px[0], cy + fh / 2 - px[1]))
+            X, Y = min(cand, key=cost)
+            X, Y = int(max(0, X)), int(max(0, Y))
         self.f.place(x=X, y=Y)
         self.f.lift()
         self.e.focus_set()
@@ -22661,7 +22740,7 @@ class App(tk.Tk):
         if isinstance(t, str):
             self.set_status("Offset: " + t)
             return
-        self.off_box.open(x, y)
+        self.off_box.open(x, y, target=t)
 
     # ---- centre temporare: atingerea unui cerc / arc afiseaza centrul timp de TC_LIFE secunde
     TC_LIFE = 15.0

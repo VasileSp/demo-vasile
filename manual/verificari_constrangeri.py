@@ -44,6 +44,25 @@ lines=[x for x in a.doc.modelspace() if x.dxftype()=="LINE"]
 chk("paralel: referinta pe loc", any(L(x)==[(0,0),(100,0)] for x in lines), [L(x) for x in lines])
 a.undo_dim(); lines=[x for x in a.doc.modelspace() if x.dxftype()=="LINE"]
 chk("undo", len(dm.cstr_all(a.doc))==0 and any(L(x)==[(0,20),(100,40)] for x in lines), [L(x) for x in lines])
+# 1b perpendicular: rotire rigida in jurul intersectiei (reale sau pe prelungiri)
+for nm_,b_ in (("reala",((50,-10),(60,50))),("imaginara",((120,10),(150,60)))):
+    msp=new(); l1=msp.add_line((0,0),(100,0)); l2=msp.add_line(*b_)
+    P_=dm._line_cross((0,0),(100,0),*b_); d_=sorted(math.dist(P_,q) for q in b_)
+    a.cstr_add("perp",(l1,0),(l2,0))
+    L2=[[(p.x,p.y) for p in (x.dxf.start,x.dxf.end)] for x in a.doc.modelspace() if x.dxftype()=="LINE"
+        and not (abs(x.dxf.start.y)<1e-6 and abs(x.dxf.end.y)<1e-6)][0]
+    d2=sorted(math.dist(P_,q) for q in L2)
+    chk("perpendicular in jurul intersectiei "+nm_, all(abs(q[0]-P_[0])<1e-7 for q in L2) and
+        all(abs(u-v)<1e-7 for u,v in zip(d_,d2)), (P_, L2))
+# 2b caseta Offset in afara figurii
+msp=new(); msp.add_lwpolyline([(0,0),(30,0),(30,18),(0,18)],close=True)
+a.geometry("1600x950+0+0"); a.render(); a.ax.set_xlim(-100,130); a.ax.set_ylim(-80,110); a.canvas.draw(); a.update()
+t_=a.offset_target(30,9); T_=a.ax.transData.transform([(30,9)])[0]
+a.off_box.open(30,9,px=(T_[0],a.fig.bbox.height-T_[1]),target=t_); a.update()
+f_=a.off_box.f; X_,Y_,w_,h_=f_.winfo_x(),f_.winfo_y(),f_.winfo_width(),f_.winfo_height(); fb_=a.off_box._fig_box(t_)
+ov_=max(0,min(X_+w_,fb_[2])-max(X_,fb_[0]))*max(0,min(Y_+h_,fb_[3])-max(Y_,fb_[1]))
+chk("caseta Offset nu acopera figura", ov_==0, (X_,Y_,w_,h_,fb_))
+a.off_box.close()
 # 2 perpendicular
 msp=new(); l1=msp.add_line((0,0),(100,10)); l2=msp.add_line((50,0),(60,50))
 a.cstr_add("perp",(l1,0),(l2,0)); e=errs(); chk("perpendicular", e[0]<1e-7, e)

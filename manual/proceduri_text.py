@@ -1454,3 +1454,13 @@ SPECIAL.update({
     "cstr_uid": {"create": "True = elementul primeste un identificator nou daca nu are"},
     "cstr_write": {"lst": "lista constrangerilor (dict t, b, sa, sb, ax, sx, sg)"},
 })
+
+SPECIAL.update({
+    "OffsetBox._fig_box": {"target": "elementul / conturul ales (dict din offset_target)"},
+    "OffsetBox.open": {"target": "elementul / conturul ales: caseta se pune in afara lui"},
+    "_line_cross": {"b1": "primul punct al dreptei a doua", "b2": "al doilea punct al dreptei a doua"},
+    "_line_pivot": {"keys": "{cheie punct: elementele cu capat acolo}", "ln": "variabilele liniei",
+                    "seen": "elementele implicate in rezolvare"},
+    "_pin_line": {"ln": "variabilele liniei (\"L\", punct1, punct2)"},
+    "cstr_solve": {"pivots": "True = Paralel / Perpendicular rotesc liniile rigid in jurul intersectiei"},
+})

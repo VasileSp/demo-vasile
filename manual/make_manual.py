@@ -23,9 +23,10 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.84"
+VERSIUNE = "4.85"
 DATA = "18.12.2026"
 ISTORIC = [
+    ("4.85", "18.12.2026", "Constrangeri: la Perpendicular linia se roteste rigid in jurul punctului de intersectie cu referinta, si cand intersectia este pe prelungiri (punct imaginar) - punctul si lungimile raman; la Paralel in jurul capatului legat de profil sau al mijlocului. La refacerea constrangerilor dupa o modificare se pastreaza la fel intersectia. Caseta Offset se pune langa cursor dar in afara figurii si a copiei (nu le mai acopera)."),
     ("4.84", "18.12.2026", "Tab nou Constrangeri (panoul din stanga si butonul de deasupra desenului): Tangent (linie - cerc / arc, cerc - cerc), Paralel, Perpendicular si Simetric fata de o axa, puse pe elementele alese pe desen. Constrangerile se salveaza in DXF si se refac dupa orice modificare (cota editata, intindere, mutare, rotire): geometria se misca cat mai putin, cotele impuse, punctele fixe si capetele comune raman; daca nu se poate, operatia se anuleaza cu mesaj. Lista constrangerilor cu starea lor, simboluri pe desen, stergere, aplicare din nou. Tangentele dintre doua cercuri se pastreaza si fara constrangeri cand se schimba distanta dintre centre. Miscarea mouse-ului mai rapida (evenimentele se comaseaza). Tutorial nou."),
     ("4.83", "18.12.2026", "Postprocesor Fidia - Canal trocoidal: butonul nou din tab-ul Postprocesor goleste un canal alungit drept cu bucle trocoidale, cu intrarea din exterior prin capatul ales (A / B) si capatul opus deschis sau inchis. Fereastra cere Ø frezei, numarul de dinti, materialul sculei si al piesei (turatia si avansurile se calculeaza), adancimea si pasul in Z (prima trecere ia restul), adaosul pe pereti si pasul pe bucla; finisarea peretilor in sensul avansului. Programul: G01 desfasurat sau compact cu bucle FOR / ENDFOR si SIN / COS (ISOGRAPH). Fermat si simulatorul primesc varianta G01. Tutorial nou."),
     ("4.82", "18.12.2026", "Taiere cu fir Sodick refacut pe bazele de conditii ale masinii (cum lucreaza IQ / Condition Search): tehnologia se alege din baza (iGE DB, Sodick DB, Reference DB, Option DB) dupa material, fir, Ø fir, lichid, grosime, prelucrare (Punch / Die / P/D-1st) si duze, apoi numarul de treceri (cu rugozitatea Rz). Grosimea din baza se alege singura dupa grosimea piesei. Conditiile C, offseturile H, vitezele CUTVEL si linia CSP se scriu din blocul ales, iar trecerile urmeaza structura programelor IQ. Degajarea placii active foloseste un bloc cu o trecere. Tehnologia din programe model ramane ca a doua varianta. Verificat: un program real refacut numai din baza masinii iese identic cu cel facut de IQ (exceptand punctul de apropiere)."),
@@ -863,7 +864,8 @@ def continut():
                       "axa, pe toata lungimea ei, ca linie normala pe stratul 0 (5 = in sus / la dreapta, -5 = in "
                       "jos / la stanga, s5 = doua linii simetrice fata de axa); axa ramane neschimbata. "
                       "CASETA OFFSET: fara distanta scrisa inainte, elementul de sub mouse se coloreaza "
-                      "portocaliu (tot profilul) si click pe el deschide langa mouse caseta Offset: DISTANTA, "
+                      "portocaliu (tot profilul) si click pe el deschide langa mouse caseta Offset (pusa in afara "
+                      "figurii si a copiei, ca sa nu le acopere): DISTANTA, "
                       "FATA DE Profil (tot conturul legat) sau Element (numai latura / arcul de sub mouse, chiar "
                       "si dintr-o polilinie) si PARTEA: Exterior / Interior (contur inchis, cerc), Spre exterior / "
                       "Spre centru (arc), Sus / Jos / Stanga / Dreapta (linie; la un element al unui profil "
@@ -1134,8 +1136,11 @@ def continut():
     TABLE([["Constrangere", "Elemente (in ordinea click-urilor)", "Rezultat"],
            ["Tangent", "linie si cerc / arc, sau doua cercuri / arce", "linia atinge cercul; doua cercuri se ating "
                                                                        "pe dinafara sau pe dinauntru (cum sunt acum)"],
-           ["Paralel", "doua linii (si laturi drepte de polilinie)", "a doua linie devine paralela cu prima"],
-           ["Perpendicular", "doua linii", "a doua linie devine perpendiculara pe prima"],
+           ["Paralel", "doua linii (si laturi drepte de polilinie)", "a doua linie se roteste in jurul capatului "
+                                                                     "legat de profil (altfel al mijlocului) pana devine "
+                                                                     "paralela cu prima"],
+           ["Perpendicular", "doua linii", "a doua linie se roteste in jurul punctului de intersectie (si cand "
+                                           "acesta e pe prelungiri) pana devine perpendiculara pe prima"],
            ["Simetric", "doua linii sau doua cercuri / arce, apoi axa (o linie)",
             "al doilea element = oglindirea primului fata de axa (la cercuri si aceeasi raza)"]], [3.2, 6.2, 7.0])
     P("Primul element ales este referinta si ramane pe loc; al doilea se aseaza dupa el. Elementul de sub click se "

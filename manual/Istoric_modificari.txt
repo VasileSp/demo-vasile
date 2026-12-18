@@ -1,6 +1,13 @@
 DXF Manager - istoricul modificarilor
 ======================================
-Versiunea curenta: 4.84 (18.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 4.85 (18.12.2026). Cele mai noi modificari sunt primele.
+
+v4.85  -  18.12.2026
+    Constrangeri: la Perpendicular linia se roteste rigid in jurul punctului de intersectie cu
+    referinta, si cand intersectia este pe prelungiri (punct imaginar) - punctul si lungimile raman;
+    la Paralel in jurul capatului legat de profil sau al mijlocului. La refacerea constrangerilor
+    dupa o modificare se pastreaza la fel intersectia. Caseta Offset se pune langa cursor dar in
+    afara figurii si a copiei (nu le mai acopera).
 
 v4.84  -  18.12.2026
     Tab nou Constrangeri (panoul din stanga si butonul de deasupra desenului): Tangent (linie - cerc
