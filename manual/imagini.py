@@ -186,7 +186,7 @@ def main():
     D = Driver()
     a = D.app
 
-    # ---------------- Caseta de langa cursor (introducere dinamica)
+    # ---------------- Zona de valori de sub desen (introducere dinamica)
     D.new()
     D.view(-20, 120, -20, 80)
     D.tool("line")
@@ -878,7 +878,7 @@ def main():
           and "By eng Spirea Vasile" in _txt)
     check("Fereastra Canelura: explicatii + figura (campul ales colorat; drepte fara m / α / dp; MRI pe figura)", ok_s)
 
-    # ---------------- Offset pe element (caseta de langa mouse)
+    # ---------------- Offset pe element (caseta Offset)
     D.new(); D.view(-20, 100, -20, 70)
     D.tool("rect"); D.typ("0;0"); D.typ("@80;50"); D.tool("offset")
     D.click(40, 0)

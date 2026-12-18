@@ -326,13 +326,12 @@ A.add(s, p, "zoom", trig="with", dur=900)
 c = caption(s, 7.7, 6.6, 5.0, "Flansa din exemplul 2 al manualului")
 A.add(s, c, "fade", trig="with", dur=600)
 
-# ================================================================ 5b. caseta de langa cursor
+# ================================================================ 5b. zona de valori de sub desen
 s = new_slide(trans="wipe")
-header(s, "Desenare", "Valorile apar langa cursor")
-p, (px, py, pw, ph, k) = pic(s, img("caseta"), 0.6, 1.55, 6.9, 5.2)
-A.add(s, p, "fade", trig="after", dur=700)
-items(s, 7.9, 1.75, 4.9, [
-    ("Urmaresc mouse-ul", "X/Y, lungime si unghi, latime si inaltime, raza si diametru"),
+header(s, "Desenare", "Valorile apar sub desen")
+items(s, 0.9, 1.75, 11.5, [
+    ("Zona fixa sub desen", "nu se misca dupa mouse si nu acopera desenul; campurile dupa instrumentul ales"),
+    ("Urmaresc mouse-ul", "X/Y, lungime si unghi, latime si inaltime, raza si diametru, distanta Offset"),
     ("Tastati direct", "cifrele intra in campul curent, fara click"),
     ("Valoare fixata", "campul tastat devine portocaliu; mouse-ul da restul"),
     ("Tab / Enter / Esc", "campul urmator / gata / renunta"),
@@ -422,7 +421,7 @@ A.add(s, c_, "fade", trig="with", dur=500)
 items(s, 7.4, 1.75, 5.4, [
     ("Dublu-click pe cota", "valoarea pe desen; sageata stanga / dreapta = partea care se muta, fara = simetric"),
     ("Trageti capatul cotei", "cu Editeaza cota: piesa se redeseneaza real cand opriti mouse-ul"),
-    ("Valoare exacta", "in caseta de langa cursor + Enter, sau agatat pe un punct"),
+    ("Valoare exacta", "in zona de valori de sub desen + Enter, sau agatat pe un punct"),
     ("Puncte fixe", "▾ langa Editeaza cota: triunghi portocaliu, salvat in DXF"),
     ("Raman pe loc", "si la Paralel, rotire, mutare: piesa se roteste in jurul punctului fix"),
 ], size=15, gap=0.98)

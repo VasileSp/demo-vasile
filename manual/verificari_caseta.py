@@ -18,6 +18,7 @@ except Exception:
 app = dm.App()
 app.confirm_discard = lambda *a, **k: True
 app.attributes("-alpha", 0.0)
+app.geometry("1600x950+0+0")       # desenul destul de inalt (zona de valori de jos ocupa 44 px)
 app.update()
 app.new_drawing()
 app.modified = False
@@ -85,7 +86,7 @@ move(100, 0)
 chk("valorile urmaresc mouse-ul", app.di.fields[0]["var"].get() == "100", app.di.fields[0]["var"].get())
 typ(L="30")
 chk("lungime fixata -> previzualizarea pe 30", near(app._cursor, (30, 0)), app._cursor)
-move(0, 100)
+move(0, 80)
 chk("unghiul nefixat urmeaza mouse-ul", near(app._cursor, (0, 30)), app._cursor)
 app.di.commit()
 L = ents("LINE")[-1]
@@ -275,35 +276,25 @@ keys(app.dim_inline.e, "120")
 chk("editorul cotei: tastat 120 -> exact 120", app.dim_inline.var.get() == "120", app.dim_inline.var.get())
 app.dim_inline.close()
 
-# 12. proprietatile elementului de sub mouse nu sunt acoperite de caseta
-def overlap():
-    app.update()
-    app.canvas.draw()
-    lb = app._prop_lbl.get_window_extent(app.canvas.get_renderer())
-    cw = app.canvas.get_tk_widget()
-    W, H = cw.winfo_width(), cw.winfo_height()
-    fb = app.fig.bbox
-    sx, sy = W / fb.width, H / fb.height
-    L = (lb.x0 * sx, H - lb.y1 * sy, lb.x1 * sx, H - lb.y0 * sy)
-    f = app.di.f
-    B = (f.winfo_x(), f.winfo_y(), f.winfo_x() + f.winfo_width(), f.winfo_y() + f.winfo_height())
-    return not (L[2] <= B[0] or B[2] <= L[0] or L[3] <= B[1] or B[3] <= L[1]), L, B
-
-
+# 12. caseta sta in zona fixa de jos (sub desen), nu acopera desenul; proprietatile raman vizibile
 tool("line")
 for p in ("0;0", "200;0"):
     app.cmd.set(p)
     app.on_input()
 tool("line")
-for xx in (100, 195):                               # la mijloc si langa marginea din dreapta
-    xl, yl = app.ax.get_xlim(), app.ax.get_ylim()
-    app.ax.set_xlim(xx - (xl[1] - xl[0]) * (0.5 if xx == 100 else 0.9), xx + (xl[1] - xl[0]) * (0.5 if xx == 100 else 0.1))
-    app.canvas.draw()
+for xx in (100, 195):
     move(xx, 0)
     move(xx, 0)
-    ov, L, B = overlap()
-    chk(f"proprietati vizibile si neacoperite de caseta (x={xx})",
-        app._prop_lbl.get_visible() and app.di.visible and not ov, (L, B))
+    app.update()
+    f = app.di.f
+    chk(f"caseta in zona de jos, proprietati vizibile (x={xx})",
+        app._prop_lbl.get_visible() and app.di.visible and f.master is app.input_zone and f.winfo_manager() == "pack"
+        and f.winfo_reqheight() <= app.input_zone.winfo_height() and not app.iz_idle.winfo_manager(),
+        (f.winfo_manager(), f.winfo_reqheight(), app.input_zone.winfo_height()))
+app.mode.set("")
+app.on_mode()
+app.update()
+chk("fara instrument: textul de asteptare in zona de jos", not app.di.visible and app.iz_idle.winfo_manager() == "pack")
 
 bad = [r for r in res if not r[0]]
 for ok, n, info in res:

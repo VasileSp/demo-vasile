@@ -247,7 +247,7 @@ def _artists_extent(ax):
         return None
     return a_[0], a_[1], b_[0], b_[1]
 # versiunea programului (butonul Despre); aceeasi ca VERSIUNE / DATA din manual/make_manual.py (imagini.py verifica)
-VERSIUNE = "4.86"
+VERSIUNE = "4.87"
 DATA_VERSIUNE = "18.12.2026"
 AUTOR = "By eng Spirea Vasile"
 # tastele rapide matplotlib (l, g, s, p, o, ...) ar incurca tastarea coordonatelor
@@ -17070,7 +17070,7 @@ HELP = {
                "devine editabila pe desen. Sageata ◀ ▶ (▲ ▼) = se muta capatul din partea ei; fara sageata = "
                "simetric; Enter = aplica, Esc = renunta, ⋯ = fereastra completa.\n"
                "• Trageti de capatul unei cote liniare = intindere / comprimare cu mouse-ul (valoarea apare si "
-               "in caseta de langa cursor); punctele fixe (▾ Puncte fixe) raman pe loc.\n"
+               "in zona de valori de sub desen); punctele fixe (▾ Puncte fixe) raman pe loc.\n"
                "• Valoare noua → desenul se RECALCULEAZA: la cote liniare geometria de dincolo de capatul "
                "ales se intinde (arcele se muta intregi, conturul ramane inchis); la R pe o racordare "
                "aceasta se reface tangent; la Ø cercul isi schimba raza.\n"
@@ -17214,7 +17214,7 @@ HELP = {
                "Daca al doilea e un cerc (sau o polilinie inchisa, o linie infinita), se prelungeste doar primul\n"
                "pana la el.",
     "offset": "Offset (copie paralela) fata de profil sau fata de un singur element\n"
-              "Elementul de sub mouse se coloreaza portocaliu. Click pe el -> langa mouse apare caseta Offset:\n"
+              "Elementul de sub mouse se coloreaza portocaliu. Click pe el -> sub desen apare caseta Offset:\n"
               "distanta, Fata de: Profil (tot conturul legat) / Element (doar linia sau arcul atins, si dintr-o\n"
               "polilinie), Partea: Exterior / Interior / Ambele (la elemente deschise: Sus, Jos, Stanga, Dreapta,\n"
               "spre centru...). Enter = aplica, Esc = renunta.\n"
@@ -17493,7 +17493,7 @@ TUTORIALS = [
     ("Desenare", "Punct", (-20, 100, -20, 60), [("tool", "point")],
      "Un punct marcat (cerc cu cruce). Util ca reper, centru de gaura sau punct de agatare.",
      [("Alegeti Punct din grupul Desenare.", [("tool", "point")]),
-      ("Tastati coordonatele: 20, Tab, 10 si Enter (campurile X si Y apar langa cursor).", [("typ", "20;10")]),
+      ("Tastati coordonatele: 20, Tab, 10 si Enter (campurile X si Y apar in zona de valori de sub desen).", [("typ", "20;10")]),
       ("Sau dati click direct pe desen (agatarea si grila ajuta la pozitionare).", [("click", 60, 30)])],
      "Coordonatele pot fi si calcule: 100/3;2*7,5."),
     ("Desenare", "Linie", (-20, 120, -20, 80), [("tool", "line")],
@@ -17507,13 +17507,13 @@ TUTORIALS = [
       ("Inca una oblica: 0;0 apoi @50<30.", [("typ", "0;0"), ("typ", "@50<30")])],
      "Dupa primul punct puteti tasta doar lungimea: linia merge pe directia mouse-ului. Orto (F8) = doar "
      "orizontal / vertical."),
-    ("Desenare", "Caseta de langa cursor", (-20, 120, -20, 80), [("tool", "line")],
-     "Langa cursor apare o caseta cu valorile elementului desenat: X si Y pentru un punct, lungimea si unghiul "
+    ("Desenare", "Zona de valori de sub desen", (-20, 120, -20, 80), [("tool", "line")],
+     "Sub desen este o zona fixa cu valorile elementului desenat: X si Y pentru un punct, lungimea si unghiul "
      "la linie si polilinie, latimea si inaltimea la dreptunghi, raza si diametrul la cerc. Valorile urmaresc "
      "mouse-ul; ce tastati ramane fixat (camp portocaliu) si mouse-ul mai da doar restul.",
-     [("Alegeti Linie. Miscati mouse-ul pe desen: X si Y din caseta il urmaresc.", [("tool", "line")]),
+     [("Alegeti Linie. Miscati mouse-ul pe desen: X si Y din zona de jos il urmaresc.", [("tool", "line")]),
       ("Tastati 10 (intra direct in X), Tab, 20 (in Y), Enter: primul punct este 10;20.", [("di", {"x": "10", "y": "20"})]),
-      ("Acum caseta arata L si ∠. Tastati 60, Tab, 30, Enter: linie de 60 mm la 30 de grade.",
+      ("Acum zona arata L si ∠. Tastati 60, Tab, 30, Enter: linie de 60 mm la 30 de grade.",
        [("di", {"L": "60", "a": "30"})]),
       ("Linie noua: click pe 0;0, tastati doar 40 (L fixat) si dati click in directia dorita - linia are "
        "exact 40 mm.", [("di", {"x": "0", "y": "0"}), ("di", {"L": "40", "a": "90"})]),
@@ -17650,14 +17650,14 @@ TUTORIALS = [
       ("Simetric: tastati s3 + Enter si click pe conturul exterior (cel de la +5): apar doua copii, la 3 mm "
        "de o parte si de alta.", [("typ", "s3"), ("click", 40, -5)])],
      "Copia se vede in timp real inainte de click. s3 se poate scrie si ±3 sau +-3."),
-    ("Modificare", "Offset pe element (caseta de langa mouse)", (-20, 100, -20, 70), [("tool", "offset")],
+    ("Modificare", "Offset pe element (caseta Offset)", (-20, 100, -20, 70), [("tool", "offset")],
      "Offset fata de tot profilul sau fata de un singur element al lui (o latura, un arc). Elementul de sub "
-     "mouse se coloreaza portocaliu; click pe el deschide langa mouse caseta Offset: distanta, Fata de "
+     "mouse se coloreaza portocaliu; click pe el deschide sub desen caseta Offset: distanta, Fata de "
      "Profil / Element si partea in care se face copia.",
      [("Dreptunghi 0;0  @80;50.", _RECT),
       ("Alegeti Offset si duceti mouse-ul pe latura de jos: tot profilul se coloreaza portocaliu.",
        [("tool", "offset")]),
-      ("Click pe latura de jos: langa mouse apare caseta Offset.", [("click", 40, 0)]),
+      ("Click pe latura de jos: sub desen apare caseta Offset.", [("click", 40, 0)]),
       ("Fata de Element, distanta 10, partea Interior (Sus): numai latura de jos e copiata, 10 mm mai sus.",
        [("offbox", {"scope": "element", "side": "+", "dist": "10"})]),
       ("✔ Aplica (sau Enter): apare linia 0;10 - 80;10.", [("offbox", "apply")]),
@@ -17862,7 +17862,7 @@ TUTORIALS = [
       ("Editeaza cota din nou: trageti acelasi capat la 70. Coltul fix ramane, se muta latura din stanga.",
        [("call", "set_dimedit_kind_edit"), ("drag", 100, 0, 70, 0)])],
      "Click simplu pe capatul cotei = capatul urmeaza mouse-ul pana la al doilea click; valoarea exacta se poate "
-     "tasta in caseta de langa cursor. Click pe un punct fix (in Puncte fixe) il scoate."),
+     "tasta in zona de valori de sub desen. Click pe un punct fix (in Puncte fixe) il scoate."),
     ("Desenare", "Constructie si Profil", (-20, 120, -20, 80), [],
      "Elementele de constructie (linii infinite, cercuri) ajuta la desen; Profil face conturul unei zone inchise "
      "de ele, din intersectiile lor.",
@@ -18290,7 +18290,7 @@ class TutorialDialog(tk.Toplevel):
         elif k == "typ":
             a.cmd.set(act[1])
             a.on_input()
-        elif k == "di":                        # ("di", {camp: text}) = tastat in caseta de langa cursor + Enter
+        elif k == "di":                        # ("di", {camp: text}) = tastat in zona de valori + Enter
             a.di.sync()
             for f_ in a.di.fields:
                 if f_["k"] in act[1]:
@@ -18522,8 +18522,8 @@ def fresh_key(ev, var, holder):
 
 
 class DynInput:
-    """Caseta de introducere dinamica, pusa peste desen langa cursor (panou inchis, accente cyan;
-    campurile fixate = chihlimbar)."""
+    """Caseta de introducere dinamica, in zona fixa de jos (sub desen): titlul, campurile instrumentului ales si
+    indicatia pe un rand (panou inchis, accente cyan; campurile fixate = chihlimbar)."""
     BG, ACC, EDGE = "#0e1624", "#00c8ff", "#2b3d57"           # fond, accent, contur camp
     ENT, FG, LBL, DIM = "#16233a", "#e6f7ff", "#8fb4d4", "#5f7894"
     LOCK_BG, LOCK_FG = "#3b2a00", "#ffc23d"
@@ -18545,13 +18545,13 @@ class DynInput:
     def __init__(self, app, parent):
         self.app = app
         self.parent = parent
-        self.f = tk.Frame(parent, background=self.BG, highlightthickness=1, highlightbackground=self.ACC)
-        tk.Frame(self.f, background=self.ACC, width=3).grid(row=0, column=0, rowspan=3, sticky="ns")
-        self.title = tk.Label(self.f, text="", font=("Segoe UI Semibold", 9), background=self.BG,
-                              foreground=self.ACC, anchor="w", padx=6)
-        self.title.grid(row=0, column=1, sticky="w", pady=(3, 1))
+        self.f = tk.Frame(parent, background=self.BG)
+        tk.Frame(self.f, background=self.ACC, width=3).grid(row=0, column=0, sticky="ns")
+        self.title = tk.Label(self.f, text="", font=("Segoe UI Semibold", 10), background=self.BG,
+                              foreground=self.ACC, anchor="w", padx=8)
+        self.title.grid(row=0, column=1, sticky="w")
         self.row = tk.Frame(self.f, background=self.BG, padx=6)
-        self.row.grid(row=1, column=1, sticky="w")
+        self.row.grid(row=0, column=2, sticky="w")
         self.gen_lbl = tk.Label(self.row, text="VALOARE", font=("Segoe UI", 8, "bold"), background=self.BG,
                                 foreground=self.LBL)
         self.gen = self._entry(self.row, textvariable=app.cmd, width=18)
@@ -18559,7 +18559,8 @@ class DynInput:
         self.gen.bind("<KP_Enter>", lambda e: (self.commit(), "break")[1])
         self.hint = tk.Label(self.f, text="", font=("Segoe UI", 8), background=self.BG, foreground=self.DIM,
                              anchor="w", padx=6)
-        self.hint.grid(row=2, column=1, sticky="w", pady=(2, 3))
+        self.hint.grid(row=0, column=3, sticky="w", padx=(10, 0))
+        self.f.rowconfigure(0, weight=1)
         self.kind, self.key, self.cur = None, None, 0
         self.fields = []          # [{"k", "lbl", "e", "var", "lock"}]
         self.visible = False
@@ -18650,45 +18651,20 @@ class DynInput:
     def hide(self):
         if self.visible:
             self.visible = False
-            self.f.place_forget()
+            self.f.pack_forget()
+            self.app.iz_refresh()
 
     def place(self, px=None):
+        """Caseta sta in zona fixa de jos (nu mai urmareste mouse-ul)."""
         if not self.visible:
             return
-        if px is not None:
-            self._px = px
-        x, y = self._px
-        cw = self.parent
-        W, H = max(cw.winfo_width(), 50), max(cw.winfo_height(), 50)
-        self.f.update_idletasks()
-        fw, fh = self.f.winfo_reqwidth(), self.f.winfo_reqheight()
-        X, Y = x + 22, y + 22
-        if X + fw > W - 4:
-            X = max(4, x - 22 - fw)
-        if Y + fh > H - 4:
-            Y = max(4, y - 22 - fh)
-        self.side = (1 if X >= x else -1, 1 if Y >= y else -1)     # caseta: dreapta/stanga, jos/sus fata de cursor
-        self.f.place(x=X, y=Y)
-        self.f.lift()
+        if not self.f.winfo_manager():
+            self.f.pack(side="left", fill="y")
+        self.app.iz_refresh()
 
     def follow_mouse(self, ev=None):
-        """Caseta se muta langa cursor (pozitia din evenimentul de mouse, in pixelii ferestrei desenului)."""
-        if not self.visible:
-            return
-        cw = self.parent
-        try:
-            ge = getattr(ev, "guiEvent", None)
-            if ge is not None and getattr(ge, "x", None) is not None and getattr(ge, "widget", None) is cw:
-                px = (ge.x, ge.y)
-            elif ev is not None and ev.x is not None:
-                fb = self.app.fig.bbox
-                W, H = cw.winfo_width(), cw.winfo_height()
-                px = (ev.x * W / max(fb.width, 1), H - ev.y * H / max(fb.height, 1))
-            else:
-                px = (cw.winfo_pointerx() - cw.winfo_rootx(), cw.winfo_pointery() - cw.winfo_rooty())
-        except Exception:
-            return
-        self.place(px)
+        """Caseta e fixa in zona de jos: nu se muta dupa mouse."""
+        return
 
     # ---- campuri
     def _edited(self, f_):
@@ -18932,7 +18908,7 @@ class DynInput:
 
 
 class OffsetBox:
-    """Caseta Offset de langa mouse, deschisa de click-ul pe un element: distanta, fata de PROFIL (tot conturul
+    """Caseta Offset din zona fixa de jos, deschisa de click-ul pe un element: distanta, fata de PROFIL (tot conturul
     legat) sau de un singur ELEMENT al lui, partea (exterior / interior / ambele, sau directia la elemente
     deschise) si Aplica (Enter). Stil DynInput; previzualizarea se vede pe desen."""
     BG, ACC, FG, LBL, ENT, EDGE = DynInput.BG, DynInput.ACC, DynInput.FG, DynInput.LBL, DynInput.ENT, DynInput.EDGE
@@ -18942,37 +18918,39 @@ class OffsetBox:
         self.app, self.parent = app, parent
         self.visible = False
         self.pt = None                                   # punctul de click (coordonatele desenului)
-        f = self.f = tk.Frame(parent, background=self.BG, highlightthickness=1, highlightbackground=self.ACC,
-                              padx=8, pady=6)
-        tk.Label(f, text="OFFSET", font=("Segoe UI", 9, "bold"), background=self.BG, foreground=self.ACC
-                 ).grid(row=0, column=0, columnspan=4, sticky="w")
+        f = self.f = tk.Frame(parent, background=self.BG, padx=8)
+        tk.Frame(f, background=self.ACC, width=3).grid(row=0, column=0, sticky="ns", padx=(0, 8))
+        tk.Label(f, text="OFFSET", font=("Segoe UI", 10, "bold"), background=self.BG, foreground=self.ACC
+                 ).grid(row=0, column=1, sticky="w", padx=(0, 10))
+        f.rowconfigure(0, weight=1)
 
-        def lbl(t, r):
+        def lbl(t, c):
             tk.Label(f, text=t, font=("Segoe UI", 8, "bold"), background=self.BG, foreground=self.LBL
-                     ).grid(row=r, column=0, sticky="w", padx=(0, 6), pady=2)
-        lbl("DISTANTA", 1)
+                     ).grid(row=0, column=c, sticky="w", padx=(10, 4))
+        lbl("DISTANTA", 2)
         self.dist = tk.StringVar()
         self.e = tk.Entry(f, textvariable=self.dist, width=10, font=("Consolas", 11), relief="flat", bd=2,
                           background=self.ENT, foreground=self.FG, insertbackground=self.ACC,
                           selectbackground="#0b5f80", highlightthickness=1, highlightbackground=self.EDGE,
                           highlightcolor=self.ACC)
-        self.e.grid(row=1, column=1, columnspan=3, sticky="w", pady=2)
+        self.e.grid(row=0, column=3, sticky="w")
         self.dist.trace_add("write", lambda *_a: self.visible and self.app.update_preview())
         for k_ in ("<Return>", "<KP_Enter>"):
             self.e.bind(k_, lambda ev: (self.apply(), "break")[1])
         self.e.bind("<Escape>", lambda ev: (self.close(), "break")[1])
-        lbl("FATA DE", 2)
-        self.b_scope = {k: self._btn(t, lambda k=k: self.set_scope(k), 2, c)
-                        for c, (k, t) in enumerate((("profil", "Profil"), ("element", "Element")), 1)}
-        lbl("PARTEA", 3)
-        self.b_side = {k: self._btn("", lambda k=k: self.set_side(k), 3, c)
-                       for c, k in enumerate(("+", "-", "2"), 1)}
-        self.b_ok = self._btn("✔ Aplica", self.apply, 4, 1)
-        self.b_no = self._btn("✖", self.close, 4, 2)
+        lbl("FATA DE", 4)
+        self.b_scope = {k: self._btn(t, lambda k=k: self.set_scope(k), 0, c)
+                        for c, (k, t) in enumerate((("profil", "Profil"), ("element", "Element")), 5)}
+        lbl("PARTEA", 7)
+        self.b_side = {k: self._btn("", lambda k=k: self.set_side(k), 0, c)
+                       for c, k in enumerate(("+", "-", "2"), 8)}
+        self.b_ok = self._btn("✔ Aplica", self.apply, 0, 11)
+        self.b_no = self._btn("✖", self.close, 0, 12)
+        self.b_ok.grid_configure(padx=(12, 1))
         self.b_ok.configure(background="#0b5f80", foreground="#ffffff")
         self.info = tk.Label(f, text="", font=("Segoe UI", 8), background=self.BG, foreground="#5f7894",
                              justify="left", anchor="w")
-        self.info.grid(row=5, column=0, columnspan=4, sticky="w", pady=(4, 0))
+        self.info.grid(row=0, column=13, sticky="w", padx=(12, 0))
 
     def _btn(self, t, cmd, r, c):
         b = tk.Button(self.f, text=t, command=cmd, font=("Segoe UI", 9), relief="flat", bd=0, padx=8, pady=2,
@@ -18994,7 +18972,7 @@ class OffsetBox:
         tgt = a.offset_target(*self.pt, a.off_scope) if self.pt else None
         what = ("" if not isinstance(tgt, dict) else
                 f"{tgt['what']}" + ("" if a.off_scope == "element" else f", {len(tgt['ents'])} element(e)"))
-        self.info.configure(text=(what + "\n" if what else "") + "ENTER aplica  ·  ESC renunta")
+        self.info.configure(text=(what + "  ·  " if what else "") + "ENTER aplica  ·  ESC renunta")
 
     def set_scope(self, k):
         self.app.off_scope = k
@@ -19016,27 +18994,8 @@ class OffsetBox:
             return None
         return v if v > 1e-12 else None
 
-    def _fig_box(self, target):
-        """Dreptunghiul in pixelii widgetului ocupat de element / contur si de copia lui (distanta curenta)."""
-        a = self.app
-        try:
-            pts = np.array(mill_sample(target["segs"], 0.5), float)
-            if pts.size == 0:
-                return None
-            d = self.value() or 0.0
-            x0, y0 = pts.min(axis=0) - d
-            x1, y1 = pts.max(axis=0) + d
-            T = a.ax.transData.transform([(x0, y0), (x1, y1)])
-            r = getattr(a.canvas, "device_pixel_ratio", 1) or 1
-            Hf = a.fig.bbox.height
-            xs, ys = sorted([T[0][0] / r, T[1][0] / r]), sorted([(Hf - T[0][1]) / r, (Hf - T[1][1]) / r])
-            return xs[0] - 8, ys[0] - 8, xs[1] + 8, ys[1] + 8
-        except Exception:
-            return None
-
     def open(self, x, y, px=None, target=None):
-        """Deschide caseta pentru elementul de la (x, y); px = pozitia in pixelii ferestrei desenului. Caseta se pune
-        langa cursor, dar in afara figurii (elementul ales + copia lui), ca sa nu o acopere."""
+        """Deschide caseta pentru elementul de la (x, y), in zona fixa de jos (sub desen, nu acopera figura)."""
         a = self.app
         self.pt = (x, y)
         if not self.dist.get().strip() and getattr(a, "offset_dist", None):
@@ -19044,37 +19003,9 @@ class OffsetBox:
         self.visible = True
         a.di.reset()
         self._paint()
-        cw = self.parent
-        if px is None:
-            try:
-                px = (cw.winfo_pointerx() - cw.winfo_rootx(), cw.winfo_pointery() - cw.winfo_rooty())
-            except Exception:
-                px = (40, 40)
-        W, H = max(cw.winfo_width(), 50), max(cw.winfo_height(), 50)
-        self.f.update_idletasks()
-        fw, fh = self.f.winfo_reqwidth(), self.f.winfo_reqheight()
-        X, Y = px[0] + 24, px[1] + 24
-        if X + fw > W - 4:
-            X = max(4, px[0] - 24 - fw)
-        if Y + fh > H - 4:
-            Y = max(4, px[1] - 24 - fh)
-        fb = self._fig_box(target) if target is not None else None
-        if fb is not None:
-            bx0, by0, bx1, by1 = fb
-            cl = lambda v, lo, hi: min(max(v, lo), max(lo, hi))
-            cand = [(bx1 + 6, cl(px[1] - fh / 2, 4, H - fh - 4)), (bx0 - 6 - fw, cl(px[1] - fh / 2, 4, H - fh - 4)),
-                    (cl(px[0] - fw / 2, 4, W - fw - 4), by1 + 6), (cl(px[0] - fw / 2, 4, W - fw - 4), by0 - 6 - fh),
-                    (4, 4), (W - fw - 4, 4), (4, H - fh - 4), (W - fw - 4, H - fh - 4)]
-
-            def cost(c):
-                cx, cy = c
-                ov = max(0, min(cx + fw, bx1) - max(cx, bx0)) * max(0, min(cy + fh, by1) - max(cy, by0))
-                out = cx < 0 or cy < 0 or cx + fw > W or cy + fh > H
-                return (out, ov > 0, ov, math.hypot(cx + fw / 2 - px[0], cy + fh / 2 - px[1]))
-            X, Y = min(cand, key=cost)
-            X, Y = int(max(0, X)), int(max(0, Y))
-        self.f.place(x=X, y=Y)
-        self.f.lift()
+        if not self.f.winfo_manager():
+            self.f.pack(side="left", fill="y")
+        a.iz_refresh()
         self.e.focus_set()
         self.e.select_range(0, "end")
         self.e.icursor("end")
@@ -19096,8 +19027,9 @@ class OffsetBox:
             return
         self.visible = False
         self.pt = None
-        self.f.place_forget()
+        self.f.pack_forget()
         self.app.di.reset()
+        self.app.iz_refresh()
         self.app.canvas.get_tk_widget().focus_set()
         self.app.update_preview()
 
@@ -19704,6 +19636,17 @@ class App(tk.Tk):
         self.toolbar = NavigationToolbar2Tk(self.canvas, right, pack_toolbar=False)
         self.toolbar.update()
         self.toolbar.pack(side="bottom", fill="x")
+        # zona fixa de jos (sub desen): campurile instrumentului ales (caseta de valori, Offset) - nu mai urmaresc
+        # mouse-ul si nu acopera desenul; inaltime fixa ca desenul sa nu sara cand apar / dispar
+        self.input_zone = tk.Frame(right, background=DynInput.BG, height=44, highlightthickness=1,
+                                   highlightbackground=DynInput.EDGE)
+        self.input_zone.pack_propagate(False)
+        self.input_zone.pack(side="bottom", fill="x")
+        self.iz_idle = tk.Label(self.input_zone, text="Alegeti un instrument de desen sau de modificare: aici apar "
+                                "valorile lui (X Y, lungime si unghi, raza si diametru, distanta Offset...).",
+                                font=("Segoe UI", 9), background=DynInput.BG, foreground=DynInput.DIM, anchor="w",
+                                padx=10)
+        self.iz_idle.pack(side="left", fill="both")
         self.canvas.get_tk_widget().pack(fill="both", expand=True)
         # miscarea mouse-ului se trateaza o data pe ciclu liber al cozii de evenimente, doar pentru ULTIMA pozitie:
         # altfel, cu mouse-ul real (sute de evenimente / s), coada nu se goleste, Tk nu mai apuca sa redeseneze
@@ -19719,9 +19662,9 @@ class App(tk.Tk):
         self.canvas.mpl_connect("resize_event", lambda e: self.update_grid())
         cw = self.canvas.get_tk_widget()
         # caseta de introducere dinamica (langa cursor); campul ei liber tine locul liniei de comanda
-        self.di = DynInput(self, cw)
+        self.di = DynInput(self, self.input_zone)
         self.dim_inline = DimInline(self, cw)
-        self.off_box = OffsetBox(self, cw)               # caseta Offset (distanta, profil / element, partea)
+        self.off_box = OffsetBox(self, self.input_zone)  # caseta Offset (distanta, profil / element, partea)
         self.off_scope, self.off_side, self.off_quick = "profil", "+", False
         self.cmd_entry = self.di.gen
         cw.bind("<Enter>", lambda e: None if (self.di.has_focus() or self.focus_get() is self.dim_inline.e)
@@ -19736,8 +19679,19 @@ class App(tk.Tk):
         self.bind("<Control-z>", lambda e: self.undo_dim())
         self.bind("<Delete>", self.on_delete_key)
 
+    def iz_refresh(self):
+        """Zona de jos: textul de asteptare doar cand nu e afisata nicio caseta."""
+        if getattr(self, "iz_idle", None) is None:
+            return
+        busy = (getattr(self, "di", None) is not None and self.di.visible) or \
+               (getattr(self, "off_box", None) is not None and self.off_box.visible)
+        if busy and self.iz_idle.winfo_manager():
+            self.iz_idle.pack_forget()
+        elif not busy and not self.iz_idle.winfo_manager():
+            self.iz_idle.pack(side="left", fill="both")
+
     def _forward_key(self, ev):
-        """Tastare direct pe desen -> campul curent al casetei de langa cursor."""
+        """Tastare direct pe desen -> campul curent din zona de valori de sub desen."""
         if ev.keysym in ("Return", "KP_Enter"):
             self.di.sync()
             if self.di.visible:
@@ -22748,7 +22702,7 @@ class App(tk.Tk):
 
     def offset_click(self, x, y):
         """Click in modul Offset: daca s-a tastat chiar inainte o distanta (+ Enter) -> offset direct (ca la
-        linia de comanda); altfel se deschide caseta Offset langa mouse pentru elementul atins."""
+        linia de comanda); altfel se deschide caseta Offset (sub desen) pentru elementul atins."""
         if getattr(self, "off_quick", False) and getattr(self, "offset_dist", None):
             res = self.offset_plans(x, y)
             if res is None:
@@ -22861,7 +22815,7 @@ class App(tk.Tk):
             if lbl.get_visible():
                 lbl.set_visible(False)
             return None
-        sx, sy = self.di.side if self.di.visible else (-1, -1)   # eticheta: pe partea opusa casetei de langa cursor
+        sx, sy = -1, -1                                   # eticheta: dreapta-jos fata de cursor
         lbl.xyann = (14 if sx < 0 else -14, -14 if sy < 0 else 14)
         lbl.set_ha("left" if sx < 0 else "right")
         lbl.set_va("top" if sy < 0 else "bottom")

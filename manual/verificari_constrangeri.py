@@ -54,14 +54,13 @@ for nm_,b_ in (("reala",((50,-10),(60,50))),("imaginara",((120,10),(150,60)))):
     d2=sorted(math.dist(P_,q) for q in L2)
     chk("perpendicular in jurul intersectiei "+nm_, all(abs(q[0]-P_[0])<1e-7 for q in L2) and
         all(abs(u-v)<1e-7 for u,v in zip(d_,d2)), (P_, L2))
-# 2b caseta Offset in afara figurii
+# 2b caseta Offset in zona fixa de jos (nu peste desen)
 msp=new(); msp.add_lwpolyline([(0,0),(30,0),(30,18),(0,18)],close=True)
-a.geometry("1600x950+0+0"); a.render(); a.ax.set_xlim(-100,130); a.ax.set_ylim(-80,110); a.canvas.draw(); a.update()
-t_=a.offset_target(30,9); T_=a.ax.transData.transform([(30,9)])[0]
-a.off_box.open(30,9,px=(T_[0],a.fig.bbox.height-T_[1]),target=t_); a.update()
-f_=a.off_box.f; X_,Y_,w_,h_=f_.winfo_x(),f_.winfo_y(),f_.winfo_width(),f_.winfo_height(); fb_=a.off_box._fig_box(t_)
-ov_=max(0,min(X_+w_,fb_[2])-max(X_,fb_[0]))*max(0,min(Y_+h_,fb_[3])-max(Y_,fb_[1]))
-chk("caseta Offset nu acopera figura", ov_==0, (X_,Y_,w_,h_,fb_))
+a.render(); a.update()
+t_=a.offset_target(30,9); a.off_box.open(30,9,target=t_); a.update()
+f_=a.off_box.f
+chk("caseta Offset in zona de jos", f_.winfo_manager()=="pack" and f_.master is a.input_zone
+    and f_.winfo_reqheight() <= a.input_zone.winfo_height(), (f_.winfo_manager(), f_.winfo_reqheight(), a.input_zone.winfo_height()))
 a.off_box.close()
 # 1c polilinii vechi (POLYLINE, ca in desenele R12 din baza): cerc din doua arce + contur deschis
 msp=new()

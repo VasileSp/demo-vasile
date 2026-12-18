@@ -17,6 +17,7 @@ for _n in ("askyesno", "askyesnocancel", "askokcancel", "askquestion", "showinfo
 app = dm.App()
 app.confirm_discard = lambda *a, **k: True
 app.attributes("-alpha", 0.0)
+app.geometry("1600x950+0+0")       # desenul destul de inalt (zona de valori de jos ocupa 44 px)
 app.update()
 res = []
 
@@ -192,7 +193,7 @@ chk("tutorialul Intindere: placa 30..100, cota 70, punct fix 100;0",
 app.modified = False
 app.new_drawing()
 app.modified = False
-app.ax.set_xlim(-60, 260)
+app.ax.set_xlim(-120, 320)
 app.ax.set_ylim(-60, 160)
 app.canvas.draw()
 app.update()

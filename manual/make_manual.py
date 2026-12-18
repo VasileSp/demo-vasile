@@ -23,9 +23,10 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.86"
+VERSIUNE = "4.87"
 DATA = "18.12.2026"
 ISTORIC = [
+    ("4.87", "18.12.2026", "Casetele care urmareau mouse-ul (valorile instrumentului si caseta Offset) sunt acum intr-o zona fixa sub desen: campurile apar dupa instrumentul ales (X Y, lungime si unghi, latime si inaltime, raza si diametru, distanta si partea la Offset) si nu mai acopera desenul. Fara instrument, zona arata un text de asteptare."),
     ("4.86", "18.12.2026", "Constrangerile merg si pe desenele vechi (R12) din baza, unde conturul si cercurile sunt polilinii POLYLINE: se aleg laturile si arcele lor, iar cercurile facute din doua arce se misca intregi (centrul si raza raman ale unui singur cerc). Razele nu se mai schimba decat daca o cota sau o constrangere o cere."),
     ("4.85", "18.12.2026", "Constrangeri: la Perpendicular linia se roteste rigid in jurul punctului de intersectie cu referinta, si cand intersectia este pe prelungiri (punct imaginar) - punctul si lungimile raman; la Paralel in jurul capatului legat de profil sau al mijlocului. La refacerea constrangerilor dupa o modificare se pastreaza la fel intersectia. Caseta Offset se pune langa cursor dar in afara figurii si a copiei (nu le mai acopera)."),
     ("4.84", "18.12.2026", "Tab nou Constrangeri (panoul din stanga si butonul de deasupra desenului): Tangent (linie - cerc / arc, cerc - cerc), Paralel, Perpendicular si Simetric fata de o axa, puse pe elementele alese pe desen. Constrangerile se salveaza in DXF si se refac dupa orice modificare (cota editata, intindere, mutare, rotire): geometria se misca cat mai putin, cotele impuse, punctele fixe si capetele comune raman; daca nu se poate, operatia se anuleaza cu mesaj. Lista constrangerilor cu starea lor, simboluri pe desen, stergere, aplicare din nou. Tangentele dintre doua cercuri se pastreaza si fara constrangeri cand se schimba distanta dintre centre. Miscarea mouse-ului mai rapida (evenimentele se comaseaza). Tutorial nou."),
@@ -696,9 +697,11 @@ def continut():
 
     # ---------------- 4 desenare
     H1("Desenare")
-    H2("Caseta de langa cursor: valori tastate")
-    P("Cand un instrument de desenare este activ, langa cursor apare o caseta cu valorile elementului: "
-      "titlul spune pasul (ex. Linie: punctul urmator), dedesubt sunt campurile. Valorile urmaresc mouse-ul. "
+    H2("Zona de valori de sub desen: valori tastate")
+    P("Sub desen (deasupra butoanelor de zoom) este o zona fixa de valori. Cand un instrument de desenare este "
+      "activ, in ea apar valorile elementului: titlul spune pasul (ex. Linie: punctul urmator), langa el sunt "
+      "campurile, apoi indicatia tastelor. Zona nu se misca dupa mouse si nu acopera desenul; fara instrument ales "
+      "arata un text de asteptare. Valorile urmaresc mouse-ul. "
       "Incepeti sa tastati oriunde pe desen: cifrele intra direct in campul curent, fara click. "
       "Ce ati tastat ramane fixat (camp portocaliu), iar mouse-ul mai da doar valorile nefixate. "
       f"{B('Tab')} = campul urmator (Shift+Tab = inapoi): campul in care intrati se goleste, iar mouse-ul nu-l mai "
@@ -748,8 +751,8 @@ def continut():
       "aproape de cursor. Marcaj: patrat plin (P). Departe de origine regulile raman cele de mai sus.")
     P(f"{B('Proprietatile elementelor')}: cand treceti cu mouse-ul pe langa un element al profilului, langa cursor "
       "apare o eticheta albastra cu proprietatile lui (in orice instrument; fara instrument ales si in bara de "
-      "stare). Valorile au zecimalele programului, fara zerourile de la coada. Eticheta se pune pe partea opusa "
-      "casetei de langa cursor (de obicei in stanga-sus), deci nu este acoperita de ea.")
+      "stare). Valorile au zecimalele programului, fara zerourile de la coada. Eticheta se pune in dreapta-jos fata "
+      "de cursor.")
     TABLE([["Element", "Ce arata eticheta", "Exemplu"],
            ["Cerc", "coordonatele centrului si diametrul", "Cerc  Centru X = 20  Y = 30  Ø 10"],
            ["Arc (si arcele din polilinii)", "centrul, diametrul si raza; doar pe portiunea desenata a arcului",
@@ -865,8 +868,8 @@ def continut():
                       "axa, pe toata lungimea ei, ca linie normala pe stratul 0 (5 = in sus / la dreapta, -5 = in "
                       "jos / la stanga, s5 = doua linii simetrice fata de axa); axa ramane neschimbata. "
                       "CASETA OFFSET: fara distanta scrisa inainte, elementul de sub mouse se coloreaza "
-                      "portocaliu (tot profilul) si click pe el deschide langa mouse caseta Offset (pusa in afara "
-                      "figurii si a copiei, ca sa nu le acopere): DISTANTA, "
+                      "portocaliu (tot profilul) si click pe el deschide caseta Offset in zona de valori de sub desen "
+                      "(nu acopera figura): DISTANTA, "
                       "FATA DE Profil (tot conturul legat) sau Element (numai latura / arcul de sub mouse, chiar "
                       "si dintr-o polilinie) si PARTEA: Exterior / Interior (contur inchis, cerc), Spre exterior / "
                       "Spre centru (arc), Sus / Jos / Stanga / Dreapta (linie; la un element al unui profil "
@@ -1112,7 +1115,7 @@ def continut():
            ["Tragere de capatul cotei", "valoarea urmeaza mouse-ul, rotunjita la un pas dupa zoom (0,01 ... 10 mm); "
                                          "agatat pe un punct al desenului = valoarea exacta pana la el"],
            ["Click simplu pe capat", "capatul urmeaza mouse-ul fara buton apasat; al doilea click = gata"],
-           ["Caseta de langa cursor", "campul Valoare arata valoarea; tastati alta (accepta calcule) + Enter"],
+           ["Zona de valori (sub desen)", "campul Valoare arata valoarea; tastati alta (accepta calcule) + Enter"],
            ["Esc", "renunta: desenul revine cum era"],
            ["Ctrl+Z", "anuleaza o intindere terminata"]], [4.6, 11.8])
     P(f"{B('Puncte fixe')} (sageata ▾ de langa Editeaza cota): click pe un punct al desenului (capat, centru, "
