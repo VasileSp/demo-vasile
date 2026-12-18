@@ -1,6 +1,11 @@
 DXF Manager - istoricul modificarilor
 ======================================
-Versiunea curenta: 4.89 (18.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 4.90 (18.12.2026). Cele mai noi modificari sunt primele.
+
+v4.90  -  18.12.2026
+    Prelungire pana la punctul de tangenta: o linie tangenta la un arc / cerc (si cercurile tangente
+    intre ele) se prelungeste exact pana in punctul de tangenta, si la raze mari; punctul poate fi
+    si pe prelungirea arcului.
 
 v4.89  -  18.12.2026
     Timp estimat de executie la toate ciclurile din postprocesoarele Fidia si Fermat: in coloana

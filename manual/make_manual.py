@@ -23,9 +23,10 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.89"
+VERSIUNE = "4.90"
 DATA = "18.12.2026"
 ISTORIC = [
+    ("4.90", "18.12.2026", "Prelungire pana la punctul de tangenta: o linie tangenta la un arc / cerc (si cercurile tangente intre ele) se prelungeste exact pana in punctul de tangenta, si la raze mari; punctul poate fi si pe prelungirea arcului."),
     ("4.89", "18.12.2026", "Timp estimat de executie la toate ciclurile din postprocesoarele Fidia si Fermat: in coloana Timp a listei de operatii, la fiecare operatie si total in antetul programului. Gaurirea G82-G86 cu avansurile, pasii, pauzele si rapidurile ciclului (rapid 15 m/min); frezarea din lungimea blocurilor si avansuri."),
     ("4.88", "18.12.2026", "Trim pe polilinii ca pe un singur obiect: taietura trece peste varfuri pana la urmatoarea intersectie (cercuri si canale din 2-4 segmente din desenele R12 se taie corect intre tangente); un contur inchis cu o singura taietura cere a doua. Constrangerile urmeaza segmentele renumerotate; linia tangenta isi tine capetele pe cercuri la schimbarea diametrului."),
     ("4.87", "18.12.2026", "Casetele care urmareau mouse-ul (valorile instrumentului si caseta Offset) sunt acum intr-o zona fixa sub desen: campurile apar dupa instrumentul ales (X Y, lungime si unghi, latime si inaltime, raza si diametru, distanta si partea la Offset) si nu mai acopera desenul. Fara instrument, zona arata un text de asteptare."),
