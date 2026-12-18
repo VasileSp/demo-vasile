@@ -165,6 +165,18 @@ for v in cp.vertices: v.dxf.bulge=1
 msp.add_line((-330,-90),(-296,-90)); a.render(); a.update()
 a.trim_at(-296,-82.5)
 chk("Trim contur inchis cu o singura taietura: cere a doua taietura", "mai trebuie" in a.status.cget("text"), a.status.cget("text"))
+# Prelungire pana la punctul de tangenta (rotunjiri la raze mari)
+import random
+random.seed(1); bad=0
+for k_ in range(100):
+    c_=(537.3,-12.9); an=math.radians(random.uniform(165,195)); R_=random.uniform(5,3000)
+    T_=(c_[0]+R_*math.cos(an), c_[1]+R_*math.sin(an)); u_=(-math.sin(an), math.cos(an))
+    P_=("L",(T_[0]-u_[0]*80,T_[1]-u_[1]*80),(T_[0]-u_[0]*30,T_[1]-u_[1]*30))
+    r_=dm.extend_to(P_,"e",[("A",c_,R_,160.0,200.0,False)])
+    bad += isinstance(r_,str) or math.dist(r_[1],T_)>1e-6
+    r_=dm.extend_to(P_,"e",[("A",c_,R_,0.0,10.0,False)])          # punct de tangenta pe prelungirea arcului
+    bad += isinstance(r_,str) or math.dist(r_[1],T_)>1e-6
+chk("Prelungire pana la punctul de tangenta (real si pe prelungirea arcului)", bad==0, bad)
 print("TOTAL", ok, "corecte" if not ok[1] else "GRESITE")
 a.destroy()
 sys.exit(1 if ok[1] else 0)

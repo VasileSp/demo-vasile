@@ -613,7 +613,8 @@ def arc_arc(A, B):
     (x0, y0), r0 = A[1], A[2]
     (x1, y1), r1 = B[1], B[2]
     d = math.hypot(x1 - x0, y1 - y0)
-    if d < 1e-12 or d > r0 + r1 + 1e-9 or d < abs(r0 - r1) - 1e-9:
+    tl = 1e-7 * max(1.0, r0, r1)                       # cercuri tangente (cu rotunjiri)
+    if d < 1e-12 or d > r0 + r1 + tl or d < abs(r0 - r1) - tl:
         return []
     a = (r0 * r0 - r1 * r1 + d * d) / (2 * d)
     h = math.sqrt(max(r0 * r0 - a * a, 0.0))
@@ -1422,17 +1423,22 @@ def _xsect(g1, g2):
         t = (w[0] * v[1] - w[1] * v[0]) / den
         return [p + u * t]
     if g1[0] == "l":
-        p, u, c, R = np.array(g1[1]), np.array(g1[2]), np.array(g2[1]), g2[2]
+        p, u, c, R = np.array(g1[1], float), np.array(g1[2], float), np.array(g2[1], float), g2[2]
+        u = u / (float(np.hypot(*u)) or 1.0)
         f = p - c
-        b, cc = float(np.dot(f, u)), float(np.dot(f, f)) - R * R
-        D = b * b - cc
-        if D < -1e-12:
+        b = float(np.dot(f, u))
+        h = float(np.hypot(*(f - b * u)))             # distanta centru - dreapta
+        tol = 1e-7 * max(1.0, R)                       # ca la seg_arc: tangenta cu rotunjiri (si la raze mari)
+        if h > R + tol:
             return []
-        s = math.sqrt(max(D, 0.0))
+        if abs(h - R) <= tol:
+            return [p - u * b]                         # tangenta: punctul de contact
+        s = math.sqrt(max(R * R - h * h, 0.0))
         return [p + u * (-b - s), p + u * (-b + s)]
     (x0, y0), r0, (x1, y1), r1 = g1[1], g1[2], g2[1], g2[2]
     d = math.hypot(x1 - x0, y1 - y0)
-    if d < 1e-12 or d > r0 + r1 + 1e-9 or d < abs(r0 - r1) - 1e-9:
+    tl = 1e-7 * max(1.0, r0, r1)                       # cercuri tangente (cu rotunjiri)
+    if d < 1e-12 or d > r0 + r1 + tl or d < abs(r0 - r1) - tl:
         return []
     a = (r0 * r0 - r1 * r1 + d * d) / (2 * d)
     h = math.sqrt(max(r0 * r0 - a * a, 0.0))
