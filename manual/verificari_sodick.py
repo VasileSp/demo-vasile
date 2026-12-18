@@ -1,5 +1,5 @@
 """Verificari fara ecran: postprocesorul Sodick ALC600G (taiere cu fir).
-Programele model sunt INVENTATE aici (conditii fictive) - programele firmei nu intra in depozit. Daca exista copia
+Programele model si baza de conditii sunt INVENTATE aici (conditii fictive) - programele firmei nu intra in depozit. Daca exista copia
 locala a programelor masinii (Desktop\\Sodick_programe\\H_DISK), se reface si un program real din geometria lui.
 Rulare: python manual/verificari_sodick.py  (fereastra programului e transparenta, nu ocupa ecranul)."""
 import math
@@ -253,6 +253,57 @@ cs = [l.split()[0] for l in L3 if re.match(r"^C\d{4}\s+=", l)]
 chk("Doua figuri: numere C unice (a doua mutata cu +10)", len(cs) == len(set(cs)) and "C0010" in cs, cs)
 chk("Doua figuri: T90 + G00 + G92 la figura 2", "T90" in L3 and "G00 X0. Y0." in L3, L3[:5])
 
+# ---- 3b. baza de conditii a masinii (fisiere INVENTATE in formatul Cond_DB: msg / menu / memo / cond)
+import tempfile
+DB_MSG = "Steel Cu\n5 10 20\nPunch Die P/D-1st\nClose Open-U Open-D Open\n1Time 2Times 3orMore\nBrass\n0.20 0.25\n" \
+         "Flush-W W-NozzleD6\n"
+#          mat th sh nz cn wire dia fl rezerva  bloc
+DB_MENU = "\n".join(["00" "01" "1" "1" "2" "00" "01" "1" "00111" "TST01A",
+                     "00" "01" "2" "1" "0" "00" "01" "1" "00111" "TST01B",
+                     "00" "02" "1" "1" "2" "00" "01" "1" "00211" "TST02A",
+                     "00" "01" "0" "1" "2" "00" "01" "1" "00111" "TST01P"]) + "\n"
+DB_MEMO = "TST01A01 SERIA-A\nTST01B01 SERIA-B\nTST02A01 SERIA-A\nTST01P01 SERIA-P\n"
+ROW = "0 00{0}0 015 2215 000 240 +040.0 8.0 0100 0 000 0000 025 160 080 040 000000 000000 {1}00000 {2} 99.9 {3} {4} 050 99.9"
+APP = ROW.format(1, 1, "0.010000", "99.9", "99.9")
+DB_COND = "\n".join([
+    "TST01A 04.5 03 0.26 0.26 06.0 06.0 10.0 00.1 01.4 00.6 10.0 01.5 06.0 01.5 050000 0.0000", APP,
+    ROW.format(2, 2, "0.200000", "06.2", "07.3"), ROW.format(3, 3, "0.150000", "01.6", "02.3"),
+    ROW.format(4, 4, "0.130000", "04.5", "06.8"),
+    "TST01B 20.0 01 0.26 0.26 06.0 06.0 10.0 00.1 01.4 00.6 10.0 01.5 06.0 01.5 050000 0.0000", APP,
+    ROW.format(5, 2, "0.180000", "05.2", "06.3"),
+    "TST02A 07.0 02 0.26 0.26 06.0 06.0 10.0 00.1 01.4 00.6 10.0 01.5 06.0 01.5 050000 0.0000", APP,
+    ROW.format(6, 2, "0.210000", "03.0", "04.0"), ROW.format(7, 3, "0.160000", "05.0", "06.0"),
+    "TST01P 06.0 02 0.26 0.26 06.0 06.0 10.0 00.1 01.4 00.6 10.0 01.5 06.0 01.5 050000 0.0000", APP,
+    ROW.format(8, 2, "0.220000", "02.0", "03.0"), ROW.format(9, 3, "0.170000", "04.0", "05.0")]) + "\n"
+dbdir = tempfile.mkdtemp(prefix="conddb_test_")
+for pre, txt in (("msg", DB_MSG), ("menu", DB_MENU), ("memo", DB_MEMO), ("cond", DB_COND)):
+    with open(os.path.join(dbdir, f"{pre}_spcond_ns.dat"), "w", encoding="latin-1", newline="\r\n") as f:
+        f.write(txt)
+dbd = dm.sodick_db_load("ns", dbdir)
+recs = {r["id"]: r for r in dbd["recs"]}
+chk("Baza: 4 blocuri, 8 liste, cheia desfacuta (material, grosime, prelucrare, duze, treceri, fir, Ø, lichid)",
+    len(recs) == 4 and len(dbd["lists"]) == 8 and (recs["TST01A"]["th"], recs["TST01A"]["shape"], recs["TST01A"]["noz"],
+    recs["TST01A"]["cnt"], recs["TST01A"]["dia"], recs["TST01A"]["fluid"]) == (1, 1, 1, 2, 1, 1), recs.get("TST01A"))
+chk("Baza: 3 treceri, Rz 4,5, seria din memo", (recs["TST01A"]["n"], recs["TST01A"]["rz"], recs["TST01A"]["series"])
+    == (3, 4.5, "SERIA-A"), recs["TST01A"])
+ta = dm.sodick_db_tech(recs["TST01A"], dbd["lists"], "iGE DB", "die")
+chk("Baza -> tehnologie matrita: 1ST ALL (G42, M00) + 2ND RECIPROCATE (G42 / G41)",
+    [(b["name"], [x["g"] for x in b["subs"]]) for b in ta["blocks"]] == [("1ST ALL", ["G42"]),
+    ("2ND RECIPROCATE", ["G42", "G41"])] and ta["blocks"][0]["subs"][0]["m00"] == "M00" and ta["cutoff"] is None,
+    ta["blocks"])
+chk("Baza -> CUTVEL (media min / max ca IQ), CSP, TT", ta["blocks"][0]["pre"] == [
+    "CUTVEL(6.8,6.8,2.0,5.7)", "CSP 02500001022", "TT 10.00", "TB 0.00"], ta["blocks"][0]["pre"])
+chk("Baza -> conditiile C0000..C0003 si H (format masina)", sorted(ta["cond"]) == [0, 1, 2, 3]
+    and ta["hv"][1] == "+000000.200000" and ta["cond"][1].startswith("0020 015"), (ta["cond"], ta["hv"]))
+tpn = dm.sodick_db_tech(recs["TST01P"], dbd["lists"], "iGE DB", "punch", remain=True)
+chk("Baza -> poanson cu punte: 1ST REMAIN G41, finisare G42, CUT OFF cu M00",
+    [(b["name"], [x["g"] for x in b["subs"]]) for b in tpn["blocks"]] == [("1ST REMAIN", ["G41"]),
+    ("2ND RECIPROCATE", ["G42"])] and tpn["cutoff"] and tpn["cutoff"]["pre"][-1] == "M00", tpn["blocks"])
+Ldb = [l.rstrip(";") for l in dm.sodick_program([dict(kind="wire", tech=ta, kind_w="die", segs=dm.circle_segs((0, 0), 5),
+       S=(0.0, 0.0), P=(5.0, 0.0), tab=0.0, tt=12.0, tp=12.0, tn=0.0, A=0.0, o=(0.0, 0.0))], {"name": "DB"})]
+chk("Program din baza: CSP si TT cu grosimea piesei (12), 3 treceri, M02", "CSP 02500001222" in Ldb and "TT 12.00" in Ldb
+    and "H0003" in Ldb and Ldb[-1] == "M02", [l for l in Ldb if l[:3] in ("CSP", "TT ")])
+
 # ---- 4. fereastra Taiere cu fir pe un desen
 app = dm.App()
 app.confirm_discard = lambda *a, **k: True
@@ -278,10 +329,48 @@ app.ax.set_ylim(-30, 50)
 app.canvas.draw()
 app.update()
 dm.sodick_lib_load = lambda: tp + td                    # biblioteca de test (fara fisierul local)
+dm.sodick_db_dir = lambda: dbdir                        # baza inventata (nu cea copiata de pe masina)
 app.open_wire()
 app.update()
 w = app.wire_dialog
 chk("Fereastra: deschisa, masina Sodick in panou", w is not None and app.post_tab.machine_key() == "sodick")
+chk("Fereastra: implicit baza masinii, otel / alama 0,25 / D6 / grosimea 10 / Die / Open-U",
+    w.src.get() == "db" and [w.dv[k].get() for k in ("mat", "wire", "dia", "fluid", "th", "shape", "noz")] ==
+    ["Steel", "Brass", "0.25", "W-NozzleD6", "10", "Die", "Open-U"] and w.v["tp"].get() == "10",
+    {k: v.get() for k, v in w.dv.items()})
+rows = [w.dbtree.item(i)["values"] for i in w.dbtree.get_children()]
+chk("Fereastra: numarul de treceri de ales (Die + P/D-1st la grosimea 10)", [r[0] for r in rows] == [1, 3]
+    and rows[1][4] == "TST01A", rows)
+w.v["tt"].set("15")
+chk("Grosimea piesei 15 -> grosimea din baza 20 (cea mai mica >= 15), TP o urmeaza",
+    w.dv["th"].get() == "20" and [w.dbtree.item(i)["values"][4] for i in w.dbtree.get_children()] == ["TST02A"]
+    and w.v["tp"].get() == "15", (w.dv["th"].get(), w.v["tp"].get()))
+w.v["tt"].set("10")
+w.dbtree.selection_set(w.dbtree.get_children()[1])
+w.kind.set("die")
+w.picked_at(76, 10)
+w.set_S((70.0, 10.0))
+ops = w.apply()
+Lw = app.post_tab.lines
+chk("Fereastra (baza): matrita 3 treceri, CSP / CUTVEL din bloc", ops and ops[0]["tech"]["db"]["id"] == "TST01A"
+    and "CSP 02500001022;" in Lw and "CUTVEL(6.8,6.8,2.0,5.7);" in Lw and "H0003;" in Lw, Lw[:12])
+w.plate.set("jos")
+w.v["tt"].set("10")
+w.pv["h"].set("3")
+w.pv["alfa"].set("1")
+chk("Placa activa (baza): degajarea = bloc cu o trecere", w.rtech.get().startswith("iGE DB TST01B"), w.rtech.get())
+ops = w.apply()
+chk("Placa activa (baza): 2 operatii, degajarea TST01B A1, partea dreapta TST01A",
+    ops and len(ops) == 2 and ops[0]["tech"]["db"]["id"] == "TST01B" and ops[0]["A"] == 1
+    and ops[1]["tech"]["db"]["id"] == "TST01A", ops and [o["tech"]["id"] for o in ops])
+w.plate.set("none")
+w.kind.set("punch")
+chk("Poanson: lista arata Punch + P/D-1st", w.dv["shape"].get() == "Punch" and
+    [w.dbtree.item(i)["values"][4] for i in w.dbtree.get_children()] == ["TST01B", "TST01P"])
+del app.post_ops[:]
+app.post_tab.refresh()
+w.src.set("model")                                      # mai departe: tehnologii din programe model
+w.on_src()
 w.kind.set("punch")
 w.picked_at(20, 0)
 w.set_S((-5.0, 10.0))
@@ -378,6 +467,18 @@ if os.path.isfile(real):
     diff = [(a, b) for a, b in zip(orig, gen) if a != b]
     chk("Program real GAURA_POANSON refacut (difera doar punctul de apropiere)", len(orig) == len(gen)
         and len(diff) == 1 and diff[0][0].startswith("G01 X2.5"), diff)
+    if os.path.isfile(os.path.join(dm.SODICK_CONDDB, "cond_spcond_ns.dat")):  # acelasi program din baza masinii
+        rdb = dm.sodick_db_load("ns", dm.SODICK_CONDDB)
+        rec = next((r for r in rdb["recs"] if r["id"] == "00111O"), None)
+        if rec is not None:
+            tb = dm.sodick_db_tech(rec, rdb["lists"], "iGE DB", "die", m00=False)
+            gb = [l.rstrip(";") for l in dm.sodick_program([dict(
+                kind="wire", tech=tb, kind_w="die", segs=dm.circle_segs((-7.0, 0.0), 2.505), S=(5.0, 0.0),
+                P=(-4.495, 0.0), tab=0.0, tt=10.0, tp=40.0, tn=0.0, A=0.0, o=(0.0, 0.0))], {"name": "X"})]
+            gb = [l for l in gb if not (l.startswith("( ") and ("DXF MANAGER" in l or ":" in l[:12]))]
+            diff = [(a, b) for a, b in zip(orig, gb) if a != b]
+            chk("GAURA_POANSON din baza masinii (iGE 00111O) = programul IQ (difera doar apropierea)",
+                len(orig) == len(gb) and len(diff) == 1 and diff[0][0].startswith("G01 X2.5"), diff)
 
 app.destroy()
 bad = [r for r in res if not r[0]]

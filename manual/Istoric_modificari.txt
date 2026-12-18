@@ -1,6 +1,16 @@
 DXF Manager - istoricul modificarilor
 ======================================
-Versiunea curenta: 4.81 (18.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 4.82 (18.12.2026). Cele mai noi modificari sunt primele.
+
+v4.82  -  18.12.2026
+    Taiere cu fir Sodick refacut pe bazele de conditii ale masinii (cum lucreaza IQ / Condition
+    Search): tehnologia se alege din baza (iGE DB, Sodick DB, Reference DB, Option DB) dupa
+    material, fir, Ø fir, lichid, grosime, prelucrare (Punch / Die / P/D-1st) si duze, apoi numarul
+    de treceri (cu rugozitatea Rz). Grosimea din baza se alege singura dupa grosimea piesei.
+    Conditiile C, offseturile H, vitezele CUTVEL si linia CSP se scriu din blocul ales, iar
+    trecerile urmeaza structura programelor IQ. Degajarea placii active foloseste un bloc cu o
+    trecere. Tehnologia din programe model ramane ca a doua varianta. Verificat: un program real
+    refacut numai din baza masinii iese identic cu cel facut de IQ (exceptand punctul de apropiere).
 
 v4.81  -  18.12.2026
     Taiere cu fir Sodick: punctul de start (gaura de pornire) si punctul de intrare pe contur se pot

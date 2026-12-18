@@ -23,9 +23,10 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.81"
+VERSIUNE = "4.82"
 DATA = "18.12.2026"
 ISTORIC = [
+    ("4.82", "18.12.2026", "Taiere cu fir Sodick refacut pe bazele de conditii ale masinii (cum lucreaza IQ / Condition Search): tehnologia se alege din baza (iGE DB, Sodick DB, Reference DB, Option DB) dupa material, fir, Ø fir, lichid, grosime, prelucrare (Punch / Die / P/D-1st) si duze, apoi numarul de treceri (cu rugozitatea Rz). Grosimea din baza se alege singura dupa grosimea piesei. Conditiile C, offseturile H, vitezele CUTVEL si linia CSP se scriu din blocul ales, iar trecerile urmeaza structura programelor IQ. Degajarea placii active foloseste un bloc cu o trecere. Tehnologia din programe model ramane ca a doua varianta. Verificat: un program real refacut numai din baza masinii iese identic cu cel facut de IQ (exceptand punctul de apropiere)."),
     ("4.81", "18.12.2026", "Taiere cu fir Sodick: punctul de start (gaura de pornire) si punctul de intrare pe contur se pot scrie de mana (X Y fata de originea G54) sau alege pe desen. Macro nou pentru placa activa a stantei (parte dreapta + degajare): partea dreapta spre masa cu degajarea in sus, sau degajarea spre masa - se adauga automat trecerea conica (TP / TN calculate din grosime si inaltimea partii drepte) si taierea partii drepte cu finisari, din aceeasi gaura. Sensul conicitatii se alege ca mai mare SUS / JOS."),
     ("4.80", "18.12.2026", "Postprocesor Sodick ALC600G (electroeroziune cu fir): masina noua in tab-ul Postprocesor si butonul Taiere cu fir. Se alege pe desen conturul, gaura de pornire si punctul de intrare; tehnologia se ia dintr-un program facut pe masina (functia IQ): conditiile C, offseturile H si liniile fiecarei treceri se copiaza exact. Poanson sau matrita, treceri de finisare dus-intors, punte cu M00 inainte si dupa taierea ei, M00 la matrita inainte de ultimul mm, conicitate G51 / G52 cu TP / TN. Mai multe figuri intr-un program (firul se taie si se reinfileaza intre gauri). Programul se salveaza .NC. Verificat refacand programe reale ale masinii din geometria lor."),
     ("4.79", "16.12.2026", "Viteza: desenele se deschid de 2-2,5 ori mai repede (textele cu fonturi lipsa folosesc Arial in loc de Arial Unicode, fiecare font se incarca o singura data); redesenarea dupa o operatie ~40 % mai rapida (liniile, curbele si punctele cu aceeasi culoare se deseneaza impreuna); miscarea mouse-ului de 3-8 ori mai rapida (se reimprospateaza doar zona din jurul cursorului, etichetele de langa mouse se pastreaza ca imagine). Aspectul desenului neschimbat. Simulatorul Fidia: programul se poate edita sau scrie de la zero in fereastra simulatorului (Editeaza / Program nou / Salveaza .nc); capul axei Z mai subtire si transparent (bifa Cap transparent), piesa se vede sub el."),
@@ -1327,12 +1328,29 @@ def continut():
     P("Pentru masina de electroeroziune cu fir Sodick ALC600G (generator SPW, comanda cu functia IQ), in tab-ul "
       "Postprocesor campul <b>Masina</b>: alegeti <i>Sodick ALC600G - electroeroziune cu fir</i>, apoi butonul "
       "<b>✂ Taiere cu fir…</b>. Programul se salveaza cu extensia .NC (fiecare bloc terminat cu ;).")
-    P("Tehnologia NU se calculeaza: se ia dintr-un program facut chiar pe masina cu functia IQ. Fiecare figura a unui "
-      "astfel de program (cu prima trecere) devine o tehnologie: conditiile C (ON, OFF, IP, SV, V, SF, WT, WS, WP...), "
-      "offseturile H si liniile fiecarei treceri (QAIC, CUTVEL, SFCC, CSP, TT, TB, G-urile de colt) se copiaza exact. "
-      "Lista arata programul model, figura, poanson / matrita, diametrul firului, grosimea, numarul de treceri, puntea "
-      "si conicitatea. Butonul <b>Adauga programe model</b> citeste alte programe .NC (ex. copiate de pe discul masinii); "
-      "biblioteca se pastreaza in sodick_tehnologii.json langa program.")
+    P("Tehnologia se ia din <b>bazele de conditii ale masinii</b>, exact ca la functia IQ si la ecranul Condition "
+      "Search al comenzii. Pe masina bazele sunt in G:\\users\\Cond_DB; o copie a acestui folder se alege o singura "
+      "data cu butonul <b>Folderul bazelor</b> (implicit Desktop\\Sodick_programe\\Cond_DB). Fiecare baza are 4 "
+      "fisiere text: listele de alegere (msg_spcond), cheile de cautare (menu_spcond), seriile (memo_spcond) si "
+      "blocurile de conditii (cond_spcond).")
+    TABLE([["Baza", "Ce contine"],
+           ["iGE DB", "seriile IG-S / IG-A / IG-SQ (fir alama si BsH), conditiile cele mai noi"],
+           ["Sodick DB", "seriile ACR2 / STD2 / SPD (alama si BsH)"],
+           ["Reference DB", "seriile vechi ACR / STD / STD07"],
+           ["Option DB", "TC / FTC (optiuni)"]], [4, 12.5])
+    P("In fereastra se aleg, in ordine (fiecare lista arata doar ce exista in baza pentru alegerile de deasupra): "
+      "materialul piesei, firul, Ø firului, lichidul, <b>grosimea din baza</b> (se pune singura = cea mai mica grosime "
+      "din baza >= grosimea piesei TT; se poate schimba), prelucrarea (Punch = poanson, Die = matrita, P/D-1st = o "
+      "singura trecere) si duzele (Close, Open-U, Open-D, Open). Tabelul de dedesubt arata blocurile gasite: "
+      "<b>numarul de treceri</b>, rugozitatea Rz, seria, codul blocului si vitezele - alegeti randul dorit. Primul rand "
+      "al blocului este conditia de apropiere, apoi cate o conditie pe trecere.")
+    P("Din blocul ales se scriu: conditiile C0000.. (cele 18 campuri ON, OFF, IP, HRP, MAO, SV, V, SF, C, PIK, CTRL, "
+      "WK, WT, WS, WP, PC, SK, BSA), offseturile H0000.. si, inaintea trecerilor, CUTVEL (viteza fiecarei treceri = "
+      "media vitezelor minima si maxima din bloc), CSP (Ø fir, grosimea piesei, prelucrarea si duzele), TT si TB - ca "
+      "in programele facute de IQ.")
+    P("A doua varianta, <b>Dintr-un program facut pe masina</b>: tehnologia se copiaza exact dintr-un program .NC "
+      "facut cu IQ (conditiile, offseturile si liniile fiecarei treceri). Butonul <b>Adauga programe model</b> "
+      "citeste alte programe .NC; biblioteca se pastreaza in sodick_tehnologii.json langa program.")
     TABLE([["Pas in fereastra", "Ce faceti"],
            ["1. Conturul", "Alege conturul pe desen = click pe o linie / arc / cerc al conturului inchis"],
            ["Piesa", "Matrita / gaura: firul taie pe interior (miezul cade). Poanson / piesa: firul taie pe exterior"],
@@ -1341,7 +1359,8 @@ def continut():
            ["Intrare pe contur", "Punctul in care firul ajunge pe contur: click sau X Y scrise (se proiecteaza pe "
                                  "contur); Automat = cel mai apropiat de gaura"],
            ["Origine G54 (X0 Y0)", "Originea programului = zero-ul G54 al masinii (desen, colt, punct ales)"],
-           ["2. Tehnologia", "Alegeti programul model cu aceeasi grosime, acelasi fir si acelasi tip de piesa"],
+           ["2. Tehnologia", "Baza masinii: material, fir, Ø, lichid, grosime, prelucrare, duze, apoi numarul de "
+                             "treceri in tabel (sau un program model cu aceeasi grosime si acelasi fir)"],
            ["3. Parametri", "Grosime TT, TP (masa - planul in care conturul e exact), TN (masa - celalalt plan), "
                             "puntea [mm], conicitatea A [grade], mai mare SUS / JOS"],
            ["4. Placa activa", "Macro pentru placa taietoare a stantei (vezi mai jos)"]], [4, 12.5])
@@ -1356,8 +1375,9 @@ def continut():
       "Intre doua gauri de pornire: T90 (taierea firului), G00, G92, G29, T91; doua figuri din aceeasi gaura nu taie firul.")
     P("<b>Punte (rest)</b> la poanson: se lasa o punte de lungimea data la sfarsitul conturului; prima trecere si "
       "finisarile merg doar pe portiunea taiata. La sfarsit ( FIG-n CUT OFF ): M00 (prindeti piesa), puntea se taie, "
-      "M00 (scoateti piesa). Puntea cere un program model cu punte (1ST REMAIN + CUT OFF). <b>Matrita</b>: daca modelul "
-      "are M00 in contur, se pune M00 inainte de ultimul 1 mm si M00 la sfarsit (miezul se prinde).")
+      "M00 (scoateti piesa), cu conditiile primei treceri. La programe model, puntea cere un model cu punte (1ST "
+      "REMAIN + CUT OFF). <b>Matrita</b>: cu bifa M00 (sau daca modelul are M00 in contur) se pune M00 inainte de "
+      "ultimul 1 mm si M00 la sfarsit (miezul se prinde).")
     P("<b>Conicitate</b>: G51 = firul inclinat la stanga sensului de mers, G52 = la dreapta (manualul SPW; partea de "
       "sus a firului). Bifa <i>conicitatea: mai mare SUS</i> alege codul astfel incat golul matritei / poansonul sa fie "
       "mai mare sus (nebifat: mai mare jos, spre masa); la alegerea tehnologiei se pune dupa programul model. "
@@ -1370,13 +1390,15 @@ def continut():
            ["Degajarea spre masa, partea dreapta sus", "fata taietoare sus", "TP = jos + grosime - h, TN = fata de "
             "jos, mai mare jos"]], [6, 4, 6.5])
     P("Se dau: grosimea placii (TT), h, unghiul degajarii, inaltimea fetei de jos peste masa (distantiere) si "
-      "tehnologia degajarii (programe model de matrite cu conicitate). Se adauga doua operatii din aceeasi gaura de "
+      "tehnologia degajarii (din baza: un bloc cu o singura trecere, P/D-1st, la aceeasi grosime; sau un program "
+      "model de matrita cu conicitate). Se adauga doua operatii din aceeasi gaura de "
       "pornire: intai degajarea (o trecere conica, conturul exact la planul TP = capatul partii drepte), apoi partea "
       "dreapta cu fir vertical si tehnologia de la punctul 2 (prima trecere + finisari) - ca in programele masinii "
       "facute cu IQ.")
     BOX("Primul program pentru fiecare tip de piesa: verificati-l pe masina (desenarea traseului si proba fara "
-        "eroziune) - mai ales sensul conicitatii, gaura de pornire si puntea. Conditiile C sunt bune doar pentru "
-        "grosimea, firul si materialul programului model.", "warn")
+        "eroziune) - mai ales sensul conicitatii, gaura de pornire si puntea. Conditiile C sunt facute pentru "
+        "grosimea, firul si materialul blocului ales: daca grosimea piesei difera de grosimea din baza, fereastra "
+        "avertizeaza.", "warn")
 
     # ---------------- 7e simulator 3D
     H1("Simulator 3D (Fidia si Fermat)")

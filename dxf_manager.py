@@ -247,7 +247,7 @@ def _artists_extent(ax):
         return None
     return a_[0], a_[1], b_[0], b_[1]
 # versiunea programului (butonul Despre); aceeasi ca VERSIUNE / DATA din manual/make_manual.py (imagini.py verifica)
-VERSIUNE = "4.81"
+VERSIUNE = "4.82"
 DATA_VERSIUNE = "18.12.2026"
 AUTOR = "By eng Spirea Vasile"
 # tastele rapide matplotlib (l, g, s, p, o, ...) ar incurca tastarea coordonatelor
@@ -5518,6 +5518,8 @@ def _sod_block(b):
 
 def sodick_tech_text(t):
     """Descrierea scurta a unei tehnologii (pentru lista din fereastra)."""
+    if t.get("db"):                                     # bloc din baza: descrierea are deja tot
+        return t["id"] + (", cu punte" if t["mode"] == "remain" else "")
     kind = "poanson" if t["kind"] == "punch" else "matrita"
     npass = sum(len(b["subs"]) for b in t["blocks"])
     s = f"{t['id']}  -  {kind}, fir {ro_num(t['wire'])}, H={ro_num(t['tt'] or 0)} mm, {npass} trecer" + \
@@ -5735,6 +5737,9 @@ def sodick_program(ops, s):
             rethread = st["thread"]
         emit(f"( FIG-{i + 1} {_sod_text(blk['name'])} )")
         for l in blk["pre"]:
+            m = re.match(r"^CSP\s*(\d{3})\d{6}(\d{2})$", l)
+            if m:                                       # CSP: Ø fir + grosimea piesei (mm, 6 cifre) + tip
+                l = f"CSP {m.group(1)}{round(ops[i]['tt']):06d}{m.group(2)}"
             emit(f"TT {ops[i]['tt']:.2f}" if re.match(r"^TT\s*[\d.]", l) else l)
         if rethread:
             emit("T91")
@@ -5838,6 +5843,138 @@ def sodick_program(ops, s):
 
 
 SODICK_TITLE = "( C     =    ON  OFF  IP  HRP MAO   SV    V   SF  C PIK CTRL  WK  WT  WS  WP   PC     SK    BSA  )"
+
+
+# ---- bazele de conditii ale masinii (Condition Search / IQ). Pe masina: G:\users\Cond_DB; aici copia locala (date de
+# firma, NU in git).  Fiecare baza <db> are 4 fisiere text: msg_spcond_<db>.dat (listele de alegere: material, grosime,
+# prelucrare, duze, nr. treceri, fir, Ø fir, lichid), menu_spcond_<db>.dat (cheia de 17 cifre + codul blocului),
+# memo_spcond_<db>.dat (seria) si cond_spcond_<db>.dat (blocul: antet "COD Rz N ..." + un rand pe conditie: steag,
+# cele 18 campuri C, offsetul H, rezerva, viteza min / max, ...).  Randul 0 = apropierea, randurile 1..N = trecerile.
+SODICK_CONDDB = os.path.join(os.path.expanduser("~"), "Desktop", "Sodick_programe", "Cond_DB")
+SODICK_SET = os.path.join(DATA_DIR, "sodick_setari.json")
+SODICK_DBS = (("ns", "iGE DB"), ("s", "Sodick DB"), ("rf", "Reference DB"), ("t", "Option DB"))
+SODICK_FIELDS = ("mat", "th", "shape", "noz", "cnt", "wire", "dia", "fluid")     # ordinea listelor din msg_spcond
+_SOD_DB = {}
+
+
+def sodick_db_dir():
+    """Folderul cu bazele de conditii (ales in fereastra si tinut minte, altfel copia de pe Desktop)."""
+    try:
+        with open(SODICK_SET, encoding="utf-8") as f:
+            d = _json.load(f).get("conddb")
+        if d and os.path.isdir(d):
+            return d
+    except (OSError, ValueError):
+        pass
+    return SODICK_CONDDB
+
+
+def sodick_db_set_dir(d):
+    try:
+        with open(SODICK_SET, "w", encoding="utf-8") as f:
+            _json.dump({"conddb": d}, f)
+    except OSError:
+        pass
+
+
+def sodick_db_parse(msg, menu, memo, cond):
+    """Textele celor 4 fisiere ale unei baze -> dict(lists, recs).  lists = listele de alegere (8, in ordinea
+    SODICK_FIELDS); recs = o inregistrare pe rand din menu: dict(id, mat, th, shape, noz, cnt, wire, dia, fluid (indici
+    in liste), rz, n (treceri), series, rows [dict(flag, c (text C), h, v (viteza min, max))])."""
+    lists = [l.split() for l in msg.replace("\r", "").split("\n") if l.strip()]
+    series = {}
+    for l in memo.replace("\r", "").split("\n"):
+        if len(l.strip()) >= 6:
+            series[l[:6]] = l[8:].strip()
+    blocks, cur = {}, None
+    for l in cond.replace("\r", "").split("\n"):
+        f = l.split()
+        if not f:
+            continue
+        if len(f[0]) == 6 and len(f) >= 3:
+            try:
+                cur = blocks[f[0]] = dict(rz=float(f[1]), n=int(f[2]), rows=[])
+            except ValueError:
+                cur = None
+        elif cur is not None and len(f[0]) == 1 and len(f) >= 23:
+            cur["rows"].append(dict(flag=f[0], c=" ".join(f[1:19]), h=float(f[19]),
+                                    v=(float(f[21]), float(f[22]))))
+    recs = []
+    for l in menu.replace("\r", "").split("\n"):
+        k = l.strip()
+        if len(k) < 23 or k[17:23] not in blocks:
+            continue
+        b = blocks[k[17:23]]
+        if len(b["rows"]) < 2:
+            continue
+        try:
+            r = dict(id=k[17:23], mat=int(k[0:2]), th=int(k[2:4]), shape=int(k[4]), noz=int(k[5]), cnt=int(k[6]),
+                     wire=int(k[7:9]), dia=int(k[9:11]), fluid=int(k[11]))
+        except ValueError:
+            continue
+        r.update(rz=b["rz"], n=len(b["rows"]) - 1, rows=b["rows"], series=series.get(r["id"], ""))
+        recs.append(r)
+    return dict(lists=lists, recs=recs)
+
+
+def sodick_db_load(db, folder=None):
+    """Baza <db> ("ns", "s", "rf", "t") din folder (implicit sodick_db_dir()); citita o data. OSError daca lipseste."""
+    folder = folder or sodick_db_dir()
+    names = [os.path.join(folder, f"{p}_spcond_{db}.dat") for p in ("msg", "menu", "memo", "cond")]
+    key = (folder, db, tuple(os.path.getmtime(n) for n in names))
+    if key not in _SOD_DB:
+        txt = []
+        for n in names:
+            with open(n, encoding="latin-1") as f:
+                txt.append(f.read())
+        _SOD_DB[key] = sodick_db_parse(*txt)
+    return _SOD_DB[key]
+
+
+def sodick_db_label(lists, field, idx):
+    """Textul unei valori din baza (ex. th 8 -> "70"); indicele daca lista e mai scurta."""
+    i = SODICK_FIELDS.index(field)
+    return lists[i][idx] if i < len(lists) and idx < len(lists[i]) else str(idx)
+
+
+def _sod_vel(r):
+    """Viteza de avans a unei treceri (CUTVEL) = media vitezelor min / max din bloc, la o zecimala (ca IQ: calcul in
+    virgula mobila fara corectie - (3,5 + 5,2) / 2 da 4,3, (1,6 + 2,3) / 2 da 2,0, verificat pe programele masinii)."""
+    v = (r["v"][0] + r["v"][1]) / 2
+    return math.floor(v * 10 + 0.5) / 10
+
+
+def sodick_db_tech(rec, lists, dbname, kind, remain=False, m00=True):
+    """Tehnologia (acelasi dict ca sodick_parse) dintr-un bloc al bazei, structurata ca programele IQ:
+    1ST ALL / 1ST REMAIN (apropiere C0000 + taiere C0001), 2ND RECIPROCATE (trecerile 2..N dus-intors), CUT OFF
+    (puntea, cu conditiile primei treceri, M00 inainte).  Liniile dinaintea trecerilor: CUTVEL (viteza apropierii =
+    a primei treceri, apoi una pe trecere), CSP (Ø fir, grosime, prelucrare + 1, duze + 1), TT, TB."""
+    rows = rec["rows"]
+    wire = float(sodick_db_label(lists, "dia", rec["dia"]))
+    th = float(sodick_db_label(lists, "th", rec["th"]))
+    vel = [_sod_vel(r) for r in rows[1:]]
+    cutvel = "CUTVEL(" + ",".join(f"{v:.1f}" for v in [vel[0]] + vel) + ")"
+    csp = f"CSP {round(wire * 100):03d}{round(th):06d}{rec['shape'] + 1}{rec['noz'] + 1}"
+    pre = [cutvel, csp, f"TT {th:.2f}", "TB 0.00"]
+    g1 = "G42" if kind == "die" else "G41"
+    g2 = "G41" if g1 == "G42" else "G42"
+    sub = lambda i, g, m=None: dict(cA=0 if i == 1 else i, cC=i, g=g, hl=0, h=i, m00=m, tcode=None, A=0.0)
+    blocks = [dict(name="1ST REMAIN" if remain else "1ST ALL", pre=pre,
+                   subs=[sub(1, g1, "M00" if m00 and not remain else None)], post=["T85"], info=[])]
+    skims = [sub(i, ((g2 if k % 2 else g1) if remain else (g1 if k % 2 else g2)))
+             for k, i in enumerate(range(2, len(rows)), 1)]
+    if skims:
+        blocks.append(dict(name="2ND RECIPROCATE", pre=[cutvel], subs=skims, post=[], info=[]))
+    cutoff = dict(name="CUT OFF", pre=pre + ["M00"], subs=[sub(1, g1, "M00")], post=["T85"], info=[]) \
+        if remain else None
+    lab = lambda f: sodick_db_label(lists, f, rec[f])
+    desc = (f"{dbname} {rec['id']} {rec['series']} - {lab('mat')} {lab('th')} mm, {lab('shape')}, {lab('noz')}, "
+            f"{lab('wire')} {lab('dia')}, {lab('fluid')}, {rec['n']} trecer{'e' if rec['n'] == 1 else 'i'} "
+            f"Rz {ro_num(rec['rz'])}")
+    return dict(id=desc, file=dbname, fig=0, kind=kind, mode="remain" if remain else "all", wire=wire, tt=th,
+                tp=th, tn=0.0, taper=0.0, title=SODICK_TITLE, cond={i: r["c"] for i, r in enumerate(rows)},
+                hv={i: f"+{r['h']:013.6f}" for i, r in enumerate(rows)}, blocks=blocks, cutoff=cutoff,
+                db=dict(db=dbname, id=rec["id"], n=rec["n"], rz=rec["rz"], series=rec["series"]))
 
 
 # ======================================================================= elemente de constructie + profil
@@ -9277,9 +9414,9 @@ class WireDialog(tk.Toplevel):
     def __init__(self, app):
         super().__init__(app)
         self.app = app
-        self.title("Taiere cu fir - Sodick ALC600G (tehnologie din programele masinii)")
+        self.title("Taiere cu fir - Sodick ALC600G (tehnologie din bazele de conditii ale masinii)")
         self.transient(app)
-        self.geometry("800x880")
+        self.geometry("820x975")
         self.minsize(720, 760)
         self.sel = None                   # conturul ales: (entitati, segs, inel)
         self.S = self.P = None            # gaura de pornire / punctul de intrare pe contur (coordonatele desenului)
@@ -9346,9 +9483,23 @@ class WireDialog(tk.Toplevel):
         self.orig_lbl = ttk.Label(r, text="", foreground="#555")
         self.orig_lbl.pack(side="left", padx=6)
 
-        f2 = ttk.LabelFrame(frm, text="2. Tehnologia (dintr-un program facut pe masina)", padding=6)
+        f2 = ttk.LabelFrame(frm, text="2. Tehnologia", padding=6)
         f2.pack(fill="x", pady=(6, 0))
         r = ttk.Frame(f2)
+        r.pack(fill="x")
+        self.src = tk.StringVar(value="db" if os.path.isdir(sodick_db_dir()) else "model")
+        for v, t_, tip in (("db", "Baza de conditii a masinii (ca IQ / Condition Search)",
+                            "Conditiile C, offseturile H si vitezele se iau din bazele masinii (Cond_DB): alegeti "
+                            "baza, materialul, grosimea si numarul de treceri."),
+                           ("model", "Dintr-un program facut pe masina (copiat)",
+                            "Tehnologia copiata exact dintr-un program .NC facut cu IQ (biblioteca de programe model).")):
+            rb = ttk.Radiobutton(r, text=t_, value=v, variable=self.src, command=self.on_src)
+            rb.pack(side="left", padx=(0, 12))
+            Tooltip(rb, tip)
+        self.db_frame = ttk.Frame(f2)
+        self.build_db(self.db_frame)
+        self.mod_frame = ttk.Frame(f2)
+        r = ttk.Frame(self.mod_frame)
         r.pack(fill="x")
         self.only = tk.BooleanVar(value=True)
         c = ttk.Checkbutton(r, text="doar tipul piesei alese", variable=self.only, command=self.fill_techs)
@@ -9359,11 +9510,11 @@ class WireDialog(tk.Toplevel):
                    "tehnologie: conditiile C, offseturile H si liniile fiecarei treceri se copiaza exact.\n"
                    f"Biblioteca: {SODICK_TECH}")
         self.tech = tk.StringVar()
-        self.tech_cb = ttk.Combobox(f2, textvariable=self.tech, state="readonly", width=95)
+        self.tech_cb = ttk.Combobox(self.mod_frame, textvariable=self.tech, state="readonly", width=95)
         self.tech_cb.pack(fill="x", pady=(4, 0))
         self.tech_cb.bind("<<ComboboxSelected>>", lambda e: self.on_tech())
-        self.tech_info = tk.Text(f2, height=7, font=("Consolas", 8), wrap="none", background="#f6f8fb")
-        self.tech_info.pack(fill="x", pady=(4, 0))
+        self.tech_info = tk.Text(f2, height=5, font=("Consolas", 8), wrap="none", background="#f6f8fb")
+        self.tech_info.pack(side="bottom", fill="x", pady=(4, 0))
 
         f3 = ttk.LabelFrame(frm, text="3. Parametri", padding=6)
         f3.pack(fill="x", pady=(6, 0))
@@ -9442,13 +9593,14 @@ class WireDialog(tk.Toplevel):
         self.msg = ttk.Label(frm, text="", foreground="#1f4e79", wraplength=720, justify="left")
         self.msg.pack(fill="x", pady=(6, 0))
         self.protocol("WM_DELETE_WINDOW", self.close)
-        self.kind.trace_add("write", lambda *a: (self.fill_techs(), self.draw_preview()))
-        self.fill_rtechs()
+        self.kind.trace_add("write", lambda *a: self.on_kind())
+        self._tt_prev = self.v["tt"].get()
+        self.v["tt"].trace_add("write", lambda *a: self.on_tt())
         for k in ("tab", "A"):
             self.v[k].trace_add("write", lambda *a: self.draw_preview())
         self.on_origin(ask=False)
-        self.fill_techs()
-        if not self.lib:
+        self.on_src()
+        if not self.lib and self.src.get() == "model":
             self.msg.configure(text="Biblioteca de tehnologii e goala: apasati 'Adauga programe model' si alegeti "
                                     "programe .NC facute pe masina.", foreground="#b00")
 
@@ -9578,6 +9730,189 @@ class WireDialog(tk.Toplevel):
         d, t, g = min((elem_nearest(g, q) + (g,) for g in self.sel[1]), key=lambda r: r[0])
         return elem_point(g, t)
 
+    # ---- tehnologie din bazele de conditii ale masinii
+    DB_COMBOS = (("mat", "Material piesa", 12), ("wire", "Fir", 11), ("dia", "Ø fir", 6), ("fluid", "Lichid", 12),
+                 ("th", "Grosime in baza", 6), ("shape", "Prelucrare", 9), ("noz", "Duze", 9))
+
+    def build_db(self, f):
+        """Alegerea ca pe masina (Condition Search): baza, material, fir, Ø, lichid, grosime, prelucrare, duze, apoi
+        blocul = numarul de treceri (cu rugozitatea Rz)."""
+        r = ttk.Frame(f)
+        r.pack(fill="x", pady=(4, 0))
+        ttk.Label(r, text="Baza:").pack(side="left")
+        self.dbn = tk.StringVar(value=SODICK_DBS[0][1])
+        cb = ttk.Combobox(r, textvariable=self.dbn, values=[n for _, n in SODICK_DBS], state="readonly", width=14)
+        cb.pack(side="left", padx=4)
+        cb.bind("<<ComboboxSelected>>", lambda e: self.db_refresh())
+        Tooltip(cb, "iGE DB = fir HAYABUSA si alama (seriile IG-S / IG-A), Sodick DB = alama ACR2 / STD2 / SPD, "
+                    "Reference DB = seriile vechi ACR / STD, Option DB = TC / FTC.")
+        b = ttk.Button(r, text="📂 Folderul bazelor…", command=self.db_folder)
+        b.pack(side="left", padx=(8, 0))
+        Tooltip(b, "Folderul Cond_DB copiat de pe masina (G:\\users\\Cond_DB): fisierele msg_ / menu_ / memo_ / "
+                   "cond_spcond_<baza>.dat.")
+        self.db_lbl = ttk.Label(r, text="", foreground="#555")
+        self.db_lbl.pack(side="left", padx=6)
+        g = ttk.Frame(f)
+        g.pack(fill="x", pady=(4, 0))
+        self.dv, self.dcb = {}, {}
+        for i, (k, lbl, w) in enumerate(self.DB_COMBOS):
+            ttk.Label(g, text=lbl + ":").grid(row=i // 4, column=(i % 4) * 2, sticky="w", pady=2)
+            self.dv[k] = tk.StringVar()
+            self.dcb[k] = ttk.Combobox(g, textvariable=self.dv[k], state="readonly", width=w)
+            self.dcb[k].grid(row=i // 4, column=(i % 4) * 2 + 1, sticky="w", padx=(3, 12))
+            self.dcb[k].bind("<<ComboboxSelected>>", lambda e, k=k: self.db_refresh(k))
+        Tooltip(self.dcb["th"], "Grosimea pentru care sunt facute conditiile. Se alege singura dupa grosimea piesei "
+                                "TT (cea mai mica grosime din baza >= TT); se poate schimba.")
+        Tooltip(self.dcb["shape"], "Punch = poanson, Die = matrita, P/D-1st = o singura trecere (degrosare) pentru "
+                                   "amandoua. La Punch / Die lista arata si blocurile P/D-1st.")
+        Tooltip(self.dcb["noz"], "Pozitia duzelor: Close = lipite de piesa, Open-U = duza de sus departata, "
+                                 "Open-D = cea de jos, Open = amandoua.")
+        cols = (("n", "Treceri", 60), ("rz", "Rz [um]", 70), ("ser", "Seria", 150), ("sh", "Prelucrare", 90),
+                ("id", "Bloc", 70), ("v", "Viteze CUTVEL [mm/min]", 250))
+        self.dbtree = ttk.Treeview(f, columns=[c[0] for c in cols], show="headings", height=5, selectmode="browse")
+        for c, t_, w in cols:
+            self.dbtree.heading(c, text=t_)
+            self.dbtree.column(c, width=w, anchor="w" if c in ("ser", "v") else "center", stretch=c == "v")
+        self.dbtree.pack(fill="x", pady=(4, 0))
+        self.dbtree.bind("<<TreeviewSelect>>", lambda e: (self.on_tech(), self.fill_rtechs()))
+        Tooltip(self.dbtree, "Numarul de treceri: fiecare rand este un bloc al bazei (apropiere + N treceri) cu "
+                             "rugozitatea obtinuta. 1 trecere = doar degrosare; mai multe = degrosare + finisari "
+                             "dus-intors.")
+        self.m00 = tk.BooleanVar(value=True)
+        c = ttk.Checkbutton(f, text="Matrita: M00 inainte de ultimul 1 mm al primei treceri (miezul se prinde)",
+                            variable=self.m00, command=lambda: (self.on_tech(), self.fill_rtechs()))
+        c.pack(anchor="w", pady=(2, 0))
+        self._db, self._db_recs, self._th_recs = None, [], []
+
+    def db_key(self):
+        return next((k for k, n in SODICK_DBS if n == self.dbn.get()), SODICK_DBS[0][0])
+
+    def db_folder(self):
+        d = filedialog.askdirectory(parent=self, title="Folderul Cond_DB al masinii", initialdir=sodick_db_dir()
+                                    if os.path.isdir(sodick_db_dir()) else BASE)
+        if not d:
+            return
+        if not any(os.path.isfile(os.path.join(d, f"cond_spcond_{k}.dat")) for k, _ in SODICK_DBS):
+            messagebox.showwarning("Fir", f"In {d} nu sunt fisierele cond_spcond_*.dat ale masinii.", parent=self)
+            return
+        sodick_db_set_dir(d)
+        self.db_refresh()
+
+    def db_default(self, k, vals, lists):
+        """Valoarea implicita a unei liste: otel, alama 0,25, apa cu duza D6, grosimea >= TT, tipul piesei, Open-U."""
+        lab = lambda v: sodick_db_label(lists, k, v)
+        want = dict(mat="Steel", wire="Brass", dia="0.25", fluid="W-NozzleD6", noz="Open-U").get(k)
+        if k == "shape":
+            want = "Die" if self.kind.get() == "die" else "Punch"
+        if k == "th":
+            try:
+                tt = calc(self.v["tt"].get() or "0")
+            except Exception:
+                tt = 0.0
+            th = [(float(lab(v)), i) for i, v in enumerate(vals) if re.match(r"^[\d.]+$", lab(v))]
+            up = [x for x in th if x[0] >= tt - 1e-6]
+            return min(up)[1] if up else (max(th)[1] if th else 0)
+        return next((i for i, v in enumerate(vals) if lab(v) == want), 0)
+
+    def db_refresh(self, changed=None):
+        """Reface listele in cascada (fiecare arata doar ce exista in baza pentru alegerile de deasupra) si lista
+        blocurilor (numarul de treceri)."""
+        if not hasattr(self, "dbtree"):
+            return
+        old = self.db_rec()
+        self._db, self._db_recs, self._th_recs = None, [], []
+        try:
+            self._db = sodick_db_load(self.db_key())
+        except OSError:
+            self.db_lbl.configure(text=f"lipseste baza in {sodick_db_dir()}", foreground="#b00")
+            for k in self.dcb:
+                self.dcb[k].configure(values=[])
+                self.dv[k].set("")
+            self.dbtree.delete(*self.dbtree.get_children())
+            self.on_tech()
+            return
+        self.db_lbl.configure(text=f"{len(self._db['recs'])} blocuri ({sodick_db_dir()})", foreground="#555")
+        L, recs = self._db["lists"], self._db["recs"]
+        num = lambda t: float(t) if re.match(r"^[\d.]+$", t) else 1e9
+        for k, _, _ in self.DB_COMBOS:
+            vals = sorted({r[k] for r in recs}, key=(lambda v: num(sodick_db_label(L, k, v))) if k == "th" else None)
+            labs = [sodick_db_label(L, k, v) for v in vals]
+            self.dcb[k].configure(values=labs)
+            cur = self.dv[k].get()
+            if cur not in labs or (k, changed) in (("th", "tt"), ("shape", "kind")):
+                cur = labs[self.db_default(k, vals, L)] if labs else ""
+                self.dv[k].set(cur)
+            if not labs:
+                recs = []
+                continue
+            v = vals[labs.index(cur)]
+            recs = [r for r in recs if r[k] == v or (k == "shape" and v != 2 and r[k] == 2)]
+            if k == "th":
+                self._th_recs = recs
+        self._db_recs = sorted(recs, key=lambda r: (r["n"], -r["rz"], r["id"]))
+        self.dbtree.delete(*self.dbtree.get_children())
+        for i, r in enumerate(self._db_recs):
+            vel = ", ".join(f"{_sod_vel(x):.1f}" for x in r["rows"][1:])
+            self.dbtree.insert("", "end", iid=str(i), values=(r["n"], ro_num(r["rz"]), r["series"],
+                                                              sodick_db_label(L, "shape", r["shape"]), r["id"], vel))
+        if self._db_recs:
+            j = next((i for i, r in enumerate(self._db_recs) if old is not None and r["id"] == old["id"]), 0)
+            self.dbtree.selection_set(str(j))
+            self.dbtree.see(str(j))
+        self.on_tech()
+        self.fill_rtechs()
+
+    def db_rec(self):
+        if not hasattr(self, "dbtree"):
+            return None
+        sel = self.dbtree.selection()
+        try:
+            return self._db_recs[int(sel[0])] if sel else None
+        except (IndexError, ValueError):
+            return None
+
+    def db_tech(self, rec=None, remain=None, kind=None):
+        """Tehnologia din blocul ales (puntea dupa caseta Punte, M00 dupa bifa)."""
+        rec = rec or self.db_rec()
+        if rec is None or self._db is None:
+            return None
+        if remain is None:
+            try:
+                remain = calc(self.v["tab"].get() or "0") > 0 if hasattr(self, "v") else False
+            except Exception:
+                remain = False
+        return sodick_db_tech(rec, self._db["lists"], self.dbn.get(), kind or self.kind.get(), remain,
+                              self.m00.get())
+
+    def on_src(self):
+        db = self.src.get() == "db"
+        (self.mod_frame if db else self.db_frame).pack_forget()
+        (self.db_frame if db else self.mod_frame).pack(fill="x")
+        if db:
+            if self.v["tp"].get().strip() in ("", "0"):
+                self.v["tp"].set(self.v["tt"].get())       # piesa direct pe masa: planul programului = fata de sus
+            self.db_refresh()
+        else:
+            self.fill_techs()
+            self.fill_rtechs()
+
+    def on_tt(self):
+        """Grosimea piesei schimbata: TP o urmeaza daca era 0 sau egal cu grosimea veche (piesa pe masa); in modul
+        baza se alege din nou grosimea din baza."""
+        tt, tp = self.v["tt"].get().strip(), self.v["tp"].get().strip()
+        if self.src.get() == "db":
+            if tp in ("", "0", self._tt_prev) and tt:
+                self.v["tp"].set(tt)
+            self.db_refresh("tt")
+        self._tt_prev = tt
+
+    def on_kind(self):
+        if self.src.get() == "db":
+            self.db_refresh("kind")
+        else:
+            self.fill_techs()
+        self.draw_preview()
+
     # ---- tehnologie
     def techs(self):
         k = self.kind.get()
@@ -9592,6 +9927,8 @@ class WireDialog(tk.Toplevel):
         self.on_tech()
 
     def cur_tech(self):
+        if self.src.get() == "db":
+            return self.db_tech()
         txt = self.tech.get()
         return next((t for t in self.lib if sodick_tech_text(t) == txt), None)
 
@@ -9599,7 +9936,16 @@ class WireDialog(tk.Toplevel):
         t = self.cur_tech()
         self.tech_info.configure(state="normal")
         self.tech_info.delete("1.0", "end")
-        if t is not None:
+        if t is not None and t.get("db"):
+            lines = [f"{t['id']}" + ("  -  cu punte (CUT OFF)" if t["cutoff"] else "")]
+            for b in t["blocks"] + ([t["cutoff"]] if t.get("cutoff") else []):
+                ps = ", ".join(f"C{s['cC']:04d} H{s['h']:04d}={t['hv'][s['h']].lstrip('+0') or '0'} {s['g']}"
+                               for s in b["subs"])
+                lines.append(f"  {b['name']:<16} {ps}   {' '.join(l for l in b['pre'] if l != 'M00')}")
+            for c, v in sorted(t["cond"].items()):
+                lines.append(f"  C{c:04d} = {v}")
+            self.tech_info.insert("1.0", "\n".join(lines))
+        elif t is not None:
             self.v["tt"].set(ro_num(t["tt"] or 0))
             self.v["tp"].set(ro_num(t["tp"]))
             self.v["tn"].set(ro_num(t["tn"]))
@@ -9622,8 +9968,15 @@ class WireDialog(tk.Toplevel):
         self.draw_preview()
 
     def fill_rtechs(self):
-        ts = [t for t in self.lib if t["kind"] == "die" and t["taper"]] or [t for t in self.lib if t["kind"] == "die"]
-        vals = [sodick_tech_text(t) for t in ts]
+        if self.src.get() == "db":                      # degajarea: blocurile cu o trecere (P/D-1st), ca SA_A075D241
+            rs = [r for r in getattr(self, "_th_recs", []) if r["n"] == 1]
+            rs.sort(key=lambda r: (r["shape"] != 2, r["noz"] != self.db_rec()["noz"] if self.db_rec() else 0))
+            ts = [self.db_tech(r, remain=False, kind="die") for r in rs]
+        else:
+            ts = [t for t in self.lib if t["kind"] == "die" and t["taper"]] or \
+                [t for t in self.lib if t["kind"] == "die"]
+        self._rmap = {sodick_tech_text(t): t for t in ts}
+        vals = list(self._rmap)
         self.rtech_cb.configure(values=vals)
         if self.rtech.get() not in vals:
             self.rtech.set(vals[0] if vals else "")
@@ -9695,7 +10048,7 @@ class WireDialog(tk.Toplevel):
             return [self.make_op()]
         if self.kind.get() != "die":
             raise ValueError("Placa activa: alegeti Piesa = Matrita (firul in interior).")
-        rt = next((t for t in self.lib if sodick_tech_text(t) == self.rtech.get()), None)
+        rt = getattr(self, "_rmap", {}).get(self.rtech.get())
         if rt is None:
             raise ValueError("Placa activa: alegeti tehnologia degajarii.")
         alfa = self.num("alfa", "Degajarea", src=self.pv)
@@ -9764,8 +10117,9 @@ class WireDialog(tk.Toplevel):
                        + (f", A{ro_num(op['A'])}° mai mare {'sus' if op['tup'] else 'jos'}, TP {ro_num(op['tp'])} "
                           f"TN {ro_num(op['tn'])}" if op["A"] else ""))
             if op["tech"]["tt"] and abs(op["tech"]["tt"] - op["tt"]) > 1e-6:
-                warn = (f"\nATENTIE: grosimea piesei ({ro_num(op['tt'])}) difera de grosimea programului model "
-                        f"({ro_num(op['tech']['tt'])}) - conditiile C sunt pentru grosimea modelului.")
+                src = "din baza" if op["tech"].get("db") else "programului model"
+                warn = (f"\nATENTIE: grosimea piesei ({ro_num(op['tt'])}) difera de grosimea {src} "
+                        f"({ro_num(op['tech']['tt'])}) - conditiile C sunt facute pentru grosimea aceea.")
         self.msg.configure(text="\n".join(txt) + warn, foreground="#b06000" if warn else "#1f4e79")
         app.set_status(txt[-1] + ". Programul e in tab-ul Postprocesor (stanga).")
         return ops
@@ -15255,7 +15609,7 @@ HELP = {
              "Carbura (turatia si avansul se calculeaza).\nOperatia intra in programul din tab-ul Postprocesor; acolo se "
              "alege masina: Fidia (G8x) sau Fermat WFT 13 (cicluri Heidenhain TNC 200-207).",
     "wire": "Taiere cu fir (postprocesor Sodick ALC600G)\nConturul ales pe desen, gaura de pornire si tehnologia "
-            "luata dintr-un program facut pe masina (conditiile C si offseturile H copiate exact): poanson sau "
+            "din bazele de conditii ale masinii (ca IQ: material, fir, grosime, numarul de treceri) sau dintr-un program model: poanson sau "
             "matrita, treceri de finisare dus-intors, punte cu M00, conicitate G51 / G52.",
     "mill": "Frezare contur / pocket (postprocesor Fidia)\nContur exterior, contur interior sau pocket cu insule: "
             "traseul CENTRULUI frezei se calculeaza din start cu raza frezei (fara G41 / G42), mereu in sensul "
