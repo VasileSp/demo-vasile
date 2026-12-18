@@ -23,9 +23,10 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.87"
+VERSIUNE = "4.88"
 DATA = "18.12.2026"
 ISTORIC = [
+    ("4.88", "18.12.2026", "Trim pe polilinii ca pe un singur obiect: taietura trece peste varfuri pana la urmatoarea intersectie (cercuri si canale din 2-4 segmente din desenele R12 se taie corect intre tangente); un contur inchis cu o singura taietura cere a doua. Constrangerile urmeaza segmentele renumerotate; linia tangenta isi tine capetele pe cercuri la schimbarea diametrului."),
     ("4.87", "18.12.2026", "Casetele care urmareau mouse-ul (valorile instrumentului si caseta Offset) sunt acum intr-o zona fixa sub desen: campurile apar dupa instrumentul ales (X Y, lungime si unghi, latime si inaltime, raza si diametru, distanta si partea la Offset) si nu mai acopera desenul. Fara instrument, zona arata un text de asteptare."),
     ("4.86", "18.12.2026", "Constrangerile merg si pe desenele vechi (R12) din baza, unde conturul si cercurile sunt polilinii POLYLINE: se aleg laturile si arcele lor, iar cercurile facute din doua arce se misca intregi (centrul si raza raman ale unui singur cerc). Razele nu se mai schimba decat daca o cota sau o constrangere o cere."),
     ("4.85", "18.12.2026", "Constrangeri: la Perpendicular linia se roteste rigid in jurul punctului de intersectie cu referinta, si cand intersectia este pe prelungiri (punct imaginar) - punctul si lungimile raman; la Paralel in jurul capatului legat de profil sau al mijlocului. La refacerea constrangerilor dupa o modificare se pastreaza la fel intersectia. Caseta Offset se pune langa cursor dar in afara figurii si a copiei (nu le mai acopera)."),
@@ -828,9 +829,11 @@ def continut():
     H1("Modificarea desenului")
     TABLE([["Instrument", "Cum se foloseste"],
            ["Trim", "click pe portiunea de eliminat; se taie pana la cele mai apropiate intersectii "
-                    "(si la punctele de tangenta). Daca elementul - sau latura atinsa a unui dreptunghi / "
-                    "polilinii - nu e taiat de nimic, se elimina intreg. Dreptunghiul si poliliniile raman "
-                    "polilinii (deschise acolo unde s-a taiat). Merge si pe elementele de constructie: o linie "
+                    "(si la punctele de tangenta). La polilinii taietura trece peste varfuri pana la urmatoarea "
+                    "intersectie, ca la un singur obiect: un cerc sau un canal desenat din 2-4 segmente (desenele "
+                    "vechi R12) se taie corect intre doua tangente; un contur inchis cere doua taieturi. Daca "
+                    "elementul nu e taiat de nimic, se elimina intreg. Dreptunghiul si poliliniile raman "
+                    "polilinii (deschise acolo unde s-a taiat). Constrangerile raman pe bucatile ramase. Merge si pe elementele de constructie: o linie "
                     "infinita taiata devine linie semi-infinita (taiata la un capat) sau segment (taiata la "
                     "ambele capete) si ramane pe stratul CONSTRUCTIE. Liniile infinite taie si celelalte "
                     "elemente."],

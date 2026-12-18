@@ -247,7 +247,7 @@ def _artists_extent(ax):
         return None
     return a_[0], a_[1], b_[0], b_[1]
 # versiunea programului (butonul Despre); aceeasi ca VERSIUNE / DATA din manual/make_manual.py (imagini.py verifica)
-VERSIUNE = "4.87"
+VERSIUNE = "4.88"
 DATA_VERSIUNE = "18.12.2026"
 AUTOR = "By eng Spirea Vasile"
 # tastele rapide matplotlib (l, g, s, p, o, ...) ar incurca tastarea coordonatelor
@@ -17346,6 +17346,8 @@ HELP = {
     "tangent": "Tangenta\nClick pe primul cerc pe partea dorita, apoi pe al doilea.\n"
                "Aceeasi parte = tangenta exterioara, parti opuse = interioara. Se vede in timp real.",
     "trim": "Trim (taiere)\nClick pe portiunea de eliminat; se taie pana la cele mai apropiate intersectii.\n"
+            "La polilinii (si cercurile / canalele din 2-4 segmente) taietura trece peste varfuri pana la\n"
+            "urmatoarea intersectie; un contur inchis cere doua taieturi.\n"
             "Merge si pe elementele de constructie: o linie infinita taiata devine segment sau linie\n"
             "semi-infinita. Liniile infinite taie si ele celelalte elemente.",
     "brk": "Separare profil (din ▾ de langa Trim)\nClick pe profil (tot conturul legat se alege), apoi:\n"

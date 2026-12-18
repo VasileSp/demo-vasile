@@ -1474,3 +1474,9 @@ SPECIAL.update({
     "_poly_new_vertices": {"Pnew": "primitivele noi, in ordinea ent_prims(e)",
                            "moved": "{cheie punct vechi: punct nou} din cstr_solve"},
 })
+
+SPECIAL.update({
+    "_cstr_remap_segs": {"old": "primitivele elementului inainte de operatie (Trim, separare)",
+                         "new": "primitivele elementului nou care il inlocuieste"},
+    "trim_poly_walk": {"whole": "True = segmentul ales nu era taiat de nimic (dispare intreg)"},
+})
