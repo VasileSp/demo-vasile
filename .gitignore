@@ -18,3 +18,6 @@ prezentare/_lucru/
 # modelul 3D al masinii Fermat (GibbsCAM) - NU in depozitul public; copia e in depozitul privat VasileSp/simulator-wft13
 simulator_fermat/masina-wft13.json
 simulator_fermat/masina-wft13.js
+
+# biblioteca de tehnologii Sodick (din programele firmei) - NU in depozitul public
+sodick_tehnologii.json

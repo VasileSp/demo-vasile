@@ -23,9 +23,10 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.79"
-DATA = "16.12.2026"
+VERSIUNE = "4.80"
+DATA = "18.12.2026"
 ISTORIC = [
+    ("4.80", "18.12.2026", "Postprocesor Sodick ALC600G (electroeroziune cu fir): masina noua in tab-ul Postprocesor si butonul Taiere cu fir. Se alege pe desen conturul, gaura de pornire si punctul de intrare; tehnologia se ia dintr-un program facut pe masina (functia IQ): conditiile C, offseturile H si liniile fiecarei treceri se copiaza exact. Poanson sau matrita, treceri de finisare dus-intors, punte cu M00 inainte si dupa taierea ei, M00 la matrita inainte de ultimul mm, conicitate G51 / G52 cu TP / TN. Mai multe figuri intr-un program (firul se taie si se reinfileaza intre gauri). Programul se salveaza .NC. Verificat refacand programe reale ale masinii din geometria lor."),
     ("4.79", "16.12.2026", "Viteza: desenele se deschid de 2-2,5 ori mai repede (textele cu fonturi lipsa folosesc Arial in loc de Arial Unicode, fiecare font se incarca o singura data); redesenarea dupa o operatie ~40 % mai rapida (liniile, curbele si punctele cu aceeasi culoare se deseneaza impreuna); miscarea mouse-ului de 3-8 ori mai rapida (se reimprospateaza doar zona din jurul cursorului, etichetele de langa mouse se pastreaza ca imagine). Aspectul desenului neschimbat. Simulatorul Fidia: programul se poate edita sau scrie de la zero in fereastra simulatorului (Editeaza / Program nou / Salveaza .nc); capul axei Z mai subtire si transparent (bifa Cap transparent), piesa se vede sub el."),
     ("4.78", "16.12.2026", "Canelura priza de putere: fiecare camp are sub el explicatia lui, iar o figura in fereastra arata pe profilul real ce inseamna DEI, DII, D, Db, E, rola dp si cota MRI (campul in care scrieti se coloreaza portocaliu); la canelurile drepte campurile care nu se folosesc sunt goale; flancurile evolventice se fac din arce de cerc (Toleranta flanc 0,001 mm: 126 de elemente in loc de 1260 de puncte la tip 2). Buton nou ⓘ Despre (randul 4, dreapta): versiunea, data, varianta si autorul. Varianta portabila minima DXF Manager Lite (build_portabil.py --minim), pentru trimis: fara postprocesor, simulatoare, stanta, forta de stantare, manual si voce, cu baza de desene goala; unirea PDF-urilor merge si fara PyMuPDF (pypdf)."),
     ("4.77", "15.12.2026", "Tab nou Macro in panoul din stanga (butonul 🧩 Macro din bara si de deasupra desenului): Coordonate, Roata dintata, Roata pentru lant, Canelura priza de putere, Alezaj + pana, Poligon regulat si Tabel gauri intr-un singur loc; butoanele lor au iesit din bara. Macro nou Canelura interioara pentru priza de putere (ISO 500-3 tip 1: 6 caneluri drepte, tip 2: 21 si tip 3: 20 caneluri evolventice, sau canelura proprie): diametrele si golul la mijlocul tolerantei, flancuri evolventice, cota intre role MRI, cerc exterior al butucului, tabel."),
@@ -1319,6 +1320,45 @@ def continut():
       "total) IZ (adancimea) DR+.")
     BOX("Verificati programul in simularea grafica a TNC 640 inainte de prima piesa: originea (presetul), Z0, "
         "pozitia mesei B si Ø frezei din tabelul de scule. Programul nu foloseste compensarea razei (R0).", "warn")
+
+    # ---------------- 7d2 postprocesor Sodick
+    H1("Postprocesor Sodick ALC600G (taiere cu fir)")
+    P("Pentru masina de electroeroziune cu fir Sodick ALC600G (generator SPW, comanda cu functia IQ), in tab-ul "
+      "Postprocesor campul <b>Masina</b>: alegeti <i>Sodick ALC600G - electroeroziune cu fir</i>, apoi butonul "
+      "<b>✂ Taiere cu fir…</b>. Programul se salveaza cu extensia .NC (fiecare bloc terminat cu ;).")
+    P("Tehnologia NU se calculeaza: se ia dintr-un program facut chiar pe masina cu functia IQ. Fiecare figura a unui "
+      "astfel de program (cu prima trecere) devine o tehnologie: conditiile C (ON, OFF, IP, SV, V, SF, WT, WS, WP...), "
+      "offseturile H si liniile fiecarei treceri (QAIC, CUTVEL, SFCC, CSP, TT, TB, G-urile de colt) se copiaza exact. "
+      "Lista arata programul model, figura, poanson / matrita, diametrul firului, grosimea, numarul de treceri, puntea "
+      "si conicitatea. Butonul <b>Adauga programe model</b> citeste alte programe .NC (ex. copiate de pe discul masinii); "
+      "biblioteca se pastreaza in sodick_tehnologii.json langa program.")
+    TABLE([["Pas in fereastra", "Ce faceti"],
+           ["1. Conturul", "Alege conturul pe desen = click pe o linie / arc / cerc al conturului inchis"],
+           ["Piesa", "Matrita / gaura: firul taie pe interior (miezul cade). Poanson / piesa: firul taie pe exterior"],
+           ["Gaura de pornire", "Click pe desen (agatare activa): gaura in care se infileaza firul (G92). Matrita: in "
+                                "interiorul conturului; poanson: in afara"],
+           ["Intrare pe contur", "Punctul in care firul ajunge pe contur; Automat = cel mai apropiat de gaura"],
+           ["Origine X0 Y0", "Ca la gaurire / frezare (desen, colt, punct ales)"],
+           ["2. Tehnologia", "Alegeti programul model cu aceeasi grosime, acelasi fir si acelasi tip de piesa"],
+           ["3. Parametri", "Grosime TT, TP (masa - planul in care conturul e exact), TN (masa - celalalt plan), "
+                            "puntea [mm], conicitatea A [grade]"]], [4, 12.5])
+    P("Programul generat urmeaza structura programelor IQ ale masinii: antetul cu conditiile C si offseturile H, G90, "
+      "G54 G00 la gaura, G92, G29, TP / TN, T94 (prelucrare in apa), T84 (pompa). Pentru fiecare figura: ( FIG-n 1ST "
+      "ALL ) sau ( FIG-n 1ST REMAIN ) cu liniile tehnologiei, T91 (infilare), conditia de apropiere C pana la 1 mm de "
+      "contur, apoi conditia de taiere, G41 / G42 H, CRT( IQ: ... ), conturul (G01 / G02 / G03 cu I J fata de inceputul "
+      "arcului), G40 si iesirea. Intai se face prima trecere la toate figurile, apoi finisarile ( 2ND RECIPROCATE ) "
+      "figura cu figura - dus-intors, cu partea firului schimbata la fiecare intoarcere - si la sfarsit puntile. "
+      "Intre doua gauri de pornire: T90 (taierea firului), G00, G92, G29, T91; doua figuri din aceeasi gaura nu taie firul.")
+    P("<b>Punte (rest)</b> la poanson: se lasa o punte de lungimea data la sfarsitul conturului; prima trecere si "
+      "finisarile merg doar pe portiunea taiata. La sfarsit ( FIG-n CUT OFF ): M00 (prindeti piesa), puntea se taie, "
+      "M00 (scoateti piesa). Puntea cere un program model cu punte (1ST REMAIN + CUT OFF). <b>Matrita</b>: daca modelul "
+      "are M00 in contur, se pune M00 inainte de ultimul 1 mm si M00 la sfarsit (miezul se prinde).")
+    P("<b>Conicitate</b>: G51 = firul inclinat la stanga sensului de mers, G52 = la dreapta (manualul SPW). Bifa "
+      "<i>mai mare la planul TN</i> alege codul astfel incat golul matritei / poansonul sa fie mai mare la planul TN. "
+      "Firul e vertical la intrare si la iesire: G51 A0. inainte de G41 / G42, A.. dupa H, G50 A0. inainte de G40.")
+    BOX("Primul program pentru fiecare tip de piesa: verificati-l pe masina (desenarea traseului si proba fara "
+        "eroziune) - mai ales sensul conicitatii, gaura de pornire si puntea. Conditiile C sunt bune doar pentru "
+        "grosimea, firul si materialul programului model.", "warn")
 
     # ---------------- 7e simulator 3D
     H1("Simulator 3D (Fidia si Fermat)")

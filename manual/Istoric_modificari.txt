@@ -1,6 +1,15 @@
 DXF Manager - istoricul modificarilor
 ======================================
-Versiunea curenta: 4.79 (16.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 4.80 (18.12.2026). Cele mai noi modificari sunt primele.
+
+v4.80  -  18.12.2026
+    Postprocesor Sodick ALC600G (electroeroziune cu fir): masina noua in tab-ul Postprocesor si
+    butonul Taiere cu fir. Se alege pe desen conturul, gaura de pornire si punctul de intrare;
+    tehnologia se ia dintr-un program facut pe masina (functia IQ): conditiile C, offseturile H si
+    liniile fiecarei treceri se copiaza exact. Poanson sau matrita, treceri de finisare dus-intors,
+    punte cu M00 inainte si dupa taierea ei, M00 la matrita inainte de ultimul mm, conicitate G51 /
+    G52 cu TP / TN. Mai multe figuri intr-un program (firul se taie si se reinfileaza intre gauri).
+    Programul se salveaza .NC. Verificat refacand programe reale ale masinii din geometria lor.
 
 v4.79  -  16.12.2026
     Viteza: desenele se deschid de 2-2,5 ori mai repede (textele cu fonturi lipsa folosesc Arial in

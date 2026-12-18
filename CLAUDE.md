@@ -444,6 +444,29 @@ din depozit nu tin de acest proiect - nu le atinge).
   (`#vHead`, localStorage fidiaSim3.head, implicit pornita). Verificat in browser (editare, program nou, vedere Sus / Piesa).
   PORTABILE reconstruite la v4.79 pe 16.12.2026 (la cererea utilizatorului): DOAR DXF (simulatorul nou copiat si in zip), DXF Laser,
   Lite - autotest exe TOTAL OK la toate.
+- v4.80 (18.12.2026, DESKTOP-E07CDQ5): POSTPROCESOR SODICK ALC600G (electroeroziune cu fir; cerinta: "program care sa scoata
+  codul nc pentru masina sodick alc600g"; alegeri utilizator: in DXF Manager, tehnologia din programele LUI, poanson +
+  matrita, treceri de finisare, punte + M00, conicitate). Programele masinii copiate (doar citire de pe HDD-ul masinii F: G: H:)
+  in `Desktop\Sodick_programe\H_DISK` (86 .NC) + `cond\` - NU in git (date de firma); manualele in D:\Documentatie Sodick
+  (ENG\code.pdf = codurile). Sectiunea "# ==== postprocesor Sodick ALC600G" dupa heidenhain_program: `sodick_parse(text,
+  name)` -> tehnologii (una pe figura cu 1ST: kind punch/die, mode all/remain, wire din CSP/100, tt, tp, tn (TP/TN valabile
+  de la figura URMATOARE), taper, cond {nr: text}, hv, blocks [name, pre, subs (cA, cC, g, hl, h, m00, tcode, A), post],
+  cutoff); `sodick_lib_load` (SODICK_TECH = DATA_DIR\sodick_tehnologii.json, in .gitignore; prima data din SODICK_MODELS),
+  `sodick_geometry(op)` (sensul dupa G-ul primei treceri si matrita/poanson; puntea = ultimii op["tab"] mm, B, EB = B + 0,6
+  spre fir), `_sod_taper_code` (G51 = firul la STANGA sensului la planul TN; tbig -> verificat pe SA_A075D241: matrita G42
+  G51), `sodick_program(ops, s)` -> linii cu ';': ordinea = 1ST la toate figurile, apoi finisarile pe figura (dus-intors:
+  remain = din capatul la care e firul; all = dupa G-ul trecerii), apoi CUT OFF (T84, M00 din pre, M00 la final); apropiere
+  C pana la 1 mm (SODICK_APPROACH), apoi C taiere; G01 X Y complet dupa G41/G42; CRT( IQ: FIG-n PUNCH/DIE ALL/TP/CP
+  LEFT/RIGHT MAX/MIN/BOTH BEG/END ); numerele C/H din model, +10.. la suprapunere, tehnologie identica = aceleasi numere;
+  aceeasi gaura de pornire = fara T90/T91; finisarile fara T84. Verificat: PASTILA_S9_OK, GAURA_POANSON, SA_A075D241,
+  PT190XX, RD17M5 refacute din geometria lor = identice, exceptand punctul de apropiere (IQ il pune altfel). `WireDialog`
+  (app.wire_dialog, `open_wire`, HELP["wire"]): contur (exact_contours), kind, gaura S, intrare P (proiectata pe contur),
+  origine, tehnologie (filtru tip), Adauga programe model, TT/TP/TN/punte/A + tbig, previzualizare. PostTab: masina "sodick"
+  (b_drill/b_mill ascunse, b_wire, setarile Z ascunse), operatiile filtrate dupa masina, salvare .NC, fara simulator.
+  Verificari `manual/verificari_sodick.py` 30/30 (modele INVENTATE in test + un program real daca exista copia locala);
+  autotest "taiere cu fir (Sodick)"; imagini.py 182/182 invizibil. Manual: capitol nou (7d2), PDF / prezentarea NErefacute
+  (lipsesc capturile pe acest PC); portabilele NEreconstruite (portabilele nu au biblioteca: Adauga programe model).
+  DE VERIFICAT PE MASINA: sensul conicitatii, primul program (desenare traseu / proba fara eroziune).
 - Lista procedurilor (06.12.2026): `manual/make_proceduri.py` + `manual/proceduri_text.py` -> `Proceduri_DXF_Manager.pdf` (80 pagini: 220 functii, 26 clase, 477 metode, grupate pe sectiunile "# ====" din program; fiecare cu semnatura, linia, descrierea si tabelul parametrilor: nume, implicit, explicatie). Toate procedurile au descriere si toti parametrii explicatie.
 - v4.32 (04.12.2026): Tabel gauri editabil - HoleDialog: `dec` Spinbox 0-8, `h` (marime text, A-/A+ = `scale_table(1/1.25 | 1.25)`), `on_format` -> `apply_to_table` (reface tabelul din desen pe loc, undo "replace"). `ovr` {(x, y) round 4: {"d"/"f": text}} = valori scrise de mana; `cell(i, col)`, `set_cell`, `edit_selected` (fereastra `edit_win`), `reset_selected`, dublu click / click dreapta in Treeview. XDATA titlu: dupa cele 6 valori vechi (1040, h) + (1000, "OVR|c|x|y|text"); `load_settings` le citeste. Celulele Ø/Filet se latesc dupa text. App: `hole_table_at(x, y)` - click dreapta (fara mod) pe LINE/TEXT din TABEL_GAURI deschide fereastra, numarul gaurii = randul selectat. Excel neschimbat (valori numerice).
 - v4.29 (02.12.2026): `_add_lwpolyline_any` inlocuieste global `BaseLayout.add_lwpolyline` (dupa importuri): in desen R12 (dxfversion <= AC1009) face `add_polyline2d` xyseb (atribute doar `_R12_ATTRIBS`). Cauza: c1jos.dxf (R12) - Dreptunghi dadea "LWPOLYLINE requires DXF R2000". Codul care citeste polilinii trebuie sa trateze si POLYLINE (`points()`, `is_closed`). Detectia canalului (`pl.dxftype() != "LWPOLYLINE"`) nu recunoaste canalele din R12.

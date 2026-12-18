@@ -340,6 +340,9 @@ GENERIC = {
 }
 
 SPECIAL = {
+    "WireDialog.num": {"neg": "True = valoarea poate fi negativa (TP / TN, conicitatea)"},
+    "_sod_side_normal": {"at_end": "True = normala la sfarsitul elementului, False = la inceput"},
+    "sodick_lib_save": {"lib": "lista tehnologiilor (dict-urile date de sodick_parse)"},
     "_artists_extent": {"ax": "axele matplotlib in care s-a desenat desenul"},
     "_fast_label": {"ann": "eticheta matplotlib (annotate) de langa mouse"},
     "_ScreenBackend.draw_point": {"properties": "culoarea / grosimea calculate de ezdxf pentru element"},
@@ -765,6 +768,27 @@ SPECIAL = {
 }
 
 DESC = {
+    "sodick_parse_file": "Citeste un program Sodick .NC de pe disc si il desface in tehnologii (sodick_parse).",
+    "sodick_lib_save": "Scrie biblioteca de tehnologii Sodick in sodick_tehnologii.json.",
+    "_path_len": "Lungimea unui lant de elemente (linii si arce).",
+    "WireDialog.__init__": "Construieste fereastra Taiere cu fir: contur, gaura de pornire, tehnologie, parametri.",
+    "WireDialog.pick_origin": "Cere click pe desen pentru originea X0 Y0.",
+    "WireDialog.set_picked": "Originea aleasa pe desen (punct ales).",
+    "WireDialog.origin_text": "Textul originii pentru antetul programului.",
+    "WireDialog._mark": "Marcheaza o functie de click ca fiind a ferestrei de fir (se anuleaza la inchidere).",
+    "WireDialog.picked_at": "Click pe desen: conturul inchis atins devine conturul de taiat.",
+    "WireDialog.pick_S": "Cere click pe desen pentru gaura de pornire.",
+    "WireDialog.set_S": "Gaura de pornire aleasa (G92).",
+    "WireDialog.pick_P": "Cere click pe desen pentru punctul de intrare pe contur.",
+    "WireDialog.set_P": "Punctul de intrare pe contur (None = automat, cel mai apropiat de gaura).",
+    "WireDialog.fill_techs": "Umple lista tehnologiilor (doar tipul piesei alese daca e bifat).",
+    "WireDialog.cur_tech": "Tehnologia aleasa in lista (sau None).",
+    "WireDialog.on_tech": "Alta tehnologie: TT / TP / TN / conicitatea din model si descrierea trecerilor.",
+    "WireDialog.add_models": "Adauga in biblioteca tehnologiile din programe .NC alese de utilizator.",
+    "WireDialog.make_op": "Operatia de taiere cu fir din valorile ferestrei (cu verificari).",
+    "WireDialog.apply": "Adauga operatia in programul din tab-ul Postprocesor (masina Sodick).",
+    "WireDialog.draw_preview": "Arata pe desen conturul, sensul, puntea, gaura de pornire si originea.",
+    "WireDialog.close": "Inchide fereastra si sterge previzualizarea.",
     "_ScreenBackend.__init__": "Pregateste listele in care se strang liniile, curbele si punctele (pe culoare si grosime).",
     "_ScreenBackend.draw_point": "Retine un punct (POINT); se deseneaza la final, toate punctele de o culoare intr-un singur Line2D.",
     "_ScreenBackend.draw_line": "Retine o linie in colectia culorii / grosimii ei (linia de lungime zero = punct).",

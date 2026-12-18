@@ -247,8 +247,8 @@ def _artists_extent(ax):
         return None
     return a_[0], a_[1], b_[0], b_[1]
 # versiunea programului (butonul Despre); aceeasi ca VERSIUNE / DATA din manual/make_manual.py (imagini.py verifica)
-VERSIUNE = "4.79"
-DATA_VERSIUNE = "16.12.2026"
+VERSIUNE = "4.80"
+DATA_VERSIUNE = "18.12.2026"
 AUTOR = "By eng Spirea Vasile"
 # tastele rapide matplotlib (l, g, s, p, o, ...) ar incurca tastarea coordonatelor
 for _k in list(matplotlib.rcParams):
@@ -5151,7 +5151,8 @@ def fidia_mill_blocks(k, op, s, blk, com):
 FERMAT_SMAX = {"ax": 3400, "uhm": 3000}       # ax principal D130 / cap universal UHM 30 [rot/min]
 FERMAT_FMAX = 8000                            # avans maxim de lucru [mm/min]
 MACHINES = [("fidia", "Fidia - centru vertical (G-code, G8x)"),
-            ("fermat", "Fermat WFT 13 - Heidenhain TNC 640 (Klartext .H)")]
+            ("fermat", "Fermat WFT 13 - Heidenhain TNC 640 (Klartext .H)"),
+            ("sodick", "Sodick ALC600G - electroeroziune cu fir (.NC)")]
 MACHINE = dict(MACHINES)
 TNC_CYCLE_NAME = {200: "GAURIRE", 201: "ALEZARE ORIFICII", 202: "BORING", 203: "GAURIRE UNIVERSALA",
                   206: "FILETARE", 207: "FILETARE GS"}
@@ -5339,6 +5340,503 @@ def heidenhain_program(ops, s):
     blk(f"L Z{tnc_num(zend)} R0 FMAX M30")
     blk(f"END PGM {name} MM")
     return lines
+
+
+# ======================================================================= postprocesor Sodick ALC600G (electroeroziune cu fir)
+# Tehnologia (conditiile C, offseturile H, liniile dinaintea fiecarei treceri) se ia din programe REALE facute pe masina
+# (functia IQ a generatorului SPW): sodick_parse le desface pe figuri si treceri, sodick_program scrie programul nou
+# pe conturul din desen cu exact aceleasi conditii.  Formatul urmeaza programele masinii si manualul SPW (code.pdf):
+# G41/G42 H = offset fir, G51/G52 A = conicitate (G50 = vertical), TP / TN = planul programului / celalalt plan,
+# T84/T85 pompa, T90/T91 taiere / infilare automata, T94 prelucrare in apa, G92 + G29 = punctul de pornire.
+import json as _json
+
+SODICK_TECH = os.path.join(DATA_DIR, "sodick_tehnologii.json")       # biblioteca (NU in git: date de firma)
+SODICK_MODELS = os.path.join(os.path.expanduser("~"), "Desktop", "Sodick_programe", "H_DISK")
+SODICK_RETRACT = 0.6      # iesirea la capatul puntii: departarea de contur spre partea firului (ca programele IQ)
+SODICK_APPROACH = 1.0     # apropierea: conditia de taiere porneste la 1 mm inainte de contur
+SODICK_M00_LEN = 1.0      # M00 inaintea ultimului 1 mm al primei treceri (miezul / piesa se prinde)
+_SOD_SKIP = re.compile(r"^(T9[01]|T94|T84|G29|G92|G90|G54|G00|TP|TN|M02|M30)\b")
+_SOD_MOVE = re.compile(r"^(G0?[0-3]\b|X|Y|I|J)")
+
+
+def sod_num(v):
+    """Cota in formatul programelor Sodick: 4 zecimale, punct obligatoriu (12. / -5.0156 / 0.)."""
+    return nc_num(v, 4)
+
+
+def sodick_parse(text, name="program"):
+    """Desface un program Sodick facut cu IQ in tehnologii (una pe figura care are prima trecere).
+    -> [dict(id, file, fig, kind punch/die, mode all/remain, wire, tt, tp, tn, taper, title, cond{nr: text},
+    hv{nr: text}, blocks[dict(name, pre, subs, post)], cutoff)].  Fiecare sub-trecere: cA (conditia de apropiere),
+    cC (conditia de taiere), g (G41/G42), hl (H la apropiere), h (H de taiere), m00 (M00/M01 in contur), tcode."""
+    lines = [l.strip().rstrip(";").strip() for l in text.replace("\r", "").split("\n")]
+    cond, hv, title = {}, {}, ""
+    blocks, cur, tp, tn = [], None, 0.0, 0.0
+    for l in lines:
+        if not l:
+            continue
+        m = re.match(r"^\(\s*C\s*=\s*ON", l)
+        if m:
+            title = l
+            continue
+        m = re.match(r"^C(\d{3,4})\s*=\s*(.+)$", l)
+        if m:
+            cond[int(m.group(1))] = m.group(2).strip()
+            continue
+        m = re.match(r"^H(\d{3,4})\s*=\s*(.+)$", l)
+        if m:
+            hv[int(m.group(1))] = m.group(2).strip()
+            continue
+        m = re.match(r"^\(\s*FIG-(\d+)\s+(.+?)\s*\)$", l)
+        if m:
+            cur = dict(fig=int(m.group(1)), name=m.group(2).strip(), lines=[], tp=tp, tn=tn)
+            blocks.append(cur)
+            continue
+        m = re.match(r"^T([PN])\s*([-\d.]+)", l)
+        if m:
+            v = float(m.group(2))
+            if m.group(1) == "P":
+                tp = v
+            else:
+                tn = v
+            continue                                    # TP / TN valabile de la figura urmatoare
+        if l.startswith("M02") or l.startswith("M30"):
+            cur = None
+            continue
+        if cur is not None:
+            cur["lines"].append(l)
+    figs = {}
+    for b in blocks:
+        figs.setdefault(b["fig"], []).append(b)
+    out = []
+    for fig, bl in sorted(figs.items()):
+        if not bl[0]["name"].upper().startswith("1ST"):
+            continue
+        tech = dict(id=f"{name} FIG-{fig}", file=name, fig=fig, kind="die", mode="all", wire=0.25, tt=None,
+                    tp=bl[0]["tp"], tn=bl[0]["tn"], taper=0.0, title=title, cond={}, hv={}, blocks=[], cutoff=None)
+        used_c, used_h = [], []
+        for b in bl:
+            pb = _sod_block(b)
+            for sb in pb["subs"]:
+                for c in (sb["cA"], sb["cC"]):
+                    if c is not None and c not in used_c:
+                        used_c.append(c)
+                for h in (sb["hl"], sb["h"]):
+                    if h is not None and h not in used_h:
+                        used_h.append(h)
+                if sb.get("A"):
+                    tech["taper"] = tech["taper"] or sb["A"]
+            for k in pb["info"]:
+                if k in ("PUNCH", "DIE"):
+                    tech["kind"] = k.lower()
+            for l in pb["pre"]:
+                m = re.match(r"^TT\s*([\d.]+)", l)
+                if m and tech["tt"] is None:
+                    tech["tt"] = float(m.group(1))
+                m = re.match(r"^CSP\s*(\d{3})", l)
+                if m:
+                    tech["wire"] = int(m.group(1)) / 100
+            if "CUT OFF" in b["name"].upper():
+                tech["cutoff"] = pb
+            else:
+                tech["blocks"].append(pb)
+            if "REMAIN" in b["name"].upper():
+                tech["mode"] = "remain"
+        if not tech["blocks"] or not tech["blocks"][0]["subs"]:
+            continue
+        tech["cond"] = {c: cond[c] for c in used_c if c in cond}
+        tech["hv"] = {h: hv[h] for h in used_h if h in hv}
+        miss = [f"C{c:04d}" for c in used_c if c not in cond] + [f"H{h:04d}" for h in used_h if h not in hv]
+        if miss:
+            continue                                     # program incomplet: conditii nedefinite
+        out.append(tech)
+    return out
+
+
+def _sod_block(b):
+    """O trecere (bloc "( FIG-n NUME )") -> dict(name, pre, subs, post, info)."""
+    pre, post, subs, info, cur, cpend = [], [], [], set(), None, None
+    for l in b["lines"]:
+        u = l.upper()
+        m = re.match(r"^C(\d{3,4})$", u)
+        if m:
+            c = int(m.group(1))
+            if cur is not None and cur["state"] == "lead":
+                cur["cC"] = c
+            else:
+                cpend = c
+            continue
+        m = re.match(r"^(G5[12])\s*A\s*([-\d.]+)$", u)
+        if m:
+            cpend_t = m.group(1)
+            if cur is not None and cur["state"] != "done":
+                cur["tcode"] = cpend_t
+            else:
+                b.setdefault("_t", cpend_t)
+            continue
+        m = re.match(r"^(G4[12])\s*H(\d+)$", u)
+        if m:
+            cur = dict(cA=cpend, cC=cpend, g=m.group(1), hl=int(m.group(2)), h=None, m00=None, tcode=b.pop("_t", None),
+                       A=0.0, state="lead")
+            subs.append(cur)
+            cpend = None
+            continue
+        if re.match(r"^H(\d+)$", u) and cur is not None and cur["state"] == "lead":
+            cur["h"] = int(u[1:])
+            cur["state"] = "cut"
+            continue
+        m = re.match(r"^A\s*([-\d.]+)$", u)
+        if m and cur is not None:
+            cur["A"] = float(m.group(1))
+            continue
+        if u.startswith("G50"):
+            continue
+        if u.startswith("G40"):
+            if cur is not None:
+                cur["state"] = "done"
+            continue
+        if u in ("M00", "M01") and cur is not None and cur["state"] == "cut":
+            cur["m00"] = u
+            continue
+        if u.startswith("CRT("):
+            info.update(re.findall(r"\b(PUNCH|DIE|ALL|REMAIN|LEFT|RIGHT)\b", u))
+            continue
+        if _SOD_MOVE.match(u) or _SOD_SKIP.match(u):
+            continue
+        if not subs and cpend is None:
+            pre.append(l)
+        elif cur is not None and cur["state"] == "done":
+            post.append(l)
+    for sb in subs:
+        sb.pop("state", None)
+        if sb["cC"] is None:
+            sb["cC"] = sb["cA"]
+        if sb["cA"] is None:
+            sb["cA"] = sb["cC"]
+    return dict(name=b["name"], pre=pre, subs=[s for s in subs if s["h"] is not None], post=post, info=sorted(info))
+
+
+def sodick_tech_text(t):
+    """Descrierea scurta a unei tehnologii (pentru lista din fereastra)."""
+    kind = "poanson" if t["kind"] == "punch" else "matrita"
+    npass = sum(len(b["subs"]) for b in t["blocks"])
+    s = f"{t['id']}  -  {kind}, fir {ro_num(t['wire'])}, H={ro_num(t['tt'] or 0)} mm, {npass} trecer" + \
+        ("e" if npass == 1 else "i")
+    if t["mode"] == "remain":
+        s += ", cu punte"
+    if t["taper"]:
+        s += f", conic {ro_num(t['taper'])}°"
+    return s
+
+
+def sodick_lib_load():
+    """Biblioteca de tehnologii (lista). La prima folosire se face din programele copiate in SODICK_MODELS."""
+    try:
+        with open(SODICK_TECH, encoding="utf-8") as f:
+            lib = _json.load(f)
+        for t in lib:                                   # cheile JSON sunt texte -> numere
+            t["cond"] = {int(k): v for k, v in t["cond"].items()}
+            t["hv"] = {int(k): v for k, v in t["hv"].items()}
+        return lib
+    except (OSError, ValueError):
+        pass
+    lib = []
+    if os.path.isdir(SODICK_MODELS):
+        for fn in sorted(os.listdir(SODICK_MODELS)):
+            if fn.lower().endswith(".nc"):
+                lib += sodick_parse_file(os.path.join(SODICK_MODELS, fn))
+        if lib:
+            sodick_lib_save(lib)
+    return lib
+
+
+def sodick_parse_file(path):
+    with open(path, encoding="latin-1") as f:
+        return sodick_parse(f.read(), os.path.splitext(os.path.basename(path))[0])
+
+
+def sodick_lib_save(lib):
+    try:
+        with open(SODICK_TECH, "w", encoding="utf-8") as f:
+            _json.dump(lib, f, indent=1)
+    except OSError:
+        pass
+
+
+def _path_len(path):
+    return sum(seg_len(g) for g in path)
+
+
+def path_split_len(path, L):
+    """Lantul impartit dupa lungimea L de la inceput -> (prima parte, restul)."""
+    acc = 0.0
+    for i, g in enumerate(path):
+        sl = seg_len(g)
+        if acc + sl >= L - 1e-4:
+            if L - acc <= 1e-4:                         # taietura la 0,1 um de un varf = in varf (fara bucati de 0)
+                return path[:i], path[i:]
+            if acc + sl - L <= 1e-4:
+                return path[:i + 1], path[i + 1:]
+            t = (L - acc) / sl
+            g1, g2 = elem_split(g, [t])
+            return path[:i] + [g1], [g2] + path[i + 1:]
+        acc += sl
+    return list(path), []
+
+
+def _sod_side_normal(g, at_end, side):
+    """Normala unitara spre partea firului (side "L" = stanga sensului de mers)."""
+    d = seg_dir(g, at_end)
+    return np.array((-d[1], d[0])) if side == "L" else np.array((d[1], -d[0]))
+
+
+def sodick_geometry(op):
+    """Geometria operatiei in coordonatele programului: dict(path (inchis, sensul primei treceri), A, S, open, tab,
+    B, EB).  Matrita: firul in interior; poanson: firul in exterior. G-ul primei treceri din tehnologie da sensul."""
+    o = op.get("o", (0.0, 0.0))
+    mv = lambda p: (p[0] - o[0], p[1] - o[1])
+    path = [dict(g, s=mv(g["s"]), e=mv(g["e"]), **({"c": mv(g["c"])} if g["k"] == "A" else {})) for g in op["segs"]]
+    t = op["tech"]
+    g1 = t["blocks"][0]["subs"][0]["g"]
+    inside = op.get("kind_w", t["kind"]) == "die"
+    want_cw = (g1 == "G42") == inside                 # dreapta sensului = interiorul la parcurgere CW
+    if (chain_area(path) < 0) != want_cw:
+        path = chain_reverse(path)
+    S, P = mv(op["S"]), mv(op["P"])
+    path = path_start_at(path, P)
+    A = tuple(path[0]["s"])
+    geo = dict(path=path, A=A, S=S, side1="L" if g1 == "G41" else "R")
+    if op.get("tab", 0) > 0:
+        L = _path_len(path)
+        opn, tab = path_split_len(path, L - op["tab"])
+        B = tuple(opn[-1]["e"])
+        n = _sod_side_normal(opn[-1], True, geo["side1"])
+        geo.update(open=opn, tab=tab, B=B, EB=(B[0] + n[0] * SODICK_RETRACT, B[1] + n[1] * SODICK_RETRACT))
+    return geo
+
+
+def _sod_taper_code(op, g, kind):
+    """G51 / G52 pentru trecerea cu offsetul g. Manualul SPW: G51 = firul inclinat la stanga sensului de mers (la
+    planul secundar TN fata de planul principal TP, unde conturul e exact), G52 = la dreapta. op["tbig"] True =
+    golul matritei / poansonul mai mare la planul TN (degajare). Verificat pe SA_A075D241: matrita, G42, G51."""
+    wire = "L" if g == "G41" else "R"
+    other = "R" if wire == "L" else "L"
+    bigger = op.get("tbig", True)
+    shift = (other if kind == "die" else wire) if bigger else (wire if kind == "die" else other)
+    return "G51" if shift == "L" else "G52"
+
+
+def _sod_text(t):
+    """Text pentru comentariile programului: litere mari, fara diacritice si fara paranteze."""
+    return re.sub(r"[^A-Z0-9 _.,:+\-/]", "", fara_diacritice(str(t)).upper()).strip()
+
+
+def sodick_program(ops, s):
+    """Programul Sodick (.NC) pentru operatiile de taiere cu fir: intai prima trecere la toate figurile, apoi
+    trecerile de finisare pe fiecare figura, la sfarsit puntile (M00 inainte si dupa). -> liniile, fara ';'."""
+    ops = [op for op in ops if op.get("kind") == "wire"]
+    if not ops:
+        return []
+    out = []
+    st = dict(mod=None, x=None, y=None, fig=None, pos=None, tptn=None)
+    maps, used_c, used_h, same = [], {}, {}, {}
+    for op in ops:            # numerele din programul model; la suprapunere + 10, 20.. (ca IQ: FIG-2 = C0010..)
+        t = op["tech"]
+        key = _json.dumps([sorted(t["cond"].items()), sorted(t["hv"].items())])
+        if key in same:                                 # aceeasi tehnologie -> aceleasi conditii
+            maps.append(same[key])
+            continue
+        sh = 0
+        while any(c + sh in used_c for c in t["cond"]) or any(h + sh in used_h for h in t["hv"]) or \
+                max(list(t["cond"]) + list(t["hv"]) + [0]) + sh > 9999:
+            sh += 10
+            if sh > 9999:
+                raise ValueError("prea multe conditii pentru numerele C / H")
+        cm, hm = {c: c + sh for c in t["cond"]}, {h: h + sh for h in t["hv"]}
+        used_c.update({cm[c]: t["cond"][c] for c in t["cond"]})
+        used_h.update({hm[h]: t["hv"][h] for h in t["hv"]})
+        same[key] = (cm, hm)
+        maps.append((cm, hm))
+    header_c = [f"C{c:04d}   =   {v}" for c, v in sorted(used_c.items())]
+    header_h = [f"H{h:04d}   = {v}" for h, v in sorted(used_h.items())]
+    out.append(f"( {_sod_text(s.get('name') or 'PROGRAM')} - DXF MANAGER - SODICK ALC600G )")
+    if s.get("piece"):
+        out.append(f"( PIESA: {_sod_text(s['piece'])} )")
+    for i, op in enumerate(ops):
+        out.append(f"( FIG-{i + 1}: {_sod_text(op['tech']['id'])} )")
+    out += [ops[0]["tech"].get("title") or SODICK_TITLE] + header_c + header_h
+    geos = [sodick_geometry(op) for op in ops]
+    emit = out.append
+
+    def mv(code, x, y, ij=None):
+        cx, cy = sod_num(x), sod_num(y)
+        w = [code] if code != st["mod"] else []
+        if cx != st["x"]:
+            w.append("X" + cx)
+        if cy != st["y"]:
+            w.append("Y" + cy)
+        if ij is None and not any(p[0] in "XY" for p in w):
+            return
+        if ij is not None:
+            w.append(ij)
+        st.update(mod=code, x=cx, y=cy)
+        emit(" ".join(w))
+
+    def contour(path, m00=None, split=False):
+        tail = []
+        if m00 and split:
+            L = _path_len(path)
+            if L > 2 * SODICK_M00_LEN:
+                path, tail = path_split_len(path, L - SODICK_M00_LEN)
+        for part in ((path, tail) if tail else (path,)):
+            for g in part:
+                if g["k"] == "L":
+                    mv("G01", *g["e"])
+                else:
+                    i, j = g["c"][0] - g["s"][0], g["c"][1] - g["s"][1]
+                    mv("G03" if g["ccw"] else "G02", *g["e"], ij=f"I{sod_num(i)} J{sod_num(j)}")
+            if m00:
+                emit(m00)
+
+    def goto_fig(i, pump=True):
+        """Gaura de pornire a figurii i: la prima figura antetul, apoi taiere fir T90, deplasare, G92, G29."""
+        op, g = ops[i], geos[i]
+        X, Y = sod_num(g["S"][0]), sod_num(g["S"][1])
+        st["thread"] = True
+        if st["fig"] is None:
+            emit("G90")
+            emit(f"G54 G00 X{X} Y{Y}")
+        elif (st["x"], st["y"]) == (X, Y) and st["pos"] == "S":
+            st["thread"] = False                        # aceeasi gaura de pornire: firul ramane infilat
+        else:
+            emit("T90")
+            emit(f"G00 X{X} Y{Y}")
+        emit(f"G92 X{X} Y{Y}")
+        emit("G29")
+        first = st["fig"] is None
+        st.update(mod="G00", x=X, y=Y, fig=i, pos="S")
+        tptn = (sod_num(op["tp"]), sod_num(op["tn"]))
+        old = st["tptn"] or (None, None)
+        if tptn[0] != old[0]:
+            emit(f"TP {tptn[0]}")
+        if tptn[1] != old[1]:
+            emit(f"TN {tptn[1]}")
+        st["tptn"] = tptn
+        if first:
+            emit("T94")
+        if pump:
+            emit("T84")
+
+    def start_block(i, blk, pump=True):
+        rethread = st["fig"] != i
+        if rethread:
+            goto_fig(i, pump)
+            rethread = st["thread"]
+        emit(f"( FIG-{i + 1} {_sod_text(blk['name'])} )")
+        for l in blk["pre"]:
+            emit(f"TT {ops[i]['tt']:.2f}" if re.match(r"^TT\s*[\d.]", l) else l)
+        if rethread:
+            emit("T91")
+
+    def one_pass(i, sb, path_fwd, fwd, m00=None, split=False, crt=None):
+        """O trecere pe lantul path_fwd (dat in sensul primei treceri); fwd = in acelasi sens.
+        crt = (mod ALL / TP / CP, MAX / MIN / BOTH) -> liniile CRT( IQ: ... ) ca in programele masinii."""
+        op, g = ops[i], geos[i]
+        cm, hm = maps[i]
+        path = path_fwd if fwd else chain_reverse(path_fwd)
+        side = g["side1"] if fwd else ("R" if g["side1"] == "L" else "L")
+        gcode = "G41" if side == "L" else "G42"
+        start = tuple(path[0]["s"])
+        tc = _sod_taper_code(op, gcode, op["kind_w"]) if abs(op.get("A", 0)) > 1e-9 else None
+        cA, cC, hl, h = cm[sb["cA"]], cm[sb["cC"]], hm[sb["hl"]], hm[sb["h"]]
+        here = (float(st["x"]), float(st["y"]))
+        dist = math.dist(here, start)
+        crt_t = None
+        if crt:
+            crt_t = f"CRT( IQ: FIG-{i + 1} {'PUNCH' if op['kind_w'] == 'punch' else 'DIE'} {crt[0]} " \
+                    f"{'LEFT' if side == 'L' else 'RIGHT'} {crt[1]} %s )"
+        emit(f"C{cA:04d}")
+        if tc:
+            emit(f"{tc} A0.")
+        emit(f"{gcode} H{hl:04d}")
+        st.update(mod=None, x=None, y=None)              # G01 X Y complet dupa G41 / G42, ca in programele IQ
+        if cA != cC and dist > SODICK_APPROACH + 0.2:
+            k = (dist - SODICK_APPROACH) / dist           # apropierea cu conditia C0000 pana la 1 mm de contur
+            mv("G01", here[0] + (start[0] - here[0]) * k, here[1] + (start[1] - here[1]) * k)
+            emit(f"C{cC:04d}")
+            mv("G01", *start)
+            if crt_t:
+                emit(crt_t % "BEG")
+        else:
+            mv("G01", *start)
+            if crt_t:
+                emit(crt_t % "BEG")
+            if cA != cC:
+                emit(f"C{cC:04d}")
+        emit(f"H{h:04d}")
+        if tc:
+            emit(f"A{sod_num(abs(op['A']))}")
+        contour(path, m00, split)
+        if crt_t:
+            emit(crt_t % "END")
+        if tc:
+            emit("G50 A0.")
+        emit(f"G40 H{hl:04d}")
+        end = tuple(path[-1]["e"])
+        if g.get("open") is not None and math.dist(end, g["B"]) < 1e-6:
+            mv("G01", *g["EB"])
+            st["pos"] = "B"
+        else:
+            mv("G01", *g["S"])
+            st["pos"] = "S"
+
+    def crt_of(k, n, word):
+        if n == 1:
+            return (word, "BOTH")
+        return (word, "MAX") if k == 0 else (word, "MIN") if k == n - 1 else None
+
+    # 1) prima trecere la toate figurile
+    for i, op in enumerate(ops):
+        g, blk = geos[i], op["tech"]["blocks"][0]
+        start_block(i, blk)
+        remain = g.get("open") is not None
+        chain = g["open"] if remain else g["path"]
+        word = "TP" if remain else "ALL"
+        n = sum(len(b["subs"]) for b in op["tech"]["blocks"])
+        for k, sb in enumerate(blk["subs"]):
+            one_pass(i, sb, chain, True, None if remain else sb.get("m00"), split=True, crt=crt_of(k, n, word))
+        out.extend(blk["post"])
+    # 2) trecerile de finisare, figura cu figura (dus-intors)
+    for i, op in enumerate(ops):
+        t, g = op["tech"], geos[i]
+        remain = g.get("open") is not None
+        word = "TP" if remain else "ALL"
+        n = sum(len(b["subs"]) for b in t["blocks"])
+        k = len(t["blocks"][0]["subs"])
+        for blk in t["blocks"][1:]:
+            start_block(i, blk, pump=False)             # finisarea fara T84, ca in programele IQ
+            for sb in blk["subs"]:
+                fwd = (st["pos"] != "B") if remain else (sb["g"] == t["blocks"][0]["subs"][0]["g"])
+                one_pass(i, sb, g["open"] if remain else g["path"], fwd, crt=crt_of(k, n, word))
+                k += 1
+            out.extend(blk["post"])
+    # 3) puntile poansoanelor: M00 inainte (din tehnologie) si la sfarsit, apoi piesa cade
+    for i, op in enumerate(ops):
+        t, g = op["tech"], geos[i]
+        if g.get("open") is None or not t.get("cutoff"):
+            continue
+        blk = t["cutoff"]
+        if st["fig"] == i:
+            emit("T84")
+        start_block(i, blk)
+        sb = blk["subs"][0]
+        one_pass(i, sb, g["tab"], st["pos"] == "B", sb.get("m00") or "M00", crt=("CP", "BOTH"))
+        out.extend(blk["post"])
+    emit("M02")
+    return [l + ";" for l in out]                       # fiecare bloc se termina cu ';' (ca pe masina)
+
+
+SODICK_TITLE = "( C     =    ON  OFF  IP  HRP MAO   SV    V   SF  C PIK CTRL  WK  WT  WS  WP   PC     SK    BSA  )"
 
 
 # ======================================================================= elemente de constructie + profil
@@ -8770,6 +9268,417 @@ class MillDialog(tk.Toplevel):
         self.destroy()
 
 
+class WireDialog(tk.Toplevel):
+    """Postprocesor Sodick ALC600G - taiere cu fir: conturul ales pe desen, gaura de pornire, tehnologia luata dintr-un
+    program real al masinii (conditiile C si offseturile H copiate exact), punte cu M00 si conicitate. Operatia se
+    adauga in programul din tab-ul Postprocesor."""
+
+    def __init__(self, app):
+        super().__init__(app)
+        self.app = app
+        self.title("Taiere cu fir - Sodick ALC600G (tehnologie din programele masinii)")
+        self.transient(app)
+        self.geometry("760x700")
+        self.minsize(700, 620)
+        self.sel = None                   # conturul ales: (entitati, segs, inel)
+        self.S = self.P = None            # gaura de pornire / punctul de intrare pe contur (coordonatele desenului)
+        self._art = []
+        self.lib = sodick_lib_load()
+        st = hole_table_settings(app.doc) or {}
+        self.picked, oi = st.get("picked"), st.get("origin", 0)
+        if oi == 3 and not self.picked:
+            oi = 0
+        frm = ttk.Frame(self, padding=8)
+        frm.pack(fill="both", expand=True)
+
+        f1 = ttk.LabelFrame(frm, text="1. Conturul si gaura de pornire", padding=6)
+        f1.pack(fill="x")
+        r = ttk.Frame(f1)
+        r.pack(fill="x")
+        b = ttk.Button(r, text="🖱 Alege conturul pe desen", command=self.pick, style="ToolBold.TButton")
+        b.pack(side="left")
+        Tooltip(b, "Click pe o linie / un arc / un cerc al conturului inchis de taiat.")
+        self.sel_lbl = ttk.Label(r, text="Niciun contur ales.", foreground="#555")
+        self.sel_lbl.pack(side="left", padx=8)
+        r = ttk.Frame(f1)
+        r.pack(fill="x", pady=(4, 0))
+        ttk.Label(r, text="Piesa:").pack(side="left")
+        self.kind = tk.StringVar(value="die")
+        for v, t, tip in (("die", "Matrita / gaura (firul in interior)",
+                           "Se pastreaza materialul din jur: firul taie pe interiorul conturului, miezul cade."),
+                          ("punch", "Poanson / piesa (firul in exterior)",
+                           "Se pastreaza piesa din interior: firul taie pe exteriorul conturului.")):
+            rb = ttk.Radiobutton(r, text=t, value=v, variable=self.kind)
+            rb.pack(side="left", padx=(6, 6))
+            Tooltip(rb, tip)
+        r = ttk.Frame(f1)
+        r.pack(fill="x", pady=(4, 0))
+        b = ttk.Button(r, text="🖱 Gaura de pornire", command=self.pick_S)
+        b.pack(side="left")
+        Tooltip(b, "Click pe desen = gaura in care se infileaza firul (G92). Matrita: in interiorul conturului; "
+                   "poanson: in afara lui. Agatare activa (centrul unei gauri desenate).")
+        self.S_lbl = ttk.Label(r, text="neales", foreground="#555")
+        self.S_lbl.pack(side="left", padx=6)
+        b = ttk.Button(r, text="🖱 Intrare pe contur", command=self.pick_P)
+        b.pack(side="left", padx=(12, 0))
+        Tooltip(b, "Punctul in care firul ajunge pe contur. Implicit: cel mai apropiat punct al conturului de gaura "
+                   "de pornire.")
+        ttk.Button(r, text="Automat", command=lambda: self.set_P(None)).pack(side="left", padx=4)
+        self.P_lbl = ttk.Label(r, text="automat", foreground="#555")
+        self.P_lbl.pack(side="left", padx=6)
+        r = ttk.Frame(f1)
+        r.pack(fill="x", pady=(4, 0))
+        ttk.Label(r, text="Origine X0 Y0:").pack(side="left")
+        self.origin = tk.StringVar(value=HOLE_ORIGINS[oi])
+        cb = ttk.Combobox(r, textvariable=self.origin, values=HOLE_ORIGINS, state="readonly", width=26)
+        cb.pack(side="left", padx=4)
+        cb.bind("<<ComboboxSelected>>", lambda e: self.on_origin())
+        b = ttk.Button(r, text="🖱 Alege pe desen", command=self.pick_origin)
+        b.pack(side="left", padx=(2, 0))
+        self.orig_lbl = ttk.Label(r, text="", foreground="#555")
+        self.orig_lbl.pack(side="left", padx=6)
+
+        f2 = ttk.LabelFrame(frm, text="2. Tehnologia (dintr-un program facut pe masina)", padding=6)
+        f2.pack(fill="x", pady=(6, 0))
+        r = ttk.Frame(f2)
+        r.pack(fill="x")
+        self.only = tk.BooleanVar(value=True)
+        c = ttk.Checkbutton(r, text="doar tipul piesei alese", variable=self.only, command=self.fill_techs)
+        c.pack(side="left")
+        b = ttk.Button(r, text="📂 Adauga programe model…", command=self.add_models)
+        b.pack(side="right")
+        Tooltip(b, "Alegeti programe .NC facute pe masina (functia IQ). Fiecare figura cu prima trecere devine o "
+                   "tehnologie: conditiile C, offseturile H si liniile fiecarei treceri se copiaza exact.\n"
+                   f"Biblioteca: {SODICK_TECH}")
+        self.tech = tk.StringVar()
+        self.tech_cb = ttk.Combobox(f2, textvariable=self.tech, state="readonly", width=95)
+        self.tech_cb.pack(fill="x", pady=(4, 0))
+        self.tech_cb.bind("<<ComboboxSelected>>", lambda e: self.on_tech())
+        self.tech_info = tk.Text(f2, height=7, font=("Consolas", 8), wrap="none", background="#f6f8fb")
+        self.tech_info.pack(fill="x", pady=(4, 0))
+
+        f3 = ttk.LabelFrame(frm, text="3. Parametri", padding=6)
+        f3.pack(fill="x", pady=(6, 0))
+        self.v = {k: tk.StringVar(value=val) for k, val in
+                  (("tt", "10"), ("tp", "0"), ("tn", "0"), ("tab", "0"), ("A", "0"))}
+        self.tbig = tk.BooleanVar(value=True)
+        rows = (("tt", "Grosime piesa TT [mm]:", "Grosimea piesei (linia TT). Conditiile C sunt facute pentru "
+                 "grosimea programului model - alegeti o tehnologie cu aceeasi grosime."),
+                ("tp", "TP (masa - planul programului) [mm]:", "TABLE TO PROGRAM: inaltimea planului in care conturul "
+                 "este exact, masurata de la masa."),
+                ("tn", "TN (masa - celalalt plan) [mm]:", "TABLE TO NEXT: inaltimea celuilalt plan (folosit la "
+                 "conicitate)."),
+                ("tab", "Punte (rest) [mm]:", "0 = conturul taiat complet (matrita: M00 inainte de ultimul 1 mm daca "
+                 "modelul il are). > 0 = poanson cu punte: se lasa o punte de aceasta lungime la sfarsitul "
+                 "conturului; finisarile merg pe portiunea taiata, apoi puntea se taie la sfarsit cu M00 "
+                 "inainte si dupa (piesa se prinde)."),
+                ("A", "Conicitate A [grade]:", "0 = fir vertical. Unghiul de inclinare (G51 / G52 A..). Firul e vertical "
+                 "la intrare si la iesire (G51 A0. inainte de G41/G42, G50 A0. dupa contur)."))
+        for i, (k, lbl, tip) in enumerate(rows):
+            ttk.Label(f3, text=lbl).grid(row=i // 2, column=(i % 2) * 2, sticky="w", pady=2)
+            e = ttk.Entry(f3, textvariable=self.v[k], width=9)
+            e.grid(row=i // 2, column=(i % 2) * 2 + 1, sticky="w", padx=(3, 16))
+            Tooltip(e, tip)
+        c = ttk.Checkbutton(f3, text="mai mare la planul TN (degajare)", variable=self.tbig)
+        c.grid(row=2, column=2, columnspan=2, sticky="w")
+        Tooltip(c, "Bifat: golul matritei / poansonul este mai mare la planul TN decat la planul TP (unde e exact).\n"
+                   "Manualul SPW: G51 = firul inclinat la stanga sensului de mers, G52 = la dreapta. Verificati sensul "
+                   "pe masina (simulare / proba fara eroziune) la primul program cu conicitate.")
+
+        bb = ttk.Frame(frm)
+        bb.pack(fill="x", pady=(8, 0))
+        b = ttk.Button(bb, text="➕ Adauga operatia in program", command=self.apply, style="ToolBold.TButton")
+        b.pack(side="left")
+        ttk.Button(bb, text="Inchide", command=self.close).pack(side="right")
+        self.msg = ttk.Label(frm, text="", foreground="#1f4e79", wraplength=720, justify="left")
+        self.msg.pack(fill="x", pady=(6, 0))
+        self.protocol("WM_DELETE_WINDOW", self.close)
+        self.kind.trace_add("write", lambda *a: (self.fill_techs(), self.draw_preview()))
+        for k in ("tab", "A"):
+            self.v[k].trace_add("write", lambda *a: self.draw_preview())
+        self.on_origin(ask=False)
+        self.fill_techs()
+        if not self.lib:
+            self.msg.configure(text="Biblioteca de tehnologii e goala: apasati 'Adauga programe model' si alegeti "
+                                    "programe .NC facute pe masina.", foreground="#b00")
+
+    # ---- origine (ca la Frezare)
+    def on_origin(self, ask=True):
+        idx = HOLE_ORIGINS.index(self.origin.get())
+        if idx == 3 and (ask or self.picked is None):
+            self.pick_origin()
+            if self.picked is None:
+                return
+        self.o = hole_origin(self.app.doc, idx, self.picked)
+        self.orig_lbl.configure(text=f"(X={fmt_num(self.o[0], 3)}, Y={fmt_num(self.o[1], 3)})")
+        self.draw_preview()
+
+    def pick_origin(self):
+        self.app.set_status("Fir: click pe desen pentru originea X0 Y0 (agatare activa)")
+        self.app.pick_origin_cb = self._mark(self.set_picked)
+        self.app.focus_set()
+
+    def set_picked(self, x, y):
+        self.picked = (x, y)
+        self.origin.set(HOLE_ORIGINS[3])
+        self.on_origin(ask=False)
+        self.lift()
+
+    def origin_text(self):
+        return f"{self.origin.get()} (X={fmt_num(self.o[0], 3)}, Y={fmt_num(self.o[1], 3)})"
+
+    def _mark(self, cb):
+        w = lambda x, y: cb(x, y)
+        w._wire = True
+        return w
+
+    # ---- contur si puncte
+    def pick(self):
+        self.app.set_status("Fir: click pe conturul inchis (linie, arc sau cerc)")
+        self.app.pick_origin_cb = self._mark(self.picked_at)
+        self.app.focus_set()
+
+    def picked_at(self, x, y):
+        app = self.app
+        filt = lambda o: is_profile_entity(o) and o.dxf.get("layer", "") not in (POCKET_LAYER, "TROCOIDAL")
+        types = ("LINE", "ARC", "CIRCLE", "LWPOLYLINE", "POLYLINE")
+        e = app.pick_entity(x, y, types=types, filt=filt)
+        conts = exact_contours([o for o in app.doc.modelspace() if filt(o) and o.dxftype() in types]) if e else []
+        mine = [c for c in conts if any(o is e for o in c[0])]
+        if not mine:
+            t = "nu e niciun contur langa punctul ales" if e is None else \
+                "conturul atins nu este inchis (sau are ramificatii) - inchideti-l intai"
+            self.sel_lbl.configure(text=t, foreground="#b00")
+        else:
+            self.sel = mine[0]
+            self.sel_lbl.configure(text=f"Contur ales ({len(self.sel[1])} elemente, perimetru "
+                                        f"{ro_num(round(_path_len(self.sel[1]), 3))} mm)", foreground="#2a7a2a")
+        self.draw_preview()
+        self.lift()
+
+    def pick_S(self):
+        self.app.set_status("Fir: click pe gaura de pornire (agatare activa)")
+        self.app.pick_origin_cb = self._mark(lambda x, y: self.set_S((x, y)))
+        self.app.focus_set()
+
+    def set_S(self, p):
+        self.S = p
+        self.S_lbl.configure(text=f"X={fmt_num(p[0], 3)} Y={fmt_num(p[1], 3)} (desen)")
+        self.draw_preview()
+        self.lift()
+
+    def pick_P(self):
+        self.app.set_status("Fir: click pe punctul de intrare pe contur")
+        self.app.pick_origin_cb = self._mark(lambda x, y: self.set_P((x, y)))
+        self.app.focus_set()
+
+    def set_P(self, p):
+        self.P = p
+        self.P_lbl.configure(text="automat" if p is None else f"X={fmt_num(p[0], 3)} Y={fmt_num(p[1], 3)} (desen)")
+        self.draw_preview()
+        self.lift()
+
+    def entry_point(self):
+        """Punctul de intrare pe contur: cel ales (proiectat pe contur) sau cel mai apropiat de gaura de pornire."""
+        if self.sel is None or (self.S is None and self.P is None):
+            return None
+        q = self.P if self.P is not None else self.S
+        d, t, g = min((elem_nearest(g, q) + (g,) for g in self.sel[1]), key=lambda r: r[0])
+        return elem_point(g, t)
+
+    # ---- tehnologie
+    def techs(self):
+        k = self.kind.get()
+        return [t for t in self.lib if not self.only.get() or t["kind"] == k]
+
+    def fill_techs(self):
+        ts = self.techs()
+        self.tech_cb.configure(values=[sodick_tech_text(t) for t in ts])
+        cur = self.tech.get()
+        if cur not in self.tech_cb["values"]:
+            self.tech.set(self.tech_cb["values"][0] if ts else "")
+        self.on_tech()
+
+    def cur_tech(self):
+        txt = self.tech.get()
+        return next((t for t in self.lib if sodick_tech_text(t) == txt), None)
+
+    def on_tech(self):
+        t = self.cur_tech()
+        self.tech_info.configure(state="normal")
+        self.tech_info.delete("1.0", "end")
+        if t is not None:
+            self.v["tt"].set(ro_num(t["tt"] or 0))
+            self.v["tp"].set(ro_num(t["tp"]))
+            self.v["tn"].set(ro_num(t["tn"]))
+            self.v["A"].set(ro_num(t["taper"]))
+            if t["mode"] != "remain" and calc(self.v["tab"].get() or "0") > 0:
+                self.v["tab"].set("0")
+            lines = [f"Program model: {t['file']}  figura {t['fig']}  -  "
+                     f"{'poanson' if t['kind'] == 'punch' else 'matrita'}, fir Ø{ro_num(t['wire'])}"]
+            for b in t["blocks"] + ([t["cutoff"]] if t.get("cutoff") else []):
+                ps = ", ".join(f"C{s['cC']:04d} H{s['h']:04d}={t['hv'][s['h']].split()[0].lstrip('+0') or '0'} "
+                               f"{s['g']}" for s in b["subs"])
+                lines.append(f"  {b['name']:<18} {ps}")
+            for c, v in sorted(t["cond"].items()):
+                lines.append(f"  C{c:04d} = {v}")
+            self.tech_info.insert("1.0", "\n".join(lines))
+        self.tech_info.configure(state="disabled")
+        self.draw_preview()
+
+    def add_models(self):
+        fs = filedialog.askopenfilenames(parent=self, title="Programe Sodick model (.NC)", initialdir=SODICK_MODELS
+                                         if os.path.isdir(SODICK_MODELS) else BASE,
+                                         filetypes=[("Programe Sodick", "*.NC *.nc"), ("Toate fisierele", "*.*")])
+        if not fs:
+            return
+        n0 = len(self.lib)
+        have = {t["id"] for t in self.lib}
+        for f in fs:
+            try:
+                for t in sodick_parse_file(f):
+                    if t["id"] not in have:
+                        self.lib.append(t)
+                        have.add(t["id"])
+            except (OSError, ValueError) as ex:
+                messagebox.showwarning("Fir", f"Nu pot citi {f}:\n{ex}", parent=self)
+        sodick_lib_save(self.lib)
+        self.fill_techs()
+        self.msg.configure(text=f"{len(self.lib) - n0} tehnologii noi (biblioteca: {len(self.lib)}).",
+                           foreground="#1f4e79")
+
+    # ---- operatia
+    def num(self, k, name, neg=False):
+        try:
+            v = calc(self.v[k].get() or "0")
+        except Exception:
+            raise ValueError(f"{name}: valoare gresita „{self.v[k].get()}”")
+        if v < 0 and not neg:
+            raise ValueError(f"{name} nu poate fi negativ.")
+        return v
+
+    def make_op(self):
+        if self.sel is None:
+            raise ValueError("Alegeti conturul pe desen.")
+        if self.S is None:
+            raise ValueError("Alegeti gaura de pornire pe desen.")
+        t = self.cur_tech()
+        if t is None:
+            raise ValueError("Alegeti o tehnologie (biblioteca e goala: Adauga programe model).")
+        tt, tp, tn = self.num("tt", "Grosimea TT"), self.num("tp", "TP", True), self.num("tn", "TN", True)
+        tab, A = self.num("tab", "Puntea"), self.num("A", "Conicitatea", True)
+        kind = self.kind.get()
+        from shapely.geometry import Point, Polygon
+        poly = Polygon(self.sel[2]).buffer(0)
+        inside = poly.contains(Point(self.S))
+        if kind == "die" and not inside:
+            raise ValueError("Matrita: gaura de pornire trebuie sa fie in interiorul conturului.")
+        if kind == "punch" and inside:
+            raise ValueError("Poanson: gaura de pornire trebuie sa fie in afara conturului.")
+        P = self.entry_point()
+        if math.dist(P, self.S) < 0.3:
+            raise ValueError("Gaura de pornire e prea aproape de contur (minim 0,3 mm).")
+        L = _path_len(self.sel[1])
+        if tab > 0:
+            if not t.get("cutoff"):
+                raise ValueError("Tehnologia aleasa nu are taierea puntii (CUT OFF): alegeti un program model cu "
+                                 "punte (1ST REMAIN) sau puneti puntea 0.")
+            if tab > 0.5 * L:
+                raise ValueError(f"Puntea ({ro_num(tab)} mm) e prea lunga fata de perimetru ({ro_num(round(L, 3))}).")
+        if A and abs(A) > 30:
+            raise ValueError("Conicitatea trebuie sa fie intre 0 si 30 de grade.")
+        op = dict(kind="wire", tech=t, kind_w=kind, segs=[dict(g) for g in self.sel[1]], S=tuple(self.S),
+                  P=tuple(P), tab=tab, tt=tt, tp=tp, tn=tn, A=abs(A), tbig=self.tbig.get(), o=tuple(self.o),
+                  origin=self.origin_text(), doc_id=id(self.app.doc), piece=self.app.post_tab.piece())
+        sodick_geometry(op)                                     # verifica geometria (puntea, punctul de intrare)
+        return op
+
+    def apply(self):
+        try:
+            op = self.make_op()
+        except ValueError as ex:
+            messagebox.showerror("Fir", str(ex), parent=self)
+            return None
+        app = self.app
+        if app.post_tab.machine_key() != "sodick":
+            app.post_tab.set_machine("sodick")
+        app.post_ops.append(op)
+        app.post_tab.refresh()
+        k = len(app.post_ops)
+        txt = f"Operatia {k} adaugata: {sodick_tech_text(op['tech'])}" + (f", punte {ro_num(op['tab'])} mm"
+                                                                         if op["tab"] else "")
+        warn = ""
+        if op["tech"]["tt"] and abs(op["tech"]["tt"] - op["tt"]) > 1e-6:
+            warn = (f"\nATENTIE: grosimea piesei ({ro_num(op['tt'])}) difera de grosimea programului model "
+                    f"({ro_num(op['tech']['tt'])}) - conditiile C sunt pentru grosimea modelului.")
+        self.msg.configure(text=txt + warn, foreground="#b06000" if warn else "#1f4e79")
+        app.set_status(txt + ". Programul e in tab-ul Postprocesor (stanga).")
+        return op
+
+    # ---- previzualizare pe desen
+    def clear_preview(self):
+        for a in self._art:
+            try:
+                a.remove()
+            except Exception:
+                pass
+        self._art = []
+
+    def draw_preview(self):
+        self.clear_preview()
+        ax = self.app.ax
+        x, y = self.o
+        self._art += ax.plot([x], [y], "+", color="#d00000", ms=18, mew=2, zorder=1e6 + 3)
+        self._art.append(ax.annotate("X0 Y0", (x, y), xytext=(8, 8), textcoords="offset points",
+                                     color="#d00000", fontsize=9, fontweight="bold", zorder=1e6 + 3))
+        if self.S is not None:
+            self._art += ax.plot([self.S[0]], [self.S[1]], "o", mfc="none", mec="#2a9a2a", ms=12, mew=2,
+                                 zorder=1e6 + 2)
+        t = self.cur_tech()
+        if self.sel is not None and self.S is not None and t is not None:
+            try:
+                tab = calc(self.v["tab"].get() or "0")
+            except Exception:
+                tab = 0
+            op = dict(tech=t, kind_w=self.kind.get(), segs=self.sel[1], S=self.S, P=self.entry_point(),
+                      tab=max(0.0, tab) if t.get("cutoff") else 0.0, o=(0.0, 0.0))
+            try:
+                g = sodick_geometry(op)
+                main = g.get("open") or g["path"]
+                q = mill_sample(main, 0.2)
+                self._art += ax.plot([a[0] for a in q], [a[1] for a in q], "-", color="#e06000", lw=1.8,
+                                     zorder=1e6 + 1)
+                if g.get("tab"):
+                    q = mill_sample(g["tab"], 0.2)
+                    self._art += ax.plot([a[0] for a in q], [a[1] for a in q], "-", color="#d00000", lw=3,
+                                         zorder=1e6 + 1)
+                A = g["A"]
+                self._art += ax.plot([self.S[0], A[0]], [self.S[1], A[1]], "--", color="#2a9a2a", lw=1.2,
+                                     zorder=1e6 + 1)
+                d = seg_dir(main[0], False)
+                Ls = max(1.0, 0.04 * _path_len(main))
+                self._art.append(ax.annotate("", xy=(A[0] + d[0] * Ls, A[1] + d[1] * Ls), xytext=A,
+                                             arrowprops=dict(arrowstyle="-|>", color="#e06000", lw=1.6),
+                                             zorder=1e6 + 2))
+            except Exception as ex:
+                self.msg.configure(text=f"Geometrie: {ex}", foreground="#b00")
+        try:
+            self.app.canvas.draw_idle()
+        except Exception:
+            pass
+
+    def close(self):
+        self.clear_preview()
+        try:
+            self.app.canvas.draw_idle()
+        except Exception:
+            pass
+        if getattr(self.app.pick_origin_cb, "_wire", False):
+            self.app.pick_origin_cb = None
+        self.app.wire_dialog = None
+        self.destroy()
+
+
 # ======================================================================= frezare: bride si planarea fetei
 # (operatiile vin din Atelier 3D: op["clamps"] = zone de interdictie, kind "face" = planare)
 BRIDE_LAYER = "BRIDE"
@@ -9153,6 +10062,7 @@ class PostTab(ttk.Frame):
         Tooltip(cb, "Capul de lucru: da turatia maxima verificata in program (avertisment ca si comentariu).")
         sf = ttk.LabelFrame(self, text="Setari program", padding=4)
         sf.pack(fill="x", pady=(4, 0))
+        self.sf = sf
         self.v = {k: tk.StringVar(value=val) for k, val in
                   (("name", ""), ("z0", "0"), ("zs", "25"), ("zend", "100"), ("smax", "8000"))}
         self.mat = tk.StringVar(value=PIECE_MATERIALS[0])
@@ -9197,9 +10107,14 @@ class PostTab(ttk.Frame):
         b = ttk.Button(bb, text="⌀ Gaurire G8x…", command=app.open_drill, style="ToolBold.TButton")
         b.pack(side="left")
         Tooltip(b, HELP.get("drill", ""))
+        self.b_drill = b
         b = ttk.Button(bb, text="▭ Frezare contur / pocket…", command=app.open_mill, style="ToolBold.TButton")
         b.pack(side="left", padx=(4, 0))
         Tooltip(b, HELP.get("mill", ""))
+        self.b_mill = b
+        self.b_wire = ttk.Button(bb, text="✂ Taiere cu fir…", command=app.open_wire, style="ToolBold.TButton")
+        Tooltip(self.b_wire, HELP.get("wire", ""))
+        self.mill_bar = bb
         tf = ttk.Frame(of)
         tf.pack(fill="x", pady=(4, 0))
         cols = (("k", "Nr.", 34), ("c", "Ciclu", 52), ("t", "Scula", 150), ("p", "Gauri", 110), ("s", "S", 52),
@@ -9249,18 +10164,33 @@ class PostTab(ttk.Frame):
 
     # ---- masina
     def machine_key(self):
-        """Cheia masinii alese: "fidia" sau "fermat"."""
+        """Cheia masinii alese: "fidia", "fermat" sau "sodick"."""
         return next((k for k, t in MACHINES if t == self.machine.get()), "fidia")
 
     def set_machine(self, key):
-        """Alege masina dupa cheie ("fidia" / "fermat") - folosit de teste si tutoriale."""
+        """Alege masina dupa cheie ("fidia" / "fermat" / "sodick") - folosit de teste si tutoriale."""
         self.machine.set(MACHINE[key])
 
     def on_machine(self):
         """Schimbarea masinii: titlul, campurile Fermat, turatia maxima implicita, apoi programul refacut."""
         fermat = self.machine_key() == "fermat"
+        sodick = self.machine_key() == "sodick"
         self.title_lbl.configure(text="Fermat WFT 13 - Heidenhain TNC 640   (orizontala, ax Z, Klartext .H)" if fermat
-                                 else "Fidia - centru vertical   (plan G17 Q1, cicluri fixe G80-G86)")
+                                 else "Sodick ALC600G - electroeroziune cu fir   (IQ / SPW, tehnologie din programele "
+                                      "masinii)" if sodick else
+                                 "Fidia - centru vertical   (plan G17 Q1, cicluri fixe G80-G86)")
+        for w in (self.b_drill, self.b_mill, self.b_wire):
+            w.pack_forget()
+        if sodick:
+            self.b_wire.pack(side="left")
+            for w in self.sf.grid_slaves():                 # setarile de frezare nu se folosesc la fir
+                if int(w.grid_info()["row"]) > 0 or int(w.grid_info()["column"]) > 1:
+                    w.grid_remove()
+        else:
+            self.b_drill.pack(side="left")
+            self.b_mill.pack(side="left", padx=(4, 0))
+            for w in self.sf.grid_slaves():
+                w.grid()
         if fermat:
             self.fermat_f.pack(side="left")
         else:
@@ -9315,7 +10245,7 @@ class PostTab(ttk.Frame):
             out["B"] = calc(self.B.get() or "0")
         except Exception:
             raise ValueError(f"Masa B: valoare gresita „{self.B.get()}”")
-        zs_low = [k for k, op in enumerate(self.app.post_ops, 1) if op["zs"] > out["zend"]]
+        zs_low = [k for k, op in enumerate(self.app.post_ops, 1) if op.get("zs", -1e9) > out["zend"]]
         if zs_low:
             raise ValueError(f"Z final ({fmt_num(out['zend'], 3)}) e sub Z ciclu la operatiile {fmt_positions(zs_low)}.")
         return out
@@ -9324,6 +10254,14 @@ class PostTab(ttk.Frame):
     def refresh(self):
         self.ops.delete(*self.ops.get_children())
         for k, op in enumerate(self.app.post_ops, 1):
+            if op.get("kind") == "wire":
+                t = op["tech"]
+                npass = sum(len(b["subs"]) for b in t["blocks"])
+                self.ops.insert("", "end", iid=str(k), values=(
+                    k, "FIR", t["id"], f"{'poanson' if op['kind_w'] == 'punch' else 'matrita'}, {npass} tr."
+                    + (f", punte {ro_num(op['tab'])}" if op["tab"] else "")
+                    + (f", A{ro_num(op['A'])}°" if op.get("A") else ""), "", ""))
+                continue
             if op.get("kind") in MILL_KIND:
                 self.ops.insert("", "end", iid=str(k), values=(
                     k, MILL_SHORT[op["kind"]], f"T{op['T']} Ø{ro_num(op['D'])} {op['tool']}",
@@ -9344,12 +10282,24 @@ class PostTab(ttk.Frame):
             txt = "(Niciun program inca.)\n\nApasati Gaurire G8x, bifati pozitiile din tabelul de gauri,\n" \
                   "alegeti ciclul si scula, apoi Adauga operatia in program.\n\nSau Frezare contur / pocket: " \
                   "alegeti conturul pe desen,\nfreza si adancimea, apoi Adauga operatia in program."
+            if self.machine_key() == "sodick":
+                txt = "(Niciun program inca.)\n\nApasati Taiere cu fir: alegeti conturul si gaura de pornire pe " \
+                      "desen,\ntehnologia (dintr-un program facut pe masina), apoi Adauga operatia in program."
         else:
             try:
                 st = self.settings()
-                self.lines = (heidenhain_program if st["machine"] == "fermat" else fidia_program)(
-                    self.app.post_ops, st)
+                wire = st["machine"] == "sodick"
+                ops = [op for op in self.app.post_ops if (op.get("kind") == "wire") == wire]
+                skip = len(self.app.post_ops) - len(ops)
+                if not ops:
+                    raise ValueError("operatiile din lista sunt pentru " + ("frezare / gaurire - alegeti masina "
+                                     "Fidia sau Fermat" if wire else "taiere cu fir - alegeti masina Sodick"))
+                self.lines = (sodick_program if wire else heidenhain_program if st["machine"] == "fermat"
+                              else fidia_program)(ops, st)
                 txt = "\n".join(self.lines)
+                if skip:
+                    txt = (f"(ATENTIE: {skip} operatii nu sunt pentru aceasta masina si nu intra in program)\n"
+                           + txt)
             except ValueError as ex:
                 self.lines = []
                 txt = f"(Setari gresite: {ex})"
@@ -9399,6 +10349,8 @@ class PostTab(ttk.Frame):
         name = safe_name(self.settings()["name"])
         ext, ft = ((".H", [("Program Heidenhain Klartext", "*.H"), ("Toate fisierele", "*.*")])
                    if self.machine_key() == "fermat" else
+                   (".NC", [("Program Sodick", "*.NC"), ("Toate fisierele", "*.*")])
+                   if self.machine_key() == "sodick" else
                    (".nc", [("Program CNC", "*.nc *.iso *.txt"), ("Toate fisierele", "*.*")]))
         p = filedialog.asksaveasfilename(title="Salveaza programul CNC", initialdir=OUT, initialfile=f"{name}{ext}",
                                          defaultextension=ext, filetypes=ft)
@@ -9435,6 +10387,12 @@ class PostTab(ttk.Frame):
         """Butonul Simulator 3D: porneste serverul local si deschide simulatorul masinii alese in browser.
         Intoarce adresa paginii."""
         fermat = self.machine_key() == "fermat"
+        if self.machine_key() == "sodick":
+            if open_browser:
+                messagebox.showinfo("Simulator 3D", "Pentru Sodick (electroeroziune cu fir) nu exista simulator 3D. "
+                                                    "Verificati programul pe masina (desenarea traseului / proba fara "
+                                                    "eroziune).")
+            return None
         folder = SIM_DIRS[1] if fermat else SIM_DIRS[0]
         if not os.path.isfile(os.path.join(BASE, folder, "index.html")):
             messagebox.showerror("Simulator 3D", f"Lipseste simulatorul: {os.path.join(BASE, folder)}")
@@ -14141,6 +15099,9 @@ HELP = {
              "gaurire, G83 gaurire adanca, G84 tarodare, G85 / G86 alezare.\n3. Alegeti scula: HSS, HSS-Co sau "
              "Carbura (turatia si avansul se calculeaza).\nOperatia intra in programul din tab-ul Postprocesor; acolo se "
              "alege masina: Fidia (G8x) sau Fermat WFT 13 (cicluri Heidenhain TNC 200-207).",
+    "wire": "Taiere cu fir (postprocesor Sodick ALC600G)\nConturul ales pe desen, gaura de pornire si tehnologia "
+            "luata dintr-un program facut pe masina (conditiile C si offseturile H copiate exact): poanson sau "
+            "matrita, treceri de finisare dus-intors, punte cu M00, conicitate G51 / G52.",
     "mill": "Frezare contur / pocket (postprocesor Fidia)\nContur exterior, contur interior sau pocket cu insule: "
             "traseul CENTRULUI frezei se calculeaza din start cu raza frezei (fara G41 / G42), mereu in sensul "
             "avansului (frezare concordanta), cu razele minime posibile.\n1. Alegeti operatia si conturul pe desen."
@@ -16329,6 +17290,7 @@ class App(tk.Tk):
         self.hole_dialog = None
         self.drill_dialog = None                     # postprocesor: fereastra Gaurire G8x
         self.mill_dialog = None                      # postprocesor: fereastra Frezare contur / pocket
+        self.wire_dialog = None                      # postprocesor Sodick: fereastra Taiere cu fir
         self.post_ops = []                           # postprocesor: operatiile programului CNC
 
         self.mode = tk.StringVar(value="")
@@ -16838,6 +17800,8 @@ class App(tk.Tk):
             self.drill_dialog.close()
         if self.mill_dialog is not None and self.mill_dialog.winfo_exists():
             self.mill_dialog.close()
+        if self.wire_dialog is not None and self.wire_dialog.winfo_exists():
+            self.wire_dialog.close()
         self.post_tab.refresh_program()
         if getattr(self, "dxf_dialog", None) is not None and self.dxf_dialog.winfo_exists():
             self.dxf_dialog.close()
@@ -23752,6 +24716,21 @@ class App(tk.Tk):
             return
         self.mill_dialog = MillDialog(self)
 
+    def open_wire(self):
+        """Postprocesor Sodick ALC600G: fereastra Taiere cu fir (tehnologie din programele masinii)."""
+        if not self.post_on:
+            return
+        if self.doc is None:
+            messagebox.showinfo("Taiere cu fir", "Deschideti intai un desen cu contururi inchise.")
+            return
+        self.show_panel("post")
+        if self.post_tab.machine_key() != "sodick":
+            self.post_tab.set_machine("sodick")
+        if self.wire_dialog is not None and self.wire_dialog.winfo_exists():
+            self.wire_dialog.lift()
+            return
+        self.wire_dialog = WireDialog(self)
+
     def post_new_program(self):
         """Program nou in postprocesor, fara intrebare (tutoriale)."""
         self.post_ops.clear()
@@ -23926,6 +24905,20 @@ def autotest(report):
         return (f"pocket D8, Fidia {n} linii, Fermat TNC 640 {len(h)} linii, simulator 3D "
                 + ("prezent" if sim else "LIPSESTE (folderul simulator_fidia)"))
     chk("frezare contur / pocket (Fidia + Fermat)", mill)
+
+    def wire():
+        model = SODICK_TITLE + ";\nC0000 = 0001;\nC0001 = 0002;\nH0000 = +000000.010000;\nH0001 = +000000.200000;\n" \
+            "G90;\nTP 20.;\nTN 0.;\n( FIG-1 1ST ALL );\nCUTVEL(1.0,1.0);\nCSP 02500002011;\nTT 20.00;\nTB 0.00;\n" \
+            "T91;\nC0000;\nG42 H0000;\nG01 X1. Y0.;\nC0001;\nX2. Y0.;\nH0001;\nX3. Y0.;\nG40 H0000;\nX0. Y0.;\n" \
+            "T85;\nM02;\n"
+        t = sodick_parse(model, "TEST")[0]
+        op = dict(kind="wire", tech=t, kind_w="die", segs=circle_segs((0, 0), 10), S=(0.0, 0.0), P=(10.0, 0.0),
+                  tab=0.0, tt=20.0, tp=20.0, tn=0.0, A=0.0, o=(0.0, 0.0))
+        L = sodick_program([op], dict(name="T"))
+        assert L[-1] == "M02;" and "G42 H0000;" in L and "H0001;" in L, L[-4:]
+        lib = os.path.isfile(SODICK_TECH) or os.path.isdir(SODICK_MODELS)
+        return f"Sodick ALC600G {len(L)} linii, biblioteca de tehnologii " + ("prezenta" if lib else "goala")
+    chk("taiere cu fir (Sodick)", wire)
     chk("varianta", lambda: f"{app_title()} {VERSIUNE}: postprocesor {'da' if app.post_on else 'NU'}, panouri "
                             f"{len(app.left_nb.tabs())}, tutoriale {len(TUTORIALS)}"
                             + (", Lite (fara forta stantare / manual)" if app.minim else ""))
