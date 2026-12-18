@@ -1462,5 +1462,10 @@ SPECIAL.update({
     "_line_pivot": {"keys": "{cheie punct: elementele cu capat acolo}", "ln": "variabilele liniei",
                     "seen": "elementele implicate in rezolvare"},
     "_pin_line": {"ln": "variabilele liniei (\"L\", punct1, punct2)"},
-    "cstr_solve": {"pivots": "True = Paralel / Perpendicular rotesc liniile rigid in jurul intersectiei"},
+    "cstr_solve": {"active": "elementele modificate de operatie: raman pe loc",
+                   "all_dims": "True = se incearca pastrarea tuturor cotelor, apoi doar a celor impuse",
+                   "free": "elementele care se aseaza (celelalte se misca doar daca altfel nu se poate)",
+                   "free0": "lista free initiala (folosita la reincercari)",
+                   "keep_dims": "cotele care trebuie pastrate neaparat (cota editata)",
+                   "pivots": "True = Paralel / Perpendicular rotesc liniile rigid in jurul intersectiei"},
 })
