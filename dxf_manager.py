@@ -10703,7 +10703,7 @@ def cstr_carry(removed, added):
             continue
         if not u or u in have:
             continue
-        cand = [n for n in added if n.dxftype() in ("LINE", "ARC", "CIRCLE", "LWPOLYLINE")
+        cand = [n for n in added if n.dxftype() in ("LINE", "ARC", "CIRCLE", "LWPOLYLINE", "POLYLINE")
                 and cstr_uid(n, False) is None]
         if not cand:
             continue
@@ -10802,7 +10802,7 @@ def cstr_solve(doc, active=(), keep_dims=(), all_dims=True, free=None, free0=Non
     if not cs:
         return {}, {}, {}, 0.0
     msp = doc.modelspace()
-    prof = [e for e in msp if e.dxftype() in ("LINE", "ARC", "CIRCLE", "LWPOLYLINE")
+    prof = [e for e in msp if e.dxftype() in ("LINE", "ARC", "CIRCLE", "LWPOLYLINE", "POLYLINE")
             and (is_profile_entity(e) or e.dxf.get("layer", "") in (AXES_LAYER, CONS_LAYER))]
     prims = {}
     for e in prof:
@@ -11057,6 +11057,34 @@ def _eq_sym_mid(v):
     return ((ex - ox) * (my - oy) - (ey - oy) * (mx - ox)) / L
 
 
+def _poly_vertices(e):
+    """Varfurile unei polilinii (LWPOLYLINE sau POLYLINE 2D, format R12): [(x, y, bulge)]."""
+    if e.dxftype() == "LWPOLYLINE":
+        return [(v[0], v[1], v[2]) for v in e.get_points("xyb")]
+    return [(v.dxf.location.x, v.dxf.location.y, v.dxf.get("bulge", 0.0)) for v in e.vertices]
+
+
+def _poly_new_vertices(e, Pnew, moved):
+    """Varfurile noi ale poliliniei: pozitiile din punctele mutate, bulge-ul arcelor din primitivele noi (acelasi
+    sens de parcurgere). Pnew = primitivele noi, in ordinea ent_prims(e)."""
+    old = _poly_vertices(e)
+    Pold = list(ent_prims(e))
+    closed = e.closed if e.dxftype() == "LWPOLYLINE" else e.is_closed
+    out = []
+    for i, (x, y, bl) in enumerate(old):
+        q = moved.get(_nkey((x, y)), (x, y))
+        nb = bl
+        j = (i + 1) % len(old)
+        if abs(bl) > 1e-12 and (closed or i + 1 < len(old)):
+            a_, b_ = _nkey((x, y)), _nkey(old[j][:2])
+            for Qo, Qn in zip(Pold, Pnew):
+                if Qo[0] == "A" and not Qo[5] and {_nkey(_pt_at(Qo, Qo[3])), _nkey(_pt_at(Qo, Qo[4]))} == {a_, b_}:
+                    nb = math.copysign(math.tan(math.radians(_span(Qn)) / 4), bl)
+                    break
+        out.append((q[0], q[1], nb))
+    return out
+
+
 def cstr_apply_solution(doc, changes, moved, radii, removed, added):
     """Scrie solutia: entitatile schimbate se copiaza (XDATA pastrat) cu geometria noua; cotele legate de punctele
     mutate / de cercurile schimbate le urmeaza. removed / added = listele operatiei (se completeaza)."""
@@ -11072,23 +11100,14 @@ def cstr_apply_solution(doc, changes, moved, radii, removed, added):
         elif t == "ARC":
             n.dxf.center, n.dxf.radius = (*P[0][1], 0.0), P[0][2]
             n.dxf.start_angle, n.dxf.end_angle = P[0][3], P[0][4]
-        elif t == "LWPOLYLINE":
-            old = list(e.get_points("xyb"))
-            segs = []                              # (start, end, bulge) pe sensul poliliniei
-            for k, Q in enumerate(P):
-                if Q[0] == "L":
-                    segs.append((Q[1], Q[2], 0.0))
-                    continue
-                a, b = _pt_at(Q, Q[3]), _pt_at(Q, Q[4])
-                bl = math.tan(math.radians(_span(Q)) / 4)
-                vk = old[k] if k < len(old) else None
-                if vk is not None and vk[2] < 0:   # arc parcurs in sens orar: de la b la a
-                    a, b, bl = b, a, -bl
-                segs.append((a, b, bl))
-            new = [(a[0], a[1], bl) for a, b, bl in segs]
-            if not e.closed and segs:
-                new.append((segs[-1][1][0], segs[-1][1][1], 0.0))
-            n.set_points(new, format="xyb")
+        elif t in ("LWPOLYLINE", "POLYLINE"):
+            new = _poly_new_vertices(e, P, moved)
+            if t == "LWPOLYLINE":
+                n.set_points(new, format="xyb")
+            else:
+                for v, (x_, y_, bl_) in zip(n.vertices, new):
+                    v.dxf.location = (x_, y_, 0.0)
+                    v.dxf.bulge = bl_
         if n is not e:
             msp.add_entity(n)
             msp.unlink_entity(e)
@@ -11240,7 +11259,7 @@ class CstrTab(ttk.Frame):
     def ref_at(self, x, y):
         """(entitate, segment) sub click: linie, arc, cerc sau latura de polilinie (si axele / constructia)."""
         app = self.app
-        e = app.pick_entity(x, y, types=("LINE", "ARC", "CIRCLE", "LWPOLYLINE"),
+        e = app.pick_entity(x, y, types=("LINE", "ARC", "CIRCLE", "LWPOLYLINE", "POLYLINE"),
                             filt=lambda o: is_profile_entity(o) or o.dxf.get("layer", "") in (AXES_LAYER, CONS_LAYER))
         if e is None:
             return None
@@ -25922,7 +25941,7 @@ class App(tk.Tk):
         if getattr(self, "_cstr_skip", False) or self.doc is None:
             return
         if not any(e.has_xdata(CSTR_APPID) for e in self.doc.modelspace() if e.dxftype() in
-                   ("LINE", "ARC", "CIRCLE", "LWPOLYLINE")):
+                   ("LINE", "ARC", "CIRCLE", "LWPOLYLINE", "POLYLINE")):
             return
         self.after_idle(lambda: self._cstr_run(item))
 
