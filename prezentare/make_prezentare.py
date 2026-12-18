@@ -381,7 +381,8 @@ A.add(s, p2, "fly", trig="after", dur=600, dir="r")
 A.add(s, c2, "fade", trig="with", dur=600)
 items(s, 10.2, 1.8, 2.9, [
     ("Orizontala", ""), ("Verticala", ""), ("Aliniata", ""), ("Diametru", ""), ("Raza", ""), ("Unghiulara", ""),
-    ("Editeaza cota", ""), ("Zecimale", "")], size=16, gap=0.55)
+    ("Editeaza cota", ""), ("Zecimale", ""),
+    ("Constrangeri", "T, ∥, ⊥, simetric")], size=16, gap=0.52)
 
 # ================================================================ 8b. intindere cu puncte fixe
 def desen_intindere():

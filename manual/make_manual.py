@@ -23,9 +23,10 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.83"
+VERSIUNE = "4.84"
 DATA = "18.12.2026"
 ISTORIC = [
+    ("4.84", "18.12.2026", "Tab nou Constrangeri (panoul din stanga si butonul de deasupra desenului): Tangent (linie - cerc / arc, cerc - cerc), Paralel, Perpendicular si Simetric fata de o axa, puse pe elementele alese pe desen. Constrangerile se salveaza in DXF si se refac dupa orice modificare (cota editata, intindere, mutare, rotire): geometria se misca cat mai putin, cotele impuse, punctele fixe si capetele comune raman; daca nu se poate, operatia se anuleaza cu mesaj. Lista constrangerilor cu starea lor, simboluri pe desen, stergere, aplicare din nou. Tangentele dintre doua cercuri se pastreaza si fara constrangeri cand se schimba distanta dintre centre. Miscarea mouse-ului mai rapida (evenimentele se comaseaza). Tutorial nou."),
     ("4.83", "18.12.2026", "Postprocesor Fidia - Canal trocoidal: butonul nou din tab-ul Postprocesor goleste un canal alungit drept cu bucle trocoidale, cu intrarea din exterior prin capatul ales (A / B) si capatul opus deschis sau inchis. Fereastra cere Ø frezei, numarul de dinti, materialul sculei si al piesei (turatia si avansurile se calculeaza), adancimea si pasul in Z (prima trecere ia restul), adaosul pe pereti si pasul pe bucla; finisarea peretilor in sensul avansului. Programul: G01 desfasurat sau compact cu bucle FOR / ENDFOR si SIN / COS (ISOGRAPH). Fermat si simulatorul primesc varianta G01. Tutorial nou."),
     ("4.82", "18.12.2026", "Taiere cu fir Sodick refacut pe bazele de conditii ale masinii (cum lucreaza IQ / Condition Search): tehnologia se alege din baza (iGE DB, Sodick DB, Reference DB, Option DB) dupa material, fir, Ø fir, lichid, grosime, prelucrare (Punch / Die / P/D-1st) si duze, apoi numarul de treceri (cu rugozitatea Rz). Grosimea din baza se alege singura dupa grosimea piesei. Conditiile C, offseturile H, vitezele CUTVEL si linia CSP se scriu din blocul ales, iar trecerile urmeaza structura programelor IQ. Degajarea placii active foloseste un bloc cu o trecere. Tehnologia din programe model ramane ca a doua varianta. Verificat: un program real refacut numai din baza masinii iese identic cu cel facut de IQ (exceptand punctul de apropiere)."),
     ("4.81", "18.12.2026", "Taiere cu fir Sodick: punctul de start (gaura de pornire) si punctul de intrare pe contur se pot scrie de mana (X Y fata de originea G54) sau alege pe desen. Macro nou pentru placa activa a stantei (parte dreapta + degajare): partea dreapta spre masa cu degajarea in sus, sau degajarea spre masa - se adauga automat trecerea conica (TP / TN calculate din grosime si inaltimea partii drepte) si taierea partii drepte cu finisari, din aceeasi gaura. Sensul conicitatii se alege ca mai mare SUS / JOS."),
@@ -1123,6 +1124,35 @@ def continut():
       "cu mesaj in bara de stare. O piesa cu doua puncte fixe nu se mai poate roti.")
     BOX("Daca punctele fixe nu lasa nicio parte a piesei sa se miste (de exemplu cate un punct fix pe ambele "
         "capete ale cotei), intinderea este refuzata cu mesaj si desenul ramane neschimbat.", "warn")
+
+    H2("Constrangeri: tangent, paralel, perpendicular, simetric")
+    P(f"Panoul {K('Constrangeri')} (tab in stanga sau butonul de deasupra desenului) pune legaturi geometrice "
+      "intre elemente. O constrangere <b>ramane</b>: dupa orice modificare a desenului (cota editata, intindere, "
+      "mutare, rotire, offset pe element) programul recalculeaza geometria ca toate constrangerile sa fie "
+      "respectate, miscand elementele cat mai putin. Cotele impuse, punctele fixe si elementul tocmai modificat "
+      "raman cum sunt; capetele comune raman comune (profilul nu se rupe).")
+    TABLE([["Constrangere", "Elemente (in ordinea click-urilor)", "Rezultat"],
+           ["Tangent", "linie si cerc / arc, sau doua cercuri / arce", "linia atinge cercul; doua cercuri se ating "
+                                                                       "pe dinafara sau pe dinauntru (cum sunt acum)"],
+           ["Paralel", "doua linii (si laturi drepte de polilinie)", "a doua linie devine paralela cu prima"],
+           ["Perpendicular", "doua linii", "a doua linie devine perpendiculara pe prima"],
+           ["Simetric", "doua linii sau doua cercuri / arce, apoi axa (o linie)",
+            "al doilea element = oglindirea primului fata de axa (la cercuri si aceeasi raza)"]], [3.2, 6.2, 7.0])
+    P("Primul element ales este referinta si ramane pe loc; al doilea se aseaza dupa el. Elementul de sub click se "
+      "evidentiaza (violet; axa cu verde). Esc renunta. In lista panoului fiecare constrangere are starea ei "
+      "(respectata sau abaterea ramasa); selectarea unui rand arata elementele pe desen, iar pe desen apare simbolul "
+      "cu numarul constrangerii (bifa Simboluri pe desen).")
+    TABLE([["Buton", "Efect"],
+           ["Sterge / Sterge toate", "scoate constrangerea aleasa / toate (geometria ramane cum e)"],
+           ["Aplica din nou", "reface toate constrangerile (ex. dupa o modificare in alt program)"],
+           ["Ctrl+Z", "anuleaza punerea unei constrangeri sau operatia cu constrangerile refacute, intr-un pas"]],
+          [4.6, 11.8])
+    P("Exemplu: doua cercuri si dreptele tangente la ele, fiecare dreapta cu constrangerea Tangent la ambele cercuri. "
+      "Schimbati diametrul unui cerc sau distanta dintre centre: dreptele se recalculeaza si raman tangente. "
+      "(Tangentele simple, fara constrangeri, se refac si ele la editarea cotelor, cand linia atinge cercul.)")
+    BOX("Daca o modificare ar face constrangerile imposibil de respectat impreuna cu cotele impuse sau punctele "
+        "fixe, operatia se anuleaza si bara de stare spune de ce: stergeti constrangerea sau alegeti alta valoare.",
+        "warn")
 
     # ---------------- 7 gauri
     H1("Tabelul gaurilor si Excel pentru CNC")

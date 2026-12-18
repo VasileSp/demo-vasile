@@ -247,7 +247,7 @@ def _artists_extent(ax):
         return None
     return a_[0], a_[1], b_[0], b_[1]
 # versiunea programului (butonul Despre); aceeasi ca VERSIUNE / DATA din manual/make_manual.py (imagini.py verifica)
-VERSIUNE = "4.83"
+VERSIUNE = "4.84"
 DATA_VERSIUNE = "18.12.2026"
 AUTOR = "By eng Spirea Vasile"
 # tastele rapide matplotlib (l, g, s, p, o, ...) ar incurca tastarea coordonatelor
@@ -10505,6 +10505,775 @@ def sim_server(base=None):
     return srv.server_address[1]
 
 
+# ======================================================================= constrangeri geometrice
+# Constrangeri pastrate in DXF pe elemente: TANGENT (linie - cerc / arc, cerc - cerc), PARALEL si PERPENDICULAR
+# (doua linii), SIMETRIC (doua elemente fata de o axa = linie). Fiecare element constrans are un identificator
+# stabil (XDATA CID_APPID, se pastreaza la copierea entitatii in editari); constrangerea se scrie pe primul element
+# (XDATA CSTR_APPID: "tip|uid2|seg1|seg2|uidAxa|segAxa|semn"). Dupa ORICE operatie din desen (inregistrare
+# "replace" in lista Ctrl+Z) rezolvitorul `cstr_solve` muta geometria cat mai putin (cele mai mici deplasari
+# ponderate) astfel incat constrangerile, cotele impuse, cota tocmai editata, punctele fixe si tangentele
+# existente la imbinari sa fie respectate; capetele comune raman comune. Fara solutie -> operatia se anuleaza.
+CID_APPID = "DXFMGR_CID"
+CSTR_APPID = "DXFMGR_CSTR"
+CSTR_KINDS = [("tan", "Tangent", "T"), ("par", "Paralel", "∥"), ("perp", "Perpendicular", "⊥"),
+              ("sym", "Simetric", "≡")]
+CSTR_NAME = {k: n for k, n, _ in CSTR_KINDS}
+CSTR_MARK = {k: m for k, _, m in CSTR_KINDS}
+CSTR_TOL = 1e-7
+
+
+def _xd_reg(doc, app_id):
+    if doc is not None and app_id not in doc.appids:
+        doc.appids.new(app_id)
+
+
+def cstr_uid(e, create=True):
+    """Identificatorul stabil al elementului (None daca nu are si create=False)."""
+    try:
+        if e.has_xdata(CID_APPID):
+            for code, v in e.get_xdata(CID_APPID):
+                if code == 1000:
+                    return v
+    except Exception:
+        pass
+    if not create:
+        return None
+    import uuid
+    uid = uuid.uuid4().hex[:12]
+    _xd_reg(e.doc, CID_APPID)
+    e.set_xdata(CID_APPID, [(1000, uid)])
+    return uid
+
+
+def cstr_list(e):
+    """Constrangerile scrise pe element: [dict(t, b, sa, sb, ax, sx, sg)]."""
+    out = []
+    try:
+        if not e.has_xdata(CSTR_APPID):
+            return out
+        for code, v in e.get_xdata(CSTR_APPID):
+            if code != 1000:
+                continue
+            p = v.split("|")
+            if len(p) >= 7 and p[0] in CSTR_NAME:
+                out.append(dict(t=p[0], b=p[1], sa=int(p[2]), sb=int(p[3]), ax=p[4] or None,
+                                sx=int(p[5]), sg=int(p[6])))
+    except Exception:
+        pass
+    return out
+
+
+def cstr_write(e, lst):
+    """Rescrie constrangerile elementului (lista goala -> XDATA sters)."""
+    if not lst:
+        try:
+            if e.has_xdata(CSTR_APPID):
+                e.discard_xdata(CSTR_APPID)
+        except Exception:
+            pass
+        return
+    _xd_reg(e.doc, CSTR_APPID)
+    e.set_xdata(CSTR_APPID, [(1000, f"{c['t']}|{c['b']}|{c['sa']}|{c['sb']}|{c.get('ax') or ''}|{c.get('sx', 0)}|"
+                                    f"{c.get('sg', 1)}") for c in lst])
+
+
+def cstr_all(doc):
+    """Toate constrangerile din desen: [dict(owner, idx, c, a, b, x)] (a, b, x = (entitate, segment) sau None)."""
+    if doc is None:
+        return []
+    msp = doc.modelspace()
+    owners, byuid = [], {}
+    for e in msp:
+        try:
+            if e.has_xdata(CID_APPID):
+                byuid.setdefault(cstr_uid(e, False), []).append(e)
+            if e.has_xdata(CSTR_APPID):
+                owners.append(e)
+        except Exception:
+            continue
+
+    def res(uid, seg, near=None):
+        L = byuid.get(uid) or []
+        if not L:
+            return None
+        if len(L) > 1 and near is not None:          # dupa o copiere: elementul cel mai apropiat de proprietar
+            try:
+                c0 = _ent_center(near)
+                L = sorted(L, key=lambda o: math.dist(_ent_center(o), c0))
+            except Exception:
+                pass
+        return (L[0], seg)
+
+    out = []
+    for e in owners:
+        for i, c in enumerate(cstr_list(e)):
+            out.append(dict(owner=e, idx=i, c=c, a=(e, c["sa"]), b=res(c["b"], c["sb"], e),
+                            x=res(c["ax"], c["sx"], e) if c.get("ax") else None))
+    return out
+
+
+def _ent_center(e):
+    ps = [p for P in ent_prims(e) for p in ((P[1], P[2]) if P[0] == "L" else (P[1],))]
+    return (sum(p[0] for p in ps) / len(ps), sum(p[1] for p in ps) / len(ps))
+
+
+def cstr_prim(ref):
+    """Primitiva elementului / segmentului (polilinie) referit: ("L", a, b) sau ("A", c, r, a1, a2, full)."""
+    if ref is None:
+        return None
+    e, seg = ref
+    try:
+        P = ent_prims(e)
+        return P[seg] if 0 <= seg < len(P) else None
+    except Exception:
+        return None
+
+
+def _line_dir(P):
+    v = (P[2][0] - P[1][0], P[2][1] - P[1][1])
+    n = math.hypot(*v) or 1.0
+    return (v[0] / n, v[1] / n)
+
+
+def cstr_error(c, Pa, Pb, Px=None):
+    """Abaterea unei constrangeri pe primitivele date (0 = respectata): mm sau sinusul unghiului."""
+    t = c["t"]
+    if Pa is None or Pb is None:
+        return None
+    if t in ("par", "perp"):
+        u, v = _line_dir(Pa), _line_dir(Pb)
+        return abs(u[0] * v[1] - u[1] * v[0]) if t == "par" else abs(u[0] * v[0] + u[1] * v[1])
+    if t == "tan":
+        if Pa[0] == "L" or Pb[0] == "L":
+            L, A = (Pa, Pb) if Pa[0] == "L" else (Pb, Pa)
+            u = _line_dir(L)
+            d = abs(u[0] * (A[1][1] - L[1][1]) - u[1] * (A[1][0] - L[1][0]))
+            return abs(d - A[2])
+        d = math.dist(Pa[1], Pb[1])
+        return abs(d - (Pa[2] + Pb[2])) if c["sg"] > 0 else abs(d - abs(Pa[2] - Pb[2]))
+    if t == "sym" and Px is not None and Px[0] == "L":
+        o, u = Px[1], _line_dir(Px)
+
+        def mir(p):
+            w = (p[0] - o[0], p[1] - o[1])
+            k = w[0] * u[0] + w[1] * u[1]
+            return (o[0] + 2 * k * u[0] - w[0], o[1] + 2 * k * u[1] - w[1])
+        if Pa[0] == "L" and Pb[0] == "L":
+            a1, a2 = mir(Pa[1]), mir(Pa[2])
+            return min(max(math.dist(a1, Pb[1]), math.dist(a2, Pb[2])),
+                       max(math.dist(a1, Pb[2]), math.dist(a2, Pb[1])))
+        if Pa[0] == "A" and Pb[0] == "A":
+            return max(math.dist(mir(Pa[1]), Pb[1]), abs(Pa[2] - Pb[2]))
+    return None
+
+
+def cstr_check(c, a, b, x=None):
+    """(se poate aplica: bool, mesaj) pentru tipul constrangerii si primitivele alese."""
+    Pa, Pb, Px = cstr_prim(a), cstr_prim(b), cstr_prim(x)
+    if Pa is None or Pb is None:
+        return False, "elementul nu are geometrie (linie, arc sau cerc)"
+    if a[0] is b[0] and a[1] == b[1]:
+        return False, "ati ales de doua ori acelasi element"
+    t = c["t"]
+    if t in ("par", "perp") and not (Pa[0] == "L" and Pb[0] == "L"):
+        return False, f"{CSTR_NAME[t]}: alegeti doua LINII (sau laturi drepte de polilinie)"
+    if t == "tan" and Pa[0] == "L" and Pb[0] == "L":
+        return False, "Tangent: cel putin un element trebuie sa fie cerc sau arc"
+    if t == "sym":
+        if Px is None or Px[0] != "L":
+            return False, "Simetric: axa trebuie sa fie o linie"
+        if Pa[0] != Pb[0]:
+            return False, "Simetric: cele doua elemente trebuie sa fie de acelasi fel (doua linii sau doua arce / cercuri)"
+    return True, ""
+
+
+# ---------------------------------------------------------------- rezolvitorul
+def cstr_carry(removed, added):
+    """Operatiile care refac elementele (entitati noi, fara XDATA) nu pierd constrangerile: identificatorul si
+    constrangerile elementului scos trec pe elementul nou de acelasi fel cel mai apropiat."""
+    have = set()
+    for e in added:
+        u = cstr_uid(e, False) if e.dxftype() != "DIMENSION" else None
+        if u:
+            have.add(u)
+    for e in removed:
+        try:
+            u = cstr_uid(e, False)
+        except Exception:
+            continue
+        if not u or u in have:
+            continue
+        cand = [n for n in added if n.dxftype() in ("LINE", "ARC", "CIRCLE", "LWPOLYLINE")
+                and cstr_uid(n, False) is None]
+        if not cand:
+            continue
+        try:
+            c0 = _ent_center(e)
+            same = [n for n in cand if n.dxftype() == e.dxftype()] or cand
+            n = min(same, key=lambda o: math.dist(_ent_center(o), c0))
+        except Exception:
+            continue
+        _xd_reg(n.doc, CID_APPID)
+        n.set_xdata(CID_APPID, [(1000, u)])
+        lst = cstr_list(e)
+        if lst:
+            cstr_write(n, lst)
+        have.add(u)
+
+
+class _CSys:
+    """Variabilele geometriei (puncte comune o singura data, centre si raze de arce) si ecuatiile."""
+
+    def __init__(self):
+        self.x, self.w, self.pt, self.eqs = [], [], {}, []
+
+    def var(self, v, w=1.0):
+        self.x.append(float(v))
+        self.w.append(w)
+        return len(self.x) - 1
+
+    def point(self, p, w=1.0):
+        k = _nkey(p)
+        if k not in self.pt:
+            self.pt[k] = (self.var(p[0], w), self.var(p[1], w))
+        return self.pt[k]
+
+    def eq(self, idx, f):
+        self.eqs.append((list(idx), f))
+
+
+def _solve_min_move(S, iters=200):
+    """Gauss-Newton cu deplasare minima ponderata: min sum w (x - x0)^2 cu ecuatiile h(x) = 0."""
+    x0 = np.array(S.x, float)
+    x = x0.copy()
+    if not S.eqs:
+        return x, 0.0
+    winv = 1.0 / np.array(S.w, float)
+    m = len(S.eqs)
+
+    def H(xv):
+        return np.array([f([xv[i] for i in idx]) for idx, f in S.eqs])
+    for _ in range(iters):
+        h = H(x)
+        err = float(np.max(np.abs(h)))
+        if err < 1e-10:
+            return x, err
+        J = np.zeros((m, len(x)))
+        for r, (idx, f) in enumerate(S.eqs):
+            vals = [x[i] for i in idx]
+            for k, i in enumerate(idx):
+                hstep = 1e-7 * max(1.0, abs(vals[k]))
+                v2 = list(vals)
+                v2[k] += hstep
+                v1 = list(vals)
+                v1[k] -= hstep
+                J[r, i] += (f(v2) - f(v1)) / (2 * hstep)
+        y = x - x0
+        A = (J * winv) @ J.T
+        lam = np.linalg.lstsq(A, J @ y - h, rcond=None)[0]
+        dx = x0 + winv * (J.T @ lam) - x
+        n0, alpha = float(np.linalg.norm(h)), 1.0        # pas amortizat: rotirile mari nu sar peste solutie
+        while alpha > 1e-4:
+            xt = x + alpha * dx
+            if float(np.linalg.norm(H(xt))) < n0 * (1 - 0.1 * alpha):
+                break
+            alpha *= 0.5
+        x = xt
+    h = H(x)
+    return x, float(np.max(np.abs(h)))
+
+
+def _arc_from(c, r, a, b, ccw=True):
+    """Unghiurile arcului (grade, trigonometric) din centru si capete."""
+    a1 = math.degrees(math.atan2(a[1] - c[1], a[0] - c[0])) % 360
+    a2 = math.degrees(math.atan2(b[1] - c[1], b[0] - c[0])) % 360
+    return (a1, a2) if ccw else (a2, a1)
+
+
+def cstr_solve(doc, active=(), keep_dims=(), all_dims=True, free=None, free0=None):
+    """Rezolva constrangerile desenului. active = entitatile modificate de operatia care a declansat rezolvarea
+    (geometria lor se misca cel mai putin); keep_dims = cotele de pastrat neaparat (cota editata); free = elementele
+    care se aseaza (constrangerea noua) - celelalte se misca doar daca altfel nu se poate.
+    -> (modificari {id(entitate): (entitate, primitive noi)}, mutari {cheie punct: punct nou}, raze {cheie centru:
+    (centru nou, raza veche, raza noua)}, abatere maxima) sau ValueError."""
+    cs = [c for c in cstr_all(doc) if c["b"] is not None and (c["c"]["t"] != "sym" or c["x"] is not None)]
+    if not cs:
+        return {}, {}, {}, 0.0
+    msp = doc.modelspace()
+    prof = [e for e in msp if e.dxftype() in ("LINE", "ARC", "CIRCLE", "LWPOLYLINE")
+            and (is_profile_entity(e) or e.dxf.get("layer", "") in (AXES_LAYER, CONS_LAYER))]
+    prims = {}
+    for e in prof:
+        try:
+            prims[id(e)] = (e, list(ent_prims(e)))
+        except Exception:
+            pass
+    # elementele implicate: cele constranse + tot ce e legat de ele prin capete comune (profilul ramane inchis)
+    keys = {}
+    for i, (e, P) in prims.items():
+        for Q in P:
+            for p in ((Q[1], Q[2]) if Q[0] == "L" else () if Q[5] else (_pt_at(Q, Q[3]), _pt_at(Q, Q[4]))):
+                keys.setdefault(_nkey(p), set()).add(i)
+    todo = [id(r[0]) for c in cs for r in (c["a"], c["b"], c["x"]) if r is not None]
+    seen = set()
+    while todo:
+        i = todo.pop()
+        if i in seen or i not in prims:
+            continue
+        seen.add(i)
+        for Q in prims[i][1]:
+            for p in ((Q[1], Q[2]) if Q[0] == "L" else () if Q[5] else (_pt_at(Q, Q[3]), _pt_at(Q, Q[4]))):
+                todo += [j for j in keys.get(_nkey(p), ()) if j not in seen]
+    act = {id(e) for e in active}
+    fre = None if free is None else {id(e) for e in free}
+    free0 = free if free0 is None else free0
+    S = _CSys()
+    rep = {}                                    # id -> [(tip, indici variabile, ccw)]
+    for i in seen:
+        e, P = prims[i]
+        w = 1e6 if e.dxf.get("layer", "") in (AXES_LAYER, CONS_LAYER) else 1e9 if i in act else \
+            1.0 if fre is None or i in fre else 1e9
+        lst = []
+        for Q in P:
+            if Q[0] == "L":
+                a, b = S.point(Q[1], w), S.point(Q[2], w)
+                lst.append(("L", a, b))
+            else:
+                c = (S.var(Q[1][0], w), S.var(Q[1][1], w))
+                r = S.var(Q[2], 20.0 * w)
+                if Q[5]:
+                    lst.append(("C", c, r))
+                else:
+                    a, b = S.point(_pt_at(Q, Q[3]), w), S.point(_pt_at(Q, Q[4]), w)
+                    for p in (a, b):
+                        S.eq([c[0], c[1], r, p[0], p[1]],
+                             lambda v: math.hypot(v[3] - v[0], v[4] - v[1]) - v[2])
+                    lst.append(("A", c, r, a, b))
+        rep[i] = lst
+    # tangentele existente la imbinari (linie - arc) raman tangente
+    for A, B, ta, tb in tangent_links([prims[i] for i in seen]):
+        for T in (ta, tb):
+            if not T:
+                continue
+            Q = T[0]
+            ci = next(((it[1], it[2]) for i in seen for it in rep[i] if it[0] in ("A", "C")
+                       and _nkey((S.x[it[1][0]], S.x[it[1][1]])) == _nkey(Q[1]) and abs(S.x[it[2]] - Q[2]) < 1e-6),
+                      None)
+            la, lb = S.pt.get(_nkey(A)), S.pt.get(_nkey(B))
+            if ci and la and lb:
+                (cx, cy), r = ci
+                S.eq([la[0], la[1], lb[0], lb[1], cx, cy, r], _eq_tan_line)
+
+    def ref_vars(ref):
+        e, seg = ref
+        L = rep.get(id(e))
+        return L[seg] if L and 0 <= seg < len(L) else None
+    # constrangerile utilizatorului
+    for c in cs:
+        t, ra, rb = c["c"]["t"], ref_vars(c["a"]), ref_vars(c["b"])
+        if ra is None or rb is None:
+            continue
+        if t in ("par", "perp") and ra[0] == "L" and rb[0] == "L":
+            f = _eq_par if t == "par" else _eq_perp
+            S.eq([ra[1][0], ra[1][1], ra[2][0], ra[2][1], rb[1][0], rb[1][1], rb[2][0], rb[2][1]], f)
+        elif t == "tan":
+            if ra[0] == "L" or rb[0] == "L":
+                L, A = (ra, rb) if ra[0] == "L" else (rb, ra)
+                if A[0] in ("A", "C"):
+                    S.eq([L[1][0], L[1][1], L[2][0], L[2][1], A[1][0], A[1][1], A[2]], _eq_tan_line)
+            elif ra[0] in ("A", "C") and rb[0] in ("A", "C"):
+                sg = c["c"]["sg"]
+                S.eq([ra[1][0], ra[1][1], ra[2], rb[1][0], rb[1][1], rb[2]],
+                     (lambda v: math.hypot(v[3] - v[0], v[4] - v[1]) - (v[2] + v[5])) if sg > 0 else
+                     (lambda v: math.hypot(v[3] - v[0], v[4] - v[1]) - abs(v[2] - v[5])))
+        elif t == "sym":
+            rx = ref_vars(c["x"])
+            if rx is None:
+                Px = cstr_prim(c["x"])
+                if Px is None or Px[0] != "L":
+                    continue
+                rx = ("L", (S.var(Px[1][0], 1e6), S.var(Px[1][1], 1e6)), (S.var(Px[2][0], 1e6), S.var(Px[2][1], 1e6)))
+            if rx[0] != "L":
+                continue
+            ax = [rx[1][0], rx[1][1], rx[2][0], rx[2][1]]
+            if ra[0] == "L" and rb[0] == "L":
+                pairs = [(ra[1], rb[1]), (ra[2], rb[2])] if c["c"]["sg"] > 0 else [(ra[1], rb[2]), (ra[2], rb[1])]
+            elif ra[0] in ("A", "C") and rb[0] in ("A", "C"):
+                pairs = [(ra[1], rb[1])]
+                S.eq([ra[2], rb[2]], lambda v: v[0] - v[1])
+            else:
+                continue
+            for p, q in pairs:
+                S.eq(ax + [p[0], p[1], q[0], q[1]], _eq_sym_perp)
+                S.eq(ax + [p[0], p[1], q[0], q[1]], _eq_sym_mid)
+    # cotele: cele impuse si cele de pastrat sunt obligatorii; celelalte (all_dims) incercate si ele
+    keep = {id(d) for d in keep_dims}
+
+    def pvar(p):
+        return S.pt.get(_nkey(p))
+    for d in msp:
+        if d.dxftype() != "DIMENSION":
+            continue
+        if not (all_dims or is_locked(d) or id(d) in keep):
+            continue
+        try:
+            g = dim_geom(d)
+        except Exception:
+            continue
+        if g.get("linear"):
+            a, b = pvar(g["p1"]), pvar(g["p2"])
+            if not a and not b:
+                continue
+            ia = list(a) if a else [S.var(g["p1"][0], 1e6), S.var(g["p1"][1], 1e6)]
+            ib = list(b) if b else [S.var(g["p2"][0], 1e6), S.var(g["p2"][1], 1e6)]
+            val, u = g["value"], g["u"]
+            if g["kind"] == "aliniata":
+                S.eq(ia + ib, lambda v, val=val: math.hypot(v[2] - v[0], v[3] - v[1]) - val)
+            else:
+                S.eq(ia + ib, lambda v, val=val, u=u: abs((v[2] - v[0]) * u[0] + (v[3] - v[1]) * u[1]) - val)
+        elif g.get("center") is not None and g.get("r"):
+            for i in seen:
+                for it in rep[i]:
+                    if it[0] in ("A", "C") and _nkey((S.x[it[1][0]], S.x[it[1][1]])) == _nkey(g["center"]) \
+                            and abs(S.x[it[2]] - g["r"]) < 1e-6:
+                        S.eq([it[2]], lambda v, r0=g["r"]: v[0] - r0)
+    for p in fixed_points(doc):                  # punctele fixe nu se misca
+        v = pvar(p)
+        if v:
+            S.eq([v[0]], lambda q, x0=p[0]: q[0] - x0)
+            S.eq([v[1]], lambda q, y0=p[1]: q[0] - y0)
+    x, err = _solve_min_move(S)
+    if err > 1e-6:
+        if free is not None:                     # restul desenului se poate misca si el
+            return cstr_solve(doc, active, keep_dims, all_dims, free=None)
+        if all_dims:
+            return cstr_solve(doc, active, keep_dims, all_dims=False, free=free0)
+        raise ValueError("constrangerile nu pot fi respectate impreuna cu cotele impuse / punctele fixe "
+                         f"(abatere {err:.3g})")
+    X = lambda i: float(x[i])
+    P_ = lambda pv: (round(X(pv[0]), 10) + 0.0, round(X(pv[1]), 10) + 0.0)
+    changes, moved, radii = {}, {}, {}
+    for k, (ix, iy) in S.pt.items():
+        q = (X(ix), X(iy))
+        if math.dist(q, k) > 1e-9:
+            moved[k] = (round(q[0], 10) + 0.0, round(q[1], 10) + 0.0)
+    for i in seen:
+        e, P = prims[i]
+        newP, ch = [], False
+        for Q, it in zip(P, rep[i]):
+            if it[0] == "L":
+                N = ("L", P_(it[1]), P_(it[2]))
+            else:
+                c, r = P_(it[1]), round(X(it[2]), 10)
+                if it[0] == "C":
+                    N = ("A", c, r, 0.0, 360.0, True)
+                else:
+                    a1, a2 = _arc_from(c, r, P_(it[3]), P_(it[4]))
+                    N = ("A", c, r, a1, a2, False)
+                if math.dist(c, Q[1]) > 1e-9 or abs(r - Q[2]) > 1e-9:
+                    radii[_nkey(Q[1])] = (c, Q[2], r)
+            if N[0] == "L":
+                ch = ch or math.dist(N[1], Q[1]) > 1e-9 or math.dist(N[2], Q[2]) > 1e-9
+            else:
+                ch = ch or math.dist(N[1], Q[1]) > 1e-9 or abs(N[2] - Q[2]) > 1e-9 or \
+                    (not N[5] and (abs((N[3] - Q[3] + 180) % 360 - 180) > 1e-7 or abs((N[4] - Q[4] + 180) % 360 - 180) > 1e-7))
+            newP.append(N)
+        if ch:
+            changes[i] = (e, newP)
+    return changes, moved, radii, err
+
+
+def _eq_par(v):
+    ux, uy, wx, wy = v[2] - v[0], v[3] - v[1], v[6] - v[4], v[7] - v[5]
+    return (ux * wy - uy * wx) / ((math.hypot(ux, uy) * math.hypot(wx, wy)) or 1.0)
+
+
+def _eq_perp(v):
+    ux, uy, wx, wy = v[2] - v[0], v[3] - v[1], v[6] - v[4], v[7] - v[5]
+    return (ux * wx + uy * wy) / ((math.hypot(ux, uy) * math.hypot(wx, wy)) or 1.0)
+
+
+def _eq_tan_line(v):
+    ax, ay, bx, by, cx, cy, r = v
+    L = math.hypot(bx - ax, by - ay) or 1.0
+    return abs((bx - ax) * (cy - ay) - (by - ay) * (cx - ax)) / L - r
+
+
+def _eq_sym_perp(v):
+    ox, oy, ex, ey, px, py, qx, qy = v
+    L = math.hypot(ex - ox, ey - oy) or 1.0
+    return ((qx - px) * (ex - ox) + (qy - py) * (ey - oy)) / L
+
+
+def _eq_sym_mid(v):
+    ox, oy, ex, ey, px, py, qx, qy = v
+    L = math.hypot(ex - ox, ey - oy) or 1.0
+    mx, my = (px + qx) / 2, (py + qy) / 2
+    return ((ex - ox) * (my - oy) - (ey - oy) * (mx - ox)) / L
+
+
+def cstr_apply_solution(doc, changes, moved, radii, removed, added):
+    """Scrie solutia: entitatile schimbate se copiaza (XDATA pastrat) cu geometria noua; cotele legate de punctele
+    mutate / de cercurile schimbate le urmeaza. removed / added = listele operatiei (se completeaza)."""
+    msp = doc.modelspace()
+    added_ids = {id(x) for x in added}
+    for i, (e, P) in changes.items():
+        t = e.dxftype()
+        n = e if id(e) in added_ids else e.copy()
+        if t == "LINE":
+            n.dxf.start, n.dxf.end = (*P[0][1], 0.0), (*P[0][2], 0.0)
+        elif t == "CIRCLE":
+            n.dxf.center, n.dxf.radius = (*P[0][1], 0.0), P[0][2]
+        elif t == "ARC":
+            n.dxf.center, n.dxf.radius = (*P[0][1], 0.0), P[0][2]
+            n.dxf.start_angle, n.dxf.end_angle = P[0][3], P[0][4]
+        elif t == "LWPOLYLINE":
+            old = list(e.get_points("xyb"))
+            segs = []                              # (start, end, bulge) pe sensul poliliniei
+            for k, Q in enumerate(P):
+                if Q[0] == "L":
+                    segs.append((Q[1], Q[2], 0.0))
+                    continue
+                a, b = _pt_at(Q, Q[3]), _pt_at(Q, Q[4])
+                bl = math.tan(math.radians(_span(Q)) / 4)
+                vk = old[k] if k < len(old) else None
+                if vk is not None and vk[2] < 0:   # arc parcurs in sens orar: de la b la a
+                    a, b, bl = b, a, -bl
+                segs.append((a, b, bl))
+            new = [(a[0], a[1], bl) for a, b, bl in segs]
+            if not e.closed and segs:
+                new.append((segs[-1][1][0], segs[-1][1][1], 0.0))
+            n.set_points(new, format="xyb")
+        if n is not e:
+            msp.add_entity(n)
+            msp.unlink_entity(e)
+            removed.append(e)
+            added.append(n)
+    rem = {id(x) for x in removed}
+    added_ids = {id(x) for x in added}
+    for d in list(msp):
+        if d.dxftype() != "DIMENSION" or id(d) in rem:
+            continue
+        try:
+            g = dim_geom(d)
+        except Exception:
+            continue
+        fn = None
+        if g.get("center") is not None and _nkey(g["center"]) in radii:
+            c, r0, r1 = radii[_nkey(g["center"])]
+            oc = g["center"]
+            k = r1 / r0 if r0 > 1e-12 else 1.0
+            fn = lambda p, c=c, oc=oc, k=k: (c[0] + (p[0] - oc[0]) * k, c[1] + (p[1] - oc[1]) * k)
+            attrs = [a for a in DIM_PTS if d.dxf.hasattr(a)]
+        else:
+            attrs = [a for a in DIM_PTS if d.dxf.hasattr(a) and _nkey(d.dxf.get(a)) in moved]
+            fn = lambda p: moved[_nkey(p)]
+        if not attrs:
+            continue
+        tgt = d if id(d) in added_ids else d.copy()
+        if tgt is not d:
+            msp.add_entity(tgt)
+            msp.unlink_entity(d)
+            removed.append(d)
+            added.append(tgt)
+        for a in attrs:
+            q = fn((d.dxf.get(a)[0], d.dxf.get(a)[1]))
+            tgt.dxf.set(a, (q[0], q[1], 0.0))
+        try:
+            tgt.render()
+        except Exception:
+            pass
+
+
+class CstrTab(ttk.Frame):
+    """Tab-ul Constrangeri: Tangent, Paralel, Perpendicular, Simetric pe elementele alese pe desen; lista
+    constrangerilor desenului cu starea lor. Constrangerile se pastreaza la orice editare (rezolvitorul ruleaza
+    dupa fiecare operatie)."""
+    HELP_ = {"tan": "click pe o linie si pe un cerc / arc (sau doua cercuri / arce)",
+             "par": "click pe doua linii: a doua devine paralela cu prima",
+             "perp": "click pe doua linii: a doua devine perpendiculara pe prima",
+             "sym": "click pe doua elemente de acelasi fel, apoi pe axa (o linie)"}
+
+    def __init__(self, parent, app):
+        super().__init__(parent, padding=8)
+        self.app = app
+        self.kind, self.refs, self._art = None, [], []
+        st = ttk.Style(self)
+        st.configure("Macro.TButton", font=("Segoe UI", 11, "bold"), anchor="w", padding=(10, 6))
+        ttk.Label(self, text="Constrangeri geometrice", font=("Segoe UI", 12, "bold"),
+                  foreground="#1f4e79").pack(anchor="w")
+        ttk.Label(self, text="Alegeti tipul, apoi elementele pe desen. Constrangerea se aplica imediat si se pastreaza "
+                             "la orice modificare (cote, intinderi, mutari): geometria se recalculeaza.",
+                  foreground="#555", wraplength=380, justify="left").pack(anchor="w", pady=(0, 6))
+        self.btns = {}
+        g = ttk.Frame(self)
+        g.pack(fill="x")
+        for i, (k, name, mark) in enumerate(CSTR_KINDS):
+            b = ttk.Button(g, text=f"{mark}  {name}", style="Macro.TButton", cursor="hand2", takefocus=False,
+                           command=lambda k=k: self.start(k))
+            b.grid(row=i // 2, column=i % 2, sticky="we", padx=2, pady=2)
+            Tooltip(b, f"{name}: {self.HELP_[k]}")
+            self.btns[k] = b
+        g.columnconfigure(0, weight=1)
+        g.columnconfigure(1, weight=1)
+        self.msg = ttk.Label(self, text="", foreground="#1f4e79", wraplength=380, justify="left")
+        self.msg.pack(anchor="w", pady=(6, 4))
+        lf = ttk.LabelFrame(self, text="Constrangerile desenului", padding=4)
+        lf.pack(fill="both", expand=True)
+        cols = (("n", "Nr.", 36), ("t", "Tip", 100), ("e", "Elemente", 150), ("s", "Stare", 90))
+        self.tree = ttk.Treeview(lf, columns=[c[0] for c in cols], show="headings", height=10, selectmode="browse")
+        for k, t, w in cols:
+            self.tree.heading(k, text=t)
+            self.tree.column(k, width=w, anchor="w" if k in ("t", "e") else "center")
+        self.tree.tag_configure("bad", foreground="#c00000")
+        self.tree.pack(fill="both", expand=True)
+        self.tree.bind("<<TreeviewSelect>>", lambda e: self.show_sel())
+        bf = ttk.Frame(lf)
+        bf.pack(fill="x", pady=(4, 0))
+        ttk.Button(bf, text="Sterge", command=self.delete_sel).pack(side="left")
+        ttk.Button(bf, text="Sterge toate", command=self.delete_all).pack(side="left", padx=4)
+        ttk.Button(bf, text="Aplica din nou", command=self.reapply).pack(side="left")
+        self.marks = tk.BooleanVar(value=True)
+        ttk.Checkbutton(bf, text="Simboluri pe desen", variable=self.marks,
+                        command=lambda: self.app.render()).pack(side="right")
+        self.items = []
+        self.refresh()
+
+    # ---- alegerea elementelor
+    def start(self, kind):
+        app = self.app
+        if app.doc is None:
+            return
+        self.cancel()
+        self.kind, self.refs = kind, []
+        for k, b in self.btns.items():
+            b.state(["pressed"] if k == kind else ["!pressed"])
+        self.ask()
+
+    def ask(self):
+        need = 3 if self.kind == "sym" else 2
+        what = ["primul element", "al doilea element", "axa de simetrie (o linie)"][len(self.refs)]
+        txt = f"{CSTR_NAME[self.kind]}: click pe {what} ({len(self.refs) + 1}/{need}). Esc = renunta."
+        self.msg.configure(text=txt, foreground="#1f4e79")
+        self.app.set_status(txt)
+        self.app.pick_origin_cb = self.picked
+        self.app.focus_set()
+
+    def cancel(self):
+        if self.app.pick_origin_cb == self.picked:
+            self.app.pick_origin_cb = None
+        self.kind, self.refs = None, []
+        for b in self.btns.values():
+            b.state(["!pressed"])
+        self._clear()
+
+    def _clear(self):
+        for a in self._art:
+            try:
+                a.remove()
+            except Exception:
+                pass
+        self._art = []
+        try:
+            self.app.canvas.draw_idle()
+        except Exception:
+            pass
+
+    def _hilite(self, ref, color="#d000d0"):
+        P = cstr_prim(ref)
+        if P is None:
+            return
+        if P[0] == "A":
+            sw = _span(P)
+            q = [_pt_at(P, P[3] + sw * k / 72) for k in range(73)]
+        else:
+            q = [P[1], P[2]]
+        self._art += self.app.ax.plot([p[0] for p in q], [p[1] for p in q], "-", color=color, lw=3.5, alpha=0.6,
+                                      zorder=1e6)
+        self.app.canvas.draw_idle()
+
+    def ref_at(self, x, y):
+        """(entitate, segment) sub click: linie, arc, cerc sau latura de polilinie (si axele / constructia)."""
+        app = self.app
+        e = app.pick_entity(x, y, types=("LINE", "ARC", "CIRCLE", "LWPOLYLINE"),
+                            filt=lambda o: is_profile_entity(o) or o.dxf.get("layer", "") in (AXES_LAYER, CONS_LAYER))
+        if e is None:
+            return None
+        P = ent_prims(e)
+        seg = min(range(len(P)), key=lambda i: prim_dist(P[i], (x, y))) if len(P) > 1 else 0
+        return (e, seg)
+
+    def picked(self, x, y):
+        if self.kind is None:
+            return
+        raw = getattr(self.app, "_pick_raw", None) or (x, y)
+        ref = self.ref_at(*raw)
+        if ref is None:
+            self.msg.configure(text="Nu e niciun element langa click - incercati din nou.", foreground="#c00000")
+            self.app.pick_origin_cb = self.picked
+            return
+        self.refs.append(ref)
+        self._hilite(ref, "#00a000" if len(self.refs) == 3 else "#d000d0")
+        need = 3 if self.kind == "sym" else 2
+        if len(self.refs) < need:
+            self.ask()
+            return
+        kind, refs = self.kind, list(self.refs)
+        self.cancel()
+        try:
+            n = self.app.cstr_add(kind, *refs)
+        except ValueError as ex:
+            self.msg.configure(text=f"{CSTR_NAME[kind]}: {ex}", foreground="#c00000")
+            self.app.set_status(f"Constrangere neaplicata: {ex}")
+            return
+        self.msg.configure(text=f"{CSTR_NAME[kind]} aplicat (constrangerea {n}). Se pastreaza la orice modificare.",
+                           foreground="#2a7a2a")
+
+    # ---- lista
+    def refresh(self):
+        self.tree.delete(*self.tree.get_children())
+        self.items = cstr_all(self.app.doc) if self.app.doc is not None else []
+        for k, it in enumerate(self.items, 1):
+            c = it["c"]
+            names = []
+            for r in (it["a"], it["b"], it["x"]):
+                if r is None:
+                    continue
+                P = cstr_prim(r)
+                names.append("linie" if P and P[0] == "L" else "cerc" if P and P[5] else "arc")
+            if it["b"] is None or (c["t"] == "sym" and it["x"] is None):
+                st, tag = "element lipsa", "bad"
+            else:
+                err = cstr_error(c, cstr_prim(it["a"]), cstr_prim(it["b"]), cstr_prim(it["x"]))
+                st, tag = ("✔ respectata", "") if err is not None and err < 1e-5 else (
+                    (f"✖ {err:.3g}" if err is not None else "?"), "bad")
+            self.tree.insert("", "end", iid=str(k), values=(k, f"{CSTR_MARK[c['t']]} {CSTR_NAME[c['t']]}",
+                                                            " - ".join(names) + (" (axa)" if it["x"] else ""), st),
+                             tags=(tag,) if tag else ())
+
+    def show_sel(self):
+        self._clear()
+        s = self.tree.selection()
+        if not s:
+            return
+        it = self.items[int(s[0]) - 1]
+        for r, col in ((it["a"], "#d000d0"), (it["b"], "#d000d0"), (it["x"], "#00a000")):
+            if r is not None:
+                self._hilite(r, col)
+
+    def delete_sel(self):
+        s = self.tree.selection()
+        if s:
+            self.app.cstr_delete([self.items[int(s[0]) - 1]])
+
+    def delete_all(self):
+        if self.items:
+            self.app.cstr_delete(list(self.items))
+
+    def reapply(self):
+        self.app.cstr_reapply()
+
+
 class MacroTab(ttk.Frame):
     """Tab-ul Macro din panoul din stanga: toate macro-urile intr-un singur loc (un buton mare + descrierea scurta
     pentru fiecare). Fiecare buton deschide fereastra macro-ului; panoul se poate ascunde cu butonul 🧩 Macro."""
@@ -17073,6 +17842,19 @@ TUTORIALS = [
        [("set", "tol_dialog", "size", "80"), ("set", "tol_dialog", "fit", "h9"), ("set", "tol_dialog", "cls", "m")])],
      "Dupa ce puneti tolerantele pe cote, Tolerante ▾ -> Copie a desenului la media tolerantelor face un desen "
      "nou cu fiecare cota adusa la mijlocul tolerantei (pentru CNC). Originalul ramane neschimbat."),
+    ("Cotare", "Constrangeri: tangent, paralel, perpendicular, simetric", (-20, 140, -70, 70), [("call", "cstr_par")],
+     "Constrangerile se pun pe elemente si raman: la orice modificare (cota editata, intindere, mutare) geometria "
+     "se recalculeaza ca ele sa fie respectate. Primul element ales e referinta, al doilea se aseaza dupa el.",
+     [("O linie orizontala, o linie oblica deasupra ei si un cerc Ø40 dedesubt.",
+       [("tool", "line"), ("typ", "0;0"), ("typ", "@100;0"), ("tool", "line"), ("typ", "0;30"), ("typ", "@100<10"),
+        ("tool", "circle"), ("typ", "50;-40"), ("typ", "d40"), ("tool", "")]),
+      ("Panoul 📐 Constrangeri -> ∥ Paralel: click pe linia de jos (referinta), apoi pe linia oblica - devine "
+       "paralela.", [("call", "cstr_par"), ("click", 50, 0), ("click", 50, 38.8)]),
+      ("T Tangent: click pe linia de jos, apoi pe cerc - cercul urca pana atinge linia.",
+       [("call", "cstr_tan"), ("click", 30, 0), ("click", 50, -20)]),
+      ("In lista din panou: doua constrangeri, ambele ✔ respectate; pe desen simbolurile ∥1 si T2.", [])],
+     "Simetric cere doua elemente de acelasi fel si apoi axa (o linie). Stergeti o constrangere din lista "
+     "panoului; Ctrl+Z anuleaza ca orice operatie. Constrangerile se salveaza in DXF."),
     ("Tehnologie", "Forta de stantare", (-20, 140, -40, 90), [("call", "open_force")],
      "Forta de taiere pentru contururile alese: F = L x s x tau_f (L = lungimea taiata, s = grosimea tablei, "
      "tau_f = rezistenta la forfecare a materialului), extragerea, forta presei si centrul de presiune.",
@@ -17834,6 +18616,7 @@ class DynInput:
     def _edited(self, f_):
         if self._setting:
             return
+        self.app._motion_flush()                 # intai pozitia ramasa a mouse-ului, apoi tasta
         f_["lock"] = bool(f_["var"].get().strip())
         self._paint(f_)
         if self.kind == "r" and f_["lock"]:              # R si Ø sunt legate: se fixeaza unul singur
@@ -17858,6 +18641,7 @@ class DynInput:
 
     def focus(self, idx=None):
         """Cursorul de tastatura in caseta (campul curent); daca nu se arata -> desenul."""
+        self.app._motion_flush()
         self.sync()
         if not self.visible:
             self.app.canvas.get_tk_widget().focus_set()
@@ -17895,6 +18679,7 @@ class DynInput:
 
     def type_char(self, ch):
         """Tasta apasata pe desen -> campul curent al casetei (inlocuieste valoarea afisata)."""
+        self.app._motion_flush()
         self.sync()
         if not self.visible:
             return False
@@ -18020,6 +18805,7 @@ class DynInput:
     def commit(self):
         """Enter in caseta: punctul / valoarea se aplica instrumentului."""
         a = self.app
+        a._motion_flush()
         if self.kind == "gen" or self.kind is None:
             a.on_input()
             return
@@ -18413,6 +19199,8 @@ class UndoList(list):
         super().append(item)
         if self.app is not None and isinstance(item, tuple) and item and item[0] == "replace":
             self.app._fix_watch(item)
+            cstr_carry(item[1], item[2])
+            self.app._cstr_watch(item)
 
 
 class App(tk.Tk):
@@ -18716,6 +19504,8 @@ class App(tk.Tk):
         self.left_nb.add(left, text="🗄 Baza desene")
         self.macro_tab = MacroTab(self.left_nb, self)
         self.left_nb.add(self.macro_tab, text="🧩 Macro")
+        self.cstr_tab = CstrTab(self.left_nb, self)
+        self.left_nb.add(self.cstr_tab, text="📐 Constrangeri")
         self.post_tab = PostTab(self.left_nb, self)
         if self.post_on:
             self.left_nb.add(self.post_tab, text="⚙ Postprocesor")
@@ -18769,8 +19559,10 @@ class App(tk.Tk):
         self.panel_btns = {}
         for key_, txt_, tip_ in (("db", "🗄 Baza desene", "Arata / ascunde panoul Baza desene (din stanga)"),
                                  ("macro", "🧩 Macro", "Arata / ascunde panoul Macro (din stanga): toate macro-urile"),
+                                 ("cstr", "📐 Constrangeri", "Arata / ascunde panoul Constrangeri (din stanga): tangent, "
+                                  "paralel, perpendicular, simetric"),
                                  ("post", "⚙ Postprocesor", "Arata / ascunde panoul Postprocesor (din stanga)"))[
-                                 :3 if self.post_on else 2]:
+                                 :4 if self.post_on else 3]:
             b_ = ttk.Button(hdr, text=txt_, style="Tool.TButton", cursor="hand2", takefocus=False,
                             command=lambda k_=key_: self.toggle_panel(k_))
             b_.pack(side="left", padx=(4, 0), pady=2)
@@ -18801,10 +19593,15 @@ class App(tk.Tk):
         self.toolbar.update()
         self.toolbar.pack(side="bottom", fill="x")
         self.canvas.get_tk_widget().pack(fill="both", expand=True)
-        self.canvas.mpl_connect("scroll_event", self.on_scroll)
-        self.canvas.mpl_connect("button_press_event", self.on_press)
-        self.canvas.mpl_connect("button_release_event", self.on_release)
-        self.canvas.mpl_connect("motion_notify_event", self.on_motion)
+        # miscarea mouse-ului se trateaza o data pe ciclu liber al cozii de evenimente, doar pentru ULTIMA pozitie:
+        # altfel, cu mouse-ul real (sute de evenimente / s), coada nu se goleste, Tk nu mai apuca sa redeseneze
+        # (urme ale casetei de langa cursor) si desenul ramane in urma mouse-ului. Click / rotita / tastele
+        # trateaza intai miscarea ramasa (aceeasi ordine ca inainte).
+        self._mv_ev, self._mv_job = None, None
+        self.canvas.mpl_connect("scroll_event", lambda e: (self._motion_flush(), self.on_scroll(e)))
+        self.canvas.mpl_connect("button_press_event", lambda e: (self._motion_flush(), self.on_press(e)))
+        self.canvas.mpl_connect("button_release_event", lambda e: (self._motion_flush(), self.on_release(e)))
+        self.canvas.mpl_connect("motion_notify_event", self._motion_evt)
         self.canvas.mpl_connect("draw_event", self._on_full_draw)
         self._bg = None
         self.canvas.mpl_connect("resize_event", lambda e: self.update_grid())
@@ -18973,6 +19770,9 @@ class App(tk.Tk):
             self.dxf_dialog.close()
         if getattr(self, "force_dialog", None) is not None and self.force_dialog.winfo_exists():
             self.force_dialog.refresh()
+        if getattr(self, "cstr_tab", None) is not None:
+            self.cstr_tab.cancel()
+            self.cstr_tab.refresh()
 
     def save_as(self):
         if not self.doc:
@@ -19339,6 +20139,7 @@ class App(tk.Tk):
         self.ax.set_autoscale_on(False)
         self.draw_cons()
         self.draw_fixed()
+        self.draw_cstr()
         fd_ = getattr(self, "force_dialog", None)
         if fd_ is not None and fd_.winfo_exists():
             fd_._cp_arts = []
@@ -19556,6 +20357,7 @@ class App(tk.Tk):
                 self._jbox = (ev.xdata, ev.ydata, ev.x, ev.y)
                 return
         if ev.button == 1 and self.pick_origin_cb and ev.xdata is not None:
+            self._pick_raw = (ev.xdata, ev.ydata)            # punctul neagatat (Constrangeri: elementul de sub click)
             x, y, _ = self.snap_point(ev.xdata, ev.ydata)
             cb, self.pick_origin_cb = self.pick_origin_cb, None
             self.set_status(f"Punct ales: X={x:.6f}  Y={y:.6f}")
@@ -20221,13 +21023,17 @@ class App(tk.Tk):
         R = lambda p: (round(p[0], 10) + 0.0, round(p[1], 10) + 0.0)
         moved, changed, n = {}, set(), 0
         for A, B, ta, tb in links:
-            pa, pb = pred(A), pred(B)
             found = None
-            for ie, (e, lst) in lists.items():
-                for k, P in enumerate(lst):
-                    if P is not None and P[0] == "L" and ((near(P[1], pa) and near(P[2], pb)) or
-                                                          (near(P[1], pb) and near(P[2], pa))):
-                        found = (ie, k, P)
+            # linia intinsa (capetele prezise) sau ramasa pe loc (in afara piesei cotei: ex. tangentele dintre doua
+            # cercuri cand se schimba distanta dintre centre - cercul se muta, linia nu)
+            for pa, pb in ((pred(A), pred(B)), (tuple(A), tuple(B))):
+                for ie, (e, lst) in lists.items():
+                    for k, P in enumerate(lst):
+                        if P is not None and P[0] == "L" and ((near(P[1], pa) and near(P[2], pb)) or
+                                                              (near(P[1], pb) and near(P[2], pa))):
+                            found = (ie, k, P)
+                            break
+                    if found:
                         break
                 if found:
                     break
@@ -22515,6 +23321,7 @@ class App(tk.Tk):
         self.replace_entities(ents, [], f"Sterse {len(ents)} obiecte ({how}).  Ctrl+Z = anuleaza")
 
     def on_input(self):
+        self._motion_flush()
         self._on_input()
         self.di.sync()
 
@@ -22799,6 +23606,24 @@ class App(tk.Tk):
                 ents, crossing = self.box_entities(box[:2], end)
                 self.wincopy_select(ents, "fereastra cu intersectie" if crossing else "fereastra completa")
             self.update_preview()
+
+    def _motion_evt(self, ev):
+        """Evenimentul de miscare: se pastreaza doar ultimul; tratarea (on_motion) cand coada e libera."""
+        self._mv_ev = ev
+        if self._mv_job is None:
+            self._mv_job = self.after_idle(self._motion_flush)
+
+    def _motion_flush(self):
+        """Trateaza acum miscarea ramasa (daca exista) - si inainte de click / rotita / tasta."""
+        if self._mv_job is not None:
+            try:
+                self.after_cancel(self._mv_job)
+            except Exception:
+                pass
+            self._mv_job = None
+        ev, self._mv_ev = self._mv_ev, None
+        if ev is not None:
+            self.on_motion(ev)
 
     def on_motion(self, ev):
         if self._pan and ev.x is not None:
@@ -23315,6 +24140,8 @@ class App(tk.Tk):
 
     def on_mode(self):
         self._dim_ref = None
+        if getattr(self, "cstr_tab", None) is not None and self.cstr_tab.kind:
+            self.cstr_tab.cancel()
         if getattr(self, "off_box", None) is not None:
             self.off_box.close()
         self.off_quick, self.off_scope = False, "profil"       # la fiecare alegere a instrumentului: tot profilul
@@ -23382,7 +24209,8 @@ class App(tk.Tk):
         if not self.panel_visible():
             return None
         cur = self.left_nb.select()
-        return "post" if cur == str(self.post_tab) else "macro" if cur == str(self.macro_tab) else "db"
+        return ("post" if cur == str(self.post_tab) else "macro" if cur == str(self.macro_tab)
+                else "cstr" if cur == str(self.cstr_tab) else "db")
 
     def show_panel(self, key):
         if key == "post" and not getattr(self, "post_on", True):
@@ -23390,7 +24218,7 @@ class App(tk.Tk):
         if not self.panel_visible():
             self.pw.insert(0, self.left_nb, weight=0)
         self.left_nb.select(self.post_tab if key == "post" else self.macro_tab if key == "macro"
-                            else self.left_nb.tabs()[0])
+                            else self.cstr_tab if key == "cstr" else self.left_nb.tabs()[0])
         self._panel_btn_style()
 
     def hide_panel(self):
@@ -23421,6 +24249,8 @@ class App(tk.Tk):
 
     def _cancel_pick(self):
         self._dim_ref = None
+        if getattr(self, "cstr_tab", None) is not None and self.cstr_tab.kind:
+            self.cstr_tab.cancel()
         if getattr(self, "off_box", None) is not None and self.off_box.visible:
             self.off_box.close()
         if getattr(self, "_sd", None):
@@ -24926,6 +25756,190 @@ class App(tk.Tk):
             if abs(q.x - p[0]) > 1e-6 or abs(q.y - p[1]) > 1e-6:
                 out.append(p)
         return out
+
+    # ---------------------------------------------------------------- constrangeri
+    def cstr_start(self, kind):
+        """Panoul Constrangeri + alegerea elementelor pentru tipul dat (tan / par / perp / sym)."""
+        self.show_panel("cstr")
+        self.cstr_tab.start(kind)
+
+    def cstr_tan(self):
+        self.cstr_start("tan")
+
+    def cstr_par(self):
+        self.cstr_start("par")
+
+    def cstr_perp(self):
+        self.cstr_start("perp")
+
+    def cstr_sym(self):
+        self.cstr_start("sym")
+
+    def cstr_add(self, kind, a, b, x=None):
+        """Pune constrangerea `kind` intre (entitate, segment) a si b (x = axa la Simetric) si o aplica: b se aseaza
+        dupa a. Intoarce numarul constrangerii; ValueError daca nu se poate."""
+        c = dict(t=kind, b="", sa=a[1], sb=b[1], ax=None, sx=0, sg=1)
+        ok, msg = cstr_check(c, a, b, x)
+        if not ok:
+            raise ValueError(msg)
+        Pa, Pb = cstr_prim(a), cstr_prim(b)
+        if kind == "tan" and Pa[0] == "A" and Pb[0] == "A":      # exterior / interior dupa pozitia actuala
+            d = math.dist(Pa[1], Pb[1])
+            c["sg"] = 1 if abs(d - (Pa[2] + Pb[2])) <= abs(d - abs(Pa[2] - Pb[2])) else -1
+        if kind == "sym" and Pa[0] == "L":                        # capetele perechi = cele mai apropiate in oglinda
+            Px = cstr_prim(x)
+            o, u = Px[1], _line_dir(Px)
+            mir = lambda p: (o[0] + 2 * ((p[0] - o[0]) * u[0] + (p[1] - o[1]) * u[1]) * u[0] - (p[0] - o[0]),
+                             o[1] + 2 * ((p[0] - o[0]) * u[0] + (p[1] - o[1]) * u[1]) * u[1] - (p[1] - o[1]))
+            m1, m2 = mir(Pa[1]), mir(Pa[2])
+            c["sg"] = 1 if math.dist(m1, Pb[1]) + math.dist(m2, Pb[2]) <= math.dist(m1, Pb[2]) + math.dist(m2, Pb[1]) else -1
+        msp = self.doc.modelspace()
+        removed, added = [], []
+
+        def fresh(e):                       # copia elementului (undo readuce originalul, fara XDATA nou)
+            for o_, n_ in zip(removed, added):
+                if o_ is e:
+                    return n_
+            n_ = e.copy()
+            msp.add_entity(n_)
+            msp.unlink_entity(e)
+            removed.append(e)
+            added.append(n_)
+            return n_
+        ea, eb = fresh(a[0]), (fresh(b[0]) if b[0] is not a[0] else None)
+        eb = eb or ea
+        ex = None
+        if x is not None:
+            ex = ea if x[0] is a[0] else eb if x[0] is b[0] else fresh(x[0])
+        c["b"] = cstr_uid(eb)
+        if ex is not None:
+            c["ax"], c["sx"] = cstr_uid(ex), x[1]
+        cstr_uid(ea)
+        lst = cstr_list(ea) + [c]
+        cstr_write(ea, lst)
+        try:
+            ch, mv, rd, err = cstr_solve(self.doc, active=[ea] + ([ex] if ex is not None else []), free=[eb])
+            cstr_apply_solution(self.doc, ch, mv, rd, removed, added)
+        except ValueError:
+            for n_ in added:
+                msp.delete_entity(n_)
+            for o_ in removed:
+                msp.add_entity(o_)
+            raise ValueError("geometria nu poate respecta constrangerea impreuna cu cotele impuse / punctele "
+                             "fixe / celelalte constrangeri")
+        self._cstr_skip = True
+        try:
+            self.added_dims.append(("replace", removed, added))
+        finally:
+            self._cstr_skip = False
+        self.modified = True
+        self.render()
+        n = len(cstr_all(self.doc))
+        self.set_status(f"{CSTR_NAME[kind]} aplicat; constrangerile desenului: {n}.  Ctrl+Z = anuleaza")
+        return n
+
+    def _cstr_watch(self, item):
+        """Dupa orice operatie (inregistrare "replace"): constrangerile se refac (dupa ce operatia s-a terminat)."""
+        if getattr(self, "_cstr_skip", False) or self.doc is None:
+            return
+        if not any(e.has_xdata(CSTR_APPID) for e in self.doc.modelspace() if e.dxftype() in
+                   ("LINE", "ARC", "CIRCLE", "LWPOLYLINE")):
+            return
+        self.after_idle(lambda: self._cstr_run(item))
+
+    def _cstr_run(self, item):
+        if self.doc is None or not self.added_dims or self.added_dims[-1] is not item:
+            return
+        _, removed, added = item[:3]
+        live = [e for e in added if e.is_alive]
+        dims = [e for e in live if e.dxftype() == "DIMENSION"]
+        try:
+            ch, mv, rd, err = cstr_solve(self.doc, active=[e for e in live if e.dxftype() != "DIMENSION"],
+                                         keep_dims=dims)
+        except ValueError as ex:
+            self.undo_dim()
+            self.set_status(f"Operatie anulata: {ex}. Stergeti constrangerea (tabul Constrangeri) sau alegeti alta "
+                            "valoare.")
+            return
+        if ch:                                    # in inregistrarea operatiei: un Ctrl+Z anuleaza tot
+            cstr_apply_solution(self.doc, ch, mv, rd, removed, added)
+            self.collect_geometry()
+            self.render()
+            self.set_status(self.status.cget("text").split("  Ctrl+Z")[0]
+                            + f"  (constrangeri refacute: {len(ch)} elemente)  Ctrl+Z = anuleaza")
+        elif getattr(self, "cstr_tab", None) is not None:
+            self.cstr_tab.refresh()
+
+    def cstr_delete(self, items):
+        """Sterge constrangerile date (dict-urile din cstr_all) - undo prin copii ale proprietarilor."""
+        msp = self.doc.modelspace()
+        by = {}
+        for it in items:
+            by.setdefault(id(it["owner"]), (it["owner"], set()))[1].add(it["idx"])
+        removed, added = [], []
+        for e, idx in by.values():
+            n_ = e.copy()
+            cstr_write(n_, [c for i, c in enumerate(cstr_list(e)) if i not in idx])
+            msp.add_entity(n_)
+            msp.unlink_entity(e)
+            removed.append(e)
+            added.append(n_)
+        self._cstr_skip = True
+        try:
+            self.added_dims.append(("replace", removed, added))
+        finally:
+            self._cstr_skip = False
+        self.modified = True
+        self.render()
+        self.set_status(f"{len(items)} constrangeri sterse.  Ctrl+Z = anuleaza")
+
+    def cstr_reapply(self):
+        """Aplica din nou toate constrangerile (dupa ce desenul a fost modificat in alt program)."""
+        if self.doc is None:
+            return
+        try:
+            ch, mv, rd, err = cstr_solve(self.doc)
+        except ValueError as ex:
+            self.set_status(f"Constrangerile nu pot fi respectate: {ex}")
+            return
+        if not ch:
+            self.set_status("Toate constrangerile sunt respectate")
+            self.cstr_tab.refresh()
+            return
+        removed, added = [], []
+        cstr_apply_solution(self.doc, ch, mv, rd, removed, added)
+        self._cstr_skip = True
+        try:
+            self.added_dims.append(("replace", removed, added))
+        finally:
+            self._cstr_skip = False
+        self.modified = True
+        self.render()
+        self.set_status(f"Constrangeri aplicate: {len(ch)} elemente modificate.  Ctrl+Z = anuleaza")
+
+    def draw_cstr(self):
+        """Simbolurile constrangerilor langa elemente (doar ecran) si lista din tab."""
+        tab = getattr(self, "cstr_tab", None)
+        if tab is None or self.doc is None:
+            return
+        tab.refresh()
+        if not tab.marks.get():
+            return
+        used = {}                                   # mai multe simboluri pe acelasi element: unul langa altul
+        for k, it in enumerate(tab.items, 1):
+            for r in (it["a"], it["b"]):
+                P = cstr_prim(r)
+                if P is None:
+                    continue
+                kk = (id(r[0]), r[1])
+                used[kk] = used.get(kk, -1) + 1
+                if P[0] == "L":
+                    p = ((P[1][0] + P[2][0]) / 2, (P[1][1] + P[2][1]) / 2)
+                else:
+                    p = _pt_at(P, P[3] + _span(P) / 2 + (45 if P[5] else 0))
+                self.ax.annotate(f"{CSTR_MARK[it['c']['t']]}{k}", p, xytext=(6 + 24 * used[kk], 6), textcoords="offset points",
+                                 fontsize=8, color="#ffffff", zorder=1e6, annotation_clip=True,
+                                 bbox=dict(boxstyle="round,pad=0.15", fc="#b000b0", ec="none", alpha=0.85))
 
     def _fix_watch(self, item):
         """Plasa de siguranta pentru orice operatie: daca un punct fix s-ar fi mutat, operatia se anuleaza."""

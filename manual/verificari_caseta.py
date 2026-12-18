@@ -41,6 +41,7 @@ def tool(m):
 def move(x, y):
     px, py = app.ax.transData.transform((x, y))
     app.canvas.callbacks.process("motion_notify_event", MouseEvent("motion_notify_event", app.canvas, px, py))
+    app._motion_flush()                  # ca la mouse-ul real: miscarea se trateaza cand coada e libera
 
 
 def click(x, y):

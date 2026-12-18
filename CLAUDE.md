@@ -492,6 +492,23 @@ din depozit nu tin de acest proiect - nu le atinge).
   `manual/verificari_canal_trocoidal.py` 22/22 (FOR interpretat = G01 punct cu punct). Autotest TOTAL OK. Manual (cap. 12) +
   proceduri + prezentare refacute. imagini.py NErulat. Generatorul de sine statator: ..\CNC_Fidia\canal_trocoidal.py.
   NECONFIRMAT pe masina: sintaxa ISOGRAPH (atribuirea %n=, X%6, unghi grade/radiani, N la liniile FOR).
+- v4.84 (18.12.2026): CONSTRANGERI + tangente + latenta. (1) Tangentele fara constrangeri: `_enforce_tangents` cauta linia
+  tangenta si la pozitia NEMUTATA (pred(A), pred(B) sau A, B) - la schimbarea distantei dintre centre (capatul 2 / simetric)
+  cercul se muta, linia nu (era tangenta pierduta). (2) Tab "📐 Constrangeri" (`CstrTab`, `app.cstr_tab`, in left_nb dupa
+  Macro, buton "cstr" in panel_btns; `panel_current` / `show_panel` stiu "cstr"). Sectiunea "# ==== constrangeri geometrice"
+  inainte de MacroTab: XDATA `CID_APPID` "DXFMGR_CID" (identificator stabil, se copiaza cu e.copy()) si `CSTR_APPID`
+  "DXFMGR_CSTR" pe primul element ("tip|uid2|seg1|seg2|uidAxa|segAxa|semn"); tipuri tan / par / perp / sym. `cstr_all`,
+  `cstr_prim`, `cstr_error`, `cstr_check`, `cstr_carry` (operatiile care refac elemente fara XDATA: uid + lista trec pe
+  elementul nou cel mai apropiat - apelat in UndoList.append), `cstr_solve` (variabile = puncte comune o data, centre, raze;
+  ecuatii: constrangeri, tangentele existente la imbinari, cote (toate, apoi doar impuse + keep_dims), puncte fixe;
+  `_solve_min_move` = Gauss-Newton cu deplasare minima ponderata + pas amortizat; ponderi: active 1e9, `free` 1, restul 1e9 -
+  reincercat cu restul liber), `cstr_apply_solution` (copii + unlink, poliliniile cu bulge, cotele Ø/R si cele cu puncte
+  mutate le urmeaza). App: `cstr_add` (b se aseaza dupa a), `_cstr_watch` (UndoList.append -> after_idle `_cstr_run`:
+  modificarile intra in ACEEASI inregistrare Ctrl+Z; imposibil -> undo + mesaj), `cstr_delete`, `cstr_reapply`,
+  `draw_cstr` (simboluri doar ecran), `cstr_tan/par/perp/sym` (tutorial). `_pick_raw` = click-ul neagatat. (3) Latenta:
+  `_motion_evt` / `_motion_flush` (miscarile comasate in after_idle, doar ultimul eveniment; flush la press / release /
+  scroll / tastare / caseta). Verificari `manual/verificari_constrangeri.py` 26/26; restul verificarilor + autotest corecte.
+  Tutorial nou (55) + voce. Manual (8.8) + proceduri + prezentare (slide Cotare) refacute; imagini.py NErulat.
 - Lista procedurilor (06.12.2026): `manual/make_proceduri.py` + `manual/proceduri_text.py` -> `Proceduri_DXF_Manager.pdf` (80 pagini: 220 functii, 26 clase, 477 metode, grupate pe sectiunile "# ====" din program; fiecare cu semnatura, linia, descrierea si tabelul parametrilor: nume, implicit, explicatie). Toate procedurile au descriere si toti parametrii explicatie.
 - v4.32 (04.12.2026): Tabel gauri editabil - HoleDialog: `dec` Spinbox 0-8, `h` (marime text, A-/A+ = `scale_table(1/1.25 | 1.25)`), `on_format` -> `apply_to_table` (reface tabelul din desen pe loc, undo "replace"). `ovr` {(x, y) round 4: {"d"/"f": text}} = valori scrise de mana; `cell(i, col)`, `set_cell`, `edit_selected` (fereastra `edit_win`), `reset_selected`, dublu click / click dreapta in Treeview. XDATA titlu: dupa cele 6 valori vechi (1040, h) + (1000, "OVR|c|x|y|text"); `load_settings` le citeste. Celulele Ø/Filet se latesc dupa text. App: `hole_table_at(x, y)` - click dreapta (fara mod) pe LINE/TEXT din TABEL_GAURI deschide fereastra, numarul gaurii = randul selectat. Excel neschimbat (valori numerice).
 - v4.29 (02.12.2026): `_add_lwpolyline_any` inlocuieste global `BaseLayout.add_lwpolyline` (dupa importuri): in desen R12 (dxfversion <= AC1009) face `add_polyline2d` xyseb (atribute doar `_R12_ATTRIBS`). Cauza: c1jos.dxf (R12) - Dreptunghi dadea "LWPOLYLINE requires DXF R2000". Codul care citeste polilinii trebuie sa trateze si POLYLINE (`points()`, `is_closed`). Detectia canalului (`pl.dxftype() != "LWPOLYLINE"`) nu recunoaste canalele din R12.
