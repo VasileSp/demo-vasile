@@ -23,9 +23,10 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.91"
+VERSIUNE = "4.92"
 DATA = "19.12.2026"
 ISTORIC = [
+    ("4.92", "19.12.2026", "Rotire, Rotire-copiere, Translatie si Oglindire: click pe profil selecteaza tot conturul legat (ca la Selectare), Ctrl+click = un singur element, al doilea click pe contur il scoate din selectie."),
     ("4.91", "19.12.2026", "Constrangerile (tangent, paralel, perpendicular, simetric) se pun si pe liniile de constructie, si pe cele infinite: linia de constructie urmeaza geometria la orice modificare, restul desenului ramane pe loc. Buton nou Coincidenta in panoul Constrangeri: primul punct = tinta, al doilea punct isi aduce elementul (linia de constructie singura, elementul de profil cu toata piesa). Sageata de langa Linie: linii infinite orizontale / verticale (paralele cu axele) la distantele tastate in caseta de jos (10;25;-15, @20) sau prin punctul ales. Doua tutoriale noi."),
     ("4.90", "18.12.2026", "Prelungire pana la punctul de tangenta: o linie tangenta la un arc / cerc (si cercurile tangente intre ele) se prelungeste exact pana in punctul de tangenta, si la raze mari; punctul poate fi si pe prelungirea arcului."),
     ("4.89", "18.12.2026", "Timp estimat de executie la toate ciclurile din postprocesoarele Fidia si Fermat: in coloana Timp a listei de operatii, la fiecare operatie si total in antetul programului. Gaurirea G82-G86 cu avansurile, pasii, pauzele si rapidurile ciclului (rapid 15 m/min); frezarea din lungimea blocurilor si avansuri."),
@@ -902,11 +903,11 @@ def continut():
                          "+ Enter. Merge linie-linie, linie-arc, arc-arc, in polilinii (raman intregi) si la doua "
                          "linii in cruce (click in coltul care ramane). Enter gol = aceeasi raza. R0 = colt ascutit."],
            ["Tesire", "tastati distanta (5) sau distantele (5;3) + Enter, apoi click pe cele doua linii."],
-           ["Oglindire", "click pe obiecte (T = toate), Enter / click dreapta, apoi click pe o LINIE (sau latura "
+           ["Oglindire", "click pe profil = tot conturul (Ctrl+click = un element; T = toate), Enter / click dreapta, apoi click pe o LINIE (sau latura "
                          "dreapta a unei polilinii): ea este axa de simetrie, fara al doilea punct; axa se vede "
                          "inainte de click. Pentru o axa oarecare: click pe un punct (capat, intersectie, centru) "
                          "sau X;Y, apoi al doilea punct. Programul intreaba daca pastreaza originalul."],
-           ["Translatie", "click pe obiecte (T = toate), Enter; in fereastra: dX, dY (sau butonul Din 2 puncte pe "
+           ["Translatie", "click pe profil = tot conturul (Ctrl+click = un element; T = toate), Enter; in fereastra: dX, dY (sau butonul Din 2 puncte pe "
                           "desen: punctul de baza, apoi destinatia) si numarul de copii. 0 copii = obiectele se "
                           "muta; n copii = n pozitii noi la 1x, 2x ... nx (dX; dY), originalul ramane. "
                           "Copiile se vad punctat inainte de Aplica."],
@@ -965,7 +966,8 @@ def continut():
                                     "(fata de ultima copie) sau @dX;dY*N = N copii la pas egal. Se copiaza tot ce "
                                     "prinde fereastra: contur, gauri, cote, texte, elemente de constructie. Esc / "
                                     "Enter gol = gata; Ctrl+Z anuleaza ultima copie."],
-           ["Rotire", "click pe obiecte (T = toate), Enter; in fereastra: centrul X;Y (sau butonul Centrul pe "
+           ["Rotire", "click pe profil = tot conturul legat (Ctrl+click = un singur element; al doilea click il "
+                      "scoate; T = toate), Enter; in fereastra: centrul X;Y (sau butonul Centrul pe "
                       "desen), unghiul (+ = sens trigonometric), Aplica. Originalul se muta."],
            ["Rotire-copiere", "la fel, plus numarul de repetari si pozitiile care NU apar (ex. 2, 5-6). "
                               "Tabelul arata fiecare pozitie; click pe rand = apare / nu apare."],

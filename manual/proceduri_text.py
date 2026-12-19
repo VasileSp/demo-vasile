@@ -1222,7 +1222,7 @@ DESC = {
     "App._grid_connect": "Leaga redesenarea grilei de schimbarea vederii.",
     "App.on_scroll": "Rotita mouse-ului: zoom in jurul cursorului.",
     "App.on_press": "Apasarea butonului mouse-ului pe desen: trimite click-ul instrumentului curent.",
-    "App.toggle_select": "Click in modul Selectare: adauga / scoate obiectul din selectie.",
+    "App.toggle_select": "Click in faza de selectie (Rotire, Rotire-copiere, Translatie, Oglindire): tot conturul legat sau, cu Ctrl, un element; adauga / scoate.",
     "App.select_all_entities": "Selecteaza toate obiectele desenului.",
     "App.clear_selection": "Goleste selectia.",
     "App.draw_selection": "Evidentiaza pe desen obiectele selectate.",

@@ -247,7 +247,7 @@ def _artists_extent(ax):
         return None
     return a_[0], a_[1], b_[0], b_[1]
 # versiunea programului (butonul Despre); aceeasi ca VERSIUNE / DATA din manual/make_manual.py (imagini.py verifica)
-VERSIUNE = "4.91"
+VERSIUNE = "4.92"
 DATA_VERSIUNE = "19.12.2026"
 AUTOR = "By eng Spirea Vasile"
 # tastele rapide matplotlib (l, g, s, p, o, ...) ar incurca tastarea coordonatelor
@@ -17769,10 +17769,10 @@ MODE_HINT = {
     "join": "Uneste: trageti o fereastra peste segmente, click pe un element sau T + Enter = tot desenul",
     "fillet": "Racordare: click pe coltul de rotunjit (patratul verde arata coltul), apoi raza + Enter",
     "chamfer": "Chamfer: tastati distanta (ex. 5 sau 5;3) + Enter, apoi click pe cele 2 linii",
-    "mirror": "Oglindire: click pe obiecte (T = toate), apoi Enter / click dreapta",
-    "rotate": "Rotire: click pe obiecte (T = toate), apoi Enter / click dreapta",
-    "rotcopy": "Rotire-copiere: click pe obiecte (T = toate), apoi Enter / click dreapta",
-    "move": "Translatie: click pe obiecte (T = toate), apoi Enter / click dreapta",
+    "mirror": "Oglindire: click pe profil = tot conturul, Ctrl+click = un element (T = toate), apoi Enter / click dreapta",
+    "rotate": "Rotire: click pe profil = tot conturul, Ctrl+click = un element (T = toate), apoi Enter / click dreapta",
+    "rotcopy": "Rotire-copiere: click pe profil = tot conturul, Ctrl+click = un element (T = toate), apoi Enter / click dreapta",
+    "move": "Translatie: click pe profil = tot conturul, Ctrl+click = un element (T = toate), apoi Enter / click dreapta",
     "pline": "Polilinie: puncte succesive. Click dreapta / Enter gol = gata, C = inchide",
     "rect": "Dreptunghi: primul colt",
     "circle": "Cerc: centrul",
@@ -21051,7 +21051,7 @@ class App(tk.Tk):
             return
         if m in SEL_TOOLS:
             if self.xphase == "select":
-                self.toggle_select(ev.xdata, ev.ydata)
+                self.toggle_select(ev.xdata, ev.ydata, single=(ev.key in ("control", "ctrl")))
             elif self.xphase in ("p1", "p2", "center"):
                 if m == "mirror" and self.xphase == "p1":
                     L = self.mirror_axis_line(ev.xdata, ev.ydata)
@@ -21140,18 +21140,28 @@ class App(tk.Tk):
         return True
 
     # ------------------------------------------------------------ selectie
-    def toggle_select(self, x, y):
-        e = self.pick_entity(x, y)
+    def toggle_select(self, x, y, single=False):
+        """Selectia la Rotire / Rotire-copiere / Translatie / Oglindire: click pe profil = tot conturul legat
+        (ca la Selectare; click pe un contur deja ales il scoate), Ctrl+click = un singur element;
+        cotele, textele si elementele de constructie se aleg cate unul."""
+        e = self.pick_entity(x, y, types=GEOM_TYPES, filt=is_profile_entity)
+        if e is None or single:
+            e = self.pick_entity(x, y)
+            chain = [e] if e is not None else []
+        else:
+            chain = chain_of(e, [o for o in self.doc.modelspace() if is_profile_entity(o)], stop=True)
         if e is None:
             self.set_status(f"Nimic aici. Selectate: {len(self.sel)}. Enter / click dreapta = gata")
             return
-        if e in self.sel:
-            self.sel.remove(e)
+        ids = {id(o) for o in self.sel}
+        if all(id(o) in ids for o in chain):             # deja ales -> se scoate
+            out = {id(o) for o in chain}
+            self.sel = [o for o in self.sel if id(o) not in out]
         else:
-            self.sel.append(e)
+            self.sel += [o for o in chain if id(o) not in ids]
         self.draw_selection()
-        self.set_status(f"Selectate: {len(self.sel)} obiecte. Click = adauga/scoate, T = toate, "
-                        f"Enter / click dreapta = gata")
+        self.set_status(f"Selectate: {len(self.sel)} obiecte. Click = tot conturul, Ctrl+click = un element, "
+                        f"T = toate, Enter / click dreapta = gata")
 
     def select_all_entities(self):
         self.sel = [e for e in self.doc.modelspace()]

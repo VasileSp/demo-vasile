@@ -1,6 +1,11 @@
 DXF Manager - istoricul modificarilor
 ======================================
-Versiunea curenta: 4.91 (19.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 4.92 (19.12.2026). Cele mai noi modificari sunt primele.
+
+v4.92  -  19.12.2026
+    Rotire, Rotire-copiere, Translatie si Oglindire: click pe profil selecteaza tot conturul legat
+    (ca la Selectare), Ctrl+click = un singur element, al doilea click pe contur il scoate din
+    selectie.
 
 v4.91  -  19.12.2026
     Constrangerile (tangent, paralel, perpendicular, simetric) se pun si pe liniile de constructie,
