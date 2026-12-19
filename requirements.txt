@@ -1,0 +1,9 @@
+PySide6
+pyvista
+pyvistaqt
+shapely>=2.0
+ezdxf
+matplotlib
+numpy
+reportlab
+Pillow

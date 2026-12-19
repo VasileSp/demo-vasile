@@ -1,0 +1,225 @@
+"""Stanta Studio - proiectarea si simularea stantelor de decupare plana (progresive si combinate), inclusiv tole de
+motoare si transformatoare.
+
+Pornire:  python stanta_studio.py [piesa.dxf | proiect.stanta]
+Verificare fara ecran:  python stanta_studio.py --autotest raport.txt
+"""
+import os
+import sys
+import json
+import math
+import time
+import traceback
+
+FROZEN = getattr(sys, "frozen", False)
+BASE = os.path.dirname(sys.executable if FROZEN else os.path.abspath(__file__))
+VERSIUNE = "1.0"
+DATA_VERSIUNE = "19.12.2026"
+AUTOR = "By eng Spirea Vasile"
+TITLU = "Stanta Studio"
+
+import stanta_calc as sc        # noqa: E402
+import geom                     # noqa: E402
+import tole                     # noqa: E402
+
+
+# ============================================================ proiect (fisier .stanta = JSON)
+def _segs_js(segs):
+    return [dict(g, s=list(g["s"]), e=list(g["e"]), **({"c": list(g["c"])} if g["k"] == "A" else {})) for g in segs]
+
+
+def _segs_py(js):
+    out = []
+    for g in js:
+        h = {"k": g["k"], "s": tuple(g["s"]), "e": tuple(g["e"])}
+        if g["k"] == "A":
+            h.update(c=tuple(g["c"]), R=float(g["R"]), ccw=bool(g["ccw"]))
+        out.append(h)
+    return out
+
+
+def piece_to_js(pc):
+    return dict(outer=_segs_js(pc["outer"]), holes=[_segs_js(h) for h in pc["holes"]],
+                inner=[dict(outer=_segs_js(i["outer"]), holes=[_segs_js(h) for h in i["holes"]], host=i["host"],
+                            area=i["area"]) for i in pc.get("inner", [])],
+                area=pc["area"], area_main=pc.get("area_main", pc["area"]), area_outer=pc.get("area_outer", 0.0),
+                warn=pc.get("warn", []))
+
+
+def piece_from_js(js):
+    return dict(outer=_segs_py(js["outer"]), holes=[_segs_py(h) for h in js["holes"]],
+                inner=[dict(outer=_segs_py(i["outer"]), holes=[_segs_py(h) for h in i["holes"]], host=i["host"],
+                            area=i["area"]) for i in js.get("inner", [])],
+                area=js["area"], area_main=js.get("area_main", js["area"]), area_outer=js.get("area_outer", 0.0),
+                warn=list(js.get("warn", [])))
+
+
+def save_project(path, name, piece, prm, manual):
+    data = dict(program=TITLU, versiune=VERSIUNE, nume=name, piesa=piece_to_js(piece), parametri=prm,
+                pasi=manual or None)
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(data, fh, ensure_ascii=False, indent=1)
+
+
+def load_project(path):
+    with open(path, encoding="utf-8") as fh:
+        d = json.load(fh)
+    prm = sc.params_default()
+    prm.update(d.get("parametri") or {})
+    return d.get("nume", "piesa"), piece_from_js(d["piesa"]), prm, d.get("pasi")
+
+
+def recognized_summary(pc):
+    """Ce operatii vor rezulta din desen (inainte de calcul): text scurt."""
+    n_h = len(pc["holes"])
+    rnd = sum(1 for h in pc["holes"] if sc.is_circle(h))
+    notch = [sc.split_notches(h, False) for h in pc["holes"]]
+    on = sc.split_notches(pc["outer"], True)
+    parts = [f"{n_h} gauri ({rnd} rotunde, {n_h - rnd} profilate)"]
+    nn = sum(len(q["notches"]) for q in notch if q)
+    if nn:
+        parts.append(f"{nn} crestaturi in {sum(1 for q in notch if q)} alezaj(e)")
+    if on:
+        parts.append(f"{len(on['notches'])} crestaturi pe conturul exterior")
+    for i, ip in enumerate(pc.get("inner", [])):
+        oi = sc.split_notches(ip["outer"], True)
+        parts.append(f"piesa interioara {i + 1}: {len(ip['holes'])} gauri" +
+                     (f", {len(oi['notches'])} crestaturi deschise" if oi else ""))
+    return "; ".join(parts)
+
+
+# ============================================================ baza de desene (DXF Manager)
+def db_candidates():
+    home = os.path.expanduser("~")
+    c = [os.path.join(BASE, "..", "DXF_Manager", "desene.db"), os.path.join(home, "Desktop", "DXF_Manager", "desene.db"),
+         os.path.join(home, "Desktop", "DXF_Manager_Portabil", "date", "desene.db"),
+         os.path.join(home, "Desktop", "DXF_Laser", "date", "desene.db")]
+    return [os.path.normpath(p) for p in c if os.path.isfile(p)]
+
+
+def db_rows(db):
+    import sqlite3
+    con = sqlite3.connect(db)
+    try:
+        rows = con.execute("SELECT cod, denumire, fisier FROM desene ORDER BY cod").fetchall()
+    finally:
+        con.close()
+    store = os.path.join(os.path.dirname(db), "desene")
+    return [(r[0] or "", r[1] or "", os.path.join(store, r[2])) for r in rows]
+
+
+# ============================================================ autotest (fara ecran)
+def autotest(path):
+    lines, ok = [], True
+
+    def chk(name, fn):
+        nonlocal ok
+        t = time.time()
+        try:
+            msg = fn()
+            lines.append(f"OK    {name} ({time.time() - t:.1f} s){': ' + msg if msg else ''}")
+        except Exception as ex:
+            ok = False
+            lines.append(f"EROARE {name}: {ex}\n{traceback.format_exc()}")
+
+    st = {}
+
+    def demo():
+        r = sc.proiect(sc.piece_from_doc(sc.demo_doc()), sc.params_default())
+        assert abs(r["p"] - 31.2) < 1e-6 and abs(r["B"] - 69.5) < 1e-6, (r["p"], r["B"])
+        assert abs(r["F"] / 1000 - 131.44) < 0.01, r["F"]
+        assert r["nst"] == 2 and not r["errs"], (r["nst"], r["errs"])
+        st["demo"] = r
+        return f"p {r['p']}, B {r['B']}, F {r['F'] / 1000:.2f} kN, {r['nst']} pasi"
+
+    def tola():
+        doc = tole.stator_doc(tole.stator_default())
+        pc = sc.piece_from_doc(doc)
+        assert len(pc["inner"]) == 1 and len(pc["inner"][0]["holes"]) == 29, "rotorul nu a fost recunoscut"
+        prm = sc.params_default()
+        prm.update(s=0.5, tau=360.0)
+        r = sc.proiect(pc, prm)
+        kinds = {}
+        for o in r["ops"]:
+            kinds.setdefault(o["kind"], set()).add(o["step"])
+        assert r["nst"] == 5 and not r["errs"], (r["nst"], r["errs"])
+        assert sum(1 for o in r["ops"] if o["kind"] == "crest") == 40, "crestaturi"
+        assert kinds["deci"] == {2} and kinds["dec"] == {5}, kinds
+        assert len(r["pilots"]) == 2, "piloti in deseu"
+        st["tola"] = r
+        return f"{len(r['ops'])} operatii in {r['nst']} pasi, F {r['F'] / 1000:.0f} kN, placa {r['PLx']} x {r['PLy']}"
+
+    def ei():
+        prm = sc.params_default()
+        prm.update(s=0.5, tau=360.0, hull=True)
+        r = sc.proiect(sc.piece_from_doc(tole.ei_doc(dict(A=96.0, piece="E", dhole=6.0))), prm)
+        assert any(o["kind"] == "crest" for o in r["ops"]) and not r["errs"], r["errs"]
+        return f"tola E: {r['nst']} pasi, {sum(1 for o in r['ops'] if o['kind'] == 'crest')} ferestre crestate"
+
+    def comb():
+        prm = sc.params_default()
+        prm.update(posturi=1)
+        r = sc.proiect(sc.piece_from_doc(sc.demo_doc()), prm)
+        assert r["comb"] and r["nst"] == 1 and r["con"] is not None
+        return "stanta combinata"
+
+    def manual():
+        r = st["demo"]
+        steps = {o["id"]: o["step"] for o in r["ops"]}
+        pid = [o["id"] for o in r["ops"] if o["kind"] == "perf"][0]
+        steps[pid] = 2
+        steps["D1"] = 3
+        r2 = sc.proiect(r["piece"], r["prm"] | {"knife": True, "pilots": True}, steps)
+        assert r2["nst"] == 3 and not r2["errs"], (r2["nst"], r2["errs"])
+        return "mutare manuala"
+
+    def export():
+        import tempfile
+        d = tempfile.mkdtemp(prefix="stanta_")
+        files = sc.export_all(st["tola"], d, "tola")
+        assert len(files) == 11 and all(os.path.getsize(f) > 0 for f in files), len(files)
+        return f"{len(files)} fisiere"
+
+    def proj():
+        import tempfile
+        f = os.path.join(tempfile.mkdtemp(prefix="stanta_"), "t.stanta")
+        r = st["tola"]
+        save_project(f, "tola", r["piece"], r["prm"], None)
+        n, pc, prm, _ = load_project(f)
+        r2 = sc.proiect(pc, prm)
+        assert abs(r2["F"] - r["F"]) < 1e-6 and r2["nst"] == r["nst"]
+        return "salvare + citire"
+
+    def v3d():
+        import vizual3d as v3
+        a = v3.assembly(st["demo"])
+        m = v3.strip_mesh(st["demo"], 3)
+        assert a and m is not None and m.n_points > 0
+        return f"{len(a)} piese 3D"
+
+    def notch():
+        import crestare
+        r = crestare.analiza(st["tola"]["piece"], 0.5, 360.0, 200)
+        assert r and r[0]["Z"] == 36, r
+        return f"crestare cu divizare: Z = {r[0]['Z']}, {r[0]['ang']:.3f} grade"
+
+    for n, f in (("stanta progresiva (exemplu)", demo), ("tola stator + rotor", tola), ("tola E transformator", ei),
+                 ("stanta combinata", comb), ("pasi mutati manual", manual), ("export DXF + PDF", export),
+                 ("proiect .stanta", proj), ("model 3D", v3d), ("crestare cu divizare", notch)):
+        chk(n, f)
+    lines.append("TOTAL " + ("OK" if ok else "CU ERORI"))
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(lines) + "\n")
+    return ok
+
+
+# ============================================================ interfata
+def main(argv):
+    if len(argv) > 2 and argv[1] == "--autotest":
+        sys.exit(0 if autotest(argv[2]) else 1)
+    from gui import run
+    run(argv)
+
+
+if __name__ == "__main__":
+    main(sys.argv)

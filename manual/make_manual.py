@@ -1,0 +1,264 @@
+"""Manualul Stanta Studio (PDF, reportlab) -> Manual_Stanta_Studio.pdf langa program.
+
+    python manual/make_manual.py            (imaginile existente din manual/img)
+    python manual/make_manual.py --imagini  (refa intai capturile: manual/imagini.py)
+
+Manualul descrie doar ce face programul acum (fara istoric de modificari).
+"""
+import os
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+BASE = os.path.dirname(HERE)
+sys.path.insert(0, BASE)
+
+import geom                                     # noqa: E402
+import stanta_calc as sc                        # noqa: E402
+import stanta_studio as app                     # noqa: E402
+from reportlab.lib import colors                # noqa: E402
+from reportlab.lib.pagesizes import A4          # noqa: E402
+from reportlab.lib.styles import ParagraphStyle  # noqa: E402
+from reportlab.lib.units import cm              # noqa: E402
+from reportlab.platypus import (SimpleDocTemplate, Paragraph, Spacer, Image, Table, TableStyle,  # noqa: E402
+                                PageBreak, KeepTogether)
+
+IMG = os.path.join(HERE, "img")
+OUT = os.path.join(BASE, sc.MANUAL_NAME)
+ACC = colors.HexColor("#1f4e79")
+
+if "--imagini" in sys.argv:
+    subprocess.run([sys.executable, os.path.join(HERE, "imagini.py")], check=True)
+
+F, FB = geom.register_fonts()
+S = {
+    "t": ParagraphStyle("t", fontName=FB, fontSize=26, leading=32, textColor=ACC, spaceAfter=10),
+    "sub": ParagraphStyle("sub", fontName=F, fontSize=12, leading=16, textColor=colors.HexColor("#444444")),
+    "h1": ParagraphStyle("h1", fontName=FB, fontSize=16, leading=20, textColor=ACC, spaceBefore=10, spaceAfter=6),
+    "h2": ParagraphStyle("h2", fontName=FB, fontSize=12, leading=15, textColor=ACC, spaceBefore=8, spaceAfter=4),
+    "p": ParagraphStyle("p", fontName=F, fontSize=10, leading=14, spaceAfter=5),
+    "li": ParagraphStyle("li", fontName=F, fontSize=10, leading=14, leftIndent=14, bulletIndent=4, spaceAfter=2),
+    "cap": ParagraphStyle("cap", fontName=F, fontSize=8.5, leading=11, textColor=colors.HexColor("#555555"),
+                          alignment=1, spaceAfter=8),
+    "cell": ParagraphStyle("cell", fontName=F, fontSize=9, leading=12),
+    "cellb": ParagraphStyle("cellb", fontName=FB, fontSize=9, leading=12),
+}
+story = []
+W = A4[0] - 4 * cm
+
+
+def H1(t):
+    story.append(Paragraph(t, S["h1"]))
+
+
+def H2(t):
+    story.append(Paragraph(t, S["h2"]))
+
+
+def P(t):
+    story.append(Paragraph(t, S["p"]))
+
+
+def L(*items):
+    for t in items:
+        story.append(Paragraph(t, S["li"], bulletText="•"))
+
+
+def B(t):
+    return f"<font name='{FB}'>{t}</font>"
+
+
+def IM(name, cap, w=W):
+    f = os.path.join(IMG, name + ".png")
+    if not os.path.isfile(f):
+        return
+    from PIL import Image as PI
+    with PI.open(f) as im:
+        iw, ih = im.size
+    h = w * ih / iw
+    if h > 15 * cm:
+        w, h = w * 15 * cm / h, 15 * cm
+    story.append(KeepTogether([Image(f, width=w, height=h), Paragraph(cap, S["cap"])]))
+
+
+def T(rows, widths, head=True):
+    data = [[Paragraph(str(c), S["cellb"] if (head and i == 0) or j == 0 else S["cell"]) for j, c in enumerate(r)]
+            for i, r in enumerate(rows)]
+    t = Table(data, colWidths=[w * cm for w in widths])
+    st = [("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#b8c4d0")),
+          ("VALIGN", (0, 0), (-1, -1), "TOP"),
+          ("LEFTPADDING", (0, 0), (-1, -1), 4), ("RIGHTPADDING", (0, 0), (-1, -1), 4)]
+    if head:
+        st.append(("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#e3ebf5")))
+    t.setStyle(TableStyle(st))
+    story.append(t)
+    story.append(Spacer(1, 6))
+
+
+# ------------------------------------------------------------------ coperta
+story += [Spacer(1, 5 * cm), Paragraph("STANTA STUDIO", S["t"]),
+          Paragraph("Proiectarea si simularea stantelor de decupare plana", S["sub"]), Spacer(1, 6),
+          Paragraph("Stante progresive si combinate, tole de motoare si transformatoare, crestare cu divizare",
+                    S["sub"]),
+          Spacer(1, 2 * cm),
+          Paragraph(f"Manual de utilizare - versiunea {app.VERSIUNE} - {app.DATA_VERSIUNE}", S["sub"]),
+          Paragraph(app.AUTOR, S["sub"]), PageBreak()]
+
+# ------------------------------------------------------------------ 1
+H1("1. Ce face programul")
+P("Stanta Studio primeste " + B("desenul de produs") + " (DXF, din baza de desene a DXF Manager sau generat din "
+  "parametri pentru tole), " + B("recunoaste operatiile") + " de taiere, " + B("propune numarul minim de pasi")
+  + " si construieste stanta completa: banda, placile, poansoanele, coloanele, desenele de executie, fisa de "
+  "calcul si modelul 3D cu simularea cursei.")
+L("Decupare + perforare: stante progresive (2 - " + str(sc.MAX_STEPS) + " posturi) si combinate (1 post).",
+  "Tole de motoare (stator + rotor in aceeasi banda) si tole E / I de transformator.",
+  "Crestaturi separate pe cercul de baza (crestaturile statorului si rotorului) si crestare cu divizare "
+  "(o crestatura pe cursa, masa rotativa).",
+  "Pasii propusi se pot muta de mana; programul verifica ordinea si peretii placii taietoare.",
+  "Export: desene DXF de executie (banda, placi, poansoane, sectiune) si fisa de calcul PDF.")
+H2("Pornire")
+P("Dublu-click pe " + B("Stanta_Studio.bat") + " (sau " + B("python stanta_studio.py") + "; un fisier DXF sau "
+  ".stanta dat ca argument se deschide direct). Necesita Python 3 cu PySide6, pyvista, pyvistaqt, shapely, "
+  "ezdxf, matplotlib, numpy si reportlab (lista in requirements.txt). Verificare completa: "
+  + B("python stanta_studio.py --autotest raport.txt") + ".")
+
+# ------------------------------------------------------------------ 2
+H1("2. Fereastra programului")
+IM("banda", "Fereastra principala: parametrii in stanga, taburile in dreapta, tabelul operatiilor jos.")
+L(B("Bara de sus") + ": Desen DXF, Din baza, Tole motor, Tola E/I, Proiect (salvare / deschidere .stanta), "
+  "Export DXF + PDF, Crestare divizare, Manual.",
+  B("Stanga") + ": 1. desenul de produs si ce s-a recunoscut; 2. materialul si grosimea; 3. banda si pasii; "
+  "4. constructia. Orice schimbare recalculeaza stanta.",
+  B("Taburi") + ": Banda si pasii, Stanta 3D si simulare, Desene de executie, Fisa de calcul.",
+  B("Jos") + ": tabelul operatiilor (Id, operatie, tip, contur, lungime taiata, forta, pasul, dupa ce operatii "
+  "trebuie facuta), butoanele de mutare a pasilor si mesajele (erori cu rosu, atentionari cu maro).")
+
+# ------------------------------------------------------------------ 3
+H1("3. Desenul de produs")
+P("Piesa se ia din conturul inchis cel mai mare al desenului (straturile de cote, axe, text sunt ignorate). "
+  "Contururile din interior sunt gauri; o piesa aflata intr-o gaura (rotorul in alezajul statorului) devine "
+  + B("piesa interioara") + " si se decupeaza in aceeasi banda; gaurile ei sunt perforate inainte.")
+L(B("Desen DXF...") + " - orice fisier DXF (linii, arce, cercuri, polilinii, spline, elipse).",
+  B("Din baza...") + " - baza de desene a DXF Manager (desene.db); cautare dupa cod / denumire.",
+  B("Exemplu") + " - placuta cu capat rotunjit si 3 gauri (exemplu_stanta.dxf).",
+  B("Tola motor...") + " - stator + rotor din parametri (vezi capitolul 8).",
+  B("Tola E / I...") + " - tole de transformator din marimea standard.")
+
+# ------------------------------------------------------------------ 4
+H1("4. Recunoasterea operatiilor")
+P("Fiecare contur devine o operatie cu tipul, lungimea taiata, forta si centrul ei de presiune:")
+T([["Tip", "Ce este", "Cum se recunoaste"],
+   ["Perforare", "gaura rotunda sau profilata", "contur interior al piesei (sau al piesei interioare)"],
+   ["Crestatura", "crestaturile de pe un cerc (tole)", "cel putin 3 adancituri din acelasi cerc de baza "
+    "(alezaj, contur exterior); la tola E: ferestrele fata de infasuratoarea convexa"],
+   ["Cerc de baza", "cercul ramas dupa crestaturi", "se taie dupa toate crestaturile lui"],
+   ["Decupare interioara", "piesa din interior (rotorul)", "contur exterior aflat intr-o gaura a piesei"],
+   ["Decupare", "conturul exterior al piesei", "ultima operatie (piesa cade)"],
+   ["Cutit de pas", "taierea marginii benzii", "pasul 1, opreste banda la pas"]],
+  [3.2, 4.6, 9.2])
+P("Poansonul unei crestaturi este prelungit in deseu (rotunjit) cu " + B("min(1,5; max(0,5; s))") + " mm, ca "
+  "taieturile sa se suprapuna fara bavura. Ordinea obligatorie (coloana Dupa din tabel): gaurile piesei "
+  "interioare -> decuparea interioara -> crestaturile alezajului -> cercul de baza -> decuparea finala. "
+  "Bifa " + B("Crestaturi separate") + " activeaza descompunerea (implicit la tole), iar " +
+  B("Crestaturi si pe contur necircular") + " o aplica si ferestrelor tolei E.")
+
+# ------------------------------------------------------------------ 5
+H1("5. Banda si numarul optim de pasi")
+P("Banda: unghiul piesei se alege pentru folosirea maxima a tablei (piesele rotunde raman la 0 grade); pasul "
+  "p = gabaritul + puntea a; latimea B = gabaritul + 2 punti laterale b (+ cutitul de pas). Puntile "
+  "automate dupa grosime:")
+T([["s pana la [mm]"] + [sc.fnum(r[0]) for r in sc.PUNTI],
+   ["a intre piese [mm]"] + [sc.fnum(r[1]) for r in sc.PUNTI],
+   ["b lateral [mm]"] + [sc.fnum(r[2]) for r in sc.PUNTI]], [3.6] + [1.9] * len(sc.PUNTI), head=False)
+P("Pasii: programul cauta " + B("cel mai mic numar de posturi") + " in care toate operatiile incap respectand "
+  "ordinea obligatorie si " + B("peretele minim") + " al placii taietoare intre doua deschideri din acelasi "
+  "post. Intre variantele cu acelasi numar de posturi o alege pe cea cu placa cea mai scurta in jurul centrului "
+  "de presiune si fortele cele mai egale pe posturi. Pilotii se pun in gaurile rotunde perforate inainte; daca "
+  "nu exista, programul adauga 2 gauri de pilotare in deseul benzii.")
+IM("tola_banda", "Tola de motor: 75 de operatii in 5 posturi (crestaturi rotor, decupare rotor, crestaturi "
+   "stator, alezaj, decupare stator). Crucea rosie = centrul de presiune.")
+H2("Mutarea pasilor de mana")
+P("Alegeti operatia in tabel si apasati " + B("Pas - 1") + " / " + B("Pas + 1") + ". Cu bifa " +
+  B("Muta tot grupul") + " se muta impreuna toate crestaturile aceluiasi cerc, respectiv toate gaurile "
+  "identice din acelasi post. Daca o operatie ajunge in postul decuparii, decuparea se muta mai departe. "
+  "Ordinea gresita apare ca EROARE, peretii prea subtiri ca atentionare. " + B("Optimizeaza pasii") +
+  " revine la propunerea programului. Campul Posturi impune numarul de posturi (1 = stanta combinata).")
+IM("tola_mutat", "Crestaturile rotorului mutate in postul 2: eroare - trebuie taiate inainte de decuparea rotorului.")
+
+# ------------------------------------------------------------------ 6
+H1("6. Calcule")
+T([["Marime", "Formula"],
+   ["Jocul la taiere (bilateral)", "z = 0,01 x c x s x sqrt(tau_f); j = z / 2 pe parte (c = 1 - 1,5)"],
+   ["Decupare", "placa taietoare = cota piesei; poansonul = piesa - j pe parte"],
+   ["Perforare", "poansonul = cota gaurii; placa = gaura + j pe parte"],
+   ["Forta de taiere", "F = L x s x tau_f (L = lungimea taiata)"],
+   ["Forta de extragere", "Fe = ke x F (ke = 0,02 - 0,12)"],
+   ["Presa recomandata", f"{sc.fnum(sc.PRESS_K)} x (F + Fe)"],
+   ["Centrul de presiune", "centrul de greutate al muchiilor taiate (ponderat cu lungimea); stanta se aseaza "
+    "cu el in axa presei"],
+   ["Poansoane subtiri", f"verificate la compresiune (sigma admisibil {sc.fnum(sc.SIGMA_PUNCH, 0)} N/mm2)"]],
+  [4.5, 12.5])
+P("Materiale predefinite (tau_f orientativ, N/mm2): " +
+  "; ".join(f"{m[0]} {sc.fnum(m[1], 0)}" for m in sc.MATERIALE) + ". Pentru altul: " + B(sc.ALT_MATERIAL) + ".")
+
+# ------------------------------------------------------------------ 7
+H1("7. Constructia, 3D si simularea")
+P("Stanta progresiva: placa de baza, placa taietoare, rigle, placa de ghidare, portpoanson, placa de presiune, "
+  "poansoane, piloti, coloane si bucse (2 pe diagonala, 2 in spate sau 4). Stanta combinata: matrita sus, "
+  "poanson-matrita jos, aruncator si desprinzator. Grosimile placilor se aleg din seria standard dupa forta; "
+  "materialele: " + ", ".join(f"{k} {v}" for k, v in sc.MATERIAL_PL.items()) + ".")
+IM("3d", "Stanta 3D: partea de sus poate fi transparenta si ridicata (cursorul Deschidere).")
+P("Tabul " + B("Stanta 3D si simulare") + ": vederi Iso / Fata / Lateral / Sus, banda vizibila sau nu. "
+  "Simularea arata cursa completa (avansul benzii, coborarea, taierea, ridicarea) - " + B("Porneste") + ", " +
+  B("Cursa") + " (o cursa), " + B("De la inceput") + ", viteza. Sub model: ce operatii taie la cursa curenta, "
+  "forta cursei, excentricitatea fata de axa presei si graficul fortelor pe curse (la pornire banda nu a ajuns "
+  "inca la toate posturile).")
+IM("simulare", "Simularea: cursa 2 (regim stabil), forta 131,4 kN fata de presa recomandata.")
+
+# ------------------------------------------------------------------ 8
+H1("8. Tole de motoare si transformatoare")
+P(B("Tola motor...") + " genereaza statorul (crestaturi semiinchise cu fund rotund, crestaturi de sudura pe "
+  "exterior, gauri de prindere) si, optional, rotorul in alezaj (crestaturi para inchise sau semiinchise, "
+  "ax cu pana). Dreapta: previzualizarea; jos: pasul dentar, latimea dintelui, jugurile, diametrul rotorului. "
+  + B("Foloseste in stanta") + " pune automat tabla electrotehnica 0,5 mm si crestaturile separate; "
+  + B("Salveaza DXF produs") + " scrie desenul tolei.")
+IM("dlg_tola", "Parametrii tolei de motor.")
+P(B("Tola E / I...") + ": E = 3a x 2a cu doua ferestre a/2 x 1,5a, I = 3a x a/2 (a = latimea / 3), gauri de "
+  "prindere optionale. La tola E ferestrele se taie ca crestaturi pe infasuratoarea convexa.")
+IM("dlg_ei", "Tola E / I.", W * 0.7)
+H2("Crestare cu divizare")
+P("Pentru serii mici sau tole mari: semifabricatul rotund (cu alezajul deja taiat) se prinde pe o masa "
+  "divizoare si la fiecare cursa se taie o singura crestatura. Fereastra " + B("Crestare divizare") + " arata "
+  "numarul de crestaturi, unghiul de divizare, forta pe cursa, presa, timpul pe tola si tolele pe ora, cu "
+  "animatia taierii.")
+IM("dlg_crestare", "Crestarea cu divizare: 36 de crestaturi, 10 grade pe cursa.")
+
+# ------------------------------------------------------------------ 9
+H1("9. Desene de executie, export si proiecte")
+P("Tabul " + B("Desene de executie") + " afiseaza fiecare desen (banda, placile, poansoanele, sectiunea), cu "
+  "zoom si deplasare. " + B("Export DXF + PDF") + " scrie intr-un folder ales:")
+L("progresiva: banda.dxf (sau semifabricat.dxf la presa manuala), placa_taietoare.dxf, placa_ghidare.dxf, "
+  "poansoane.dxf, celelalte placi, sectiune.dxf si fisa_calcul.pdf;",
+  "combinata: in plus matrita.dxf, poanson_matrita.dxf, aruncator.dxf.")
+IM("desene", "Desenul benzii cu cotele pasului si latimii.")
+IM("fisa", "Fisa de calcul: date de intrare, joc, operatii, forte, presa, constructie.")
+P(B("Proiect") + ": piesa, parametrii si pasii mutati de mana se salveaza intr-un fisier " + B(".stanta") +
+  " si se redeschid exact la fel.")
+
+doc = SimpleDocTemplate(OUT, pagesize=A4, leftMargin=2 * cm, rightMargin=2 * cm, topMargin=1.8 * cm,
+                        bottomMargin=1.8 * cm, title="Manual Stanta Studio", author=app.AUTOR)
+
+
+def foot(c, d):
+    if d.page == 1:
+        return
+    c.saveState()
+    c.setFont(F, 8)
+    c.setFillColor(colors.HexColor("#777777"))
+    c.drawString(2 * cm, 1 * cm, f"Stanta Studio {app.VERSIUNE} - manual")
+    c.drawRightString(A4[0] - 2 * cm, 1 * cm, str(d.page))
+    c.restoreState()
+
+
+doc.build(story, onFirstPage=foot, onLaterPages=foot)
+print("Manual:", OUT)
