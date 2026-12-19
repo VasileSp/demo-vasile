@@ -1,6 +1,11 @@
 DXF Manager - istoricul modificarilor
 ======================================
-Versiunea curenta: 4.92 (19.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 4.93 (19.12.2026). Cele mai noi modificari sunt primele.
+
+v4.93  -  19.12.2026
+    Prelungire si Intersectie: un arc se prelungeste pana la un arc de pe acelasi cerc (golul dintre
+    arcele unui contur se inchide in capatul arcului vecin), o linie pana la o linie de pe aceeasi
+    dreapta.
 
 v4.92  -  19.12.2026
     Rotire, Rotire-copiere, Translatie si Oglindire: click pe profil selecteaza tot conturul legat

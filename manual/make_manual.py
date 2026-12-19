@@ -23,9 +23,10 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.92"
+VERSIUNE = "4.93"
 DATA = "19.12.2026"
 ISTORIC = [
+    ("4.93", "19.12.2026", "Prelungire si Intersectie: un arc se prelungeste pana la un arc de pe acelasi cerc (golul dintre arcele unui contur se inchide in capatul arcului vecin), o linie pana la o linie de pe aceeasi dreapta."),
     ("4.92", "19.12.2026", "Rotire, Rotire-copiere, Translatie si Oglindire: click pe profil selecteaza tot conturul legat (ca la Selectare), Ctrl+click = un singur element, al doilea click pe contur il scoate din selectie."),
     ("4.91", "19.12.2026", "Constrangerile (tangent, paralel, perpendicular, simetric) se pun si pe liniile de constructie, si pe cele infinite: linia de constructie urmeaza geometria la orice modificare, restul desenului ramane pe loc. Buton nou Coincidenta in panoul Constrangeri: primul punct = tinta, al doilea punct isi aduce elementul (linia de constructie singura, elementul de profil cu toata piesa). Sageata de langa Linie: linii infinite orizontale / verticale (paralele cu axele) la distantele tastate in caseta de jos (10;25;-15, @20) sau prin punctul ales. Doua tutoriale noi."),
     ("4.90", "18.12.2026", "Prelungire pana la punctul de tangenta: o linie tangenta la un arc / cerc (si cercurile tangente intre ele) se prelungeste exact pana in punctul de tangenta, si la raze mari; punctul poate fi si pe prelungirea arcului."),
@@ -868,7 +869,9 @@ def continut():
                           "elementul limita. Daca limita e prea scurta, se foloseste prelungirea ei. Merge pe "
                           "linii, arce si capetele poliliniilor deschise; rezultatul se vede inainte de click. "
                           "Limita poate fi orice: contur, cerc, polilinie inchisa, cerc de filet, element de "
-                          "constructie sau linie infinita."],
+                          "constructie sau linie infinita. Un arc se prelungeste si pana la un arc de pe ACELASI "
+                          "cerc (golul dintre doua arce ale conturului se inchide in capatul arcului vecin); la fel "
+                          "o linie pana la o linie de pe aceeasi dreapta (si la Intersectie)."],
            ["Intersectie", "click pe doua elemente: amandoua se prelungesc pana la punctul lor de intersectie "
                               "(colt). Daca se incruciseaza, raman partile pe care ati dat click, ca la Racordare "
                               "cu R0."],

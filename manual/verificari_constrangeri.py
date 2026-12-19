@@ -229,6 +229,13 @@ a.cstr_coin(); clk(25,15.2); clk(10,-20.3)
 chk("Coincidenta: punct pe linia infinita -> centrul gaurii", xls()==[(15,15,(1,0))], xls())
 a.cstr_coin(); clk(0.2,0.1); clk(50,0.1)
 chk("Coincidenta: doua puncte ale aceleiasi piese = refuz", "aceeasi piesa" in a.cstr_tab.msg.cget("text"), a.cstr_tab.msg.cget("text"))
+# Prelungire arc -> arc pe ACELASI cerc (golul dintre doua arce ale conturului) si linie -> linie pe aceeasi dreapta
+A1=("A",(0,0),100,60,80,False); A2=("A",(0,0),100,85,120,False)
+r1=dm.extend_to(A1,"e",[A2]); r2=dm.extend_to(A2,"s",[A1])
+chk("Prelungire arc pana la arcul de pe acelasi cerc (ambele sensuri)", not isinstance(r1,str) and abs(r1[0][4]-85)<1e-9
+    and not isinstance(r2,str) and abs(r2[0][3]-80)<1e-9, (r1,r2))
+r3=dm.extend_to(("L",(0,0),(10,0)),"e",[("L",(30,0),(50,0))])
+chk("Prelungire linie pana la linia de pe aceeasi dreapta", not isinstance(r3,str) and r3[1]==(30.0,0.0), r3)
 print("TOTAL", ok, "corecte" if not ok[1] else "GRESITE")
 a.destroy()
 sys.exit(1 if ok[1] else 0)

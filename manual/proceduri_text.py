@@ -444,6 +444,7 @@ SPECIAL = {
     "_move_end": {"X": "pozitia noua a capatului (pe dreapta / cercul lui P)"},
     "_advance": {"X": "punctul pana la care se prelungeste / scurteaza"},
     "extend_to": {"boundary": "primitivele limita"},
+    "_geo_pts": {"g": "curba infinita a elementului prelungit", "gq": "curba infinita a limitei", "Q": "primitiva limita"},
     "_pos": {"q": "punctul a carui pozitie se masoara"},
     "_end_for": {"X": "punctul tinta", "k": "punctul de click (alege capatul)"},
     "extend_pair": {"P1": "primul element", "P2": "al doilea element"},

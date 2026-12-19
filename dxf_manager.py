@@ -247,7 +247,7 @@ def _artists_extent(ax):
         return None
     return a_[0], a_[1], b_[0], b_[1]
 # versiunea programului (butonul Despre); aceeasi ca VERSIUNE / DATA din manual/make_manual.py (imagini.py verifica)
-VERSIUNE = "4.92"
+VERSIUNE = "4.93"
 DATA_VERSIUNE = "19.12.2026"
 AUTOR = "By eng Spirea Vasile"
 # tastele rapide matplotlib (l, g, s, p, o, ...) ar incurca tastarea coordonatelor
@@ -736,14 +736,39 @@ def _advance(P, end, X):
     return adv if adv <= gap + 1e-9 else adv - 360
 
 
+def _same_geo(g1, g2):
+    """Doua curbe infinite care coincid: arce pe acelasi cerc sau linii pe aceeasi dreapta."""
+    if g1[0] != g2[0]:
+        return False
+    if g1[0] == "c":
+        tol = 1e-6 * max(1.0, g1[2])
+        return math.dist(g1[1], g2[1]) <= tol and abs(g1[2] - g2[2]) <= tol
+    u, v = g1[2], g2[2]
+    if abs(u[0] * v[1] - u[1] * v[0]) > 1e-9:
+        return False
+    w = np.subtract(g2[1], g1[1])
+    return abs(w[0] * u[1] - w[1] * u[0]) <= 1e-6 * max(1.0, abs(g1[1][0]), abs(g1[1][1]))
+
+
+def _geo_pts(g, gq, Q):
+    """Punctele in care P (curba g) poate intalni Q: intersectiile, iar daca sunt pe acelasi cerc / aceeasi
+    dreapta (golul dintre doua arce ale unui contur), capetele lui Q."""
+    if _same_geo(g, gq):
+        if Q[0] == "A" and Q[5]:
+            return []
+        return [_end_pt(Q, "s"), _end_pt(Q, "e")]
+    return _xsect(g, gq)
+
+
 def extend_to(P, end, boundary):
     """Prelungeste capatul `end` al primitivei P pana la cea mai apropiata intersectie cu primitivele
-    `boundary` (intai elementul real, apoi prelungirea lui). -> (P_nou, X) sau mesaj."""
+    `boundary` (intai elementul real, apoi prelungirea lui). Limita pe acelasi cerc / aceeasi dreapta ->
+    pana la capatul ei cel mai apropiat. -> (P_nou, X) sau mesaj."""
     g = _prim_geo(P)
     for real in (True, False):
         best = None
         for Q in boundary:
-            for X in _xsect(g, _prim_geo(Q)):
+            for X in _geo_pts(g, _prim_geo(Q), Q):
                 X = (float(X[0]), float(X[1]))
                 if real and prim_dist(Q, X) > 1e-7 * max(1.0, abs(X[0]), abs(X[1])):
                     continue
@@ -23544,6 +23569,11 @@ class App(tk.Tk):
         e2, k2, end2, P2 = r2
         if e2 is e1 and k2 == k1:
             return None
+        if _same_geo(_prim_geo(P1), _prim_geo(P2)):     # acelasi cerc / aceeasi dreapta: golul se inchide
+            res = extend_to(P1, end1, [P2])
+            if isinstance(res, str):
+                return res
+            return [(e1, k1, res[0])], res[1]
         res = extend_pair(P1, self.picks[0][4], P2, second_xy)
         if isinstance(res, str):
             return res
