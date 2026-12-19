@@ -8,3 +8,4 @@ numpy
 reportlab
 Pillow
 pypdf
+pymupdf

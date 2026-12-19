@@ -13,7 +13,7 @@ import traceback
 
 FROZEN = getattr(sys, "frozen", False)
 BASE = os.path.dirname(sys.executable if FROZEN else os.path.abspath(__file__))
-VERSIUNE = "1.1"
+VERSIUNE = "1.2"
 DATA_VERSIUNE = "19.12.2026"
 AUTOR = "By eng Spirea Vasile"
 TITLU = "Stanta Studio"
@@ -109,7 +109,7 @@ def db_rows(db):
 
 
 # ============================================================ autotest (fara ecran)
-def autotest(path):
+def autotest(path, with_freecad=False):
     lines, ok = [], True
 
     def chk(name, fn):
@@ -205,6 +205,37 @@ def autotest(path):
         assert a and m is not None and m.n_points > 0
         return f"{len(a)} piese 3D"
 
+    def fcmodel():
+        import json
+        import freecad_proiect as fp
+        out = []
+        for key in ("demo", "tola"):
+            m = fp.build_model(st[key], key)
+            json.dumps(m)
+            kinds = {pt["draw"]["kind"] for pt in m["parts"] if pt.get("draw")}
+            assert {"placa", "poanson", "banda"} <= kinds, kinds
+            t = {h["t"] for h in m["hw"]}
+            assert {"screw", "dowel", "column", "bush", "ejpin", "spring"} <= t, t
+            out.append(f"{key}: {len(m['parts'])} piese, {len(m['hw'])} elemente, {len(m['bom'])} pozitii")
+        prm = sc.params_default()
+        prm.update(posturi=1)
+        m = fp.build_model(sc.proiect(sc.piece_from_doc(sc.demo_doc()), prm), "comb")
+        t = {h["t"] for h in m["hw"]}
+        assert {"spring", "shoulder", "rod"} <= t and any(pt["id"] == "ej" for pt in m["parts"]), t
+        return "; ".join(out) + "; combinata: aruncator, arcuri, suruburi cu umar, tije"
+
+    def freecad():
+        import tempfile
+        import freecad_proiect as fp
+        if not fp.find_freecad():
+            return "FreeCAD nu este instalat - sarit"
+        d = tempfile.mkdtemp(prefix="stanta_fc_")
+        out = fp.generate(st["demo"], d, "demo")
+        from pypdf import PdfReader
+        n = len(PdfReader(out["files"][2]).pages)
+        assert n == out["pages"] >= 12 and os.path.getsize(out["files"][0]) > 0, (n, out["pages"])
+        return f"{n} planse, FCStd + STEP + PDF"
+
     def notch():
         import crestare
         r = crestare.analiza(st["tola"]["piece"], 0.5, 360.0, 200)
@@ -213,7 +244,8 @@ def autotest(path):
 
     for n, f in (("stanta progresiva (exemplu)", demo), ("tola stator + rotor", tola), ("tola E transformator", ei),
                  ("stanta combinata", comb), ("pasi mutati manual", manual), ("export DXF + PDF", export),
-                 ("proiect .stanta", proj), ("model 3D", v3d), ("crestare cu divizare", notch)):
+                 ("proiect .stanta", proj), ("model 3D", v3d), ("crestare cu divizare", notch),
+                 ("model FreeCAD", fcmodel)) + ((("proiect FreeCAD (FreeCAD real)", freecad),) if with_freecad else ()):
         chk(n, f)
     lines.append("TOTAL " + ("OK" if ok else "CU ERORI"))
     with open(path, "w", encoding="utf-8") as fh:
@@ -224,7 +256,7 @@ def autotest(path):
 # ============================================================ interfata
 def main(argv):
     if len(argv) > 2 and argv[1] == "--autotest":
-        sys.exit(0 if autotest(argv[2]) else 1)
+        sys.exit(0 if autotest(argv[2], "--freecad" in argv) else 1)
     from gui import run
     run(argv)
 

@@ -5,14 +5,14 @@ import math
 import time
 import traceback
 
-from PySide6.QtCore import Qt, QTimer, QSize
+from PySide6.QtCore import Qt, QTimer, QSize, QThread, Signal
 from PySide6.QtGui import QAction, QFont, QColor, QIcon, QPalette, QKeySequence
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QFormLayout,
                                QGroupBox, QLabel, QLineEdit, QComboBox, QCheckBox, QPushButton, QTabWidget,
                                QTableWidget, QTableWidgetItem, QHeaderView, QSplitter, QScrollArea, QFileDialog,
                                QMessageBox, QDialog, QDialogButtonBox, QTextBrowser, QListWidget, QListWidgetItem,
                                QSlider, QDoubleSpinBox, QSpinBox, QAbstractItemView, QToolBar, QStatusBar, QFrame,
-                               QSizePolicy)
+                               QSizePolicy, QProgressDialog)
 
 import matplotlib
 matplotlib.use("QtAgg")
@@ -408,6 +408,24 @@ class NotchDialog(QDialog):
         super().closeEvent(ev)
 
 
+class _FcWorker(QThread):
+    """Genereaza proiectul FreeCAD in fundal (FreeCAD ruleaza ca proces separat, minimizat)."""
+    msg = Signal(str)
+    fin = Signal(object, str)
+
+    def __init__(self, res, folder, name):
+        super().__init__()
+        self.res, self.folder, self.name = res, folder, name
+
+    def run(self):
+        import freecad_proiect as fp
+        try:
+            out = fp.generate(self.res, self.folder, self.name, log=self.msg.emit)
+            self.fin.emit(out, "")
+        except Exception as ex:
+            self.fin.emit(None, f"{ex}\n\n{traceback.format_exc()}")
+
+
 # ============================================================ fereastra principala
 class Main(QMainWindow):
     def __init__(self, with3d=True):
@@ -446,6 +464,7 @@ class Main(QMainWindow):
         act(m, "Salveaza proiect .stanta...", self.save_project, "Ctrl+S")
         m.addSeparator()
         act(m, "Export DXF + fisa PDF...", self.export, "Ctrl+E")
+        act(m, "Proiect FreeCAD (3D + desene de executie)...", self.export_freecad, "Ctrl+F")
         m.addSeparator()
         act(m, "Iesire", self.close)
         m = mb.addMenu("&Tole")
@@ -464,7 +483,8 @@ class Main(QMainWindow):
         tb.addWidget(h)
         for t, fn in (("📂 Desen DXF", self.open_dxf), ("🗄 Din baza", self.open_db), ("⚙ Tole motor", self.gen_tole),
                       ("▭ Tola E/I", self.gen_ei), ("💾 Proiect", self.save_project),
-                      ("📤 Export DXF + PDF", self.export), ("↻ Crestare divizare", self.open_notch),
+                      ("📤 Export DXF + PDF", self.export), ("🧊 Proiect FreeCAD", self.export_freecad),
+                      ("↻ Crestare divizare", self.open_notch),
                       ("❔ Manual", self.open_manual)):
             a = QAction(t, self)
             a.triggered.connect(fn)
@@ -666,6 +686,10 @@ class Main(QMainWindow):
         hb.addWidget(self.cb_draw)
         b = QPushButton("Export DXF + fisa PDF...")
         b.clicked.connect(self.export)
+        hb.addWidget(b)
+        b = QPushButton("Proiect FreeCAD (3D + desene)...")
+        b.setToolTip("Modelul 3D complet al stantei si plansele de executie TechDraw, generate in FreeCAD")
+        b.clicked.connect(self.export_freecad)
         hb.addWidget(b)
         hb.addStretch(1)
         vv.addLayout(hb)
@@ -1333,6 +1357,59 @@ class Main(QMainWindow):
                                 "\n".join(os.path.basename(f) for f in files) + "\n\nDeschid fisa PDF?") == \
                 QMessageBox.Yes:
             os.startfile(files[-1])
+
+    def export_freecad(self):
+        """Proiectul FreeCAD: modelul 3D (placi, poansoane, aruncatoare, arcuri, suruburi, stifturi, coloane) +
+        plansele TechDraw (ansamblu, lista de componenta, banda, fiecare piesa), in fundal."""
+        import freecad_proiect as fp
+        if self.res is None or self.res["errs"] or not self.res.get("con"):
+            QMessageBox.information(self, "Proiect FreeCAD", "Calculati intai stanta (fara erori).")
+            return
+        if getattr(self, "_fc_thread", None) is not None:
+            QMessageBox.information(self, "Proiect FreeCAD", "Proiectul FreeCAD se genereaza deja.")
+            return
+        if not fp.find_freecad():
+            QMessageBox.critical(self, "Proiect FreeCAD", "FreeCAD nu este instalat pe acest calculator.\n"
+                                 "Instalati FreeCAD 1.x (freecad.org) - se cauta in Program Files\\FreeCAD*.")
+            return
+        base = os.path.join(app_mod.BASE, "export")
+        os.makedirs(base, exist_ok=True)
+        folder = QFileDialog.getExistingDirectory(self, "Folderul pentru proiectul FreeCAD (se creeaza un subfolder)",
+                                                  base)
+        if not folder:
+            return
+        folder = os.path.join(folder, "stanta_" + self.name + "_freecad")
+        dlg = QProgressDialog("Pregatesc modelul ...", None, 0, 0, self)
+        dlg.setWindowTitle("Proiect FreeCAD")
+        dlg.setWindowModality(Qt.WindowModal)
+        dlg.setMinimumWidth(460)
+        dlg.setMinimumDuration(0)
+        dlg.show()
+        th = _FcWorker(self.res, folder, self.name)
+        th.msg.connect(lambda m: (dlg.setLabelText(m), self.status("FreeCAD: " + m)))
+
+        def done(out, err):
+            dlg.close()
+            self._fc_thread = None
+            if err:
+                QMessageBox.critical(self, "Proiect FreeCAD", "Generarea a esuat:\n" + err[-1500:])
+                return
+            names = "\n".join(os.path.relpath(f_, folder) for f_ in out["files"][:3])
+            mb = QMessageBox(self)
+            mb.setWindowTitle("Proiect FreeCAD")
+            mb.setText(f"Gata: modelul 3D si {out['pages']} planse in\n{folder}\n\n{names}\n"
+                       f"+ {max(0, len(out['files']) - 3)} planse DXF (desene_freecad)")
+            b_pdf = mb.addButton("Deschide desenele PDF", QMessageBox.AcceptRole)
+            b_fc = mb.addButton("Deschide in FreeCAD", QMessageBox.ActionRole)
+            mb.addButton("Inchide", QMessageBox.RejectRole)
+            mb.exec()
+            if mb.clickedButton() is b_pdf:
+                os.startfile(out["files"][2] if len(out["files"]) > 2 else folder)
+            elif mb.clickedButton() is b_fc:
+                fp.open_in_freecad(out["files"][0])
+        th.fin.connect(done)
+        self._fc_thread = th
+        th.start()
 
     def save_project(self):
         if self.piece is None:

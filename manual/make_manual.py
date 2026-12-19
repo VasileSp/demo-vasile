@@ -115,7 +115,9 @@ L("Decupare + perforare: stante progresive (2 - " + str(sc.MAX_STEPS) + " postur
   "Crestaturi separate pe cercul de baza (crestaturile statorului si rotorului) si crestare cu divizare "
   "(o crestatura pe cursa, masa rotativa).",
   "Pasii propusi se pot muta de mana; programul verifica ordinea si peretii placii taietoare.",
-  "Export: desene DXF de executie (banda, placi, poansoane, sectiune) si fisa de calcul PDF.")
+  "Export: desene DXF de executie (banda, placi, poansoane, sectiune) si fisa de calcul PDF.",
+  "Proiect FreeCAD: modelul 3D complet al stantei (cu aruncatoare, arcuri, suruburi, stifturi, coloane) si "
+  "plansele de executie TechDraw cu cartus, lista de componenta, PDF, DXF si STEP.")
 H2("Pornire")
 P("Dublu-click pe " + B("Stanta_Studio.bat") + " (sau " + B("python stanta_studio.py") + "; un fisier DXF sau "
   ".stanta dat ca argument se deschide direct). Necesita Python 3 cu PySide6, pyvista, pyvistaqt, shapely, "
@@ -126,7 +128,7 @@ P("Dublu-click pe " + B("Stanta_Studio.bat") + " (sau " + B("python stanta_studi
 H1("2. Fereastra programului")
 IM("banda", "Fereastra principala: parametrii in stanga, taburile in dreapta, tabelul operatiilor jos.")
 L(B("Bara de sus") + ": Desen DXF, Din baza, Tole motor, Tola E/I, Proiect (salvare / deschidere .stanta), "
-  "Export DXF + PDF, Crestare divizare, Manual.",
+  "Export DXF + PDF, Proiect FreeCAD, Crestare divizare, Manual.",
   B("Stanga") + ": 1. desenul de produs si ce s-a recunoscut; 2. materialul si grosimea; 3. banda si pasii; "
   "4. constructia. Orice schimbare recalculeaza stanta.",
   B("Taburi") + ": Banda si pasii, Stanta 3D si simulare, Desene de executie, Fisa de calcul.",
@@ -258,6 +260,50 @@ IM("desene", "Desenul benzii cu cotele pasului si latimii.")
 IM("fisa", "Fisa de calcul: date de intrare, joc, operatii, forte, presa, constructie.")
 P(B("Proiect") + ": piesa, parametrii si pasii mutati de mana se salveaza intr-un fisier " + B(".stanta") +
   " si se redeschid exact la fel.")
+
+# ------------------------------------------------------------------ 10
+H1("10. Proiectul FreeCAD (3D + desene de executie)")
+P(B("Proiect FreeCAD") + " (bara de sus, meniul Fisier sau Ctrl+F, si butonul din tabul Desene de executie) "
+  "porneste FreeCAD (1.x, instalat in Program Files; fara fereastra, in fundal) si construieste stanta "
+  "completa. Fereastra de progres arata piesa / plansa la care a ajuns; o stanta obisnuita dureaza sub un "
+  "minut, o stanta de tole cu zeci de poansoane cateva minute. Programul ramane utilizabil in acest timp. "
+  "La sfarsit FreeCAD se deschide cateva secunde minimizat, ca sa salveze culorile pieselor in proiect.")
+H2("Modelul 3D")
+L("toate placile, cu deschiderile exacte (linii + arce), degajarea de sub latimea de taiere (la placile cu "
+  "multe deschideri, ca la tole, degajarea este data in notele desenului), gaurile de "
+  "trecere, lamajele, gaurile de filet, gaurile de stift, buzunarele;",
+  "poansoanele (cu gaura de filet a surubului de retinere), pilotii cu varf conic, banda dupa cateva curse si "
+  "piesa decupata;",
+  B("aruncatoarele") + ": la stanta combinata aruncatorul din matrita cu tijele de aruncare, desprinzatorul "
+  "elastic cu arcuri si suruburi cu umar; la poansoanele destul de late " + B("aruncatoare cu arc") + " (stift "
+  "cu cap care iese " + sc.fnum(sc.EJ_OUT) + " mm din fata poansonului, arc in locasul de sus de " +
+  sc.fnum(sc.EJ_POCKET) + " mm, sprijinit pe placa de presiune) - desprind piesa sau deseul lipit de poanson, "
+  "mai ales la tabla subtire unsa;",
+  "elementele standard: suruburi ISO 4762 (cu locasul hexagonal), stifturi ISO 8734, arcuri, coloane si bucse "
+  "de ghidare.")
+P("Piesele sunt grupate in arbore: Partea superioara, Partea inferioara, Banda, Elemente standard sus / jos; "
+  "fiecare piesa are proprietatile Material, Dimensiuni si Fisier_DXF.")
+H2("Plansele TechDraw")
+L(B("ansamblul") + ": sectiunea A-A a stantei inchise, vederea de sus si vederea izometrica;",
+  B("lista de componenta") + ": pozitie, denumire, bucati, material / standard, dimensiuni si numarul desenului;",
+  B("planul benzii") + " cu datele benzii;",
+  B("fiecare placa") + " (A3): vederea de sus cu literele gaurilor, sectiunea A-A prin gaurile de prindere, "
+  "cotele de gabarit, notele (material, joc, degajare, fisierul DXF al conturului) si tabelul gaurilor cu "
+  "coordonatele fata de axa presei;",
+  B("fiecare poanson") + " (poansoanele identice o singura data, cu numarul lor) si pilotii: vedere din fata + "
+  "de sus, cote, note (A4, sau A3 la cele mari).")
+P("Cartusul (sablonul ISO 5457 al FreeCAD, cu etichete in romana) se completeaza singur: denumirea, materialul, "
+  "scara, numarul desenului, plansa n / total, data. Vederile si sectiunile sunt calculate de FreeCAD "
+  "(TechDraw): muchiile vizibile, cele ascunse (punctate), sectiunile hasurate, linia de sectiune A-A cu "
+  "sagetile. Plansele raman modificabile in FreeCAD; PDF-ul este vectorial (se poate mari fara pierderi).")
+H2("Fisierele scrise (folderul stanta_<nume>_freecad)")
+L(B("<nume>.FCStd") + " - modelul 3D colorat si plansele (se deschide in FreeCAD; butonul Deschide in "
+  "FreeCAD din fereastra de la sfarsit il deschide direct, cu ansamblul in vedere izometrica);",
+  B("<nume>.step") + " - ansamblul pentru alte programe CAD;",
+  B("desene_freecad.pdf") + " - toate plansele intr-un singur PDF;",
+  B("desene_freecad\\*.dxf") + " - fiecare plansa ca DXF.")
+IM("fc_ansamblu", "Plansa de ansamblu generata in FreeCAD (stanta combinata din exemplu).")
+IM("fc_placa", "Plansa unei placi: vedere de sus cu literele gaurilor, sectiunea A-A, cote si tabelul gaurilor.")
 
 doc = SimpleDocTemplate(OUT, pagesize=A4, leftMargin=2 * cm, rightMargin=2 * cm, topMargin=1.8 * cm,
                         bottomMargin=1.8 * cm, title="Manual Stanta Studio", author=app.AUTOR)

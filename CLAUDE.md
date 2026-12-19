@@ -5,8 +5,8 @@
 - FARA diacritice in cod, interfata si documente.
 - Fisiere: `geom.py` (citire DXF, lanturi exacte, independent de dxf_manager), `stanta_calc.py` (calcul: piesa,
   recunoasterea operatiilor `build_ops`, optimizarea pasilor `optimize_steps`, `proiect`, `constructie`, desene,
-  `draw_doc` / `doc_png` = randator DXF rapid propriu, export, fisa PDF, simulare), `tole.py` (stator + rotor,
-  E / I), `crestare.py` (crestare cu divizare), `vizual3d.py` (piesele 3D, ciclul de simulare), `gui.py`
+  `draw_doc` / `doc_png` = randator DXF rapid propriu, export, fisa PDF, simulare), `freecad_proiect.py` +
+  `fc_stanta.py` (proiectul FreeCAD), `tole.py` (stator + rotor, E / I), `crestare.py` (crestare cu divizare), `vizual3d.py` (piesele 3D, ciclul de simulare), `gui.py`
   (fereastra), `stanta_studio.py` (versiune, proiect .stanta, baza DXF Manager, `--autotest`).
 - Versiunea: `VERSIUNE` / `DATA_VERSIUNE` in stanta_studio.py.
 - Dupa modificari: `python -m py_compile *.py`; `python stanta_studio.py --autotest raport.txt` (TOTAL OK);
@@ -16,6 +16,21 @@
   utilizatorului 19.12.2026 (la 0,5 mm jocul total e cel mult 0,06). Placile active: implicit HD_PRACTIC = 30 mm
   (practica atelierului), auto = cbrt(0,1 F). fisa_calcul.pdf contine si documentatia de executie (o plansa A4
   orizontala cu cartus pentru fiecare desen); planurile placilor au suruburi (A) si stifturi (B), sectiunea le arata.
+- Proiectul FreeCAD (v1.2, 19.12.2026, cerinta: "desenele in FreeCAD, proiect complet cu aruncatoare"):
+  `freecad_proiect.py` (in aplicatie: `build_model` -> JSON cu piesele ca extrudari de contururi exacte + gauri,
+  elementele de asamblare `con["hw"]`, lista de componenta; `generate` porneste `freecadcmd.exe fc_stanta.py`
+  (consola, fara fereastra), citeste starea din `_freecad_stare.txt`, aplica culorile cu `fc_culori.py` (GUI
+  minimizat, se inchide singur) si uneste plansele SVG intr-un PDF cu PyMuPDF) si `fc_stanta.py` (ruleaza IN
+  FreeCAD 1.1: Part + TechDraw, sablon ISO5457 minimal cu etichete in romana, un strat SVG pe toata pagina pentru
+  texte / tabele / literele gaurilor; `page_svg` compune plansa din geometria TechDraw: `getVisibleEdges` /
+  `getHiddenEdges` sunt la scara hartiei, centrate, cu Y IN JOS; hasura din `Shape.slice` in coordonatele
+  modelului; cotele si linia A-A desenate de noi). De ce nu GUI: FreeCAD GUI calculeaza vederile TechDraw de
+  7-30 ori mai incet (stanta de tole: ore), iar exportPageAsPdf exista numai in GUI. Sectiunea de ansamblu: felii
+  de 2 mm din piesele taiate, cu vederea de baza pe o plansa ajutatoare (cu baza = vederea de sus a ansamblului
+  intreg, sectiunea nu se termina). Contururile din poligoane (crestaturi, banda) se refac din linii + arce
+  (`_fit_arcs`), altfel mii de fete minuscule. Python 3.11 (fara `\` in expresiile f-string);
+  `optimalBoundingBox` pentru gabarite exacte. Aruncatoare cu arc in poansoane: `punch_ejectors` (EJ_OUT, EJ_POCKET).
+  `--autotest raport.txt --freecad` ruleaza si FreeCAD real (~35 s; stanta de tole ~5 min).
 - Valori de referinta: exemplu -> p 31,2, B 69,5, F 131,44 kN, 2 pasi; tola stator 200/125 Z36 + rotor Z28 ->
   75 operatii, 5 pasi, ~792 kN; tola E -> 3 pasi.
 - Nu folosi Frontend-ul ezdxf pentru imagini (o colectie matplotlib pe entitate = minute la stantele mari):

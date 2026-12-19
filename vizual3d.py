@@ -18,7 +18,8 @@ import stanta_calc as sc
 
 COL = {"baza": "#5b6670", "activa": "#b8c2cc", "ghidare": "#8fa3b5", "rigla": "#7c8a96", "presiune": "#9aa7b3",
        "poanson": "#e0a63a", "coloana": "#dfe6ec", "bucsa": "#c9a227", "banda": "#c8ccd2", "piesa": "#3fa34d",
-       "piesa2": "#2b8fc4", "aruncator": "#d07a52", "desprinz": "#8e9b6a"}
+       "piesa2": "#2b8fc4", "aruncator": "#d07a52", "desprinz": "#8e9b6a", "surub": "#3b3f45",
+       "stift": "#c7ccd1", "arc": "#c0392b", "tija": "#a0a8b0", "stiftej": "#e8d36a"}
 UPPER_PROG = {"bs", "pr", "pp"}
 UPPER_COMB = {"bs", "pr", "pp", "m", "ej"}
 
@@ -110,6 +111,7 @@ def assembly(res):
         y = pl_["c"][1] - cy
         out.append(dict(name="Pilot", key="pil", mesh=cylinder(x, y, pl_["d"], zpp1 - con["Lp"] - 1.5, zpp1),
                         color="#ff8c2a", upper=True, kind="poanson"))
+    out += hardware(res)
     zb0, zb1 = con["Z"]["bs"]
     for c_ in con["cols"]:
         out.append(dict(name=f"Coloana Ø{sc.fnum(c_['d'])}", key="col",
@@ -120,6 +122,52 @@ def assembly(res):
         m = prism(ring, zb0 - 25, zb1)
         if m is not None:
             out.append(dict(name="Bucsa", key="bush", mesh=m, color=COL["bucsa"], upper=True, kind="coloana"))
+    return out
+
+
+def _tube(x, y, D, d, z0, z1):
+    ring = Point(x, y).buffer(D / 2, quad_segs=12).difference(Point(x, y).buffer(d / 2, quad_segs=12))
+    return prism(ring, z0, z1)
+
+
+def hardware(res):
+    """Elementele de asamblare (suruburi, stifturi, arcuri, suruburi cu umar, tije, aruncatoarele cu arc)."""
+    con = res["con"]
+    comb = res.get("comb")
+    zsplit = con["Z"]["m"][0] if comb else con["Z"]["pg"][1] + 1.0      # deasupra = partea mobila
+    out = []
+
+    def add(name, m, col, z):
+        if m is not None:
+            out.append(dict(name=name, key="hw", mesh=m, color=COL[col], upper=z > zsplit, kind="asamblare"))
+
+    for h in con.get("hw", []):
+        x, y, t = h["x"], h["y"], h["t"]
+        if t == "screw":
+            M, L, zh = h["M"], h["L"], h["zh"]
+            dk = sc.HEAD_DK.get(M, 1.6 * M)
+            sg = 1 if h["up"] else -1                    # sg = +1: capul deasupra, tija in jos
+            head = cylinder(x, y, dk, *sorted((zh, zh + sg * M)), res=24)
+            shank = cylinder(x, y, M, *sorted((zh, zh - sg * L)), res=20)
+            add(f"Surub M{M} x {L}", head.merge(shank), "surub", zh)
+        elif t == "dowel":
+            add(f"Stift Ø{sc.fnum(h['d'])} x {h['L']}", cylinder(x, y, h["d"], h["z0"], h["z0"] + h["L"], res=20),
+                "stift", h["z0"] + h["L"] / 2)
+        elif t == "spring":
+            d = h["d"]
+            add("Arc", _tube(x, y, d, d * 0.62, h["z0"], h["z1"]), "arc", (h["z0"] + h["z1"]) / 2)
+        elif t == "shoulder":
+            M, zh = h["M"], h["zh"]
+            m = cylinder(x, y, sc.HEAD_DK.get(M, 1.6 * M), zh - M, zh, res=24).merge(
+                cylinder(x, y, M + 2, zh, h["z1"], res=20)).merge(cylinder(x, y, M, h["z1"], h["z1"] + 1.5 * M, res=20))
+            add(f"Surub cu umar M{M}", m, "surub", zh)
+        elif t == "rod":
+            add(f"Tija de aruncare Ø{sc.fnum(h['d'])}", cylinder(x, y, h["d"], h["z0"], h["z1"], res=20), "tija",
+                h["z1"])
+        elif t == "ejpin":
+            m = cylinder(x, y, h["d"], h["z0"], h["z1"] - 3, res=16).merge(
+                cylinder(x, y, h["d"] + 2, h["z1"] - 3, h["z1"], res=16))
+            add(f"Aruncator cu arc Ø{sc.fnum(h['d'])}", m, "stiftej", h["z1"])
     return out
 
 

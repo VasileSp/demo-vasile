@@ -1270,6 +1270,10 @@ def _punch_doc(res):
                 lines.append(f"sus: filet M{pu['M']} adanc {fnum(2 * pu['M'])} (surub de retinere)")
             else:
                 lines.append("presat H7/n6 in portpoanson (fara surub)")
+            if pu and pu.get("ej"):
+                e_ = pu["ej"][0]
+                lines.append(f"aruncator cu arc: {len(pu['ej'])} x Ø{fnum(e_['d'])} H7 strapuns, locas arc "
+                             f"Ø{fnum(e_['D'])} x {fnum(EJ_POCKET)} (sus)")
         tw = 0.62 * TH * max(len(s_) for s_ in lines)
         w = max(x1 - x0, tw)
         if x > 0 and x + w > 520:                      # rand nou: sub textele randului anterior
@@ -1284,6 +1288,10 @@ def _punch_doc(res):
             lx, ly = pu["at"][0] - (o["step"] - 1) * p + cx + dx, pu["at"][1] + cy + dy
             msp.add_circle((lx, ly), SCREWS[pu["M"]][3] / 2, dxfattribs={"layer": "PILOTI"})
             msp.add_arc((lx, ly), pu["M"] / 2, 0, 270, dxfattribs={"layer": "PILOTI"})
+        for e_ in (pu or {}).get("ej", []):
+            ex, ey = e_["x"] - (o["step"] - 1) * p + cx + dx, e_["y"] + cy + dy
+            msp.add_circle((ex, ey), e_["d"] / 2, dxfattribs={"layer": "PILOTI"})
+            msp.add_circle((ex, ey), e_["D"] / 2, dxfattribs={"layer": "PILOTI", "linetype": "DASHED"})
         for i, t_ in enumerate(lines):
             _text(msp, t_, x, yrow - (y1 - y0) - 6 - 4 * i, TH)
         rowh = max(rowh, y1 - y0 + 4 * len(lines))
@@ -1338,6 +1346,9 @@ SPRINGS = [(500, 16), (800, 20), (1300, 25), (2100, 32), (3300, 40), (5000, 50)]
 CLEAR_UP = 8.0        # portpoanson - placa de ghidare la punctul mort inferior [mm]
 PENETR = 1.0          # patrunderea poansonului in placa taietoare / a poansonului-matrita in matrita [mm]
 SPRING_SPACE = 30.0   # stanta combinata: spatiul arcurilor sub desprinzator [mm]
+HEAD_DK = {4: 7.0, 5: 8.5, 6: 10.0, 8: 13.0, 10: 16.0, 12: 18.0, 16: 24.0}   # Ø capului ISO 4762
+EJ_POCKET = 12.0      # aruncatorul cu arc din poanson: adancimea locasului arcului (de sus) [mm]
+EJ_OUT = 1.0          # cat iese stiftul aruncator din fata poansonului, in repaus [mm]
 MATERIAL_PL = {"baza": "S355 (OL52)", "taietoare": "1.2379, calit 58-60 HRC", "ghidare": "C45",
                "rigle": "C45", "portpoanson": "C45", "presiune": "1.2842, calit 54-58 HRC",
                "poanson": "1.2379, calit 58-62 HRC", "aruncator": "1.2842, calit 54-58 HRC", "desprinzator": "C45"}
@@ -1359,6 +1370,31 @@ def screw_size(L):
 
 def _std_len(v, table):
     return next((x for x in table if x >= v - 1e-9), table[-1])
+
+
+def _std_down(v, table):
+    return max([x for x in table if x <= v + 1e-9] or [table[0]])
+
+
+def punch_ejectors(P, at, M, kind):
+    """Aruncatoarele cu arc din fata poansonului (impiedica lipirea piesei / deseului de poanson, mai ales la tabla
+    subtire unsa): stift Ø d cu cap Ø d+2, arc in locasul Ø d+3 x EJ_POCKET de sus (sprijinit pe placa de presiune).
+    -> lista dict(x, y, d, D) (D = locasul arcului), poate fi goala daca poansonul e prea ingust."""
+    from shapely.geometry import Point
+    for d in (6, 5, 4, 3):
+        D = d + 3.0
+        reg = P.buffer(-(D / 2 + 1.5))
+        if at and M:
+            reg = reg.difference(Point(at).buffer(M / 2 + D / 2 + 1.5))
+        if reg.is_empty or reg.area < 0.5:
+            continue
+        if P.area < 60 * d * d and d > 3:
+            continue
+        n = 2 if (kind in ("dec", "deci") and P.area > 1500) else 1
+        pts = place_region(reg, n, 3 * D)
+        if pts:
+            return [dict(x=q[0], y=q[1], d=float(d), D=D) for q in pts]
+    return []
 
 
 def _union(geoms):
@@ -1523,7 +1559,8 @@ def constructie(res):
         except Exception:
             q, r = None, 0.0
         Mr = max([m_ for m_ in (4, 5, 6, 8, 10, 12) if m_ <= r], default=None)
-        punches.append(dict(op=o, segs=seg, poly=P, M=Mr, at=(_r05(q.x), _r05(q.y)) if (q is not None and Mr) else None))
+        at_ = (_r05(q.x), _r05(q.y)) if (q is not None and Mr) else None
+        punches.append(dict(op=o, segs=seg, poly=P, M=Mr, at=at_, ej=punch_ejectors(Pz, at_, Mr, o["kind"])))
 
     # ---- cotele pe verticala (z = 0 = fata de sus a placii de baza inferioare), la punctul mort inferior
     Hp = _std_len(max(15.0, 0.7 * Hd), PLATE_STD)
@@ -1558,6 +1595,15 @@ def constructie(res):
         plates.append(dict(key=key, file=file, title=title, mat=mat, H=H, z=Z[zk], outlines=outlines, items=items,
                            feats=feats, notes=extra or [], sec=sec, X=Xh, Y=Yh))
 
+    hw = []                                                       # elementele de asamblare (3D / lista de componenta)
+
+    def hw_scr(q, M_, L_, zh, up=True, what="surub"):
+        """surub ISO 4762: capul sprijinit la cota zh; up = capul sus, tija in jos."""
+        hw.append(dict(t="screw", x=q[0], y=q[1], M=M_, L=L_, zh=zh, up=up, what=what))
+
+    def hw_dow(q, d_, L_, z0, what="stift"):
+        hw.append(dict(t="dowel", x=q[0], y=q[1], d=d_, L=L_, z0=z0, what=what))
+
     rectP = rect_segs(-X, -Y, X, Y)
     rectB = rect_segs(-BX, -BY, BX, BY)
     bride = [rect_segs(-X, Y + 4, X, BY - 3), rect_segs(-X, -BY + 3, X, -Y - 4)]
@@ -1570,6 +1616,8 @@ def constructie(res):
     for pu in punches:
         if pu["M"]:
             t_, D_, k_, _ = SCREWS[pu["M"]]
+            hw_scr(pu["at"], pu["M"], _std_down(Hb - k_ + Hpr + 2 * pu["M"] - 1, SCREW_L), Z["bs"][1] - k_,
+                   what="surub retinere poanson")
             ret_bs.append(_H("cb", pu["at"][0], pu["at"][1], t_, f"Ø{fnum(t_)} / lamaj Ø{fnum(D_)} x {fnum(k_)} "
                              f"(sus) - surub M{pu['M']} retinere poanson", D=D_))
             ret_pr.append(_H("thru", pu["at"][0], pu["at"][1], t_, f"Ø{fnum(t_)} - surub M{pu['M']} retinere poanson"))
@@ -1725,6 +1773,21 @@ def constructie(res):
               ["gaurile de cadere a deseurilor = gaura din poansonul-matrita + " + fnum(widen + 1.0, 2) + " mm pe parte",
                "arcurile desprinzatorului se sprijina pe fata de sus; prindere pe masa presei cu bride (punctat)"],
               sec=dict(holes=_union([segs_poly(sg) for sg in slug_pi])), Xh=BX, Yh=BY)
+        for q in su:
+            hw_scr(q, M, L_up, Z["bs"][1] - kcb)
+        for q in du:
+            hw_dow(q, dw, Ld_up, Z["bs"][1] - Ld_up)
+        for q in spm:
+            hw_scr(q, Mpm, scr_len(Hb - k2, 2 * Mpm), -Hb + k2, up=False)
+        for q in dpm:
+            hw_dow(q, Mpm, Ld_pm, -Hb)
+        for q in sp:
+            hw.append(dict(t="spring", x=q[0], y=q[1], d=dsp, z0=0.0, z1=Z["ds"][0] + 10.0, what="arc desprinzator"))
+        for q in lim_:
+            hw.append(dict(t="shoulder", x=q[0], y=q[1], M=Mu, zh=-Hb + k3 + 2, z1=Z["ds"][0], what="surub cu umar"))
+        for q in rods:
+            hw.append(dict(t="rod", x=q[0], y=q[1], d=dr, z0=Z["m"][1] + 6.0, z1=Z["bs"][1] + 5.0,
+                           what="tija de aruncare"))
         screws = [("Suruburi sus (placa de baza - presiune - portpoanson - matrita)",
                    f"{len(su)} x M{M} x {L_up} ISO 4762, filetate in matrita; stifturi {len(du)} x Ø{fnum(dw)} x {Ld_up}"),
                   ("Prinderea poansonului-matrita", f"{len(spm)} x M{Mpm} x {scr_len(Hb - k2, 2 * Mpm)} ISO 4762 de "
@@ -1814,6 +1877,14 @@ def constructie(res):
               ["gaurile de cadere = deschiderea placii taietoare + " + fnum(widen + 1.0, 2) + " mm pe parte",
                "prindere pe masa presei cu bride pe marginile punctate"],
               sec=dict(holes=_union([segs_poly(sg) for sg in slug_pi])), Xh=BX, Yh=BY)
+        for q in sl:
+            hw_scr(q, M, L_lo, Z["pg"][1] - kcb)
+        for q in dl:
+            hw_dow(q, dw, Ld_lo, Z["pg"][1] - Ld_lo)
+        for q in su:
+            hw_scr(q, M, L_up, Z["bs"][1] - kcb)
+        for q in du:
+            hw_dow(q, dw, Ld_up, Z["bs"][1] - Ld_up)
         screws = [("Suruburi jos (ghidare - rigle - placa taietoare - baza)",
                    f"{len(sl)} x M{M} x {L_lo} ISO 4762, filetate in placa de baza; stifturi {len(dl)} x Ø{fnum(dw)} x {Ld_lo}"),
                   ("Suruburi sus (baza - presiune - portpoanson)",
@@ -1823,12 +1894,42 @@ def constructie(res):
     plates.sort(key=lambda q: order.index(q["key"]) if q["key"] in order else 99)
     ret_txt = "; ".join(f"{pu['op']['id']}: M{pu['M']}" if pu["M"] else f"{pu['op']['id']}: presat"
                         for pu in punches)
+    zpp1 = Z["pp"][1]
+    nej, dej = 0, set()
+    for pu in punches:
+        for e_ in pu["ej"]:
+            z_face = zpp1 - Lp
+            hw.append(dict(t="ejpin", x=e_["x"], y=e_["y"], d=e_["d"], z0=z_face - EJ_OUT,
+                           z1=zpp1 - EJ_POCKET + 3.0, what="aruncator cu arc"))
+            hw.append(dict(t="spring", x=e_["x"], y=e_["y"], d=e_["D"] - 0.5, z0=zpp1 - EJ_POCKET + 3.0, z1=zpp1,
+                           what="arc aruncator"))
+            nej += 1
+            dej.add(e_["d"])
+    if nej:
+        screws.append(("Aruncatoare cu arc in poansoane",
+                       f"{nej} stifturi Ø{'/'.join(fnum(d_) for d_ in sorted(dej))} cu cap (ies {fnum(EJ_OUT)} mm din "
+                       f"fata poansonului) + arc in locasul de sus Ø d+3 x {fnum(EJ_POCKET)}, sprijinit pe placa de "
+                       "presiune: desprind piesa / deseul lipit de poanson"))
+    noej = [pu["op"]["id"] for pu in punches if not pu["ej"]]
+    if noej:
+        notes.append("fara aruncator (poanson prea ingust): " + ", ".join(noej[:6]) +
+                     (f" ... inca {len(noej) - 6}" if len(noej) > 6 else ""))
+    for pl in plates:                                             # adancimile gaurilor (pentru 3D / FreeCAD)
+        for f_ in pl["feats"]:
+            f_["dp"] = None
+            lab = f_["label"].replace(",", ".")
+            m_ = (re.search(r"lamaj Ø[\d.]+ x ([\d.]+)", lab) if f_["kind"] == "cb" else
+                  re.search(r"adancime ([\d.]+)", lab) if f_["kind"] == "tap" else
+                  re.search(r"x ([\d.]+) adanc", lab) if f_["kind"] == "pocket" else None)
+            if m_:
+                f_["dp"] = float(m_.group(1))
     Cmin = PENETR + s + 1.0
     Cmax = (PENETR + Hr + Hg - 3.0) if not comb else None
     con = dict(plates=plates, punches=punches, cols=cols, Dc=Dc, Db=Db, BX=BX, BY=BY, Hb=Hb, Hp=Hp, Hpr=Hpr,
                 Hr=(Z["rg"][1] - Z["rg"][0]) if "rg" in Z else 0.0, Z=Z, Hinch=Hinch, Lp=Lp, Lcol=Lcol, h=h,
                 alfa=al, widen=widen, M=M, screws=screws, ret_txt=ret_txt, Cmin=Cmin, Cmax=Cmax, warn=warn,
-                arr=arr, slug=slug_pi, Hrel=Z["pm"][1] if comb else Hd)
+                arr=arr, slug=slug_pi, Hrel=Z["pm"][1] if comb else Hd, hw=hw, notes=notes,
+                pock=(Z["pp"][0], 6 + s + PENETR + 1) if comb else None)
     con["ysec"] = _sec_y(con)
     return con
 
