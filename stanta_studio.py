@@ -13,7 +13,7 @@ import traceback
 
 FROZEN = getattr(sys, "frozen", False)
 BASE = os.path.dirname(sys.executable if FROZEN else os.path.abspath(__file__))
-VERSIUNE = "1.0"
+VERSIUNE = "1.1"
 DATA_VERSIUNE = "19.12.2026"
 AUTOR = "By eng Spirea Vasile"
 TITLU = "Stanta Studio"
@@ -137,8 +137,10 @@ def autotest(path):
         pc = sc.piece_from_doc(doc)
         assert len(pc["inner"]) == 1 and len(pc["inner"][0]["holes"]) == 29, "rotorul nu a fost recunoscut"
         prm = sc.params_default()
-        prm.update(s=0.5, tau=360.0)
+        prm.update(mat="Tabla electrotehnica (M400-50)", s=0.5, tau=360.0)
         r = sc.proiect(pc, prm)
+        assert abs(r["z"] - 0.05) < 1e-9 and abs(r["j"] - 0.025) < 1e-9, ("joc", r["z"])   # tabla 0,5: z <= 0,06
+        assert r["Hd"] == 30.0, ("placa taietoare", r["Hd"])
         kinds = {}
         for o in r["ops"]:
             kinds.setdefault(o["kind"], set()).add(o["step"])
@@ -178,7 +180,13 @@ def autotest(path):
         d = tempfile.mkdtemp(prefix="stanta_")
         files = sc.export_all(st["tola"], d, "tola")
         assert len(files) == 11 and all(os.path.getsize(f) > 0 for f in files), len(files)
-        return f"{len(files)} fisiere"
+        from pypdf import PdfReader
+        pdf = [f for f in files if f.endswith(".pdf")][0]
+        n = len(PdfReader(pdf).pages)
+        assert n >= 3 + 10, ("pagini PDF (fisa + documentatia de executie)", n)
+        sec = sc.section_doc(st["tola"], st["tola"]["con"])
+        assert any(e.dxf.layer == "STIFTURI" for e in sec.modelspace()), "stifturi in sectiune"
+        return f"{len(files)} fisiere, PDF {n} pagini (cu documentatia de executie)"
 
     def proj():
         import tempfile

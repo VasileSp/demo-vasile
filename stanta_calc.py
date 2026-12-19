@@ -10,12 +10,13 @@ Desenul de PRODUS (DXF) este punctul de pornire. Programul recunoaste singur ope
   - decuparea conturului exterior (la sfarsit).
 Apoi alege numarul MINIM de pasi (perete minim intre deschiderile placii taietoare, ordinea tehnologica) si, dintre
 solutiile cu acelasi numar de pasi, pe cea cu placa cea mai scurta in jurul axei presei (forte echilibrate).
-Calculeaza jocul z = 0,01 * c * s * sqrt(tau_f), fortele, centrul de presiune, banda si constructia completa
+Calculeaza jocul z = k% x s (dupa material si grosime), fortele, centrul de presiune, banda si constructia completa
 (placi, coloane, suruburi, stifturi, degajare, poansoane) cu desene DXF si fisa PDF.
 """
 import os
 import sys
 import math
+import re
 import datetime
 
 import numpy as np
@@ -23,19 +24,22 @@ import numpy as np
 import geom
 
 MAX_STEPS = 12
-# materiale: (denumire, tau_f rezistenta la forfecare [N/mm2], densitate [kg/dm3]) - valori orientative
+# materiale: (denumire, tau_f rezistenta la forfecare [N/mm2], densitate [kg/dm3], jocul TOTAL in % din grosime)
+# - valori orientative; jocul pe parte = jumatate (ex. tabla electrotehnica 0,5 mm: 10% -> z 0,05, 0,025 pe parte)
 MATERIALE = [
-    ("OL37 / S235 (otel moale)", 300.0, 7.85),
-    ("OL52 / S355", 400.0, 7.85),
-    ("DC01 - DC04 (tabla pentru ambutisare)", 260.0, 7.85),
-    ("C45 recopt", 450.0, 7.85),
-    ("Inox X5CrNi18-10 (304)", 480.0, 7.90),
-    ("Tabla electrotehnica (M400-50)", 360.0, 7.65),
-    ("Aluminiu moale (Al 99,5)", 70.0, 2.70),
-    ("AlMg3 semidur", 160.0, 2.66),
-    ("Alama CuZn37", 260.0, 8.44),
-    ("Cupru moale", 180.0, 8.93),
+    ("OL37 / S235 (otel moale)", 300.0, 7.85, 8.0),
+    ("OL52 / S355", 400.0, 7.85, 10.0),
+    ("DC01 - DC04 (tabla pentru ambutisare)", 260.0, 7.85, 7.0),
+    ("C45 recopt", 450.0, 7.85, 12.0),
+    ("Inox X5CrNi18-10 (304)", 480.0, 7.90, 10.0),
+    ("Tabla electrotehnica (M400-50)", 360.0, 7.65, 10.0),
+    ("Aluminiu moale (Al 99,5)", 70.0, 2.70, 5.0),
+    ("AlMg3 semidur", 160.0, 2.66, 7.0),
+    ("Alama CuZn37", 260.0, 8.44, 6.0),
+    ("Cupru moale", 180.0, 8.93, 5.0),
 ]
+ZP_ALT = 8.0                    # jocul total implicit [% din s] pentru "Alt material"
+HD_PRACTIC = 30.0               # grosimea uzuala a placilor active (placa taietoare / matrita) in atelier [mm]
 ALT_MATERIAL = "Alt material (tau_f scris de mana)"
 # punti orientative dupa grosime: (s maxim, a = intre piese, b = lateral)
 PUNTI = [(0.5, 0.8, 1.0), (1.0, 1.0, 1.2), (1.5, 1.2, 1.5), (2.0, 1.5, 1.8), (3.0, 2.0, 2.5),
@@ -83,9 +87,15 @@ def punti_auto(s):
     return round(0.6 * s, 1), round(0.7 * s, 1)
 
 
-def joc(s, tau, c=1.0):
-    """Jocul bilateral z = 0,01 * c * s * sqrt(tau_f) [mm]."""
-    return 0.01 * c * s * math.sqrt(tau)
+def zp_material(name):
+    """Jocul total implicit al materialului [% din grosime]."""
+    m = material(name)
+    return m[3] if m else ZP_ALT
+
+
+def joc(s, zp):
+    """Jocul TOTAL (bilateral) z = zp% x s [mm]; pe parte j = z / 2."""
+    return zp / 100.0 * s
 
 
 # ============================================================ geometrie pe lanturi (segs ca in dxf_manager)
@@ -389,7 +399,7 @@ def _round_like(segs):
 
 
 def params_default():
-    return dict(mat=MATERIALE[0][0], tau=MATERIALE[0][1], rho=MATERIALE[0][2], s=1.5, c=1.0, ke=0.07,
+    return dict(mat=MATERIALE[0][0], tau=MATERIALE[0][1], rho=MATERIALE[0][2], s=1.5, zp=None, Hd=HD_PRACTIC, ke=0.07,
                 a=None, b=None, ang=None, knife=True, kw=None, pilots=True, dmin=None, posturi=None,
                 presa="automata", Fnom=None, coloane="diag", h=None, alfa=None, crest=True, hull=False)
 
@@ -746,17 +756,20 @@ def proiect(piece, prm, steps=None):
     exact atatea posturi (operatiile repartizate echilibrat).
     -> dict cu toate rezultatele (vezi cheile de mai jos)."""
     from shapely import affinity
-    s, tau, c = prm["s"], prm["tau"], prm["c"]
+    s, tau = prm["s"], prm["tau"]
+    zp = prm.get("zp") if prm.get("zp") is not None else zp_material(prm.get("mat", ""))
     N = prm.get("posturi")
     if N is not None and not 1 <= N <= MAX_STEPS:
         raise ValueError(f"Numarul de posturi trebuie sa fie intre 1 si {MAX_STEPS} (sau auto).")
     comb = N == 1
     blank = comb and prm.get("presa") == "manuala"
     prm = dict(prm, knife=prm["knife"] and not comb, pilots=prm["pilots"] and not comb)
-    if s <= 0 or tau <= 0 or c <= 0:
-        raise ValueError("Grosimea, tau_f si coeficientul c trebuie sa fie pozitive.")
+    if s <= 0 or tau <= 0 or zp <= 0:
+        raise ValueError("Grosimea, tau_f si jocul trebuie sa fie pozitive.")
+    if zp > 25:
+        raise ValueError(f"Jocul total {fnum(zp)}% din grosime este prea mare (uzual 5 - 15%).")
     warn = list(piece.get("warn", []))
-    z = joc(s, tau, c)
+    z = joc(s, zp)
     j = z / 2
     a_, b_ = punti_auto(s)
     a = prm["a"] if prm["a"] is not None else a_
@@ -889,8 +902,16 @@ def proiect(piece, prm, steps=None):
         ex, ey, el = op_moment(o, (o["step"] - 1) * p)
         Sx, Sy, Lt = Sx + ex, Sy + ey, Lt + el
     cp = (Sx / Lt, Sy / Lt)
-    # ---- placa taietoare: grosimea H = cbrt(0,1 F), marginea >= 1,5 H, centrata pe axa presei (cp)
-    Hd = next((h for h in PLATE_STD if h >= max(12.0, (0.1 * F) ** (1 / 3))), PLATE_STD[-1])
+    # ---- placa taietoare: grosimea aleasa (uzual 30 mm; auto = cbrt(0,1 F) din seria standard), marginea >= 1,5 H
+    Hcalc = max(12.0, (0.1 * F) ** (1 / 3))
+    if prm.get("Hd"):
+        Hd = float(prm["Hd"])
+        if Hd < 0.65 * Hcalc:
+            warn.append(f"Placa taietoare de {fnum(Hd)} mm este subtire pentru F = {fnum(F / 1000, 1)} kN "
+                        f"(calcul H = cbrt(0,1 F) = {fnum(Hcalc, 1)} mm): verificati sau sprijiniti-o pe toata "
+                        "suprafata.")
+    else:
+        Hd = next((h for h in PLATE_STD if h >= Hcalc), PLATE_STD[-1])
     m = max(1.5 * Hd, 20.0)
     polys = [affinity.translate(o["die_poly"], (o["step"] - 1) * p, 0) for o in ops]
     bx0 = min(P.bounds[0] for P in polys)
@@ -924,7 +945,7 @@ def proiect(piece, prm, steps=None):
         warn.append(f"Forta recomandata {fnum(Fpresa / 1000, 1)} kN depaseste forta nominala a presei "
                     f"({fnum(prm['Fnom'], 1)} kN).")
     pins = [(-p / 4, -3.0), (p / 4, -3.0), (-p / 2 - 3.0, B / 2)] if blank else []
-    res = dict(prm=dict(prm), piece=piece, z=z, j=j, a=a, b=b, kw=kw, dmin=dmin, ang=ang, p=p, B=B, H=H, W=W,
+    res = dict(prm=dict(prm), piece=piece, z=z, j=j, zp=zp, a=a, b=b, kw=kw, dmin=dmin, ang=ang, p=p, B=B, H=H, W=W,
                eta=piece["area"] / (p * B), ops=ops, auto=auto, nst=nst, empty=empty, errs=errs, warn=warn,
                pilots=pilots, F=F, Fe=Fe, Fpresa=Fpresa, Fa=Fa, Fa_in=Fa_in, comb=comb, blank=blank, pins=pins,
                posturi=N, cp=cp, Hd=Hd, m=m, PLx=PLx, PLy=PLy, Hg=Hg, mass=mass, outer=outer, holes=holes,
@@ -1216,40 +1237,57 @@ def _strip_doc(res):
 
 
 def _punch_doc(res):
-    """Poansoanele asezate unul langa altul, fiecare cu eticheta (pas, cota, pozitia fata de axa presei)."""
+    """Poansoanele asezate in randuri, fiecare cu eticheta (pas, cota, pozitia fata de axa presei). Poansoanele
+    identice (aceeasi forma, acelasi pas - ex. crestaturile unei tole) se deseneaza o singura data, cu numarul lor."""
     doc = _new_doc()
     msp = doc.modelspace()
     cx, cy = res["cp"]
-    p, x = res["p"], 0.0
+    p, x, yrow, rowh = res["p"], 0.0, 0.0, 0.0
+    con = res.get("con")
+    groups = {}
     for o in res["ops"]:
         if res.get("comb") and o["kind"] == "dec":
             continue                                   # combinata: poansonul de decupare = poanson_matrita.dxf
         x0, y0, x1, y1 = segs_bbox(o["punch"])
-        dx, dy = x - x0, -y0
+        key = (o["kind"], o["step"], round(o["L"], 2), round(x1 - x0, 2), round(y1 - y0, 2))
+        groups.setdefault(key, []).append(o)
+    TH = 2.2
+    for grp in groups.values():
+        o = grp[0]
+        n = len(grp)
+        x0, y0, x1, y1 = segs_bbox(o["punch"])
+        mx, my = (x0 + x1) / 2 + (o["step"] - 1) * p - cx, (y0 + y1) / 2 - cy
+        pu = next((q for q in con["punches"] if q["op"] is o), None) if con else None
+        ids = ", ".join(q["id"] for q in grp[:4]) + (f" ... ({n} buc.)" if n > 4 else f" ({n} buc.)" if n > 1 else "")
+        lines = [f"{ids} {o['name'] if n == 1 else OP_KINDS.get(o['kind'], o['kind'])} - pas {o['step']}",
+                 "poanson " + (contour_desc(o["punch"]) if o["kind"] not in ("dec", "deci") else
+                               f"= piesa - j ({fnum(res['j'], 3)} pe parte)")]
+        lines.append(f"centru X {fnum(mx)} Y {fnum(my)} fata de axa presei" if n == 1 else
+                     f"{n} buc. identice - pozitiile: vezi portpoansonul")
+        if con:
+            lines.append(f"DREPT, L = {fnum(con['Lp'])}, {MATERIAL_PL['poanson']}")
+            if pu and pu["M"]:
+                lines.append(f"sus: filet M{pu['M']} adanc {fnum(2 * pu['M'])} (surub de retinere)")
+            else:
+                lines.append("presat H7/n6 in portpoanson (fara surub)")
+        tw = 0.62 * TH * max(len(s_) for s_ in lines)
+        w = max(x1 - x0, tw)
+        if x > 0 and x + w > 520:                      # rand nou: sub textele randului anterior
+            x, yrow = 0.0, yrow - rowh - 30
+            rowh = 0.0
+        dx, dy = x - x0, yrow - y1                     # varful poansonului la yrow, textele dedesubt
         _add_segs(msp, segs_xform(o["punch"], 0, dx, dy), "POANSON")
         if o["kind"] == "dec":
             for pl in res["pilots"]:
                 msp.add_circle((pl["c"][0] + dx, pl["c"][1] + dy), pl["d"] / 2, dxfattribs={"layer": "PILOTI"})
-        mx, my = (x0 + x1) / 2 + (o["step"] - 1) * p - cx, (y0 + y1) / 2 - cy
-        con = res.get("con")
-        pu = next((q for q in con["punches"] if q["op"] is o), None) if con else None
-        lines = [f"{o['id']} {o['name']} - pas {o['step']}",
-                 "poanson " + (contour_desc(o["punch"]) if o["kind"] not in ("dec", "deci") else
-                               f"= piesa - j ({fnum(res['j'], 3)} pe parte)"),
-                 f"centru X {fnum(mx)} Y {fnum(my)} fata de axa presei"]
-        if con:
-            lines.append(f"DREPT pe toata lungimea L = {fnum(con['Lp'])}, {MATERIAL_PL['poanson']}")
-            if pu and pu["M"]:
-                lx, ly = pu["at"][0] - (o["step"] - 1) * p + cx + dx, pu["at"][1] + cy + dy
-                msp.add_circle((lx, ly), SCREWS[pu["M"]][3] / 2, dxfattribs={"layer": "PILOTI"})
-                msp.add_arc((lx, ly), pu["M"] / 2, 0, 270, dxfattribs={"layer": "PILOTI"})
-                lines.append(f"sus: filet M{pu['M']} adanc {fnum(2 * pu['M'])} la X {fnum(pu['at'][0])} "
-                             f"Y {fnum(pu['at'][1])} (surub de retinere)")
-            else:
-                lines.append("presat H7/n6 in portpoanson (fara surub)")
-        for i, t in enumerate(lines):
-            _text(msp, t, x, -6 - 4 * i, 2.2)
-        x += max(x1 - x0, 45.0) + 15
+        if pu and pu["M"]:
+            lx, ly = pu["at"][0] - (o["step"] - 1) * p + cx + dx, pu["at"][1] + cy + dy
+            msp.add_circle((lx, ly), SCREWS[pu["M"]][3] / 2, dxfattribs={"layer": "PILOTI"})
+            msp.add_arc((lx, ly), pu["M"] / 2, 0, 270, dxfattribs={"layer": "PILOTI"})
+        for i, t_ in enumerate(lines):
+            _text(msp, t_, x, yrow - (y1 - y0) - 6 - 4 * i, TH)
+        rowh = max(rowh, y1 - y0 + 4 * len(lines))
+        x += w + 12
     return doc
 
 
@@ -1799,7 +1837,7 @@ def constructie(res):
 def _con_layers(doc):
     for name, col, lt in (("DEGAJARE", 6, "DASHED"), ("ASCUNS", 8, "DASHED"), ("BRIDE", 8, "DASHED"),
                           ("GAURI", 5, None), ("FILET", 3, None), ("LAMAJ", 5, None), ("HASURA", 8, None),
-                          ("SECTIUNE", 7, None), ("SURUBURI", 3, None), ("COLOANE", 4, None)):
+                          ("SECTIUNE", 7, None), ("SURUBURI", 3, None), ("STIFTURI", 1, None), ("COLOANE", 4, None)):
         if name not in doc.layers:
             doc.layers.add(name, color=col)
 
@@ -2042,6 +2080,18 @@ def section_doc(res, con):
                            dxfattribs={"layer": "SURUBURI"})
         msp.add_lwpolyline([(x - M / 2, zb), (x + M / 2, zb), (x + M / 2, zt - kcb + 0.5), (x - M / 2, zt - kcb + 0.5)],
                            close=True, dxfattribs={"layer": "SURUBURI"})
+        _text(msp, cb[0]["label"].split(" - ")[-1], x + dcb / 2 + 1, zt - kcb - 3, 2.2)
+        # stiftul de centrare al aceluiasi grup de placi (rabatut langa surub)
+        dw = [f for f in pl["feats"] if f["kind"] == "dowel"]
+        mL = re.search(r"x (\d+(?:[.,]\d+)?)\s*$", dw[0]["label"]) if dw else None
+        if dw and mL:
+            Ld = float(mL.group(1).replace(",", "."))
+            d_ = dw[0]["d"]
+            xd = x + 2.2 * dcb if x < 0 else x - 2.2 * dcb
+            z_top = zt - 2.0 if key_top == "pg" else zt - kcb
+            msp.add_lwpolyline([(xd - d_ / 2, z_top - Ld), (xd + d_ / 2, z_top - Ld), (xd + d_ / 2, z_top),
+                                (xd - d_ / 2, z_top)], close=True, dxfattribs={"layer": "STIFTURI"})
+            _text(msp, f"stift Ø{fnum(d_)} x {fnum(Ld)}", xd + d_ / 2 + 1, z_top - Ld / 2, 2.2)
     # etichete, cota inaltimii inchise
     xl = BX + 12
     for t_, z in lab:
@@ -2071,7 +2121,7 @@ def draw_doc(ax, doc, color_policy="layer"):
     from matplotlib.collections import LineCollection, PolyCollection
     from ezdxf import path as ezpath
     from ezdxf.colors import aci2rgb
-    groups, fills, texts = {}, [], []
+    groups, fills, texts, hatches = {}, [], [], []
     lay = {l.dxf.name.upper(): l for l in doc.layers}
 
     def style(e):
@@ -2085,7 +2135,8 @@ def draw_doc(ax, doc, color_policy="layer"):
             col = "#111111"
         else:
             r, g, b = aci2rgb(aci)
-            k = 0.78 if (r + g + b) > 600 else 1.0           # culorile foarte deschise -> mai inchise pe alb
+            lum = 0.299 * r + 0.587 * g + 0.114 * b
+            k = min(1.0, 120.0 / lum) if lum > 120 else 1.0  # galben / cyan / verde deschis -> lizibile pe alb
             col = "#%02x%02x%02x" % (int(r * k), int(g * k), int(b * k))
         lt = (e.dxf.get("linetype", "BYLAYER") or "BYLAYER").upper()
         if lt == "BYLAYER" and L is not None:
@@ -2114,7 +2165,10 @@ def draw_doc(ax, doc, color_policy="layer"):
                     v = [e.dxf.vtx0, e.dxf.vtx1, e.dxf.vtx3, e.dxf.vtx2]
                     fills.append(([(q.x, q.y) for q in v], style(e)[0]))
                 elif t == "TEXT":
-                    al, pt = e.get_placement()
+                    al, p1, p2 = e.get_placement()
+                    pt = p1 if (al.name == "LEFT" or p2 is None) else p2
+                    if al.name in ("ALIGNED", "FIT") and p2 is not None:
+                        pt = (p1 + p2) / 2
                     texts.append((e.dxf.text, pt.x, pt.y, e.dxf.height, e.dxf.get("rotation", 0.0), al.name,
                                   style(e)[0]))
                 elif t == "MTEXT":
@@ -2129,8 +2183,10 @@ def draw_doc(ax, doc, color_policy="layer"):
                 elif t in ("DIMENSION", "INSERT"):
                     walk(list(e.virtual_entities()))
                 elif t == "HATCH":
-                    for bp in e.paths:
-                        pass
+                    for hp in ezpath.from_hatch(e):
+                        pts = [(q.x, q.y) for q in hp.flattening(0.05, segments=8)]
+                        if len(pts) > 2:
+                            hatches.append((pts, style(e)[0]))
             except Exception:
                 continue
     walk(list(doc.modelspace()))
@@ -2143,12 +2199,22 @@ def draw_doc(ax, doc, color_policy="layer"):
                 ys.append(y)
     if fills:
         ax.add_collection(PolyCollection([f[0] for f in fills], facecolors=[f[1] for f in fills], edgecolors="none"))
+    if hatches:                                   # sectiuni: hasura la 45 grade
+        ax.add_collection(PolyCollection([h_[0] for h_ in hatches], facecolors="none", edgecolors="#555555",
+                                         linewidths=0.0, hatch="////"))
+        for h_ in hatches:
+            for x, y in h_[0]:
+                xs.append(x)
+                ys.append(y)
     if not xs:
         return None
     x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
-    for t in texts:
-        xs.append(t[1])
-        ys.append(t[2])
+    for t in texts:                               # gabaritul aproximativ al textului (aliniat la stanga)
+        w_ = 0.62 * t[3] * max((len(s_) for s_ in str(t[0]).split("\n")), default=1)
+        rot = math.radians(t[4] or 0.0)
+        x_ = t[1] - (w_ if "RIGHT" in t[5] else w_ / 2 if "CENTER" in t[5] or t[5] == "MIDDLE" else 0)
+        xs += [x_, x_ + w_ * math.cos(rot)]
+        ys += [t[2] - 0.3 * t[3], t[2] + t[3] * 1.2 + w_ * math.sin(rot)]
     x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
     m = 0.02 * max(x1 - x0, y1 - y0)
     ax.set_xlim(x0 - m, x1 + m)
@@ -2233,8 +2299,9 @@ def report_rows(res):
         ("Piesa: gabarit", f"{fnum(x1 - x0)} x {fnum(y1 - y0)} mm, {len(pc['holes'])} gauri"),
         ("Piesa: arie neta", fnum(pc["area"]) + " mm2")]))
     T.append(("Jocul la taiere", [
-        ("Formula", "z = 0,01 x c x s x sqrt(tau_f)   (joc bilateral)"),
-        ("Coeficient c", fnum(prm["c"], 2)),
+        ("Formula", "z = k x s   (joc TOTAL, bilateral; k dupa material, tabla subtire = joc mic)"),
+        ("k (joc total, % din grosime)", fnum(res["zp"], 2) + " %" + ("" if prm.get("zp") is not None
+                                                                   else " (valoarea materialului)")),
         ("Joc bilateral z", fnum(res["z"], 3) + f" mm  ({fnum(100 * res['z'] / s, 1)}% din s)"),
         ("Joc pe parte j", fnum(res["j"], 3) + " mm"),
         ("Decupare", "matrita (sus) = cota piesei; poansonul-matrita (jos) = piesa - j pe parte" if comb else
@@ -2355,12 +2422,15 @@ def _con_rows(res):
     return [("Constructia stantei", rows)]
 
 
-def write_pdf(res, path, name, files=()):
-    from reportlab.lib.pagesizes import A4
+def write_pdf(res, path, name, files=(), sheets=None):
+    """Fisa de calcul (A4 vertical) + DOCUMENTATIA DE EXECUTIE: fiecare desen pe o pagina A4 orizontala, cu
+    chenar si cartus (denumire, material, dimensiuni, bucati, fisier DXF)."""
+    from reportlab.lib.pagesizes import A4, landscape
     from reportlab.lib.units import mm
     from reportlab.lib import colors
     from reportlab.lib.styles import ParagraphStyle
-    from reportlab.platypus import SimpleDocTemplate, Paragraph, Table, TableStyle, Spacer, Image
+    from reportlab.platypus import (BaseDocTemplate, PageTemplate, Frame, NextPageTemplate, PageBreak,
+                                    Paragraph, Table, TableStyle, Spacer, Image)
     fn, fb = geom.register_fonts()
     st = ParagraphStyle("n", fontName=fn, fontSize=9, leading=11.5)
     sh = ParagraphStyle("h", fontName=fb, fontSize=11, leading=14, spaceBefore=6, spaceAfter=3,
@@ -2385,24 +2455,13 @@ def write_pdf(res, path, name, files=()):
     p1, p2 = os.path.join(folder, "_plan_banda.png"), os.path.join(folder, "_placa.png")
     plan_png(res, p1)
     die_png(res, p2)
-    out.append(Paragraph("Planul benzii", sh))
-    out.append(Image(p1, width=180 * mm, height=180 * mm * 3.6 / 10))
+    from reportlab.platypus import KeepTogether
+    out.append(KeepTogether([Paragraph("Planul benzii", sh), Image(p1, width=180 * mm, height=180 * mm * 3.6 / 10)]))
     from PIL import Image as PI
     con = res.get("con")
     imgs = [p1, p2]
     if con:
-        p3, p4 = os.path.join(folder, "_sectiune.png"), os.path.join(folder, "_placa_det.png")
-        doc_png(section_doc(res, con), p3)
-        key = "pm" if res.get("comb") else "pt"
-        doc_png(plate_doc([q for q in con["plates"] if q["key"] == key][0], res, con), p4)
-        imgs += [p3, p4]
-        for t_, f_ in (("Sectiunea de ansamblu A-A", p3),
-                       ("Poansonul-matrita (gauri, degajare)" if res.get("comb") else
-                        "Placa taietoare (gauri de prindere, degajare)", p4)):
-            out.append(Paragraph(t_, sh))
-            w, h = PI.open(f_).size
-            hh = min(200 * mm, 180 * mm * h / w)
-            out.append(Image(f_, width=hh * w / h, height=hh))
+        pass                                      # placile si sectiunea: in documentatia de executie (mai jos)
     else:
         out.append(Paragraph("Matrita si poansonul-matrita" if res.get("comb") else
                              "Placa taietoare (deschideri cu jocul inclus)", sh))
@@ -2413,8 +2472,61 @@ def write_pdf(res, path, name, files=()):
         out.append(Paragraph("Fisiere", sh))
         for f in files:
             out.append(Paragraph(os.path.basename(f), st))
-    SimpleDocTemplate(path, pagesize=A4, leftMargin=15 * mm, rightMargin=15 * mm, topMargin=14 * mm,
-                      bottomMargin=14 * mm, title="Fisa stanta " + name).build(out)
+    # ---- documentatia de executie: o plansa pe pagina A4 orizontala
+    LW, LH = landscape(A4)
+    if sheets:
+        out.append(NextPageTemplate("plansa"))
+        out.append(PageBreak())
+        out.append(Paragraph("Documentatia de executie", stt))
+        out.append(Spacer(1, 3 * mm))
+        idx = [["Nr.", "Denumire", "Material", "Dimensiuni [mm]", "Buc.", "Fisier"]]
+        for i, (tit, mat, dim, q, fname, _d) in enumerate(sheets, 1):
+            idx.append([str(i), tit, mat, dim, q, fname])
+        ti = Table([[Paragraph(c, st) for c in r] for r in idx],
+                   colWidths=[10 * mm, 70 * mm, 60 * mm, 55 * mm, 14 * mm, 48 * mm])
+        ti.setStyle(TableStyle([("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#999999")),
+                                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#eef2f7")),
+                                ("VALIGN", (0, 0), (-1, -1), "TOP")]))
+        out.append(ti)
+        sc_ = ParagraphStyle("c", fontName=fn, fontSize=8, leading=10)
+        scb = ParagraphStyle("cb", fontName=fb, fontSize=9.5, leading=11.5)
+        IW, IH = LW - 24 * mm, LH - 46 * mm               # zona desenului (deasupra cartusului)
+        for i, (tit, mat, dim, q, fname, d) in enumerate(sheets, 1):
+            f_ = os.path.join(folder, f"_plansa_{i}.png")
+            doc_png(d, f_, w_in=14.0, dpi=170)
+            imgs.append(f_)
+            w, h = PI.open(f_).size
+            k = min(IW / w, IH / h)
+            out.append(PageBreak())
+            out.append(Image(f_, width=w * k, height=h * k))
+            out.append(Spacer(1, max(0.0, IH - h * k)))
+            cart = Table([[Paragraph(tit, scb), Paragraph("Material: " + mat, sc_),
+                           Paragraph("Dimensiuni: " + dim, sc_), Paragraph("Buc.: " + q, sc_),
+                           Paragraph(f"Stanta: {name}", sc_)],
+                          [Paragraph(f"Plansa {i} / {len(sheets)}", sc_), Paragraph("Fisier: " + fname, sc_),
+                           Paragraph(f"s = {fnum(res['prm']['s'])} mm, joc z = {fnum(res['z'], 3)} "
+                                     f"(j = {fnum(res['j'], 3)} pe parte)", sc_),
+                           Paragraph(datetime.date.today().strftime("%d.%m.%Y"), sc_),
+                           Paragraph("Stanta Studio", sc_)]],
+                         colWidths=[75 * mm, 62 * mm, 66 * mm, 30 * mm, 40 * mm])
+            cart.setStyle(TableStyle([("GRID", (0, 0), (-1, -1), 0.6, colors.black),
+                                      ("BACKGROUND", (0, 0), (0, 0), colors.HexColor("#eef2f7")),
+                                      ("VALIGN", (0, 0), (-1, -1), "MIDDLE")]))
+            out.append(cart)
+
+    def border(c, d):
+        c.saveState()
+        c.setLineWidth(0.8)
+        c.rect(8 * mm, 8 * mm, LW - 16 * mm, LH - 16 * mm)
+        c.restoreState()
+
+    dt = BaseDocTemplate(path, pagesize=A4, title="Fisa stanta " + name)
+    dt.addPageTemplates([
+        PageTemplate("fisa", [Frame(15 * mm, 14 * mm, A4[0] - 30 * mm, A4[1] - 28 * mm, id="f")], pagesize=A4),
+        PageTemplate("plansa", [Frame(12 * mm, 10 * mm, LW - 24 * mm, LH - 20 * mm, id="p",
+                                      leftPadding=0, rightPadding=0, topPadding=0, bottomPadding=0)],
+                     pagesize=(LW, LH), onPage=border)])
+    dt.build(out)
     for f in imgs:
         try:
             os.remove(f)
@@ -2443,8 +2555,37 @@ def export_all(res, folder, name="piesa"):
         doc.saveas(f)
         files.append(f)
     pdf = os.path.join(folder, "fisa_calcul.pdf")
-    write_pdf(res, pdf, name, files)
+    write_pdf(res, pdf, name, files, sheets=exec_sheets(res, parts))
     return files + [pdf]
+
+
+def exec_sheets(res, parts):
+    """Plansele documentatiei de executie: [(denumire, material, dimensiuni, bucati, fisier, doc)]."""
+    con = res.get("con") or {}
+    byfile = {pl["file"]: pl for pl in con.get("plates", [])}
+    s = res["prm"]["s"]
+    out = []
+    for fname, doc in parts:
+        pl = byfile.get(fname)
+        if pl is not None:
+            X = 2 * (pl["X"] if pl["X"] is not None else res["PLx"] / 2)
+            Y = 2 * (pl["Y"] if pl["Y"] is not None else res["PLy"] / 2)
+            qty = "2" if "(2 buc" in pl["title"] else "1"
+            out.append((pl["title"].split(" (2 buc")[0], pl["mat"], f"{fnum(X)} x {fnum(Y)} x {fnum(pl['H'])}",
+                        qty, fname, doc))
+        elif fname in ("banda.dxf", "semifabricat.dxf"):
+            out.append(("SEMIFABRICAT" if res.get("blank") else "PLANUL BENZII", res["prm"]["mat"],
+                        f"B {fnum(res['B'])}, p {fnum(res['p'])}, s {fnum(s)}", "-", fname, doc))
+        elif fname == "poansoane.dxf":
+            out.append(("POANSOANE", MATERIAL_PL["poanson"],
+                        f"L = {fnum(con['Lp'])}" if con.get("Lp") else "-", str(len(con.get("punches", []))) or "set",
+                        fname, doc))
+        elif fname == "sectiune.dxf":
+            out.append(("SECTIUNEA DE ANSAMBLU A-A", "-", f"inaltime inchisa {fnum(con.get('Hinch', 0))}", "-",
+                        fname, doc))
+        else:
+            out.append((os.path.splitext(fname)[0].replace("_", " ").upper(), "-", "-", "1", fname, doc))
+    return out
 
 
 

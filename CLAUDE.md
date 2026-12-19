@@ -12,6 +12,10 @@
 - Dupa modificari: `python -m py_compile *.py`; `python stanta_studio.py --autotest raport.txt` (TOTAL OK);
   manualul: `python manual/make_manual.py` (`--imagini` reface capturile prin manual/imagini.py, invizibil).
   Manualul descrie doar ce functioneaza (fara istoric).
+- Jocul: z = k% x s, k din MATERIALE (coloana 4; tabla electrotehnica 10%: s 0,5 -> z 0,05, j 0,025), cerinta
+  utilizatorului 19.12.2026 (la 0,5 mm jocul total e cel mult 0,06). Placile active: implicit HD_PRACTIC = 30 mm
+  (practica atelierului), auto = cbrt(0,1 F). fisa_calcul.pdf contine si documentatia de executie (o plansa A4
+  orizontala cu cartus pentru fiecare desen); planurile placilor au suruburi (A) si stifturi (B), sectiunea le arata.
 - Valori de referinta: exemplu -> p 31,2, B 69,5, F 131,44 kN, 2 pasi; tola stator 200/125 Z36 + rotor Z28 ->
   75 operatii, 5 pasi, ~792 kN; tola E -> 3 pasi.
 - Nu folosi Frontend-ul ezdxf pentru imagini (o colectie matplotlib pe entitate = minute la stantele mari):

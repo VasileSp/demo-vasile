@@ -515,7 +515,9 @@ class Main(QMainWindow):
         self.v["tau"] = self._edit(f, "tau_f [N/mm2]", fnum(pr["tau"]))
         self.v["tau"].setReadOnly(True)
         self.v["s"] = self._edit(f, "Grosime s [mm]", fnum(pr["s"]))
-        self.v["c"] = self._edit(f, "Coeficient joc c (1 - 1,5)", fnum(pr["c"]))
+        self.v["zp"] = self._edit(f, "Joc total [% din s] (auto = material)", "auto")
+        self.v["zp"].setToolTip("Jocul TOTAL (pe ambele parti) in procente din grosimea tablei. auto = valoarea "
+                                "materialului din lista (ex. tabla electrotehnica 10%: s 0,5 -> z 0,05, 0,025 pe parte).")
         self.v["ke"] = self._edit(f, "Extragere ke (0,02 - 0,12)", fnum(pr["ke"], 3))
         lv.addWidget(g)
         g = QGroupBox("3. Banda si pasi (auto = calculat)")
@@ -557,6 +559,8 @@ class Main(QMainWindow):
         self.cb_col.addItems([c[1] for c in sc.COLOANE])
         self.cb_col.currentIndexChanged.connect(self.recalc)
         f.addRow("Coloane", self.cb_col)
+        self.v["Hd"] = self._edit(f, "Placa taietoare / matrita [mm]", fnum(sc.HD_PRACTIC))
+        self.v["Hd"].setToolTip("Grosimea placilor active. Uzual 30 mm; auto = calcul cbrt(0,1 F) din seria standard.")
         self.v["h"] = self._edit(f, "Latime de taiere h [mm]", "auto")
         self.v["alfa"] = self._edit(f, "Unghi degajare alfa [grade]", "auto")
         lv.addWidget(g)
@@ -814,7 +818,10 @@ class Main(QMainWindow):
         pr["tau"] = m[1] if m else sc.pnum(v["tau"].text(), "tau_f")
         pr["rho"] = m[2] if m else 7.85
         pr["s"] = sc.pnum(v["s"].text(), "Grosimea")
-        pr["c"] = sc.pnum(v["c"].text(), "Coeficientul c")
+        t_ = v["zp"].text().strip().lower()
+        pr["zp"] = None if t_ in ("", "auto") else sc.pnum(t_, "Jocul")
+        t_ = v["Hd"].text().strip().lower()
+        pr["Hd"] = None if t_ in ("", "auto") else sc.pnum(t_, "Grosimea placii taietoare")
         pr["ke"] = sc.pnum(v["ke"].text(), "ke")
 
         def opt(k, n):
@@ -842,7 +849,8 @@ class Main(QMainWindow):
         A = lambda x, d=2: "auto" if x is None else fnum(x, d)
         self.v["tau"].setText(fnum(pr["tau"]))
         self.v["s"].setText(fnum(pr["s"], 3))
-        self.v["c"].setText(fnum(pr["c"]))
+        self.v["zp"].setText("auto" if pr.get("zp") is None else fnum(pr["zp"]))
+        self.v["Hd"].setText("auto" if not pr.get("Hd") else fnum(pr["Hd"]))
         self.v["ke"].setText(fnum(pr["ke"], 3))
         for k in ("a", "b", "ang", "kw", "dmin", "h", "alfa"):
             self.v[k].setText(A(pr.get(k)))

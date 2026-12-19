@@ -188,7 +188,8 @@ IM("tola_mutat", "Crestaturile rotorului mutate in postul 2: eroare - trebuie ta
 # ------------------------------------------------------------------ 6
 H1("6. Calcule")
 T([["Marime", "Formula"],
-   ["Jocul la taiere (bilateral)", "z = 0,01 x c x s x sqrt(tau_f); j = z / 2 pe parte (c = 1 - 1,5)"],
+   ["Jocul la taiere (total)", "z = k x s, k = procent din grosime dupa material (tabelul de mai jos); "
+    "j = z / 2 pe parte. Ex.: tabla electrotehnica 0,5 mm, k = 10% -> z = 0,05 mm, j = 0,025 mm"],
    ["Decupare", "placa taietoare = cota piesei; poansonul = piesa - j pe parte"],
    ["Perforare", "poansonul = cota gaurii; placa = gaura + j pe parte"],
    ["Forta de taiere", "F = L x s x tau_f (L = lungimea taiata)"],
@@ -198,15 +199,24 @@ T([["Marime", "Formula"],
     "cu el in axa presei"],
    ["Poansoane subtiri", f"verificate la compresiune (sigma admisibil {sc.fnum(sc.SIGMA_PUNCH, 0)} N/mm2)"]],
   [4.5, 12.5])
-P("Materiale predefinite (tau_f orientativ, N/mm2): " +
-  "; ".join(f"{m[0]} {sc.fnum(m[1], 0)}" for m in sc.MATERIALE) + ". Pentru altul: " + B(sc.ALT_MATERIAL) + ".")
+P("Materiale predefinite (valori orientative). Campul " + B("Joc total [% din s]") + " ramane pe auto (valoarea "
+  "materialului) sau se scrie de mana; la " + B(sc.ALT_MATERIAL) + " jocul implicit este " + sc.fnum(sc.ZP_ALT) +
+  "% din grosime.")
+T([["Material", "tau_f [N/mm2]", "Joc total k [% din s]", "z la s = 0,5 / 1 / 2 mm"]] +
+  [[m[0], sc.fnum(m[1], 0), sc.fnum(m[3]), " / ".join(sc.fnum(m[3] / 100 * s_, 3) for s_ in (0.5, 1.0, 2.0))]
+   for m in sc.MATERIALE], [6.6, 2.6, 3.6, 4.2])
 
 # ------------------------------------------------------------------ 7
 H1("7. Constructia, 3D si simularea")
 P("Stanta progresiva: placa de baza, placa taietoare, rigle, placa de ghidare, portpoanson, placa de presiune, "
   "poansoane, piloti, coloane si bucse (2 pe diagonala, 2 in spate sau 4). Stanta combinata: matrita sus, "
   "poanson-matrita jos, aruncator si desprinzator. Grosimile placilor se aleg din seria standard dupa forta; "
-  "materialele: " + ", ".join(f"{k} {v}" for k, v in sc.MATERIAL_PL.items()) + ".")
+  "materialele: " + ", ".join(f"{k} {v}" for k, v in sc.MATERIAL_PL.items()) + ". Placile active (placa "
+  "taietoare, matrita) au implicit " + sc.fnum(sc.HD_PRACTIC) + " mm, grosimea uzuala in atelier (campul " +
+  B("Placa taietoare / matrita") + "; auto = calcul H = cbrt(0,1 F) din seria standard). Placile se prind cu "
+  "suruburi ISO 4762 si se centreaza cu cate 2 stifturi ISO 8734; pe fiecare desen de placa gaurile sunt notate "
+  "(A = suruburi, B = stifturi, ...) cu tabelul coordonatelor, iar sectiunea de ansamblu arata un surub si un "
+  "stift din fiecare grup de placi.")
 IM("3d", "Stanta 3D: partea de sus poate fi transparenta si ridicata (cursorul Deschidere).")
 P("Tabul " + B("Stanta 3D si simulare") + ": vederi Iso / Fata / Lateral / Sus, banda vizibila sau nu. "
   "Simularea arata cursa completa (avansul benzii, coborarea, taierea, ridicarea) - " + B("Porneste") + ", " +
@@ -236,10 +246,14 @@ IM("dlg_crestare", "Crestarea cu divizare: 36 de crestaturi, 10 grade pe cursa."
 # ------------------------------------------------------------------ 9
 H1("9. Desene de executie, export si proiecte")
 P("Tabul " + B("Desene de executie") + " afiseaza fiecare desen (banda, placile, poansoanele, sectiunea), cu "
-  "zoom si deplasare. " + B("Export DXF + PDF") + " scrie intr-un folder ales:")
+  "zoom si deplasare. Pe planul poansoanelor, poansoanele identice (ex. crestaturile tolei) apar o singura data, "
+  "cu numarul de bucati. " + B("Export DXF + PDF") + " scrie intr-un folder ales:")
 L("progresiva: banda.dxf (sau semifabricat.dxf la presa manuala), placa_taietoare.dxf, placa_ghidare.dxf, "
   "poansoane.dxf, celelalte placi, sectiune.dxf si fisa_calcul.pdf;",
   "combinata: in plus matrita.dxf, poanson_matrita.dxf, aruncator.dxf.")
+P(B("fisa_calcul.pdf") + " cuprinde fisa de calcul si " + B("documentatia de executie") + ": lista planselor "
+  "(denumire, material, dimensiuni, bucati, fisier) si fiecare desen pe o pagina A4 orizontala, cu chenar si "
+  "cartus (denumire, material, dimensiuni, bucati, fisierul DXF, grosimea si jocul).")
 IM("desene", "Desenul benzii cu cotele pasului si latimii.")
 IM("fisa", "Fisa de calcul: date de intrare, joc, operatii, forte, presa, constructie.")
 P(B("Proiect") + ": piesa, parametrii si pasii mutati de mana se salveaza intr-un fisier " + B(".stanta") +
