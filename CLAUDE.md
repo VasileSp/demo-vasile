@@ -16,3 +16,6 @@
   75 operatii, 5 pasi, ~792 kN; tola E -> 3 pasi.
 - Nu folosi Frontend-ul ezdxf pentru imagini (o colectie matplotlib pe entitate = minute la stantele mari):
   foloseste `sc.draw_doc` + `sc.draw_doc_texts`.
+- Git: ramura `stanta-studio` din repo-ul PUBLIC VasileSp/demo-vasile (publicata 19.12.2026, la cererea
+  utilizatorului). Dupa modificari: commit + `git push`. Nu pune in repo date private: fara capturi ale bazei
+  de desene (desene.db) sau desene ale firmei.
