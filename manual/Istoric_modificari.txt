@@ -1,6 +1,11 @@
 DXF Manager - istoricul modificarilor
 ======================================
-Versiunea curenta: 4.94 (19.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 4.95 (19.12.2026). Cele mai noi modificari sunt primele.
+
+v4.95  -  19.12.2026
+    Modulul Stanta a fost scos din DXF Manager si a devenit aplicatia separata Stanta Studio
+    (proiectare si simulare stante, Qt + 3D, folderul Motor\Stanta_Studio). In DXF Manager ramane
+    Forta de stantare.
 
 v4.94  -  19.12.2026
     Prelungire = pastrarea traiectoriei pana la primul element intalnit: un singur click langa
