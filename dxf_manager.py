@@ -247,7 +247,7 @@ def _artists_extent(ax):
         return None
     return a_[0], a_[1], b_[0], b_[1]
 # versiunea programului (butonul Despre); aceeasi ca VERSIUNE / DATA din manual/make_manual.py (imagini.py verifica)
-VERSIUNE = "4.93"
+VERSIUNE = "4.94"
 DATA_VERSIUNE = "19.12.2026"
 AUTOR = "By eng Spirea Vasile"
 # tastele rapide matplotlib (l, g, s, p, o, ...) ar incurca tastarea coordonatelor
@@ -760,23 +760,28 @@ def _geo_pts(g, gq, Q):
     return _xsect(g, gq)
 
 
-def extend_to(P, end, boundary):
+def extend_to(P, end, boundary, real_only=False):
     """Prelungeste capatul `end` al primitivei P pana la cea mai apropiata intersectie cu primitivele
-    `boundary` (intai elementul real, apoi prelungirea lui). Limita pe acelasi cerc / aceeasi dreapta ->
-    pana la capatul ei cel mai apropiat. -> (P_nou, X) sau mesaj."""
+    `boundary` (intai elementul real, apoi prelungirea lui; real_only = doar elementele reale). Limita pe
+    acelasi cerc / aceeasi dreapta -> pana la capatul ei cel mai apropiat. -> (P_nou, X) sau mesaj."""
     g = _prim_geo(P)
-    for real in (True, False):
+    E = _end_pt(P, end)
+    for real in ((True,) if real_only else (True, False)):
         best = None
         for Q in boundary:
             for X in _geo_pts(g, _prim_geo(Q), Q):
                 X = (float(X[0]), float(X[1]))
                 if real and prim_dist(Q, X) > 1e-7 * max(1.0, abs(X[0]), abs(X[1])):
                     continue
+                if math.dist(X, E) <= 1e-7 * max(1.0, abs(X[0]), abs(X[1])):
+                    continue                              # elementul care atinge deja capatul
                 adv = _advance(P, end, X)
                 if adv > 1e-9 and (best is None or adv < best[0]):
                     best = (adv, X)
         if best:
             return _move_end(P, end, best[1]), best[1]
+    if real_only:
+        return "pe directia capatului ales nu se intalneste niciun element al desenului"
     return "elementul nu intalneste limita (nici prelungita) in directia capatului ales"
 
 
@@ -17705,12 +17710,13 @@ HELP = {
     "pocket": "Pocket (golire)\nClick pe conturul INCHIS de golit; insulele (contururi inchise din interior)\n"
               "se gasesc singure. In fereastra: diametrul sculei, pasul lateral, adaosul.\n"
               "Rezulta traseul centrului sculei ca polilinie DESCHISA pe stratul POCKET.",
-    "extend": "Prelungire pana la un element\nClick pe elementul de prelungit, langa capatul care creste,\n"
-              "apoi click pe elementul limita. Daca limita nu e atinsa, se foloseste prelungirea ei.\n"
-              "Merge pe linii, arce si capetele poliliniilor deschise. Limita poate fi si un cerc,\n"
-              "un element de constructie sau o linie infinita.",
-    "extend2": "Prelungire la intersectie\nClick pe primul element langa capatul de prelungit, apoi pe al doilea.\n"
-               "Amandoua se prelungesc (sau se scurteaza) pana in punctul lor de intersectie.\n"
+    "extend": "Prelungire = traiectoria pastrata pana la primul element intalnit\nUn singur click pe element, langa "
+              "capatul care creste: linia continua pe dreapta ei, arcul pe cercul lui,\npana la primul element "
+              "al desenului (contur, cerc, constructie, linie infinita). Rezultatul se vede inainte de click.\n"
+              "Merge pe linii, arce si capetele poliliniilor deschise.",
+    "extend2": "Intersectie = doua traiectorii prelungite pana se intalnesc\nClick pe primul element langa capatul de "
+               "prelungit, apoi pe al doilea.\nAmandoua continua pe dreapta / cercul lor pana in punctul in care se "
+               "intalnesc (daca punctul cade pe element, partea de dincolo se scurteaza).\n"
                "Daca al doilea e un cerc (sau o polilinie inchisa, o linie infinita), se prelungeste doar primul\n"
                "pana la el.",
     "offset": "Offset (copie paralela) fata de profil sau fata de un singur element\n"
@@ -17785,10 +17791,10 @@ MODE_HINT = {
     "brk": "Separare profil: click pe profilul de intrerupt",
     "brk2": "Click pe un punct al profilului sau pe o linie / alt profil care il intersecteaza;  Esc = alt profil",
     "sepjoin": "Inchidere profil: click pe o bucata a profilului - bucatile se reunesc intr-o singura polilinie",
-    "extend": "Prelungire: click pe elementul de prelungit, langa capatul care trebuie sa creasca",
+    "extend": "Prelungire: click pe element langa capatul care creste - continua pana la primul element intalnit",
     "pocket": "Pocket: click pe conturul inchis de golit (insulele din interior se gasesc singure)",
     "troc": "Frezare trocoidala: click pe profilul de urmarit (linie, arc, polilinie, cerc)",
-    "extend2": "Prelungire la intersectie: click pe primul element, langa capatul de prelungit",
+    "extend2": "Intersectie: click pe primul element langa capatul de prelungit, apoi pe al doilea - se prelungesc pana se intalnesc",
     "offset": "Offset: click pe element (portocaliu sub mouse) -> caseta: distanta, profil / element, partea, "
               "Enter; sau tastati distanta + Enter (5 / -5 / s5) si click",
     "join": "Uneste: trageti o fereastra peste segmente, click pe un element sau T + Enter = tot desenul",
@@ -18139,13 +18145,12 @@ TUTORIALS = [
       ("Click pe una din bucati: dreptunghiul redevine o polilinie inchisa.", [("click", 100, 30)])],
      "Liniile de pe aceeasi dreapta si arcele de pe acelasi cerc se contopesc; Ctrl+Z anuleaza."),
     ("Modificare", "Prelungire", (-20, 120, -30, 50), [("tool", "extend")],
-     "Lungeste un element pana la alt element (limita).",
-     [("Linie 0;0 - 50;0 si limita verticala 100;-20 - 100;40.",
+     "Pastreaza traiectoria elementului pana la primul element al desenului intalnit.",
+     [("Linie 0;0 - 50;0 si o linie verticala 100;-20 - 100;40.",
        [("tool", "line"), ("typ", "0;0"), ("typ", "50;0"), ("typ", "100;-20"), ("typ", "100;40")]),
       ("Alegeti Prelungire.", [("tool", "extend")]),
-      ("Click pe linia de prelungit, langa capatul care creste.", [("click", 45, 0)]),
-      ("Click pe limita: linia ajunge la 100;0.", [("click", 100, 30)])],
-     "La intersectie: click pe doua elemente - amandoua se prelungesc pana la coltul lor."),
+      ("Un singur click pe linie, langa capatul care creste: linia continua pana la 100;0.", [("click", 45, 0)])],
+     "Intersectie: click pe doua elemente - amandoua se prelungesc pana se intalnesc."),
     ("Modificare", "Offset (copie paralela)", (-20, 100, -20, 70), [("tool", "offset")],
      "Copie paralela a unui contur: + = spre exterior, - = spre interior.",
      [("Dreptunghi 0;0  @80;50.", _RECT),
@@ -20545,6 +20550,7 @@ class App(tk.Tk):
 
     # ------------------------------------------------------------ randare
     def collect_geometry(self):
+        self._ext_cache = None
         pts, circles, extra = [], [], []
         try:
             ents = disassemble.recursive_decompose(self.doc.modelspace())
@@ -20694,6 +20700,7 @@ class App(tk.Tk):
                          scalex=False, scaley=False)
 
     def render(self, keep_view=True):
+        self._ext_cache = None                           # limitele prelungirii se recalculeaza
         if self.doc is not None:                         # cote cu textul intors (dupa rotire / oglindire)
             for d_ in list(self.doc.modelspace().query("DIMENSION")):
                 if dim_upright(d_):
@@ -23554,6 +23561,41 @@ class App(tk.Tk):
             return res
         return [(e1, k1, res[0])], res[1]
 
+    def _ext_bound(self):
+        """Toate primitivele desenului care pot opri o prelungire: (entitate, index, primitiva). Liniile
+        infinite taiate la gabaritul desenului. Pastrat pana la urmatoarea redesenare."""
+        if getattr(self, "_ext_cache", None) is not None:
+            return self._ext_cache
+        out, box = [], None
+        for o in self.doc.modelspace():
+            t = o.dxftype()
+            if t not in GEOM_TYPES + INF_TYPES:
+                continue
+            if o.dxf.get("layer", "0").upper() in ("COTE", "TABEL", "TABEL_GAURI"):
+                continue
+            try:
+                if t in INF_TYPES:
+                    if box is None:
+                        box = cons_box(self.doc)
+                    P = inf_prim(o, box)
+                    prims = [P] if P else []
+                else:
+                    prims = ent_prims(o)
+            except Exception:
+                continue
+            out += [(o, i, Q) for i, Q in enumerate(prims)]
+        self._ext_cache = out
+        return out
+
+    def _ext_auto(self, e1, k1, end1, P1):
+        """Prelungire = traiectoria pastrata (dreapta / cercul elementului) pana la primul element al desenului
+        intalnit. -> plan ([(e, k, P_nou)], X) sau mesaj."""
+        bl = [Q for o, i, Q in self._ext_bound() if not (o is e1 and i == k1)]
+        res = extend_to(P1, end1, bl, real_only=True)
+        if isinstance(res, str):
+            return res
+        return [(e1, k1, res[0])], res[1]
+
     def _ext_plan(self, second_xy):
         """Rezultatul operatiei cu prima alegere din self.picks si al doilea click / cursor."""
         m = self.mode.get()
@@ -23589,6 +23631,13 @@ class App(tk.Tk):
             if isinstance(r, str):
                 self.set_status("Prelungire: " + r)
                 return
+            if m == "extend":                            # un singur click: pana la primul element intalnit
+                plan = self._ext_auto(*r)
+                if isinstance(plan, str):
+                    self.set_status("Prelungire: " + plan)
+                    return
+                self._ext_apply(m, *plan)
+                return
             self.picks = [r + ((x, y),)]
             self.set_status("Prelungire: element ales (portocaliu). Click pe elementul limita"
                             if m == "extend" else
@@ -23602,7 +23651,11 @@ class App(tk.Tk):
         if isinstance(plan, str):
             self.set_status("Prelungire: " + plan)
             return
-        changes, X = plan
+        self.picks = []
+        self._ext_apply(m, *plan)
+
+    def _ext_apply(self, m, changes, X):
+        """Scrie in desen primitivele prelungite (un singur pas Ctrl+Z)."""
         self.picks = []
         by_ent = {}
         for e, k, P in changes:
@@ -24707,6 +24760,23 @@ class App(tk.Tk):
                     ys += list(v) + [np.nan]
                 info = (f"offset {self.offset_txt()}" if not ob.visible else
                         f"offset {ob.dist.get()} - Enter = aplica")
+        elif m == "extend" and not self.picks:            # elementul de sub mouse si unde ajunge
+            rx, ry = getattr(self, "_raw_cursor", (x, y))
+            r_ = self._ext_pick(rx, ry)
+            if isinstance(r_, str):
+                info = r_
+            elif r_ is not None:
+                xs, ys = prim_xy(r_[3])
+                xs, ys = list(xs) + [np.nan], list(ys) + [np.nan]
+                plan = self._ext_auto(*r_)
+                if isinstance(plan, str):
+                    info = plan
+                else:
+                    for _, _, P in plan[0]:
+                        u, v = prim_xy(P)
+                        xs += list(u) + [np.nan]
+                        ys += list(v) + [np.nan]
+                    info = f"pana in X={plan[1][0]:.4f} Y={plan[1][1]:.4f} (click = prelungeste)"
         elif m in ("extend", "extend2") and self.picks:
             rx, ry = getattr(self, "_raw_cursor", (x, y))
             P1 = self.picks[0][3]

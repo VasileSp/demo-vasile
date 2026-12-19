@@ -347,7 +347,7 @@ t = txt(s, 0.6, 1.45, 12.1, 0.5,
         size=15, color=BLUE, bold=True, align=PP_ALIGN.CENTER)
 A.add(s, t, "fade", trig="after", dur=500)
 for i, (nm, cap) in enumerate([("ex2c_tangente", "Cercuri tangente"), ("ex2d_offset", "Offset (copii paralele)"),
-                               ("ex2e_prelungire", "Prelungire pana la limita"), ("ex2g_oglindire", "Oglindire")]):
+                               ("ex2e_prelungire", "Prelungire pana la primul element"), ("ex2g_oglindire", "Oglindire")]):
     x = 0.6 + i * 3.1
     p, _ = pic(s, img(nm), x, 2.2, 2.85, 3.9)
     c = caption(s, x, 6.2, 2.85, cap)

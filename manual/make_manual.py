@@ -23,9 +23,10 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.93"
+VERSIUNE = "4.94"
 DATA = "19.12.2026"
 ISTORIC = [
+    ("4.94", "19.12.2026", "Prelungire = pastrarea traiectoriei pana la primul element intalnit: un singur click langa capatul care creste (fara click pe limita), rezultatul se vede inainte de click. Intersectie = cele doua traiectorii prelungite pana se intalnesc."),
     ("4.93", "19.12.2026", "Prelungire si Intersectie: un arc se prelungeste pana la un arc de pe acelasi cerc (golul dintre arcele unui contur se inchide in capatul arcului vecin), o linie pana la o linie de pe aceeasi dreapta."),
     ("4.92", "19.12.2026", "Rotire, Rotire-copiere, Translatie si Oglindire: click pe profil selecteaza tot conturul legat (ca la Selectare), Ctrl+click = un singur element, al doilea click pe contur il scoate din selectie."),
     ("4.91", "19.12.2026", "Constrangerile (tangent, paralel, perpendicular, simetric) se pun si pe liniile de constructie, si pe cele infinite: linia de constructie urmeaza geometria la orice modificare, restul desenului ramane pe loc. Buton nou Coincidenta in panoul Constrangeri: primul punct = tinta, al doilea punct isi aduce elementul (linia de constructie singura, elementul de profil cu toata piesa). Sageata de langa Linie: linii infinite orizontale / verticale (paralele cu axele) la distantele tastate in caseta de jos (10;25;-15, @20) sau prin punctul ales. Doua tutoriale noi."),
@@ -865,16 +866,19 @@ def continut():
                                 "cap la cap, chiar pe straturi diferite), click pe orice bucata il face o singura "
                                 "polilinie, inchisa daca inelul se inchide, fara varfuri dublate (stratul si culoarea "
                                 "de la polilinie). Ctrl+Z anuleaza."],
-           ["Prelungire", "click pe elementul de prelungit, langa capatul care trebuie sa creasca, apoi click pe "
-                          "elementul limita. Daca limita e prea scurta, se foloseste prelungirea ei. Merge pe "
-                          "linii, arce si capetele poliliniilor deschise; rezultatul se vede inainte de click. "
-                          "Limita poate fi orice: contur, cerc, polilinie inchisa, cerc de filet, element de "
-                          "constructie sau linie infinita. Un arc se prelungeste si pana la un arc de pe ACELASI "
-                          "cerc (golul dintre doua arce ale conturului se inchide in capatul arcului vecin); la fel "
-                          "o linie pana la o linie de pe aceeasi dreapta (si la Intersectie)."],
-           ["Intersectie", "click pe doua elemente: amandoua se prelungesc pana la punctul lor de intersectie "
-                              "(colt). Daca se incruciseaza, raman partile pe care ati dat click, ca la Racordare "
-                              "cu R0."],
+           ["Prelungire", "= pastrarea traiectoriei pana la primul element intalnit. UN SINGUR click pe element, "
+                          "langa capatul care trebuie sa creasca: linia continua pe dreapta ei, arcul pe cercul "
+                          "lui, pana la primul element al desenului din drum (contur, cerc, polilinie, cerc de "
+                          "filet, element de constructie, linie infinita; nu cote si tabele). Inainte de click se "
+                          "vede unde ajunge. Un nou click il duce mai departe, pana la urmatorul element. Arcul se "
+                          "opreste si in capatul unui arc de pe ACELASI cerc (golul dintre arcele conturului se "
+                          "inchide), linia in capatul unei linii de pe aceeasi dreapta. Merge pe linii, arce si "
+                          "capetele poliliniilor deschise."],
+           ["Intersectie", "= prelungirea a doua traiectorii pana se intalnesc. Click pe primul element langa "
+                              "capatul de prelungit, apoi pe al doilea: amandoua continua pe dreapta / cercul lor "
+                              "pana in punctul in care se intalnesc (colt). Daca se incruciseaza deja, raman "
+                              "partile pe care ati dat click, ca la Racordare cu R0. Al doilea element cerc intreg, "
+                              "polilinie inchisa sau linie infinita ramane cum e."],
            ["Offset", "tastati distanta cu semn + Enter: 5 = spre exterior, -5 = spre interior, s5 (sau ±5, "
                       "+-5) = simetric, cate o copie de fiecare parte (ambele se vad inainte de click si se "
                       "anuleaza impreuna cu Ctrl+Z). Apoi click pe "
@@ -1963,8 +1967,8 @@ def continut():
                                "s2 pe conturul de +5.")
     H2("Exemplul 2e - Prelungire")
     STEPS([f"{K('Linie')}: {K('0;0')} {K('50;0')}; alta linie {K('100;-20')} {K('100;40')} (limita).",
-           f"{K('Prelungire')}: click pe prima linie langa capatul din dreapta (45;0), apoi pe linia verticala. "
-           "Linia ajunge la 100;0.",
+           f"{K('Prelungire')}: un click pe prima linie langa capatul din dreapta (45;0). Linia continua pana "
+           "la primul element din drum, linia verticala: ajunge la 100;0.",
            f"{K('Linie')}: {K('0;60')} {K('40;60')} si {K('70;90')} {K('70;130')} (nu se ating).",
            f"{K('Intersectie')}: click pe linia de sus langa capatul din dreapta, apoi pe linia verticala langa "
            "capatul de jos. Ambele se prelungesc pana in coltul 70;60."])
