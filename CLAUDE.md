@@ -39,24 +39,20 @@ din depozit nu tin de acest proiect - nu le atinge).
   PowerPoint (`Presentations.Open(..., WithWindow=False)`, `Slides.Item(i).Export`).
 - **Manualul si prezentarea arata doar ce functioneaza** (cerinta 06.12.2026): fara istoric / noutati /
   "ce s-a schimbat" in textul lor. Istoricul ramane doar in `ISTORIC` -> `Istoric_modificari.txt`.
-- Programul se extinde, nu se rescrie (un singur fisier `dxf_manager.py`). EXCEPTIE: modulul optional
-  **Stanta** (`stanta.py`, cerinta 08.12.2026) - separat, cu manual si prezentare SEPARATE:
-  - la o schimbare in stanta: `python manual/make_manual_stanta.py --imagini` (ruleaza invizibil
-    `manual/verificari_stanta.py`, imaginile stanta_*.png) -> `Manual_Stanta.pdf` (VERSIUNE / DATA / ISTORIC proprii ->
-    `Istoric_Stanta.txt`); apoi `python prezentare/make_prezentare_stanta.py` -> `Prezentare_Stanta.pptx`
-    (stilul se incarca din partea de dinainte de slide-uri a `make_prezentare.py`);
-  - manualul / prezentarea DXF Manager NU descriu stanta (doar mentioneaza butonul din varianta completa);
-  - DXF Manager trebuie sa mearga si FARA stanta.py: `load_stanta()` (None -> fara buton, fara tutorial;
-    `DXF_FARA_STANTA=1` simuleaza varianta); tutorialul stantei este `stanta.TUTORIAL` (adaugat in TUTORIALS la pornire).
+- Programul se extinde, nu se rescrie (un singur fisier `dxf_manager.py`).
+- **Stanta a fost SCOASA din DXF Manager la v4.95 (19.12.2026)**: a devenit aplicatia separata **Stanta Studio**
+  (`Motor\Stanta_Studio`, Qt + 3D, manualul ei). In DXF Manager nu mai exista stanta.py, butonul Stanta,
+  load_stanta, manualul / prezentarea stantei. Ramane DOAR Forta de stantare. Notele "Stanta v1.x" de mai jos
+  sunt istorie (codul lor e acum in Stanta_Studio/stanta_calc.py). exemplu_stanta.dxf ramane (verificari_atelier3d).
 - Versiunea: `VERSIUNE` / `DATA_VERSIUNE` din dxf_manager.py (fereastra Despre) = `VERSIUNE` / `DATA` din
   manual/make_manual.py - cresteti-le impreuna.
 - Dupa modificari: `python -m py_compile dxf_manager.py`; copia de pe Desktop se actualizeaza prin
   `sincronizare.py` (nu mai e nevoie de copiere manuala).
 - Bara de instrumente are 4 randuri si trebuie sa incapa in ~1500 px (verifica `manual/img/bara.png`).
 - **NU reconstrui varianta portabila fara acordul utilizatorului** (o testeaza; cerinta 01.12.2026).
-- Varianta portabila are DOUA variante din acelasi cod (cerinta 08.12.2026): `python portabil/build_portabil.py`
-  (= `--doar-dxf`, `--exclude-module stanta` -> Desktop\DXF_Manager_Portabil) si `--complet` (`--hidden-import stanta`,
-  + Manual_Stanta.pdf, Prezentare_Stanta.pptx, exemplu_stanta.dxf -> Desktop\DXF_Manager_Portabil_Complet).
+- Varianta portabila are DOUA variante din acelasi cod: `python portabil/build_portabil.py`
+  (= `--doar-dxf` -> Desktop\DXF_Manager_Portabil) si `--complet` (+ simulatorul Fermat ->
+  Desktop\DXF_Manager_Portabil_Complet). De la v4.95 niciuna nu mai are stanta.
   Varianta DOAR DXF reconstruita la v4.62 pe 11.12.2026 (DESKTOP-E07CDQ5, la cererea utilizatorului, cu Forta stantare si Ordonare cote): autotest exe TOTAL OK,
   stanta neinclusa; datele vechi din date\ pastrate. Varianta --complet NEconstruita.
   Varianta DOAR DXF reconstruita la v4.74 pe 15.12.2026 (DESKTOP-E07CDQ5, la cererea utilizatorului: fara stanta, fara

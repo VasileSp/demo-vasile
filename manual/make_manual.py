@@ -23,9 +23,10 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.94"
+VERSIUNE = "4.95"
 DATA = "19.12.2026"
 ISTORIC = [
+    ("4.95", "19.12.2026", "Modulul Stanta a fost scos din DXF Manager si a devenit aplicatia separata Stanta Studio (proiectare si simulare stante, Qt + 3D, folderul Motor\\Stanta_Studio). In DXF Manager ramane Forta de stantare."),
     ("4.94", "19.12.2026", "Prelungire = pastrarea traiectoriei pana la primul element intalnit: un singur click langa capatul care creste (fara click pe limita), rezultatul se vede inainte de click. Intersectie = cele doua traiectorii prelungite pana se intalnesc."),
     ("4.93", "19.12.2026", "Prelungire si Intersectie: un arc se prelungeste pana la un arc de pe acelasi cerc (golul dintre arcele unui contur se inchide in capatul arcului vecin), o linie pana la o linie de pe aceeasi dreapta."),
     ("4.92", "19.12.2026", "Rotire, Rotire-copiere, Translatie si Oglindire: click pe profil selecteaza tot conturul legat (ca la Selectare), Ctrl+click = un singur element, al doilea click pe contur il scoate din selectie."),
@@ -487,8 +488,8 @@ def continut():
            ["exemple\\", "Un desen de proba (exemplu_flansa.dxf)."],
            ["CITESTE.txt", "Explicatia folderului."]], [5, 11.4])
     P(f"Varianta {B('DXF Laser')} (folderul DXF_Laser, programul {K('DXF_Laser.exe')}) este aceeasi, fara "
-      "postprocesorul CNC (panoul Postprocesor, Gaurire G8x, Frezare contur / pocket), fara simulatoarele 3D si "
-      "fara Stanta: desenare, cotare, baza de desene, PDF, nota de comanda, tabel gauri si export profil. "
+      "postprocesorul CNC (panoul Postprocesor, Gaurire G8x, Frezare contur / pocket) si fara simulatoarele 3D: "
+      "desenare, cotare, baza de desene, PDF, nota de comanda, tabel gauri si export profil. "
       "Capitolele despre postprocesor din acest manual nu se aplica variantei DXF Laser.")
     P(f"Varianta {B('DXF Manager Lite')} (folderul DXF_Manager_Lite, programul {K('DXF_Manager_Lite.exe')}) este "
       "cea mai mica, facuta pentru a fi trimisa altor persoane: ca DXF Laser, dar si fara Forta stantare, fara "
@@ -514,7 +515,7 @@ def continut():
                       "PDF si Nota de comanda), Macro (toate macro-urile: Coordonate, Roata dintata, Roata pentru "
                       "lant, Canelura priza de putere, Alezaj + pana, Poligon regulat, Tabel gauri) si Postprocesor "
                       "(programul CNC Fidia sau Fermat WFT 13). Panoul se ascunde / apare "
-                      "cu butoanele Baza desene, Macro si Postprocesor de deasupra desenului. Tot deasupra desenului, in dreapta: Verificare DXF si Curatare DXF; in varianta completa si Stanta (modul separat, cu manualul lui: Manual_Stanta.pdf)."],
+                      "cu butoanele Baza desene, Macro si Postprocesor de deasupra desenului. Tot deasupra desenului, in dreapta: Verificare DXF, Curatare DXF, Forta stantare si Ordonare cote."],
            ["Dreapta", "Desenul. Originea 0,0 este marcata cu simbolul de punct zero de la masinile unelte "
                        "(cerc cu doua cadrane negre) si sagetile axelor X si Y (doar pe ecran)."],
            ["Jos", "Bara de stare: va spune mereu ce urmeaza sa faceti si arata coordonatele cursorului."]],

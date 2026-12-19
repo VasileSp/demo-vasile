@@ -2,20 +2,18 @@
 
 Rulare (din folderul proiectului):
     python portabil\\build_portabil.py              varianta DOAR DXF (implicit; la fel ca --doar-dxf)
-    python portabil\\build_portabil.py --complet    varianta COMPLETA: DXF Manager + Stanta (stanta.py)
-    python portabil\\build_portabil.py --laser      varianta DXF LASER: fara postprocesor, simulatoare si stanta
+    python portabil\\build_portabil.py --complet    varianta COMPLETA: in plus simulatorul Fermat
+    python portabil\\build_portabil.py --laser      varianta DXF LASER: fara postprocesor si simulatoare
                                                   (Desktop\\DXF_Laser\\, DXF_Laser.exe, titlul "DXF Laser")
     python portabil\\build_portabil.py --minim      varianta MINIMA "DXF Manager Lite" (pentru trimis, ex. Facebook):
-                                                  fara postprocesor, simulatoare, stanta, forta de stantare,
+                                                  fara postprocesor, simulatoare, forta de stantare,
                                                   manual si voce; baza de desene GOALA (desenele firmei nu
                                                   pleaca); biblioteci mari scoase (pymupdf -> pypdf, pandas...)
                                                   (Desktop\\DXF_Manager_Lite\\ + .zip)
 
 Rezultat:  Desktop\\DXF_Manager_Portabil\\           (doar DXF; + DXF_Manager_Portabil.zip langa el)
-           Desktop\\DXF_Manager_Portabil_Complet\\   (complet; + .zip): in plus butonul Stanta,
-               manual\\Manual_Stanta.pdf, manual\\Prezentare_Stanta.pptx, exemple\\exemplu_stanta.dxf
-Varianta doar DXF se compileaza cu --exclude-module stanta: programul vede ca modulul lipseste si nu arata
-butonul Stanta, nici tutorialul lui (load_stanta() in dxf_manager.py). Ambele variante din acelasi cod.
+           Desktop\\DXF_Manager_Portabil_Complet\\   (complet; + .zip): in plus simulatorul Fermat
+Stantele se proiecteaza in aplicatia separata Stanta Studio (Motor\\Stanta_Studio), nu in DXF Manager.
     DXF_Manager.exe          programul (dublu-click)
     biblioteci\\              Python + toate bibliotecile (nu se umbla in el)
     date\\desene.db           baza de desene
@@ -40,7 +38,7 @@ REPO = os.path.dirname(HERE)
 DESKTOP = os.path.join(os.path.expanduser("~"), "Desktop")
 LIVE = os.path.join(DESKTOP, "DXF_Manager")                # copia de lucru (programul + desenele utilizatorului)
 COMPLET = "--complet" in sys.argv                        # altfel: doar DXF (implicit / --doar-dxf)
-LASER = "--laser" in sys.argv and not COMPLET            # DXF Laser: fara postprocesor / simulatoare / stanta
+LASER = "--laser" in sys.argv and not COMPLET            # DXF Laser: fara postprocesor / simulatoare
 MINIM = "--minim" in sys.argv and not COMPLET and not LASER   # DXF Manager Lite: cat mai mic, fara date
 EXE = "DXF_Laser" if LASER else "DXF_Manager_Lite" if MINIM else "DXF_Manager"
 DEST = os.path.join(DESKTOP, "DXF_Laser" if LASER else "DXF_Manager_Lite" if MINIM else
@@ -129,7 +127,7 @@ def run_pyinstaller():
             cmd += ["--exclude-module", m_]
         cmd += ["--hidden-import", "pypdf"]
     else:
-        cmd += ["--hidden-import", "stanta"] if COMPLET else ["--exclude-module", "stanta"]
+        cmd += ["--exclude-module", "stanta"]                    # modulul vechi (acum Stanta Studio), daca a ramas
     cmd += ["--paths", WORK, "--hidden-import", "dxf_varianta"] if LASER or MINIM else ["--exclude-module",
                                                                                       "dxf_varianta"]
     cmd.append(os.path.join(REPO, "dxf_manager.py"))
@@ -187,14 +185,12 @@ def assemble(built):
     man = os.path.join(DEST, "manual")
     os.makedirs(man, exist_ok=True)
     docs = [("manual", "Manual_DXF_Manager.pdf"), ("manual", "Istoric_modificari.txt")]
-    if COMPLET:
-        docs += [("manual", "Manual_Stanta.pdf"), ("prezentare", "Prezentare_Stanta.pptx")]
     for d, f in docs:
         p = os.path.join(REPO, d, f)
         if os.path.isfile(p):
             shutil.copy2(p, os.path.join(man, f))
-    for f in ("Manual_Stanta.pdf", "Prezentare_Stanta.pptx"):     # nu ramane din alta varianta
-        if not COMPLET and os.path.isfile(os.path.join(man, f)):
+    for f in ("Manual_Stanta.pdf", "Prezentare_Stanta.pptx"):     # din versiunile vechi (stanta -> Stanta Studio)
+        if os.path.isfile(os.path.join(man, f)):
             os.remove(os.path.join(man, f))
     vsrc = os.path.join(REPO, "voce")                              # vocea tutorialelor (mp3, tutoriale_voce.py)
     if os.path.isdir(vsrc):
@@ -213,20 +209,20 @@ def assemble(built):
                     shutil.copy2(os.path.join(src, f), os.path.join(dst, f))
     ex = os.path.join(DEST, "exemple")
     os.makedirs(ex, exist_ok=True)
-    for f in ["exemplu_flansa.dxf"] + (["exemplu_stanta.dxf"] if COMPLET else []):
+    if os.path.isfile(os.path.join(ex, "exemplu_stanta.dxf")):       # din versiunile vechi
+        os.remove(os.path.join(ex, "exemplu_stanta.dxf"))
+    for f in ["exemplu_flansa.dxf"]:
         p = os.path.join(REPO, f)
         if os.path.isfile(p):
             shutil.copy2(p, os.path.join(ex, f))
     if COMPLET:
-        extra = ("\nVarianta COMPLETA: butonul Stanta (deasupra desenului, dreapta) proiecteaza stante progresive\n"
-                 "de decupare plana. Manualul: manual\\Manual_Stanta.pdf; prezentarea: manual\\Prezentare_Stanta.pptx;\n"
-                 "piesa de proba: exemple\\exemplu_stanta.dxf.\n")
+        extra = "\nVarianta COMPLETA (cu simulatorul Fermat).\n"
     elif LASER:
         extra = ("\nVarianta DXF LASER: desenare, cotare, baza de desene, PDF, nota de comanda, tabel gauri, export\n"
-                 "profil - FARA postprocesor CNC, simulatoare 3D si Stanta. Capitolele Postprocesor din manual nu se\n"
+                 "profil - FARA postprocesor CNC si simulatoare 3D. Capitolele Postprocesor din manual nu se\n"
                  "aplica acestei variante.\n")
     else:
-        extra = "\nVarianta DOAR DXF (fara modulul Stanta si fara simulatorul Fermat).\n"
+        extra = "\nVarianta DOAR DXF (fara simulatorul Fermat).\n"
     if not LASER:
         extra += ("\nSimulator 3D Fidia: tab-ul Postprocesor -> butonul Simulator 3D (se deschide in browser; trebuie\n"
               "internet pentru biblioteca 3D). Fisierele lui sunt in simulator_fidia\\ - nu le mutati.\n")

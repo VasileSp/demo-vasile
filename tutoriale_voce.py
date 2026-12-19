@@ -3,7 +3,7 @@ fiecare pas, sfatul), cu vocea neuronala romaneasca Microsoft (pachetul edge_tts
 Programul DXF Manager doar reda fisierele (fara internet). Se ruleaza din nou dupa ce se schimba textele:
 se fac doar fisierele noi, iar cele ale textelor care nu mai exista se sterg.
 
-    python tutoriale_voce.py              toate tutorialele (inclusiv Stanta, daca stanta.py exista)
+    python tutoriale_voce.py              toate tutorialele
     python tutoriale_voce.py --voce ro-RO-AlinaNeural     alta voce (implicit ro-RO-EmilNeural)
     python tutoriale_voce.py --verifica   doar spune cate fisiere lipsesc
 """
@@ -20,7 +20,6 @@ RATE = "-4%"
 
 
 def texts():
-    dm.load_stanta()                        # adauga tutorialul Stanta in lista, daca modulul exista
     out = []
     for t in dm.TUTORIALS:
         for s in dm.tutorial_texts(t):

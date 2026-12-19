@@ -210,7 +210,6 @@ chk("tutorialele Desenare ruleaza", ok_t)
 # 13. vocea tutorialelor (fara sunet: fisierul se deschide doar ca sa i se afle durata)
 chk("vorbire: @60;0 -> relativ 60, 0", "relativ 60, 0" in dm.vorbire("Tastati @60;0 + Enter"))
 chk("vorbire: diacritice", dm.vorbire("Alegeti Linie si tastati") == "Alegeți Linie și tastați")
-dm.load_stanta()
 allt = [x for t in TUTORIALS for x in dm.tutorial_texts(t)]
 miss = [x for x in allt if not os.path.isfile(dm.voice_file(x))]
 chk(f"voce: fisiere pentru toate cele {len(allt)} texte", not miss, f"lipsesc {len(miss)}: {miss[:2]}")
