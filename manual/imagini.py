@@ -1902,6 +1902,52 @@ def main():
     finally:
         _sh.rmtree(td_, ignore_errors=True)
 
+    # ---------------- Linii infinite orizontale / verticale, constrangeri pe linii de constructie, Coincidenta
+    D.new()
+    a.set_line_kind("hxl")
+    D.typ("0;40;60")
+    a.set_line_kind("vxl")
+    D.typ("0;80")
+    D.typ("@20")
+    xl_ = sorted((round(M.xline_pd(e_)[0][0], 6), round(M.xline_pd(e_)[0][1], 6), M.xline_pd(e_)[1])
+                 for e_ in a.doc.modelspace() if e_.dxftype() == "XLINE")
+    check(f"Linii infinite paralele cu axele: {len(xl_)} linii (Y = 0, 40, 60; X = 0, 80, @20 -> 100), strat "
+          "CONSTRUCTIE", xl_ == [(0.0, 0.0, (0.0, 1.0)), (0.0, 0.0, (1.0, 0.0)), (0.0, 40.0, (1.0, 0.0)),
+                                  (0.0, 60.0, (1.0, 0.0)), (80.0, 0.0, (0.0, 1.0)), (100.0, 0.0, (0.0, 1.0))]
+          and all(e_.dxf.layer == M.CONS_LAYER for e_ in a.doc.modelspace() if e_.dxftype() == "XLINE"))
+    D.new()
+    D.tool("circle"); D.typ("40;50"); D.typ("d30")
+    D.tool("rect"); D.typ("100;0"); D.typ("@40;25")
+    D.tool("circle"); D.typ("120;12,5"); D.typ("d10")
+    a.set_line_kind("hxl"); D.typ("0"); D.tool("")
+    D.view(-20, 160, -30, 90)
+    a.cstr_tan(); D.click(55, 50); D.click(10, 0)
+    xs_ = [e_ for e_ in a.doc.modelspace() if e_.dxftype() == "XLINE"]
+    p_, d_ = M.xline_pd(xs_[0])
+    check(f"Tangent cerc - linie infinita de constructie: linia urca la Y = {p_[1]:.6f} (35), ramane orizontala",
+          len(xs_) == 1 and abs(p_[1] - 35) < 1e-6 and abs(d_[1]) < 1e-9)
+    from ezdxf.math import Matrix44 as _M44
+    c_ = [e_ for e_ in a.doc.modelspace() if e_.dxftype() == "CIRCLE" and abs(e_.dxf.radius - 15) < 1e-9][0]
+    a.move_entities([c_], _M44.translate(0, 10, 0), "cerc mutat")
+    for _ in range(5):
+        a.update()
+    xs_ = [e_ for e_ in a.doc.modelspace() if e_.dxftype() == "XLINE"]
+    pl_ = [e_ for e_ in a.doc.modelspace() if e_.dxftype() == "LWPOLYLINE"][0]
+    check(f"Cercul mutat 10 mm in sus: linia de constructie il urmeaza (Y = {M.xline_pd(xs_[0])[0][1]:.6f}), "
+          "placa ramane pe loc", abs(M.xline_pd(xs_[0])[0][1] - 45) < 1e-6
+          and [tuple(map(float, q_)) for q_ in pl_.get_points("xy")][0] == (100.0, 0.0))
+    a.cstr_coin(); D.click(55, 60); D.click(100, 0)
+    pl_ = [e_ for e_ in a.doc.modelspace() if e_.dxftype() == "LWPOLYLINE"][0]
+    h_ = [e_ for e_ in a.doc.modelspace() if e_.dxftype() == "CIRCLE" and abs(e_.dxf.radius - 5) < 1e-9][0]
+    check(f"Coincidenta (panoul Constrangeri): coltul 100;0 al placii vine in 55;60, gaura cu ea "
+          f"({h_.dxf.center.x:g};{h_.dxf.center.y:g})",
+          [tuple(map(float, q_)) for q_ in pl_.get_points("xy")][0] == (55.0, 60.0)
+          and (h_.dxf.center.x, h_.dxf.center.y) == (75.0, 72.5))
+    a.cstr_coin(); D.click(40, 60); D.click(-10, 45)
+    xs_ = [e_ for e_ in a.doc.modelspace() if e_.dxftype() == "XLINE"]
+    check(f"Coincidenta: punct pe linia infinita -> centrul cercului (linia la Y = {M.xline_pd(xs_[0])[0][1]:g})",
+          abs(M.xline_pd(xs_[0])[0][1] - 60) < 1e-9)
+
     # ---------------- Tutoriale (F1): fiecare demonstratie trebuie sa produca desenul
     a.modified = False
     a.open_tutorials(); td = a.tut_dialog

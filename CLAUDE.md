@@ -546,6 +546,21 @@ din depozit nu tin de acest proiect - nu le atinge).
   discriminant >= -1e-12 absolut -> la tangenta cu rotunjiri (mai ales R mare) nu gasea punctul. Acum ca seg_arc:
   distanta centru-dreapta h, toleranta 1e-7 x R, la tangenta un singur punct. Cerc-cerc: toleranta 1e-7 x R (si in
   arc_arc). Test in verificari_constrangeri (35).
+- v4.91 (19.12.2026): (1) CONSTRANGERI PE LINII DE CONSTRUCTIE: `cstr_ent_prims` (XLINE / RAY = ("L", p, p + 10 d)),
+  `CSTR_TYPES` (+ INF_TYPES), `cstr_ent_ok` (profil / constructie / axa); `cstr_solve`: liniile infinite (`inf`) au variabile
+  proprii (nu se leaga de capete, nu intra in tangent_links / _pin_line / pivotul intersectiei), in rezolvitor = doua puncte
+  la +-D (2 x marimea desenului + 100) fata de piciorul perpendicularei din elementul cu care sunt constranse -> translatia e
+  mutarea minima; scrierea inapoi: start = proiectia celui vechi pe linia noua. Ponderi: elementele de constructie 0,01;
+  `_cstr_run` incearca intai cu free = elementele de constructie constranse (restul pe loc), apoi ca inainte. CstrTab:
+  `_hilite` / `draw_cstr` pe toata vederea la linii infinite. (2) COINCIDENTA in panou: buton "⊙ Coincidenta (2 puncte)"
+  (kind "coin", NU e constrangere pastrata), `CstrTab.point_at` (punct agatat + elementul prin el cel mai aproape de click,
+  altfel proiectia pe element), `coin_picked`, `App.coin_move(P1, e1, P2, e2)`: constructie / axa = doar elementul, profil =
+  `coinc_piece` (refuz daca e1 e in piesa); `cstr_coin`. (3) LINII INFINITE PARALELE CU AXELE: modurile "hxl" / "vxl" (in
+  DRAW_ROW, DI_GENERIC), ▾ langa Linie (`line_btn`, `LINE_KINDS`, `line_menu`, `set_line_kind`, `line_hxl/vxl`),
+  `add_axis_xlines(m, vals, rel)` (XLINE pe CONS_LAYER, un undo pe Enter, `_xl_last` pentru @), on_input: "10;25;-15",
+  "@20"; click = prin punctul agatat; previzualizare in update_preview. Randul 2 = 1432 px. Tutoriale noi (2) + voce.
+  verificari_constrangeri 45/45, celelalte verificari + autotest corecte; imagini.py: verificari noi adaugate, NErulat
+  (ocupa ecranul). Manual (6.2, 8.8, 8.9, constructie) + proceduri + prezentare refacute. Portabilele NEreconstruite.
 - Lista procedurilor (06.12.2026): `manual/make_proceduri.py` + `manual/proceduri_text.py` -> `Proceduri_DXF_Manager.pdf` (80 pagini: 220 functii, 26 clase, 477 metode, grupate pe sectiunile "# ====" din program; fiecare cu semnatura, linia, descrierea si tabelul parametrilor: nume, implicit, explicatie). Toate procedurile au descriere si toti parametrii explicatie.
 - v4.32 (04.12.2026): Tabel gauri editabil - HoleDialog: `dec` Spinbox 0-8, `h` (marime text, A-/A+ = `scale_table(1/1.25 | 1.25)`), `on_format` -> `apply_to_table` (reface tabelul din desen pe loc, undo "replace"). `ovr` {(x, y) round 4: {"d"/"f": text}} = valori scrise de mana; `cell(i, col)`, `set_cell`, `edit_selected` (fereastra `edit_win`), `reset_selected`, dublu click / click dreapta in Treeview. XDATA titlu: dupa cele 6 valori vechi (1040, h) + (1000, "OVR|c|x|y|text"); `load_settings` le citeste. Celulele Ø/Filet se latesc dupa text. App: `hole_table_at(x, y)` - click dreapta (fara mod) pe LINE/TEXT din TABEL_GAURI deschide fereastra, numarul gaurii = randul selectat. Excel neschimbat (valori numerice).
 - v4.29 (02.12.2026): `_add_lwpolyline_any` inlocuieste global `BaseLayout.add_lwpolyline` (dupa importuri): in desen R12 (dxfversion <= AC1009) face `add_polyline2d` xyseb (atribute doar `_R12_ATTRIBS`). Cauza: c1jos.dxf (R12) - Dreptunghi dadea "LWPOLYLINE requires DXF R2000". Codul care citeste polilinii trebuie sa trateze si POLYLINE (`points()`, `is_closed`). Detectia canalului (`pl.dxftype() != "LWPOLYLINE"`) nu recunoaste canalele din R12.

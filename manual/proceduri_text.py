@@ -1488,3 +1488,22 @@ SPECIAL.update({
                        "z_start": "cota Z a sculei inainte de primul bloc (Z final)"},
     "op_time": {"machine": "\"fidia\" sau \"fermat\" (rapidul si timpul schimbarii sculei)"},
 })
+
+# v4.91: constrangeri pe linii de constructie, Coincidenta din panou, linii infinite paralele cu axele
+DESC.update({
+    "CstrTab.coin_picked": "Coincidenta din panou: retine punctul ales; dupa al doilea punct face mutarea (App.coin_move).",
+    "App.line_menu": "Meniul ▾ de langa Linie (linie intre 2 puncte, linii infinite orizontale / verticale).",
+    "App.set_line_kind": "Alege varianta de linie (butonul Linie arata varianta aleasa).",
+    "App.cstr_coin": "Porneste Coincidenta a doua puncte din panoul Constrangeri.",
+    "App.line_hxl": "Porneste liniile infinite orizontale (pentru tutorial).",
+    "App.line_vxl": "Porneste liniile infinite verticale (pentru tutorial).",
+})
+SPECIAL.update({
+    "App.add_axis_xlines": {"vals": "distantele fata de axa (Y la orizontale, X la verticale) [mm]",
+                            "rel": "True = fiecare valoare se aduna la linia precedenta (@)"},
+    "App.coin_move": {"e2": "elementul celui de-al doilea punct (el, sau piesa lui, se muta)"},
+    "CstrTab.coin_picked": {"raw": "punctul click-ului fara agatare (x, y)"},
+    "CstrTab.point_at": {"raw": "punctul click-ului fara agatare (x, y)"},
+    "App.line_menu": {"w": "butonul ▾ sub care se deschide meniul"},
+    "App.set_line_kind": {"m": "modul: line / hxl / vxl", "lbl": "textul butonului (None = cel implicit)"},
+})

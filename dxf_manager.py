@@ -247,8 +247,8 @@ def _artists_extent(ax):
         return None
     return a_[0], a_[1], b_[0], b_[1]
 # versiunea programului (butonul Despre); aceeasi ca VERSIUNE / DATA din manual/make_manual.py (imagini.py verifica)
-VERSIUNE = "4.90"
-DATA_VERSIUNE = "18.12.2026"
+VERSIUNE = "4.91"
+DATA_VERSIUNE = "19.12.2026"
 AUTOR = "By eng Spirea Vasile"
 # tastele rapide matplotlib (l, g, s, p, o, ...) ar incurca tastarea coordonatelor
 for _k in list(matplotlib.rcParams):
@@ -10824,7 +10824,7 @@ def cstr_all(doc):
 
 
 def _ent_center(e):
-    ps = [p for P in ent_prims(e) for p in ((P[1], P[2]) if P[0] == "L" else (P[1],))]
+    ps = [p for P in cstr_ent_prims(e) for p in ((P[1], P[2]) if P[0] == "L" else (P[1],))]
     return (sum(p[0] for p in ps) / len(ps), sum(p[1] for p in ps) / len(ps))
 
 
@@ -10834,10 +10834,31 @@ def cstr_prim(ref):
         return None
     e, seg = ref
     try:
-        P = ent_prims(e)
+        P = cstr_ent_prims(e)
         return P[seg] if 0 <= seg < len(P) else None
     except Exception:
         return None
+
+
+CSTR_INF_L = 10.0       # linia infinita in rezolvitor: punctul ei + un al doilea punct la 10 mm pe directie
+
+
+def cstr_ent_prims(e):
+    """Primitivele elementului pentru constrangeri: linia infinita (XLINE / RAY, linie de constructie) =
+    ("L", punctul ei, punctul + CSTR_INF_L * directia); restul ca ent_prims."""
+    if e.dxftype() in INF_TYPES:
+        (px, py), (dx, dy) = xline_pd(e)
+        return [("L", (px, py), (px + CSTR_INF_L * dx, py + CSTR_INF_L * dy))]
+    return ent_prims(e)
+
+
+CSTR_TYPES = ("LINE", "ARC", "CIRCLE", "LWPOLYLINE", "POLYLINE") + INF_TYPES
+
+
+def cstr_ent_ok(e):
+    """Element care poate primi constrangeri: profil, axa, element de constructie (si liniile infinite)."""
+    return e.dxftype() in CSTR_TYPES and (is_profile_entity(e) or is_cons_entity(e)
+                                         or e.dxf.get("layer", "") == AXES_LAYER)
 
 
 def _line_dir(P):
@@ -10918,8 +10939,7 @@ def cstr_carry(removed, added):
             continue
         if not u or u in have:
             continue
-        cand = [n for n in added if n.dxftype() in ("LINE", "ARC", "CIRCLE", "LWPOLYLINE", "POLYLINE")
-                and cstr_uid(n, False) is None]
+        cand = [n for n in added if n.dxftype() in CSTR_TYPES and cstr_uid(n, False) is None]
         if not cand:
             continue
         try:
@@ -11069,17 +11089,21 @@ def cstr_solve(doc, active=(), keep_dims=(), all_dims=True, free=None, free0=Non
     if not cs:
         return {}, {}, {}, 0.0
     msp = doc.modelspace()
-    prof = [e for e in msp if e.dxftype() in ("LINE", "ARC", "CIRCLE", "LWPOLYLINE", "POLYLINE")
-            and (is_profile_entity(e) or e.dxf.get("layer", "") in (AXES_LAYER, CONS_LAYER))]
-    prims = {}
+    prof = [e for e in msp if cstr_ent_ok(e)]
+    prims, inf = {}, set()
     for e in prof:
         try:
-            prims[id(e)] = (e, list(ent_prims(e)))
+            prims[id(e)] = (e, list(cstr_ent_prims(e)))
+            if e.dxftype() in INF_TYPES:
+                inf.add(id(e))
         except Exception:
             pass
-    # elementele implicate: cele constranse + tot ce e legat de ele prin capete comune (profilul ramane inchis)
+    # elementele implicate: cele constranse + tot ce e legat de ele prin capete comune (profilul ramane inchis);
+    # liniile infinite nu au capete (punctul lor nu leaga nimic)
     keys = {}
     for i, (e, P) in prims.items():
+        if i in inf:
+            continue
         for Q in P:
             for p in ((Q[1], Q[2]) if Q[0] == "L" else () if Q[5] else (_pt_at(Q, Q[3]), _pt_at(Q, Q[4]))):
                 keys.setdefault(_nkey(p), set()).add(i)
@@ -11090,9 +11114,40 @@ def cstr_solve(doc, active=(), keep_dims=(), all_dims=True, free=None, free0=Non
         if i in seen or i not in prims:
             continue
         seen.add(i)
+        if i in inf:
+            continue
         for Q in prims[i][1]:
             for p in ((Q[1], Q[2]) if Q[0] == "L" else () if Q[5] else (_pt_at(Q, Q[3]), _pt_at(Q, Q[4]))):
                 todo += [j for j in keys.get(_nkey(p), ()) if j not in seen]
+    # linia infinita in rezolvitor: doua puncte departate, simetrice fata de piciorul perpendicularei din elementul
+    # cu care e constransa (cercul, mijlocul liniei; altfel centrul desenului) -> mutarea minima e translatia,
+    # iar rotirea (paralel / perpendicular) se face in dreptul acelui element
+    if inf:
+        fp = [k for k in keys] or [prims[i][1][0][1] for i in inf]
+        xs_, ys_ = [p[0] for p in fp], [p[1] for p in fp]
+        cx_, cy_ = (min(xs_) + max(xs_)) / 2, (min(ys_) + max(ys_)) / 2
+        D_ = 2.0 * max(max(xs_) - min(xs_), max(ys_) - min(ys_), 10.0) + 100.0
+        near = {}
+        for c in cs:
+            refs = [r for r in (c["a"], c["b"], c["x"]) if r is not None]
+            for r in refs:
+                if id(r[0]) not in inf:
+                    continue
+                for o in refs:
+                    if id(o[0]) in inf:
+                        continue
+                    Q = cstr_prim(o)
+                    if Q is not None:
+                        near.setdefault(id(r[0]), []).append(Q[1] if Q[0] == "A" else
+                                                             ((Q[1][0] + Q[2][0]) / 2, (Q[1][1] + Q[2][1]) / 2))
+        for i in inf:
+            e, P = prims[i]
+            o_, u_ = P[0][1], _line_dir(P[0])
+            q_ = near.get(i)
+            qx_, qy_ = (sum(p[0] for p in q_) / len(q_), sum(p[1] for p in q_) / len(q_)) if q_ else (cx_, cy_)
+            t_ = (qx_ - o_[0]) * u_[0] + (qy_ - o_[1]) * u_[1]
+            F_ = (o_[0] + t_ * u_[0], o_[1] + t_ * u_[1])
+            prims[i] = (e, [("L", (F_[0] - D_ * u_[0], F_[1] - D_ * u_[1]), (F_[0] + D_ * u_[0], F_[1] + D_ * u_[1]))])
     act = {id(e) for e in active}
     fre = None if free is None else {id(e) for e in free}
     free0 = free if free0 is None else free0
@@ -11101,9 +11156,20 @@ def cstr_solve(doc, active=(), keep_dims=(), all_dims=True, free=None, free0=Non
     circ = {}
     for i in seen:
         e, P = prims[i]
-        w = 1e6 if e.dxf.get("layer", "") in (AXES_LAYER, CONS_LAYER) else 1e9 if i in act else \
-            1.0 if fre is None or i in fre else 1e9
+        if e.dxf.get("layer", "") == AXES_LAYER:
+            w = 1e6
+        elif i in act:
+            w = 1e9
+        elif fre is not None and i not in fre:
+            w = 1e9
+        else:                                     # elementele de constructie urmeaza cel mai usor
+            w = 0.01 if is_cons_entity(e) else 1.0
         lst = []
+        if i in inf:                              # linie infinita: doua puncte proprii (nu se leaga de profil)
+            Q = P[0]
+            lst.append(("L", (S.var(Q[1][0], w), S.var(Q[1][1], w)), (S.var(Q[2][0], w), S.var(Q[2][1], w))))
+            rep[i] = lst
+            continue
         pcirc = len(P) > 1 and all(Q[0] == "A" and _nkey(Q[1]) == _nkey(P[0][1]) and abs(Q[2] - P[0][2]) < 1e-6
                                    for Q in P) and abs(sum(_span(Q) for Q in P) - 360.0) < 1e-4
         for Q in P:
@@ -11134,7 +11200,7 @@ def cstr_solve(doc, active=(), keep_dims=(), all_dims=True, free=None, free0=Non
         if (pv, c, r) not in on_c:
             on_c.add((pv, c, r))
             S.eq([pv[0], pv[1], c[0], c[1], r], lambda v: math.hypot(v[0] - v[2], v[1] - v[3]) - v[4])
-    for A, B, ta, tb in tangent_links([prims[i] for i in seen]):
+    for A, B, ta, tb in tangent_links([prims[i] for i in seen if i not in inf]):
         for T, E in ((ta, A), (tb, B)):
             if not T:
                 continue
@@ -11163,8 +11229,11 @@ def cstr_solve(doc, active=(), keep_dims=(), all_dims=True, free=None, free0=Non
             if pivots:
                 xy = lambda pv: (S.x[pv[0]], S.x[pv[1]])
                 A1, A2, B1, B2 = xy(ra[1]), xy(ra[2]), xy(rb[1]), xy(rb[2])
-                X_ = None if t == "par" else _line_cross(A1, A2, B1, B2)
-                for ln, (p1, p2) in ((ra, (A1, A2)), (rb, (B1, B2))):
+                X_ = None if t == "par" or id(c["a"][0]) in inf or id(c["b"][0]) in inf else \
+                    _line_cross(A1, A2, B1, B2)                # fata de o linie infinita: pivotul liniei proprii
+                for ln, (p1, p2), ref in ((ra, (A1, A2), c["a"]), (rb, (B1, B2), c["b"])):
+                    if id(ref[0]) in inf:            # linia infinita nu are lungime de pastrat: se muta liber
+                        continue
                     _pin_line(S, ln, X_ if X_ is not None else _line_pivot(p1, p2, ln, keys, prims, seen))
         elif t == "tan":
             if ra[0] == "L" or rb[0] == "L":
@@ -11388,6 +11457,16 @@ def cstr_apply_solution(doc, changes, moved, radii, removed, added):
         n = e if id(e) in added_ids else e.copy()
         if t == "LINE":
             n.dxf.start, n.dxf.end = (*P[0][1], 0.0), (*P[0][2], 0.0)
+        elif t in INF_TYPES:                    # punctul de baza = proiectia celui vechi pe linia noua
+            (ax_, ay_), (bx_, by_) = P[0][1], P[0][2]
+            L_ = math.hypot(bx_ - ax_, by_ - ay_) or 1.0
+            ux_, uy_ = (bx_ - ax_) / L_, (by_ - ay_) / L_
+            (ox_, oy_), (dx_, dy_) = xline_pd(e)
+            if ux_ * dx_ + uy_ * dy_ < 0:
+                ux_, uy_ = -ux_, -uy_
+            k_ = (ox_ - ax_) * ux_ + (oy_ - ay_) * uy_
+            n.dxf.start = (round(ax_ + k_ * ux_, 10) + 0.0, round(ay_ + k_ * uy_, 10) + 0.0, 0.0)
+            n.dxf.unit_vector = (ux_, uy_, 0.0)
         elif t == "CIRCLE":
             n.dxf.center, n.dxf.radius = (*P[0][1], 0.0), P[0][2]
         elif t == "ARC":
@@ -11449,7 +11528,9 @@ class CstrTab(ttk.Frame):
     HELP_ = {"tan": "click pe o linie si pe un cerc / arc (sau doua cercuri / arce)",
              "par": "click pe doua linii: a doua devine paralela cu prima",
              "perp": "click pe doua linii: a doua devine perpendiculara pe prima",
-             "sym": "click pe doua elemente de acelasi fel, apoi pe axa (o linie)"}
+             "sym": "click pe doua elemente de acelasi fel, apoi pe axa (o linie)",
+             "coin": "click pe un punct al primului element (tinta), apoi pe un punct al celui de-al doilea: "
+                     "al doilea element / profil se muta cu acest punct in primul"}
 
     def __init__(self, parent, app):
         super().__init__(parent, padding=8)
@@ -11471,6 +11552,12 @@ class CstrTab(ttk.Frame):
             b.grid(row=i // 2, column=i % 2, sticky="we", padx=2, pady=2)
             Tooltip(b, f"{name}: {self.HELP_[k]}")
             self.btns[k] = b
+        b = ttk.Button(g, text="⊙  Coincidenta (2 puncte)", style="Macro.TButton", cursor="hand2", takefocus=False,
+                       command=lambda: self.start("coin"))
+        b.grid(row=2, column=0, columnspan=2, sticky="we", padx=2, pady=2)
+        Tooltip(b, "Coincidenta: " + self.HELP_["coin"] + ". Elementul de constructie se muta singur; elementul "
+                   "de profil se muta cu toata piesa (contur, gauri, cote). Mutarea se face o data (nu ramane in lista).")
+        self.btns["coin"] = b
         g.columnconfigure(0, weight=1)
         g.columnconfigure(1, weight=1)
         self.msg = ttk.Label(self, text="", foreground="#1f4e79", wraplength=380, justify="left")
@@ -11508,6 +11595,16 @@ class CstrTab(ttk.Frame):
         self.ask()
 
     def ask(self):
+        if self.kind == "coin":
+            txt = ("Coincidenta: click pe PRIMUL punct - tinta (capat, mijloc, centru, intersectie) (1/2). Esc = renunta."
+                   if not self.refs else
+                   "Coincidenta: click pe AL DOILEA punct - elementul / profilul lui vine cu el in primul punct (2/2). "
+                   "Esc = renunta.")
+            self.msg.configure(text=txt, foreground="#1f4e79")
+            self.app.set_status(txt)
+            self.app.pick_origin_cb = self.picked
+            self.app.focus_set()
+            return
         need = 3 if self.kind == "sym" else 2
         what = ["primul element", "al doilea element", "axa de simetrie (o linie)"][len(self.refs)]
         txt = f"{CSTR_NAME[self.kind]}: click pe {what} ({len(self.refs) + 1}/{need}). Esc = renunta."
@@ -11543,6 +11640,10 @@ class CstrTab(ttk.Frame):
         if P[0] == "A":
             sw = _span(P)
             q = [_pt_at(P, P[3] + sw * k / 72) for k in range(73)]
+        elif ref[0].dxftype() in INF_TYPES:              # linie infinita: pe toata vederea
+            (x0_, x1_), (y0_, y1_) = self.app.ax.get_xlim(), self.app.ax.get_ylim()
+            C = inf_prim(ref[0], (x0_, y0_, x1_, y1_))
+            q = [C[1], C[2]] if C else [P[1], P[2]]
         else:
             q = [P[1], P[2]]
         self._art += self.app.ax.plot([p[0] for p in q], [p[1] for p in q], "-", color=color, lw=3.5, alpha=0.6,
@@ -11552,18 +11653,88 @@ class CstrTab(ttk.Frame):
     def ref_at(self, x, y):
         """(entitate, segment) sub click: linie, arc, cerc sau latura de polilinie (si axele / constructia)."""
         app = self.app
-        e = app.pick_entity(x, y, types=("LINE", "ARC", "CIRCLE", "LWPOLYLINE", "POLYLINE"),
-                            filt=lambda o: is_profile_entity(o) or o.dxf.get("layer", "") in (AXES_LAYER, CONS_LAYER))
+        e = app.pick_entity(x, y, types=CSTR_TYPES, filt=cstr_ent_ok)
         if e is None:
             return None
-        P = ent_prims(e)
+        P = cstr_ent_prims(e)
         seg = min(range(len(P)), key=lambda i: prim_dist(P[i], (x, y))) if len(P) > 1 else 0
         return (e, seg)
+
+    def point_at(self, x, y, raw):
+        """Punctul ales pentru Coincidenta -> (punct, entitate) sau None: punctul agatat (capat, mijloc, centru,
+        intersectie...) sau, fara agatare, cel mai apropiat punct de pe element; entitatea = elementul care trece
+        prin punct cel mai apropiat de click (si liniile de constructie)."""
+        app = self.app
+        filt = lambda o: o.dxftype() in CSTR_TYPES and (cstr_ent_ok(o) or o.dxftype() in INF_TYPES)
+        sx, sy, sn = app.snap_point(*raw)
+        k = getattr(app, "_snap_kind", None) if sn is True else None
+        if k and k != "Grila":
+            P = (sx, sy)
+            tol = max(app.px_tol(3), 1e-6)
+            best, bd = None, None
+            for o in app.doc.modelspace():
+                if not filt(o):
+                    continue
+                try:
+                    if o.dxftype() in INF_TYPES:
+                        on = xline_dist(o, P)
+                        dr = xline_dist(o, raw)
+                    else:
+                        pr = ent_prims(o)
+                        on = min(min(prim_dist(Q, P), math.dist(Q[1], P) if Q[0] == "A" else 1e300) for Q in pr)
+                        dr = min(prim_dist(Q, raw) for Q in pr)
+                except Exception:
+                    continue
+                if on <= tol and (bd is None or dr < bd):
+                    best, bd = o, dr
+            if best is not None:
+                return P, best
+        e = app.pick_entity(raw[0], raw[1], types=CSTR_TYPES, filt=filt)
+        if e is None:
+            return None
+        if e.dxftype() in INF_TYPES:
+            (px, py), (dx, dy) = xline_pd(e)
+            t = (raw[0] - px) * dx + (raw[1] - py) * dy
+            return (px + t * dx, py + t * dy), e
+        try:
+            Q = min(ent_prims(e), key=lambda q: prim_dist(q, raw))
+            return prim_closest(Q, raw), e
+        except Exception:
+            return None
+
+    def coin_picked(self, x, y, raw):
+        app = self.app
+        r = self.point_at(x, y, raw)
+        if r is None:
+            self.msg.configure(text="Coincidenta: nu e niciun element / punct langa click - incercati din nou.",
+                               foreground="#c00000")
+            app.pick_origin_cb = self.picked
+            return
+        P, e = r
+        self.refs.append((P, e))
+        self._art += app.ax.plot([P[0]], [P[1]], "o", ms=9, mfc="none", mec="#d000d0", mew=2.5, zorder=1e6)
+        self._hilite((e, 0) if e.dxftype() in INF_TYPES else
+                     (e, min(range(len(ent_prims(e))), key=lambda i: prim_dist(ent_prims(e)[i], P))))
+        if len(self.refs) < 2:
+            self.ask()
+            return
+        (P1, e1), (P2, e2) = self.refs
+        self.cancel()
+        try:
+            msg = app.coin_move(P1, e1, P2, e2)
+        except ValueError as ex:
+            self.msg.configure(text=f"Coincidenta: {ex}", foreground="#c00000")
+            app.set_status(f"Coincidenta neaplicata: {ex}")
+            return
+        self.msg.configure(text=msg, foreground="#2a7a2a")
 
     def picked(self, x, y):
         if self.kind is None:
             return
         raw = getattr(self.app, "_pick_raw", None) or (x, y)
+        if self.kind == "coin":
+            self.coin_picked(x, y, raw)
+            return
         ref = self.ref_at(*raw)
         if ref is None:
             self.msg.configure(text="Nu e niciun element langa click - incercati din nou.", foreground="#c00000")
@@ -11597,7 +11768,8 @@ class CstrTab(ttk.Frame):
                 if r is None:
                     continue
                 P = cstr_prim(r)
-                names.append("linie" if P and P[0] == "L" else "cerc" if P and P[5] else "arc")
+                names.append(("linie infinita" if r[0].dxftype() in INF_TYPES else "linie") if P and P[0] == "L"
+                             else "cerc" if P and P[5] else "arc")
             if it["b"] is None or (c["t"] == "sym" and it["x"] is None):
                 st, tag = "element lipsa", "bad"
             else:
@@ -17464,6 +17636,14 @@ HELP = {
     "point": "Punct\nClick sau coordonate X;Y + Enter.",
     "line": "Linie intre 2 puncte\nClick pe 2 puncte sau tastati: X;Y   @dx;dy (relativ)   @L<unghi   "
             "sau doar lungimea (pe directia mouse-ului).",
+    "hxl": "Linii orizontale infinite (paralele cu axa X)\nTastati in caseta de jos distanta fata de axa X (Y) + Enter: "
+           "10 = linia Y = 10; mai multe deodata: 10;25;-15; @20 = la 20 de ultima linie pusa.\n"
+           "Sau click pe un punct: linia trece prin el. Liniile sunt de constructie (strat CONSTRUCTIE) si au "
+           "agatare pe intersectii. Esc = gata.",
+    "vxl": "Linii verticale infinite (paralele cu axa Y)\nTastati in caseta de jos distanta fata de axa Y (X) + Enter: "
+           "10 = linia X = 10; mai multe deodata: 10;25;-15; @20 = la 20 de ultima linie pusa.\n"
+           "Sau click pe un punct: linia trece prin el. Liniile sunt de constructie (strat CONSTRUCTIE) si au "
+           "agatare pe intersectii. Esc = gata.",
     "pline": "Polilinie\nPuncte succesive. Enter gol / click dreapta = gata; C = inchide conturul.",
     "rect": "Dreptunghi\nPrimul colt, apoi coltul opus (ex. @100;50).",
     "circle": "Cerc\nCentrul, apoi raza (numar), diametrul (d20) sau un click pe circumferinta.\n"
@@ -17573,6 +17753,8 @@ MODE_HINT = {
              "fix = il scoate.  Esc = gata",
     "point": "Punct: click sau coordonate X;Y + Enter",
     "line": "Linie: primul punct (click sau coordonate X;Y + Enter)",
+    "hxl": "Linie orizontala infinita: Y + Enter (ex. 10 sau 10;25;-15, @20 = fata de ultima) sau click pe un punct",
+    "vxl": "Linie verticala infinita: X + Enter (ex. 10 sau 10;25;-15, @20 = fata de ultima) sau click pe un punct",
     "tangent": "Tangenta: click pe primul cerc/arc (langa locul tangentei) sau pe un punct",
     "trim": "Trim: click pe portiunea de taiat (se taie pana la cele mai apropiate intersectii)",
     "brk": "Separare profil: click pe profilul de intrerupt",
@@ -17668,7 +17850,8 @@ def bulge_xy(verts, closed=True, n=24):
     return xs, ys
 
 
-DRAW_ROW = [("Punct", "point"), ("Linie", "line"), ("Polilinie", "pline"), ("Dreptunghi", "rect"),
+DRAW_ROW = [("Punct", "point"), ("Linie", "line"), ("Linie orizontala infinita", "hxl"),
+            ("Linie verticala infinita", "vxl"), ("Polilinie", "pline"), ("Dreptunghi", "rect"),
             ("Cerc", "circle"), ("Arc 3p", "arc3"), ("Tangenta", "tangent"), ("Bisectoare", "bisect"),
             ("Canal alungit", "slot"), ("Canal pe cerc", "slotarc")]
 EDIT_ROW = [("Trim", "trim"), ("Separare profil", "brk"), ("Inchidere profil", "sepjoin"), ("Prelungire", "extend"), ("Prelungire la intersectie", "extend2"),
@@ -17679,6 +17862,9 @@ DRAW_TOOLS = DRAW_ROW + EDIT_ROW
 PICK_TOOLS = ("consprof", "paral", "perp", "erase", "trim", "brk", "sepjoin", "offset", "tangent", "fillet", "chamfer", "mirror", "rotate", "rotcopy", "move",
               "circ2t", "circ3t", "extend", "extend2", "pocket", "troc", "join", "bisect", "coinc", "gridcopy",
               "wincopy")
+LINE_KINDS = [("╱ Linie", "line", "Linie intre 2 puncte"),
+              ("─ Oriz. ∞", "hxl", "Linii orizontale infinite (paralele cu axa X, la Y = valoare)"),
+              ("│ Vert. ∞", "vxl", "Linii verticale infinite (paralele cu axa Y, la X = valoare)")]
 CIRCLE_KINDS = [("◯ Cerc", "circle", "Centru + raza / diametru"),
                 ("◯ Cerc 2T+R", "circ2t", "Tangent la 2 linii + raza"),
                 ("◯ Cerc 3T", "circ3t", "Tangent la 3 linii")]
@@ -18171,6 +18357,17 @@ TUTORIALS = [
        [("tool", "consprof"), ("click", 10, 50)])],
      "Elementele de constructie nu intra in Export profil, in tabelul gaurilor si in profil. Liniile infinite au "
      "agatare pe intersectii. Constructie pe o selectie de elemente de constructie = le face din nou contur."),
+    ("Desenare", "Linii infinite orizontale si verticale", (-20, 130, -20, 80), [("call", "line_hxl")],
+     "Sageata ▾ de langa Linie: linii infinite paralele cu axele, la distantele tastate in caseta de jos. Sunt "
+     "linii de constructie: ajuta la desen si nu intra in profil.",
+     [("Linie ▾ -> Oriz. ∞ si tastati 0;40;60 + Enter: trei linii orizontale, la Y = 0, 40 si 60.",
+       [("call", "line_hxl"), ("typ", "0;40;60")]),
+      ("Linie ▾ -> Vert. ∞: 0;80 + Enter, apoi @20 + Enter = inca o linie la 20 de ultima (X = 100).",
+       [("call", "line_vxl"), ("typ", "0;80"), ("typ", "@20")]),
+      ("Profil + click intre X 0 - 80 si Y 40 - 60: conturul zonei (placa 80 x 20) din intersectii.",
+       [("tool", "consprof"), ("click", 40, 50)])],
+     "Click pe un punct (agatat) = linia trece prin el. Mai multe valori deodata cu ; intre ele; @ = fata de "
+     "ultima linie pusa. Ctrl+Z anuleaza toate liniile puse cu un Enter."),
     ("Modificare", "Sterge cu fereastra", (-20, 120, -20, 80), [("tool", "erase")],
      "Sterge un obiect cu click sau mai multe deodata cu o fereastra trasa cu mouse-ul.",
      [("Un dreptunghi 100 x 60, un cerc R10 in 25;30 si unul in 75;30.",
@@ -18228,6 +18425,19 @@ TUTORIALS = [
       ("In lista din panou: doua constrangeri, ambele ✔ respectate; pe desen simbolurile ∥1 si T2.", [])],
      "Simetric cere doua elemente de acelasi fel si apoi axa (o linie). Stergeti o constrangere din lista "
      "panoului; Ctrl+Z anuleaza ca orice operatie. Constrangerile se salveaza in DXF."),
+    ("Cotare", "Constrangeri pe linii de constructie si Coincidenta", (-20, 160, -30, 90), [("call", "cstr_coin")],
+     "Constrangerile se pun si pe liniile de constructie (si cele infinite): ele urmeaza geometria la orice "
+     "modificare. Coincidenta aduce un punct al unui element / profil in punctul altui element.",
+     [("Un cerc Ø30 in 40;50 si o placa 100;0 @40;25 cu o gaura Ø10 in 120;12,5.",
+       [("tool", "circle"), ("typ", "40;50"), ("typ", "d30"), ("tool", "rect"), ("typ", "100;0"), ("typ", "@40;25"),
+        ("tool", "circle"), ("typ", "120;12,5"), ("typ", "d10"), ("tool", "")]),
+      ("Linie ▾ -> Oriz. ∞: 0 + Enter = linia de constructie Y = 0.", [("call", "line_hxl"), ("typ", "0"), ("tool", "")]),
+      ("Constrangeri -> T Tangent: click pe cerc, apoi pe linia infinita - linia urca pana atinge cercul (Y = 35).",
+       [("call", "cstr_tan"), ("click", 55, 50), ("click", 10, 0)]),
+      ("⊙ Coincidenta: click pe punctul din dreapta al cercului (55;50) = tinta, apoi pe coltul 100;0 al placii: "
+       "placa vine cu gaura cu tot, cu coltul in 55;50.", [("call", "cstr_coin"), ("click", 55, 50), ("click", 100, 0)])],
+     "La Coincidenta primul punct ramane pe loc; al doilea isi aduce elementul: linia de constructie se muta "
+     "singura, elementul de profil se muta cu toata piesa (contur, gauri, cote). Ctrl+Z anuleaza mutarea."),
     ("Tehnologie", "Forta de stantare", (-20, 140, -40, 90), [("call", "open_force")],
      "Forta de taiere pentru contururile alese: F = L x s x tau_f (L = lungimea taiata, s = grosimea tablei, "
      "tau_f = rezistenta la forfecare a materialului), extragerea, forta presei si centrul de presiune.",
@@ -18752,8 +18962,8 @@ DI_FIELDS = {
     "s": [("s", "∠ parcurs")],
     "v": [("v", "Valoare")],
 }
-DI_GENERIC = ("fillet", "chamfer", "offset", "join", "bisect", "coinc", "wincopy")
-DI_TITLE = {"point": "Punct", "line": "Linie", "pline": "Polilinie", "rect": "Dreptunghi", "circle": "Cerc",
+DI_GENERIC = ("fillet", "chamfer", "offset", "join", "bisect", "coinc", "wincopy", "hxl", "vxl")
+DI_TITLE = {"point": "Punct", "line": "Linie", "hxl": "Orizontala infinita: Y", "vxl": "Verticala infinita: X", "pline": "Polilinie", "rect": "Dreptunghi", "circle": "Cerc",
             "arc3": "Arc 3p", "slot": "Canal", "slotarc": "Canal pe cerc", "aligned": "Cota aliniata",
             "horiz": "Cota orizontala", "vert": "Cota verticala", "fillet": "Racordare", "chamfer": "Tesire",
             "offset": "Offset", "join": "Uneste", "bisect": "Bisectoare", "coinc": "Coincidenta",
@@ -19713,10 +19923,15 @@ class App(tk.Tk):
                        ("▭ Dreptunghi", "rect"), ("◯ Cerc", "circle"), ("◠ Arc 3p", "arc3"),
                        ("⟋◯ Tangenta", "tangent"), ("∠ Bisectoare", "bisect"), ("⊂⊃ Canal", "slot")):
             b = tool(g, lbl, m)
-            if m in ("circle", "slot"):
+            if m in ("circle", "slot", "line"):
                 mb = ttk.Button(g, text="▾", width=2, style="Tool.TButton", cursor="hand2", takefocus=False)
                 mb.pack(side="left", padx=(0, 2), pady=2)
-            if m == "circle":
+            if m == "line":
+                self.line_btn = b
+                mb.configure(command=lambda w=mb: self.line_menu(w))
+                self._tips.append(Tooltip(mb, "Linii infinite orizontale / verticale (paralele cu axele) la "
+                                              "distantele tastate in caseta de jos"))
+            elif m == "circle":
                 self.circ_btn = b
                 mb.configure(command=lambda w=mb: self.circle_menu(w))
                 self._tips.append(Tooltip(mb, "Alte cercuri: tangent la 2 linii + raza, tangent la 3 linii"))
@@ -23372,6 +23587,53 @@ class App(tk.Tk):
                         command=self.convert_pld_folder)
         mnu.tk_popup(w.winfo_rootx(), w.winfo_rooty() + w.winfo_height())
 
+    def line_menu(self, w):
+        mnu = tk.Menu(self, tearoff=0)
+        for lbl, m, txt in LINE_KINDS:
+            mnu.add_command(label=txt, command=lambda lbl=lbl, m=m: self.set_line_kind(m, lbl))
+        mnu.tk_popup(w.winfo_rootx(), w.winfo_rooty() + w.winfo_height())
+
+    def set_line_kind(self, m, lbl=None):
+        lbl = lbl or next(l for l, k, _ in LINE_KINDS if k == m)
+        self.line_btn.configure(text=lbl, value=m)
+        self.mode.set(m)
+        self.on_mode()
+
+    def add_axis_xlines(self, m, vals, rel=False):
+        """Linii infinite de constructie paralele cu axele: m = "hxl" (orizontale, Y = v) / "vxl" (verticale,
+        X = v); rel = valorile se aduna la ultima linie pusa (in sir: fiecare fata de precedenta). O singura
+        operatie (Ctrl+Z le anuleaza pe toate). Intoarce entitatile noi."""
+        if self.doc is None or not vals:
+            return []
+        ensure_cons_layer(self.doc)
+        msp = self.doc.modelspace()
+        last = getattr(self, "_xl_last", {}).get(m, 0.0)
+        added, out = [], []
+        for v in vals:
+            v = last + v if rel else v
+            last = v
+            p, d = ((0.0, v), (1.0, 0.0)) if m == "hxl" else ((v, 0.0), (0.0, 1.0))
+            try:
+                added.append(msp.add_xline(p, d, dxfattribs={"layer": CONS_LAYER}))
+            except Exception as ex:                 # desen R12: nu are linii infinite
+                for e in added:
+                    msp.delete_entity(e)
+                self.set_status(f"Linia infinita nu se poate pune in acest desen ({ex}). Salvati-l ca DXF R2000+.")
+                return []
+            out.append(v)
+        self._xl_last = dict(getattr(self, "_xl_last", {}), **{m: last})
+        self.added_dims.append(("replace", [], added))
+        self.modified = True
+        self.collect_geometry()
+        self.render(keep_view=True)
+        self.update_info()
+        ax = "Y" if m == "hxl" else "X"
+        what = ("linie orizontala infinita" if m == "hxl" else "linie verticala infinita") if len(added) == 1 else \
+            f"{len(added)} linii {'orizontale' if m == 'hxl' else 'verticale'} infinite"
+        self.set_status(f"{what[0].upper() + what[1:]}: "
+                        + ", ".join(f"{ax} = {v:g}" for v in out) + ".  Ctrl+Z = anuleaza.  " + MODE_HINT[m])
+        return added
+
     def circle_menu(self, w):
         mnu = tk.Menu(self, tearoff=0)
         for lbl, m, txt in CIRCLE_KINDS:
@@ -23569,6 +23831,9 @@ class App(tk.Tk):
                 self.doc.header["$PDSIZE"] = 2.0
             self.add_entity(msp.add_point((x, y)))
             self.set_status(f"Punct ({x:.6f}; {y:.6f}) adaugat. " + MODE_HINT["point"])
+            return
+        if m in ("hxl", "vxl"):                       # linia infinita prin punctul ales
+            self.add_axis_xlines(m, [y if m == "hxl" else x])
             return
         if m in ("slot", "slotarc") and len(self.picks) == (2 if m == "slot" else 3):
             w = self.slot_width_from(m, self.picks, (x, y))
@@ -23844,6 +24109,17 @@ class App(tk.Tk):
                 self.coinc_copies(mt, f"Copiere: {nrep} copii puse la pas dX = {ddx:.6f}, dY = {ddy:.6f}")
                 return
             self.coinc_to_point(T)
+            return
+        if m in ("hxl", "vxl"):
+            rel = s.startswith("@")
+            try:
+                vals = [calc(v) for v in (s[1:] if rel else s).split(";") if v.strip()]
+                if not vals:
+                    raise ValueError("valoare lipsa")
+            except ValueError:
+                self.set_status(f"Valoare invalida „{s}” (ex. 10   10;25;-15   @20)")
+                return
+            self.add_axis_xlines(m, vals, rel)
             return
         if m in PICK_TOOLS and not (m in SEL_TOOLS and self.xphase in ("p1", "p2", "center")):
             self.set_status("Acest instrument lucreaza prin click pe obiecte")
@@ -24213,6 +24489,10 @@ class App(tk.Tk):
         elif self.picks and m in DIM_LINEAR:
             xs, ys, val = self.preview_shape(m, x, y)
             info = f"cota = {val:.{dec}f}"
+        elif m in ("hxl", "vxl"):
+            (x0_, x1_), (y0_, y1_) = self.ax.get_xlim(), self.ax.get_ylim()
+            xs, ys = ([x0_, x1_], [y, y]) if m == "hxl" else ([x, x], [y0_, y1_])
+            info = f"Y = {y:g}" if m == "hxl" else f"X = {x:g}"
         elif m == "mirror" and self.xphase == "p1":
             rx, ry = getattr(self, "_raw_cursor", (x, y))
             L = self.mirror_axis_line(rx, ry)
@@ -26144,6 +26424,36 @@ class App(tk.Tk):
     def cstr_sym(self):
         self.cstr_start("sym")
 
+    def cstr_coin(self):
+        self.cstr_start("coin")
+
+    def line_hxl(self):
+        self.set_line_kind("hxl")
+
+    def line_vxl(self):
+        self.set_line_kind("vxl")
+
+    def coin_move(self, P1, e1, P2, e2):
+        """Coincidenta (panoul Constrangeri): punctul P2 al elementului e2 vine in punctul P1 al elementului e1.
+        Elementul de constructie (linie infinita, strat CONSTRUCTIE) se muta singur; elementul de profil se muta cu
+        toata piesa lui (contur, gauri, cote - ca la Coincidenta din bara). Intoarce mesajul; ValueError daca nu."""
+        from ezdxf.math import Matrix44
+        dx, dy = P1[0] - P2[0], P1[1] - P2[1]
+        if math.hypot(dx, dy) < 1e-9:
+            raise ValueError("punctele coincid deja")
+        if is_cons_entity(e2) or e2.dxf.get("layer", "") == AXES_LAYER:
+            ents, what = [e2], "elementul de constructie a fost"
+        else:
+            piece, dims, ids, _ = self.coinc_piece(e2)
+            if id(e1) in ids:
+                raise ValueError("cele doua puncte sunt pe aceeasi piesa (alegeti punctul altui element / profil)")
+            ents, what = piece + dims, f"piesa ({len(piece)} elemente) a fost"
+        if not self.move_entities(ents, Matrix44.translate(dx, dy, 0),
+                                  f"Coincidenta: {what.replace(' a fost', '')} mutat{'a' if what.startswith('piesa') else ''} cu dX = {dx:.6f}, dY = {dy:.6f} - punctul este acum in "
+                                  f"{P1[0]:.6f}; {P1[1]:.6f}"):
+            raise ValueError("punct fix - mutarea a fost refuzata")
+        return f"Coincidenta facuta: {what} mutat{'a' if what.startswith('piesa') else ''} cu dX = {dx:.6g}, dY = {dy:.6g} in {P1[0]:.6g}; {P1[1]:.6g}."
+
     def cstr_add(self, kind, a, b, x=None):
         """Pune constrangerea `kind` intre (entitate, segment) a si b (x = axa la Simetric) si o aplica: b se aseaza
         dupa a. Intoarce numarul constrangerii; ValueError daca nu se poate."""
@@ -26211,8 +26521,7 @@ class App(tk.Tk):
         """Dupa orice operatie (inregistrare "replace"): constrangerile se refac (dupa ce operatia s-a terminat)."""
         if getattr(self, "_cstr_skip", False) or self.doc is None:
             return
-        if not any(e.has_xdata(CSTR_APPID) for e in self.doc.modelspace() if e.dxftype() in
-                   ("LINE", "ARC", "CIRCLE", "LWPOLYLINE", "POLYLINE")):
+        if not any(e.has_xdata(CSTR_APPID) for e in self.doc.modelspace() if e.dxftype() in CSTR_TYPES):
             return
         self.after_idle(lambda: self._cstr_run(item))
 
@@ -26222,9 +26531,13 @@ class App(tk.Tk):
         _, removed, added = item[:3]
         live = [e for e in added if e.is_alive]
         dims = [e for e in live if e.dxftype() == "DIMENSION"]
+        act = [e for e in live if e.dxftype() != "DIMENSION"]
+        aid = {id(e) for e in act}
+        # elementele de constructie constranse urmeaza primele (restul desenului ramane pe loc daca se poate)
+        cons = [e for e in self.doc.modelspace() if id(e) not in aid and e.dxftype() in CSTR_TYPES
+                and is_cons_entity(e) and cstr_uid(e, False)]
         try:
-            ch, mv, rd, err = cstr_solve(self.doc, active=[e for e in live if e.dxftype() != "DIMENSION"],
-                                         keep_dims=dims)
+            ch, mv, rd, err = cstr_solve(self.doc, active=act, keep_dims=dims, free=cons or None)
         except ValueError as ex:
             self.undo_dim()
             self.set_status(f"Operatie anulata: {ex}. Stergeti constrangerea (tabul Constrangeri) sau alegeti alta "
@@ -26302,7 +26615,12 @@ class App(tk.Tk):
                     continue
                 kk = (id(r[0]), r[1])
                 used[kk] = used.get(kk, -1) + 1
-                if P[0] == "L":
+                if r[0].dxftype() in INF_TYPES:          # linie infinita: simbolul in dreptul centrului vederii
+                    (x0_, x1_), (y0_, y1_) = self.ax.get_xlim(), self.ax.get_ylim()
+                    c_, u_ = P[1], _line_dir(P)
+                    t_ = ((x0_ + x1_) / 2 - c_[0]) * u_[0] + ((y0_ + y1_) / 2 - c_[1]) * u_[1]
+                    p = (c_[0] + t_ * u_[0], c_[1] + t_ * u_[1])
+                elif P[0] == "L":
                     p = ((P[1][0] + P[2][0]) / 2, (P[1][1] + P[2][1]) / 2)
                 else:
                     p = _pt_at(P, P[3] + _span(P) / 2 + (45 if P[5] else 0))

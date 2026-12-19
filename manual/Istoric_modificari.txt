@@ -1,6 +1,14 @@
 DXF Manager - istoricul modificarilor
 ======================================
-Versiunea curenta: 4.90 (18.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 4.91 (19.12.2026). Cele mai noi modificari sunt primele.
+
+v4.91  -  19.12.2026
+    Constrangerile (tangent, paralel, perpendicular, simetric) se pun si pe liniile de constructie,
+    si pe cele infinite: linia de constructie urmeaza geometria la orice modificare, restul
+    desenului ramane pe loc. Buton nou Coincidenta in panoul Constrangeri: primul punct = tinta, al
+    doilea punct isi aduce elementul (linia de constructie singura, elementul de profil cu toata
+    piesa). Sageata de langa Linie: linii infinite orizontale / verticale (paralele cu axele) la
+    distantele tastate in caseta de jos (10;25;-15, @20) sau prin punctul ales. Doua tutoriale noi.
 
 v4.90  -  18.12.2026
     Prelungire pana la punctul de tangenta: o linie tangenta la un arc / cerc (si cercurile tangente

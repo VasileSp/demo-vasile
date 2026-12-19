@@ -314,7 +314,7 @@ items(s, 0.7, 3.85, 12.0, [
 s = new_slide(trans="push")
 header(s, "Desenare", "Desen precis: mouse sau coordonate")
 items(s, 0.7, 1.75, 6.6, [
-    ("Punct, Linie, Polilinie", "click pe desen sau coordonate tastate"),
+    ("Punct, Linie, Polilinie", "click sau coordonate; linii infinite oriz. / vert. la distante tastate"),
     ("Dreptunghi, Cerc, Arc 3p", "cercul are variante (tangent la 2 linii, la 2 cercuri ...)"),
     ("Tangenta, Bisectoare", "tangente la cercuri, bisectoarea unghiului"),
     ("Canal, Poligon", "canale drepte sau pe cerc; poligon regulat"),
@@ -381,7 +381,7 @@ A.add(s, c2, "fade", trig="with", dur=600)
 items(s, 10.2, 1.8, 2.9, [
     ("Orizontala", ""), ("Verticala", ""), ("Aliniata", ""), ("Diametru", ""), ("Raza", ""), ("Unghiulara", ""),
     ("Editeaza cota", ""), ("Zecimale", ""),
-    ("Constrangeri", "T, ∥, ⊥, simetric")], size=16, gap=0.52)
+    ("Constrangeri", "T, ∥, ⊥, simetric, si pe liniile de constructie; ⊙ coincidenta")], size=16, gap=0.52)
 
 # ================================================================ 8b. intindere cu puncte fixe
 def desen_intindere():

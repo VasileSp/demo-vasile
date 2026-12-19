@@ -177,6 +177,58 @@ for k_ in range(100):
     r_=dm.extend_to(P_,"e",[("A",c_,R_,0.0,10.0,False)])          # punct de tangenta pe prelungirea arcului
     bad += isinstance(r_,str) or math.dist(r_[1],T_)>1e-6
 chk("Prelungire pana la punctul de tangenta (real si pe prelungirea arcului)", bad==0, bad)
+# Constrangeri pe linii de constructie (si infinite), linii infinite paralele cu axele, Coincidenta din panou
+from matplotlib.backend_bases import MouseEvent as _ME
+def clk(x,y):
+    px,py=a.ax.transData.transform((x,y))
+    for n_,kw in (("motion_notify_event",{}),("button_press_event",{"button":1}),("button_release_event",{"button":1})):
+        a.canvas.callbacks.process(n_,_ME(n_,a.canvas,px,py,**kw))
+    a.update()
+def typ(t): a.cmd.set(t); a.on_input(); a.update()
+def xls(): return sorted((round(dm.xline_pd(e)[0][0],6),round(dm.xline_pd(e)[0][1],6),tuple(round(v,9) for v in dm.xline_pd(e)[1]))
+                         for e in a.doc.modelspace() if e.dxftype()=="XLINE")
+msp=new(); a.set_line_kind("hxl"); typ("0;40;60"); a.set_line_kind("vxl"); typ("0;80"); typ("@20")
+chk("linii infinite oriz./vert. tastate (0;40;60, 0;80, @20)", xls()==[(0,0,(0,1)),(0,0,(1,0)),(0,40,(1,0)),(0,60,(1,0)),
+    (80,0,(0,1)),(100,0,(0,1))] and all(e.dxf.layer==dm.CONS_LAYER for e in a.doc.modelspace()), xls())
+a.undo_dim(); a.undo_dim(); chk("Ctrl+Z scoate liniile puse cu un Enter (0;80 = doua linii)", len(xls())==3, xls())
+msp=new(); msp.add_lwpolyline([(0,0),(50,0),(50,30),(0,30)],close=True); a.collect_geometry(); a.render()
+a.ax.set_xlim(-20,100); a.ax.set_ylim(-20,60); a.canvas.draw(); a.update()
+a.set_line_kind("vxl"); clk(50.4,29.6)
+chk("linie verticala infinita prin punctul agatat (click)", xls()==[(50,0,(0,1))], xls())
+msp=new(); l1=msp.add_line((0,0),(100,0)); X=msp.add_xline((0,20),(math.cos(0.3),math.sin(0.3)),dxfattribs={"layer":"CONSTRUCTIE"})
+C=msp.add_circle((50,60),10)
+a.cstr_add("par",(l1,0),(X,0)); X=[e for e in a.doc.modelspace() if e.dxftype()=="XLINE"][0]
+a.cstr_add("tan",(C,0),(X,0))
+p_=dm.xline_pd([e for e in a.doc.modelspace() if e.dxftype()=="XLINE"][0])
+chk("linie infinita: paralel + tangent (se muta paralel, Y = 50)", max(errs())<1e-7 and abs(p_[0][1]-50)<1e-6 and abs(p_[1][1])<1e-9, (errs(),p_))
+from ezdxf.math import Matrix44 as _M
+C=[e for e in a.doc.modelspace() if e.dxftype()=="CIRCLE"][0]
+a.move_entities([C],_M.translate(0,15,0),"m");
+for _ in range(5): a.update()
+p_=dm.xline_pd([e for e in a.doc.modelspace() if e.dxftype()=="XLINE"][0])
+l1=[e for e in a.doc.modelspace() if e.dxftype()=="LINE"][0]
+chk("cercul mutat: linia de constructie il urmeaza, linia de profil ramane", max(errs())<1e-7 and abs(p_[0][1]-65)<1e-6
+    and L(l1)==[(0,0),(100,0)], (errs(),p_,L(l1)))
+msp=new(); l1=msp.add_line((60,0),(90,20)); X=msp.add_xline((12,0),(0,1),dxfattribs={"layer":"CONSTRUCTIE"})
+a.cstr_add("perp",(X,0),(l1,0)); l1=[e for e in a.doc.modelspace() if e.dxftype()=="LINE"][0]
+chk("perpendicular pe linie infinita: linia se roteste in jurul mijlocului ei", errs()[0]<1e-7 and
+    all(abs(p.y-10)<1e-6 for p in (l1.dxf.start,l1.dxf.end)), L(l1))
+msp=new(); cl=msp.add_line((0,-10),(100,-30),dxfattribs={"layer":"CONSTRUCTIE"}); pr=msp.add_line((0,0),(100,0))
+a.cstr_add("par",(pr,0),(cl,0)); cl=[e for e in a.doc.modelspace() if e.dxftype()=="LINE" and e.dxf.layer=="CONSTRUCTIE"][0]
+chk("paralel pe linie de constructie (segment, strat CONSTRUCTIE)", errs()[0]<1e-7 and abs(cl.dxf.start.y-cl.dxf.end.y)<1e-7, L(cl))
+msp=new(); msp.add_lwpolyline([(0,0),(50,0),(50,30),(0,30)],close=True); msp.add_circle((25,15),5)
+msp.add_lwpolyline([(100,50),(140,50),(140,80),(100,80)],close=True); msp.add_circle((120,65),4)
+msp.add_xline((0,-20),(1,0),dxfattribs={"layer":"CONSTRUCTIE"}); a.collect_geometry(); a.render()
+a.ax.set_xlim(-20,160); a.ax.set_ylim(-40,100); a.canvas.draw(); a.update()
+a.cstr_coin(); clk(50.3,30.2); clk(100.2,49.8)
+pl=[e for e in a.doc.modelspace() if e.dxftype()=="LWPOLYLINE"]; h=[e for e in a.doc.modelspace() if e.dxftype()=="CIRCLE" and e.dxf.radius==4][0]
+chk("Coincidenta (panou): coltul piesei 2 vine in coltul piesei 1, gaura cu ea",
+    any([tuple(map(float,q)) for q in e.get_points("xy")][0]==(50.0,30.0) for e in pl) and tuple(h.dxf.center)[:2]==(70,45),
+    [list(e.get_points("xy")) for e in pl])
+a.cstr_coin(); clk(25,15.2); clk(10,-20.3)
+chk("Coincidenta: punct pe linia infinita -> centrul gaurii", xls()==[(15,15,(1,0))], xls())
+a.cstr_coin(); clk(0.2,0.1); clk(50,0.1)
+chk("Coincidenta: doua puncte ale aceleiasi piese = refuz", "aceeasi piesa" in a.cstr_tab.msg.cget("text"), a.cstr_tab.msg.cget("text"))
 print("TOTAL", ok, "corecte" if not ok[1] else "GRESITE")
 a.destroy()
 sys.exit(1 if ok[1] else 0)

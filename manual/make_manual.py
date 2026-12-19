@@ -23,9 +23,10 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.90"
-DATA = "18.12.2026"
+VERSIUNE = "4.91"
+DATA = "19.12.2026"
 ISTORIC = [
+    ("4.91", "19.12.2026", "Constrangerile (tangent, paralel, perpendicular, simetric) se pun si pe liniile de constructie, si pe cele infinite: linia de constructie urmeaza geometria la orice modificare, restul desenului ramane pe loc. Buton nou Coincidenta in panoul Constrangeri: primul punct = tinta, al doilea punct isi aduce elementul (linia de constructie singura, elementul de profil cu toata piesa). Sageata de langa Linie: linii infinite orizontale / verticale (paralele cu axele) la distantele tastate in caseta de jos (10;25;-15, @20) sau prin punctul ales. Doua tutoriale noi."),
     ("4.90", "18.12.2026", "Prelungire pana la punctul de tangenta: o linie tangenta la un arc / cerc (si cercurile tangente intre ele) se prelungeste exact pana in punctul de tangenta, si la raze mari; punctul poate fi si pe prelungirea arcului."),
     ("4.89", "18.12.2026", "Timp estimat de executie la toate ciclurile din postprocesoarele Fidia si Fermat: in coloana Timp a listei de operatii, la fiecare operatie si total in antetul programului. Gaurirea G82-G86 cu avansurile, pasii, pauzele si rapidurile ciclului (rapid 15 m/min); frezarea din lungimea blocurilor si avansuri."),
     ("4.88", "18.12.2026", "Trim pe polilinii ca pe un singur obiect: taietura trece peste varfuri pana la urmatoarea intersectie (cercuri si canale din 2-4 segmente din desenele R12 se taie corect intre tangente); un contur inchis cu o singura taietura cere a doua. Constrangerile urmeaza segmentele renumerotate; linia tangenta isi tine capetele pe cercuri la schimbarea diametrului."),
@@ -782,7 +783,13 @@ def continut():
     H2("Instrumentele de desenare")
     TABLE([["Instrument", "Pasi"],
            ["Punct", "click sau X;Y + Enter."],
-           ["Linie", "primul punct, al doilea punct (click sau tastat: 50;0  @30;0  @40&lt;60  sau lungimea)."],
+           ["Linie", "primul punct, al doilea punct (click sau tastat: 50;0  @30;0  @40&lt;60  sau lungimea). "
+                     "Sageata ▾ de langa buton: linie intre 2 puncte / linii infinite orizontale / verticale."],
+           ["Oriz. ∞ / Vert. ∞", "linii infinite paralele cu axa X / Y, de constructie (strat CONSTRUCTIE). In caseta "
+                                 "de jos distanta fata de axa + Enter: 10 = linia Y = 10 (la verticale X = 10); "
+                                 "10;25;-15 = trei linii deodata; @20 = la 20 de ultima linie pusa. Click pe un punct "
+                                 "(agatat) = linia trece prin el. Instrumentul ramane activ; Esc = gata, Ctrl+Z "
+                                 "anuleaza liniile puse cu un Enter."],
            ["Polilinie", "puncte succesive; Enter gol / click dreapta = gata; C = inchide."],
            ["Dreptunghi", "un colt, apoi coltul opus (ex. 0;0 apoi @120;80). Rezulta o polilinie inchisa."],
            ["Cerc", "centrul, apoi raza (numar), diametrul (d20) sau un click pe circumferinta. "
@@ -1154,6 +1161,11 @@ def continut():
             "al doilea element = oglindirea primului fata de axa (la cercuri si aceeasi raza)"]], [3.2, 6.2, 7.0])
     P("Elementele pot fi linii, arce, cercuri si laturile / arcele poliliniilor (si poliliniile vechi din desenele "
       "R12); un cerc desenat ca polilinie din doua arce se muta intreg, cu aceeasi raza. ")
+    P("Constrangerile se pun si pe <b>elementele de constructie</b>, inclusiv pe liniile infinite (de exemplu o linie "
+      "orizontala infinita tangenta la un cerc, sau o linie infinita perpendiculara pe o latura). Linia de "
+      "constructie urmeaza geometria: daca mutati sau modificati cercul, ea se muta dupa el, iar restul desenului "
+      "ramane pe loc. Linia infinita nu are capete: la Tangent se deplaseaza paralel cu ea insasi, la Paralel / "
+      "Perpendicular se roteste in dreptul elementului de referinta.")
     P("Primul element ales este referinta si ramane pe loc; al doilea se aseaza dupa el. Elementul de sub click se "
       "evidentiaza (violet; axa cu verde). Esc renunta. In lista panoului fiecare constrangere are starea ei "
       "(respectata sau abaterea ramasa); selectarea unui rand arata elementele pe desen, iar pe desen apare simbolul "
@@ -1169,6 +1181,17 @@ def continut():
     BOX("Daca o modificare ar face constrangerile imposibil de respectat impreuna cu cotele impuse sau punctele "
         "fixe, operatia se anuleaza si bara de stare spune de ce: stergeti constrangerea sau alegeti alta valoare.",
         "warn")
+    H2("Coincidenta a doua puncte (panoul Constrangeri)")
+    P(f"Butonul {K('Coincidenta (2 puncte)')} din panou aduce un punct al unui element in punctul altui element:")
+    STEPS(["Click pe PRIMUL punct (capat, mijloc, centru, cadran, intersectie - sau un punct oarecare pe element): "
+           "este tinta si ramane pe loc.",
+           "Click pe AL DOILEA punct: elementul lui se muta (translatie) astfel incat punctul ajunge in primul. "
+           "Elementul de constructie (si linia infinita) se muta singur; elementul de profil se muta cu toata piesa "
+           "(contur, gauri, cote), ca la Coincidenta din bara de sus.",
+           "Ctrl+Z anuleaza mutarea; Esc renunta inainte de al doilea click. Doua puncte ale aceleiasi piese nu se "
+           "pot face coincidente (piesa s-ar muta cu tot cu tinta)."])
+    P("Coincidenta este o mutare facuta o data (nu apare in lista constrangerilor); constrangerile existente se "
+      "refac dupa mutare.")
 
     # ---------------- 7 gauri
     H1("Tabelul gaurilor si Excel pentru CNC")
@@ -1630,6 +1653,8 @@ def continut():
            "alta zona = inca un profil; Esc = gata. Ctrl+Z anuleaza.",
            f"Selectie numai cu elemente de constructie + {K('Constructie')} = le face din nou contur (liniile "
            "infinite nu au capete, deci raman de constructie).",
+           f"Linii infinite paralele cu axele, direct: sageata {K('▾')} de langa {K('Linie')} -> Oriz. ∞ / Vert. ∞, "
+           f"apoi distantele in caseta de jos (ex. {K('0;40;60')} + Enter) sau click pe un punct.",
            f"Sageata {K('▾')}: Selecteaza toate / Sterge toate elementele de constructie."])
     BOX("Elementele de constructie, cotele si tabelele NU intra in Export profil: se exporta numai profilul "
         "selectat (sau, fara selectie, tot profilul desenului). Nici tabelul gaurilor nu le ia in seama.", "info")
