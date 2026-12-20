@@ -192,7 +192,7 @@ def _clean_lines(segs):
 def _loop(segs):
     """Contur: elementele exacte (linii + arce) si, de rezerva, poligonul (daca lantul nu se inchide in FreeCAD)."""
     if len(segs) > 24 and all(g["k"] == "L" for g in segs):
-        segs = _clean_lines(segs)
+        segs = _despike(_clean_lines(segs))
     return {"segs": _segs(segs), "pts": [[round(x, 5), round(y, 5)] for x, y in sc.segs_pts(segs, 2.0)]}
 
 
@@ -617,7 +617,7 @@ def build_model(res, name):
         hw.append(dict(t="bush", x=c_["x"], y=c_["y"], d=c_["d"], D=c_["D"], z0=zb0 - 25, z1=zb1, what="bucsa"))
     zsplit = Z["m"][0] if comb else Z["pg"][1] + 1.0
     for h in hw:
-        zc = h.get("zh", h.get("z1", 0.0))
+        zc = h.get("zh", h.get("z1", h["z0"] + h["L"] / 2 if "z0" in h and "L" in h else 0.0))
         h["group"] = "sus" if (h["t"] == "bush" or (h["t"] != "column" and zc > zsplit)) else "jos"
     cnt = {}
     for h in hw:
@@ -687,7 +687,7 @@ def open_in_freecad(fcstd, quit_after=False):
     return subprocess.Popen([fc, FC_CULORI], env=env, cwd=os.path.dirname(os.path.abspath(fcstd)))
 
 
-def generate(res, folder, name, log=None, timeout=1800):
+def generate(res, folder, name, log=None, timeout=1800, colors=True):
     """Scrie modelul, porneste FreeCAD pe consola (fara fereastra) si asteapta proiectul; plansele vin ca SVG
     (compuse de fc_stanta.py din geometria TechDraw) si se unesc aici intr-un PDF. -> dict(files, pages, log)."""
     say = log or (lambda m: None)
@@ -695,6 +695,7 @@ def generate(res, folder, name, log=None, timeout=1800):
     if not fc:
         raise RuntimeError("FreeCAD nu este instalat (se cauta in Program Files\\FreeCAD*\\bin\\freecadcmd.exe). "
                            "Instalati FreeCAD 1.x sau setati variabila STANTA_FREECAD.")
+    folder = os.path.abspath(folder)
     os.makedirs(folder, exist_ok=True)
     say("Pregatesc modelul stantei ...")
     model = build_model(res, name)
@@ -731,7 +732,7 @@ def generate(res, folder, name, log=None, timeout=1800):
         raise RuntimeError("FreeCAD s-a oprit cu eroare:\n" + "\n".join(lines[-15:]))
     # culorile pieselor (FreeCAD pe consola nu le poate salva): FreeCAD GUI minimizat, cateva secunde
     fcstd = os.path.join(folder, safe + ".FCStd")
-    if os.path.exists(fcstd):
+    if colors and os.path.exists(fcstd):
         say("Aplic culorile pieselor ...")
         try:
             pc = open_in_freecad(fcstd, quit_after=True)

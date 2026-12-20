@@ -40,6 +40,16 @@
   (tipuri identice prin translatie + rotatie, tabel de elemente fata de centrul de greutate O, pozitii X; Y;
   unghi); poansoanele grupate pe tip de contur (36 crestaturi = un reper); `fc_stanta.sheet_contours` =
   planse numai SVG (rapide), dupa fiecare placa din `CONTUR_PL` si plansele comune POANSOANE - CONTUR.
+- Workbench-ul FreeCAD "Stante" (v1.4, 20.12.2026, cerinta: "program de proiectare complet cu meniuri" in
+  FreeCAD, fara sa modificam sursele FreeCAD): `freecad_wb/Stante` (InitGui.py - in corpul clasei nu se vad
+  functiile modulului, totul pe loc; `stante_wb.py` = comenzile, panoul `StantaPanel`, `Bridge` = QProcess catre
+  `wb_calc.py` cu Python-ul sistemului, fara PYTHONHOME/PYTHONPATH ale FreeCAD; FreeCAD nu are ezdxf). Modelul 3D
+  se face in GUI cu `fc_stanta.build_3d(doc, parent)` (fc_stanta e importabil: ruleaza main numai cu
+  STANTA_JSON; `load_model`); plansele prin `fp.generate(..., colors=False)` pe consola. Parametrii stau in
+  grupul "Stanta" (StantaParametri / StantaRezumat JSON). Instalare: `instaleaza_workbench.py` (copiaza in
+  %APPDATA%/FreeCAD/v1-x/Mod/Stante + stante_cfg.json cu studio + python). Panoul lateral al FreeCAD poate fi in
+  modul overlay (latimea nu se poate impune): formularul are etichetele deasupra campurilor. Test real: FreeCAD
+  cu un script care activeaza workbench-ul si apasa Construieste 3D (exemplu ~6 s, tole ~40 s).
 - Valori de referinta: exemplu -> p 31,2, B 69,5, F 131,44 kN, 2 pasi; tola stator 200/125 Z36 + rotor Z28 ->
   75 operatii, 5 pasi, ~792 kN; tola E -> 3 pasi.
 - Nu folosi Frontend-ul ezdxf pentru imagini (o colectie matplotlib pe entitate = minute la stantele mari):

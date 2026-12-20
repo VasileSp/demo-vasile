@@ -318,6 +318,34 @@ IM("fc_ansamblu", "Plansa de ansamblu generata in FreeCAD (stanta combinata din 
 IM("fc_placa", "Plansa unei placi: vedere de sus cu literele gaurilor, sectiunea A-A, cote si tabelul gaurilor.")
 IM("fc_contur", "Plansa de contur cotat: tipurile de deschideri, punctele P1..Pn, tabelul elementelor, pozitiile.")
 
+H1("11. Workbench-ul Stante in FreeCAD")
+P("Stanta se poate proiecta si direct din FreeCAD, cu workbench-ul " + B("Stante") + " (meniu, bara de unelte si "
+  "panou propriu). Calculul il face tot Stanta Studio (cu Python-ul calculatorului, in fundal); modelul 3D se "
+  "construieste in documentul FreeCAD deschis, iar plansele se fac ca in capitolul 10.")
+H2("Instalarea")
+L("in Stanta Studio: meniul Fisier, " + B("Instaleaza workbench-ul Stante in FreeCAD") + " (sau, in folderul "
+  "aplicatiei: python instaleaza_workbench.py);",
+  "se copiaza in folderul Mod al utilizatorului FreeCAD (%APPDATA%\\FreeCAD\\v1-1\\Mod\\Stante) si se noteaza unde "
+  "este Stanta Studio si Python-ul cu bibliotecile lui;",
+  "reporniti FreeCAD si alegeti " + B("Stante") + " din lista de workbench-uri. Dupa actualizarea aplicatiei "
+  "instalarea se repeta (inlocuieste versiunea veche); python instaleaza_workbench.py --dezinstaleaza o sterge.")
+H2("Comenzile (meniul Stante si bara de unelte)")
+L(B("Stanta noua") + ": deschide panoul din stanga - piesa (exemplul, tola stator + rotor, tola E, un desen DXF "
+  "sau un proiect .stanta), numele, materialul, grosimea tablei, jocul, grosimea placii active, lungimea maxima a "
+  "segmentului, numarul de posturi (1 = stanta combinata), presa, pilotii si cutitul de pas;",
+  B("Calculeaza") + " (in panou): operatiile pe pasi, forta, presa, placile cu dimensiuni, prinderea si "
+  "avertismentele;",
+  B("Construieste 3D") + ": stanta completa in document, in grupul Stanta: partea de sus, partea de jos, banda, "
+  "elementele standard. Daca documentul are deja o stanta, ea se reface cu parametrii noi;",
+  B("Planse de executie") + ": proiectul complet din capitolul 10 intr-un folder ales (PDF, FCStd, STEP, DXF); "
+  "PDF-ul se deschide singur, iar proiectul cu plansele TechDraw se poate deschide in FreeCAD;",
+  B("Export DXF + fisa PDF") + ": desenele DXF si fisa de calcul, ca in Stanta Studio;",
+  B("Parametrii stantei") + ": redeschide panoul cu parametrii stantei din document (salvati in ea), pentru "
+  "modificare si reconstructie;",
+  B("Deschide / inchide stanta") + ": ridica partea de sus (vedere de montaj) si o coboara la loc;",
+  B("Deschide Stanta Studio") + " si " + B("Manualul") + ".")
+IM("fc_workbench", "Workbench-ul Stante: panoul cu parametrii si stanta construita in FreeCAD (deschisa).")
+
 doc = SimpleDocTemplate(OUT, pagesize=A4, leftMargin=2 * cm, rightMargin=2 * cm, topMargin=1.8 * cm,
                         bottomMargin=1.8 * cm, title="Manual Stanta Studio", author=app.AUTOR)
 

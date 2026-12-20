@@ -465,6 +465,7 @@ class Main(QMainWindow):
         m.addSeparator()
         act(m, "Export DXF + fisa PDF...", self.export, "Ctrl+E")
         act(m, "Proiect FreeCAD (3D + desene de executie)...", self.export_freecad, "Ctrl+F")
+        act(m, "Instaleaza workbench-ul Stante in FreeCAD", self.install_workbench)
         m.addSeparator()
         act(m, "Iesire", self.close)
         m = mb.addMenu("&Tole")
@@ -1363,6 +1364,20 @@ class Main(QMainWindow):
                                 "\n".join(os.path.basename(f) for f in files) + "\n\nDeschid fisa PDF?") == \
                 QMessageBox.Yes:
             os.startfile(files[-1])
+
+    def install_workbench(self):
+        import io
+        import contextlib
+        import instaleaza_workbench as iw
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf):
+                iw.main([])
+        except Exception as ex:
+            QMessageBox.critical(self, "Workbench FreeCAD", f"Instalarea a esuat: {ex}")
+            return
+        QMessageBox.information(self, "Workbench FreeCAD", buf.getvalue() + "\nIn FreeCAD: meniul Stante, comanda "
+                                "Stanta noua (piesa, parametrii, Calculeaza / Construieste 3D / Planse / Export).")
 
     def export_freecad(self):
         """Proiectul FreeCAD: modelul 3D (placi, poansoane, aruncatoare, arcuri, suruburi, stifturi, coloane) +

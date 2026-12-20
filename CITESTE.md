@@ -8,6 +8,8 @@ Proiectarea si simularea stantelor de decupare plana (aplicatie separata, despri
 - Biblioteci: `pip install -r requirements.txt`.
 - Proiectul FreeCAD (modelul 3D complet + plansele de executie TechDraw, PDF / DXF / STEP): FreeCAD 1.x
   instalat in Program Files (sau calea lui `freecad.exe` in variabila `STANTA_FREECAD`).
+- Workbench-ul FreeCAD "Stante" (proiectarea stantei direct din FreeCAD): `python instaleaza_workbench.py`
+  (sau meniul Fisier din aplicatie), apoi reporniti FreeCAD si alegeti workbench-ul Stante.
 
 Ce face: primeste desenul de produs (DXF, baza de desene DXF Manager, tole generate din parametri),
 recunoaste operatiile (perforari, crestaturi, decupari interioare, decupare), propune numarul minim de pasi,

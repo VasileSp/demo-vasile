@@ -13,7 +13,7 @@ import traceback
 
 FROZEN = getattr(sys, "frozen", False)
 BASE = os.path.dirname(sys.executable if FROZEN else os.path.abspath(__file__))
-VERSIUNE = "1.3"
+VERSIUNE = "1.4"
 DATA_VERSIUNE = "20.12.2026"
 AUTOR = "By eng Spirea Vasile"
 TITLU = "Stanta Studio"
@@ -236,6 +236,22 @@ def autotest(path, with_freecad=False):
         assert {"spring", "shoulder", "rod"} <= t and any(pt["id"] == "ej" for pt in m["parts"]), t
         return "; ".join(out) + "; combinata: aruncator, arcuri, suruburi cu umar, tije"
 
+    def wbcalc():
+        import json
+        import tempfile
+        import wb_calc
+        d = tempfile.mkdtemp(prefix="stanta_wb_")
+        out = wb_calc.run({"cmd": "calc", "src": {"kind": "demo"}, "prm": {"lseg": "300", "zp": "auto"},
+                           "result": os.path.join(d, "r.json")})
+        assert out["ok"] and out["summary"]["nst"] == 2, out.get("error")
+        m = json.load(open(out["model"], encoding="utf-8"))
+        assert m["parts"] and m["hw"], "model"
+        info = wb_calc.run({"cmd": "info"})
+        assert len(info["materials"]) == len(sc.MATERIALE)
+        for f_ in ("InitGui.py", "stante_wb.py", os.path.join("icons", "stante.svg")):
+            assert os.path.isfile(os.path.join(os.path.dirname(os.path.abspath(__file__)), "freecad_wb", "Stante", f_)), f_
+        return f"workbench Stante: calcul {out['summary']['nst']} pasi, model {len(m['parts'])} piese"
+
     def freecad():
         import tempfile
         import freecad_proiect as fp
@@ -257,7 +273,7 @@ def autotest(path, with_freecad=False):
     for n, f in (("stanta progresiva (exemplu)", demo), ("tola stator + rotor", tola), ("tola E transformator", ei),
                  ("stanta combinata", comb), ("pasi mutati manual", manual), ("export DXF + PDF", export),
                  ("proiect .stanta", proj), ("model 3D", v3d), ("crestare cu divizare", notch),
-                 ("model FreeCAD", fcmodel)) + ((("proiect FreeCAD (FreeCAD real)", freecad),) if with_freecad else ()):
+                 ("model FreeCAD", fcmodel), ("workbench FreeCAD (puntea de calcul)", wbcalc)) + ((("proiect FreeCAD (FreeCAD real)", freecad),) if with_freecad else ()):
         chk(n, f)
     lines.append("TOTAL " + ("OK" if ok else "CU ERORI"))
     with open(path, "w", encoding="utf-8") as fh:

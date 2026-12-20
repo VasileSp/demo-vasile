@@ -16,13 +16,24 @@ import FreeCAD as App
 import Part
 
 JPATH = os.environ.get("STANTA_JSON", "")
-M = json.load(open(JPATH, encoding="utf-8"))
-META = M["meta"]
-OUT = META["out"]
-STATUS = os.path.join(OUT, "_freecad_stare.txt")
-PDIR = os.path.join(OUT, "desene_freecad")
-os.makedirs(PDIR, exist_ok=True)
-open(STATUS, "w", encoding="utf-8").close()
+M = META = OUT = STATUS = PDIR = None
+
+
+def load_model(path_or_model):
+    """Modelul scris de freecad_proiect.py (fisier JSON sau dict) -> variabilele globale ale scriptului."""
+    global M, META, OUT, STATUS, PDIR
+    M = path_or_model if isinstance(path_or_model, dict) else json.load(open(path_or_model, encoding="utf-8"))
+    META = M["meta"]
+    OUT = META.get("out")
+    if OUT:
+        STATUS = os.path.join(OUT, "_freecad_stare.txt")
+        PDIR = os.path.join(OUT, "desene_freecad")
+        os.makedirs(PDIR, exist_ok=True)
+        open(STATUS, "w", encoding="utf-8").close()
+
+
+if JPATH:
+    load_model(JPATH)
 
 try:
     import FreeCADGui as Gui
@@ -33,8 +44,11 @@ except Exception:
 
 
 def status(msg):
-    with open(STATUS, "a", encoding="utf-8") as fh:
-        fh.write(msg + "\n")
+    if STATUS:
+        with open(STATUS, "a", encoding="utf-8") as fh:
+            fh.write(msg + "\n")
+    else:
+        App.Console.PrintMessage(msg + "\n")
 
 
 def pump(t=0.0):
@@ -938,8 +952,28 @@ def main():
             pass
     safe = META["safe"]
     doc = App.newDocument(safe)
+    objs, hw_objs, groups = build_3d(doc)
+    all_objs = list(objs.values()) + hw_objs
+    status("Model 3D gata; plansele TechDraw ...")
+    fc_path = os.path.join(OUT, safe + ".FCStd")
+    make_sheets(doc, objs, all_objs)
+    status("Salvez FCStd + STEP ...")
+    doc.saveAs(fc_path)
+    export_step(all_objs, os.path.join(OUT, safe + ".step"))
+    export_pages(doc)
+    doc.save()
+    status(f"GATA {len(SHEETS)} planse in {time.time() - t_start:.0f} s")
+
+
+SHEETS = []
+
+
+def build_3d(doc, parent=None):
+    """Piesele + elementele de asamblare in documentul dat. -> (obiectele pieselor dupa id, elementele, grupurile)."""
     status(f"Model 3D: {len(M['parts'])} piese, {len(M['hw'])} elemente de asamblare")
     g_ans = doc.addObject("App::DocumentObjectGroup", "Ansamblu")
+    if parent is not None:
+        parent.addObject(g_ans)
     groups = {}
     for gk, gl in (("sus", "Partea_superioara"), ("jos", "Partea_inferioara"), ("banda", "Banda"),
                    ("std_sus", "Elemente_standard_sus"), ("std_jos", "Elemente_standard_jos")):
@@ -947,6 +981,8 @@ def main():
         g_ans.addObject(g)
         groups[gk] = g
     groups["aux"] = doc.addObject("App::DocumentObjectGroup", "Ajutatoare_sectiune")
+    if parent is not None:
+        parent.addObject(groups["aux"])
     global AUX
     AUX = groups["aux"]
     objs = {}
@@ -994,11 +1030,13 @@ def main():
         if i % 20 == 0:
             pump()
     doc.recompute()
-    all_objs = list(objs.values()) + hw_objs
-    status("Model 3D gata; plansele TechDraw ...")
-    fc_path = os.path.join(OUT, safe + ".FCStd")
+    return objs, hw_objs, groups
 
-    sheets = []
+
+def make_sheets(doc, objs, all_objs):
+    """Toate plansele TechDraw (ansamblu, lista, banda, placi, contururi, poansoane) + vederile calculate."""
+    sheets = SHEETS
+    del sheets[:]
     drawn = [pt for pt in M["parts"] if pt.get("draw") and pt["id"] in objs]
     pageno = {}
     n_bom = max(1, math.ceil(len(M["bom"]) / 34))
@@ -1071,19 +1109,26 @@ def main():
     add_dims(sheets)
     doc.recompute()
     pump(0.2)
-    status("Salvez FCStd + STEP ...")
-    doc.saveAs(fc_path)
+
+
+def export_step(all_objs, path):
     try:
         if GUI:
             import ImportGui
-            ImportGui.export(all_objs, os.path.join(OUT, safe + ".step"))
+            ImportGui.export(all_objs, path)
         else:
-            Part.export(all_objs, os.path.join(OUT, safe + ".step"))
+            Part.export(all_objs, path)
     except Exception as ex:
         status(f"  STEP: {ex}")
+
+
+def export_pages(doc, pdir=None):
+    """Fiecare plansa -> DXF (TechDraw) + SVG (compus de noi, din care se face PDF-ul)."""
+    pdir = pdir or PDIR
+    os.makedirs(pdir, exist_ok=True)
     status("Export DXF / SVG ...")
-    for sh in sheets:
-        base = os.path.join(PDIR, f"{sh.nr:02d}_" + "".join(c if c.isalnum() else "_" for c in sh.fields["title"]))
+    for sh in SHEETS:
+        base = os.path.join(pdir, f"{sh.nr:02d}_" + "".join(c if c.isalnum() else "_" for c in sh.fields["title"]))
         try:
             TechDraw.writeDXFPage(sh.page, base + ".dxf")
         except Exception as ex:
@@ -1092,8 +1137,6 @@ def main():
             page_svg(sh, base + ".svg")
         except Exception as ex:
             status(f"  SVG {sh.nr}: {ex}")
-    doc.save()
-    status(f"GATA {len(sheets)} planse in {time.time() - t_start:.0f} s")
 
 
 # ------------------------------------------------------------ plansele
@@ -1555,7 +1598,7 @@ def add_dims(sheets):
                 status(f"  cote plansa {sh.nr}: {ex}")
 
 
-if __name__ == "__main__" or True:
+if JPATH:                                       # rulat ca script (freecadcmd / freecad cu STANTA_JSON)
     try:
         main()
     except Exception:
