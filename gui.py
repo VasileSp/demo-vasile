@@ -581,6 +581,9 @@ class Main(QMainWindow):
         f.addRow("Coloane", self.cb_col)
         self.v["Hd"] = self._edit(f, "Placa taietoare / matrita [mm]", fnum(sc.HD_PRACTIC))
         self.v["Hd"].setToolTip("Grosimea placilor active. Uzual 30 mm; auto = calcul cbrt(0,1 F) din seria standard.")
+        self.v["lseg"] = self._edit(f, "Segment placa activa max [mm]", fnum(sc.LSEG))
+        self.v["lseg"].setToolTip("Placa taietoare mai lunga se imparte in segmente calite (fiecare prins si centrat "
+                                  "separat); imbinarile trec numai prin material plin.")
         self.v["h"] = self._edit(f, "Latime de taiere h [mm]", "auto")
         self.v["alfa"] = self._edit(f, "Unghi degajare alfa [grade]", "auto")
         lv.addWidget(g)
@@ -846,6 +849,8 @@ class Main(QMainWindow):
         pr["zp"] = None if t_ in ("", "auto") else sc.pnum(t_, "Jocul")
         t_ = v["Hd"].text().strip().lower()
         pr["Hd"] = None if t_ in ("", "auto") else sc.pnum(t_, "Grosimea placii taietoare")
+        t_ = v["lseg"].text().strip().lower()
+        pr["lseg"] = None if t_ in ("", "auto") else sc.pnum(t_, "Lungimea maxima a segmentului")
         pr["ke"] = sc.pnum(v["ke"].text(), "ke")
 
         def opt(k, n):
@@ -875,6 +880,7 @@ class Main(QMainWindow):
         self.v["s"].setText(fnum(pr["s"], 3))
         self.v["zp"].setText("auto" if pr.get("zp") is None else fnum(pr["zp"]))
         self.v["Hd"].setText("auto" if not pr.get("Hd") else fnum(pr["Hd"]))
+        self.v["lseg"].setText(fnum(pr.get("lseg") or sc.LSEG))
         self.v["ke"].setText(fnum(pr["ke"], 3))
         for k in ("a", "b", "ang", "kw", "dmin", "h", "alfa"):
             self.v[k].setText(A(pr.get(k)))

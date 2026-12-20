@@ -13,8 +13,8 @@ import traceback
 
 FROZEN = getattr(sys, "frozen", False)
 BASE = os.path.dirname(sys.executable if FROZEN else os.path.abspath(__file__))
-VERSIUNE = "1.2"
-DATA_VERSIUNE = "19.12.2026"
+VERSIUNE = "1.3"
+DATA_VERSIUNE = "20.12.2026"
 AUTOR = "By eng Spirea Vasile"
 TITLU = "Stanta Studio"
 
@@ -179,7 +179,11 @@ def autotest(path, with_freecad=False):
         import tempfile
         d = tempfile.mkdtemp(prefix="stanta_")
         files = sc.export_all(st["tola"], d, "tola")
-        assert len(files) == 11 and all(os.path.getsize(f) > 0 for f in files), len(files)
+        segs = [pl["seg"] for pl in st["tola"]["con"]["plates"] if pl.get("seg")]
+        assert segs and all(q[3] - q[2] <= sc.LSEG + 1e-6 for q in segs), ("segmente <= LSEG", segs)
+        nseg = sum(1 for f in files if "placa_taietoare_s" in f)
+        assert nseg >= 3, ("placa taietoare din segmente (1285 mm)", nseg)
+        assert len(files) == 10 + nseg and all(os.path.getsize(f) > 0 for f in files), len(files)
         from pypdf import PdfReader
         pdf = [f for f in files if f.endswith(".pdf")][0]
         n = len(PdfReader(pdf).pages)
@@ -216,7 +220,15 @@ def autotest(path, with_freecad=False):
             assert {"placa", "poanson", "banda"} <= kinds, kinds
             t = {h["t"] for h in m["hw"]}
             assert {"screw", "dowel", "column", "bush", "ejpin", "spring"} <= t, t
-            out.append(f"{key}: {len(m['parts'])} piese, {len(m['hw'])} elemente, {len(m['bom'])} pozitii")
+            nct = sum(1 for pt in m["parts"] if (pt.get("draw") or {}).get("contours"))
+            assert nct >= 3, ("contururi cotate (poansoane + placi active)", nct)
+            if key == "tola":
+                pu = [pt for pt in m["parts"] if pt.get("draw") and pt["draw"]["kind"] == "poanson"
+                      and pt["draw"].get("contours")]
+                big = max(len(t["pos"]) for pt in pu for t in pt["draw"]["contours"])
+                assert big >= 36, ("poansoanele identice (crestaturile statorului) = un singur reper", big)
+            out.append(f"{key}: {len(m['parts'])} piese, {len(m['hw'])} elemente, {len(m['bom'])} pozitii, "
+                       f"{nct} repere cu contur cotat")
         prm = sc.params_default()
         prm.update(posturi=1)
         m = fp.build_model(sc.proiect(sc.piece_from_doc(sc.demo_doc()), prm), "comb")

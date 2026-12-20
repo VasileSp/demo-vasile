@@ -96,7 +96,7 @@ def assembly(res):
         if m is None:
             continue
         # lamajele suruburilor (fata de sus): un inel mai mic, doar vizual
-        out.append(dict(name=pl["title"], key=pl["key"], mesh=m, color=COL[colmap.get(pl["key"], "baza")],
+        out.append(dict(name=pl["title"], key=pl["key"], mesh=m, color=COL[colmap.get(sc.bkey(pl), "baza")],
                         upper=pl["key"] in upper, kind="placa"))
     zpp1 = con["Z"]["pp"][1]
     for pu in con["punches"]:

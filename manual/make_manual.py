@@ -216,9 +216,16 @@ P("Stanta progresiva: placa de baza, placa taietoare, rigle, placa de ghidare, p
   "materialele: " + ", ".join(f"{k} {v}" for k, v in sc.MATERIAL_PL.items()) + ". Placile active (placa "
   "taietoare, matrita) au implicit " + sc.fnum(sc.HD_PRACTIC) + " mm, grosimea uzuala in atelier (campul " +
   B("Placa taietoare / matrita") + "; auto = calcul H = cbrt(0,1 F) din seria standard). Placile se prind cu "
-  "suruburi ISO 4762 si se centreaza cu cate 2 stifturi ISO 8734; pe fiecare desen de placa gaurile sunt notate "
-  "(A = suruburi, B = stifturi, ...) cu tabelul coordonatelor, iar sectiunea de ansamblu arata un surub si un "
-  "stift din fiecare grup de placi.")
+  "suruburi ISO 4762 asezate pe tot conturul, la cel mult " +
+  ", ".join(f"{sc.fnum(v)} mm (M{k})" for k, v in sc.SCREW_PITCH.items()) + " unul de altul, si se centreaza "
+  "cu stifturi ISO 8734; pe fiecare desen de placa gaurile sunt notate (A = suruburi, B = stifturi, ...) cu "
+  "tabelul coordonatelor, iar sectiunea de ansamblu arata un surub si un stift din fiecare grup de placi.")
+P(B("Placa taietoare din segmente") + ": o placa calita mai lunga de " + sc.fnum(sc.LSEG) + " mm se imparte "
+  "automat in segmente (cat mai putine, de lungimi apropiate). Imbinarile sunt drepte, perpendiculare pe "
+  "avans, si trec numai prin material plin (cel putin 15 mm de la orice deschidere; daca nu se poate, 12, 10 "
+  "sau 8 mm). Fiecare segment are desenul lui (placa_taietoare_s1.dxf, ...), se prinde singur pe placa de baza "
+  "cu 2 suruburi de jos si 2 stifturi oarbe, apoi este strans si de suruburile pachetului (ghidare - rigle - "
+  "segmente - baza). Segmentele se rectifica impreuna pe fata de sus dupa montaj.")
 IM("3d", "Stanta 3D: partea de sus poate fi transparenta si ridicata (cursorul Deschidere).")
 P("Tabul " + B("Stanta 3D si simulare") + ": vederi Iso / Fata / Lateral / Sus, banda vizibila sau nu. "
   "Simularea arata cursa completa (avansul benzii, coborarea, taierea, ridicarea) - " + B("Porneste") + ", " +
@@ -290,8 +297,13 @@ L(B("ansamblul") + ": sectiunea A-A a stantei inchise, vederea de sus si vederea
   B("fiecare placa") + " (A3): vederea de sus cu literele gaurilor, sectiunea A-A prin gaurile de prindere, "
   "cotele de gabarit, notele (material, joc, degajare, fisierul DXF al conturului) si tabelul gaurilor cu "
   "coordonatele fata de axa presei;",
-  B("fiecare poanson") + " (poansoanele identice o singura data, cu numarul lor) si pilotii: vedere din fata + "
-  "de sus, cote, note (A4, sau A3 la cele mari).")
+  B("fiecare poanson") + " (poansoanele identice, si cele rotite, o singura data, cu numarul lor) si pilotii: "
+  "vedere din fata + de sus, cote, note (A4, sau A3 la cele mari);",
+  B("contururile cotate") + " (dupa fiecare placa activa / segment, placa de ghidare, portpoanson si dupa "
+  "poansoane): deschiderile identice sunt grupate pe tipuri; pentru fiecare tip conturul marit cu punctele "
+  "P1..Pn, gabaritul cotat si tabelul elementelor (coordonatele punctelor, linie sau arc, raza, centrul "
+  "arcului) fata de punctul de referinta O, apoi pozitiile lui O (X; Y; unghiul de rotire) fata de axa presei. "
+  "Gaurile rotunde: diametrul si pozitiile centrelor.")
 P("Cartusul (sablonul ISO 5457 al FreeCAD, cu etichete in romana) se completeaza singur: denumirea, materialul, "
   "scara, numarul desenului, plansa n / total, data. Vederile si sectiunile sunt calculate de FreeCAD "
   "(TechDraw): muchiile vizibile, cele ascunse (punctate), sectiunile hasurate, linia de sectiune A-A cu "
@@ -304,6 +316,7 @@ L(B("<nume>.FCStd") + " - modelul 3D colorat si plansele (se deschide in FreeCAD
   B("desene_freecad\\*.dxf") + " - fiecare plansa ca DXF.")
 IM("fc_ansamblu", "Plansa de ansamblu generata in FreeCAD (stanta combinata din exemplu).")
 IM("fc_placa", "Plansa unei placi: vedere de sus cu literele gaurilor, sectiunea A-A, cote si tabelul gaurilor.")
+IM("fc_contur", "Plansa de contur cotat: tipurile de deschideri, punctele P1..Pn, tabelul elementelor, pozitiile.")
 
 doc = SimpleDocTemplate(OUT, pagesize=A4, leftMargin=2 * cm, rightMargin=2 * cm, topMargin=1.8 * cm,
                         bottomMargin=1.8 * cm, title="Manual Stanta Studio", author=app.AUTOR)

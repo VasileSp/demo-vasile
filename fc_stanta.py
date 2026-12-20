@@ -454,6 +454,16 @@ def template(fmt):
     return dst
 
 
+def short_title(t, n=26):
+    """Denumirea in cartus (campul are ~30 caractere la marimea sablonului)."""
+    for a, b in (("PLACA TAIETOARE - SEGMENT ", "PL. TAIETOARE S"), ("PLACA DE BAZA ", "BAZA "),
+                 ("PLACA DE ", "PL. "), ("PLACA ", "PL. "), (" (fixa)", ""), (" - CONTUR", " CONTUR"),
+                 ("RIGLE DE GHIDARE A BENZII", "RIGLE DE GHIDARE"), (" (elastic, jos)", " ELASTIC")):
+        if len(t) > n:
+            t = t.replace(a, b)
+    return t[:n]
+
+
 class Sheet:
     """O plansa TechDraw + un strat SVG (texte, tabele, litere) pe toata pagina."""
 
@@ -467,7 +477,7 @@ class Sheet:
         tp.Template = template(fmt)
         self.page.Template = tp
         self.tpl = tp
-        self.fields = dict(title=title[:48], part_material=mat[:40], document_type=doctype,
+        self.fields = dict(title=short_title(title), part_material=mat[:40], document_type=doctype,
                            drawing_number=f"{META['safe'][:14].upper()}-{nr:02d}", creator="Stanta Studio",
                            approval_person="", date_of_issue=META["date"], general_tolerances="ISO 2768-m",
                            language_code="RO", revision_index="A", scale=scale_txt(scale) if scale else "-",
@@ -996,9 +1006,26 @@ def main():
     plan = [("ans", None), ] + [("bom", k) for k in range(n_bom)]
     if "banda" in objs:
         plan.append(("banda", None))
+    pu_ct = [pt for pt in drawn if pt["draw"]["kind"] == "poanson" and pt["draw"].get("contours")]
     for pt in drawn:
         if pt["draw"]["kind"] != "banda":
             plan.append(("part", pt))
+            if pu_ct and pt is pu_ct[-1]:           # toate poansoanele pe plansele comune de contur
+                types = []
+                for q in pu_ct:
+                    for t in q["draw"]["contours"]:
+                        types.append(dict(t, name=q["name"].replace(" (x", " (")))
+                allp = {"name": "POANSOANE", "mat": pt["mat"],
+                        "draw": {"contours": types, "ctitle": "conturile poansoanelor (sectiunea de lucru)",
+                                 "cref": pt["draw"].get("cref")}}
+                pgs = contour_pages(allp)
+                for k_, pg_ in enumerate(pgs):
+                    plan.append(("cont", (allp, pg_, k_, len(pgs))))
+                continue
+            if pt["draw"].get("contours") and pt["draw"]["kind"] != "poanson":
+                pgs = contour_pages(pt)
+                for k_, pg_ in enumerate(pgs):
+                    plan.append(("cont", (pt, pg_, k_, len(pgs))))
     for kind, pt in plan:
         if kind == "part":
             pageno[pt["id"]] = nr
@@ -1007,7 +1034,8 @@ def main():
     nr = 1
     for kind, pt in plan:
         status(f"Plansa {nr} / {total}: " + ({"ans": "ansamblu", "bom": "lista de componenta", "banda": "banda"}
-                                             .get(kind) or pt["name"]))
+                                             .get(kind) or (pt[0]["name"] + " - contur" if kind == "cont"
+                                                            else pt["name"])))
         try:
             if kind == "ans":
                 sh = sheet_assembly(doc, nr, all_objs, objs)
@@ -1015,6 +1043,8 @@ def main():
                 sh = sheet_bom(doc, nr, pt, n_bom, pageno)
             elif kind == "banda":
                 sh = sheet_strip(doc, nr, objs)
+            elif kind == "cont":
+                sh = sheet_contours(doc, nr, *pt)
             elif pt["draw"]["kind"] == "placa":
                 sh = sheet_plate(doc, nr, pt, objs[pt["id"]])
             else:
@@ -1350,6 +1380,169 @@ def sheet_punch(doc, nr, pt, o):
     sh.text(xc, y_top + bb.YLength * sc / 2 + 4, "VEDERE DE SUS", 2.8, True, "middle")
     sh.paragraph(xt, ytxt, wt, [("Note", True), f"gabarit {pt['dims']} mm"] + pt["draw"]["notes"], 2.4, ymin=63)
     sh._dims = [(top, bb, "top", True, True), (front, bb, "front", False, True)]
+    return sh
+
+
+# ------------------------------------------------------------ plansele de contur cotat (numai SVG)
+CT_COLS = ((25.0, 210.0, 14.0), (222.0, 405.0, 73.0))      # x0, x1, y de jos al coloanei (cartusul in dreapta jos)
+CT_TOP = 268.0
+CT_ROW = 3.3
+
+
+def _ct_items(pt):
+    """Continutul plansei de contur, ca elemente asezate pe coloane: (inaltime, tip, date)."""
+    d = pt["draw"]
+    it = []
+    for k, t in enumerate(d["contours"]):
+        n = len(t["pos"])
+        nm = t.get("name") or f"Tipul {k + 1}"
+        if t.get("d"):
+            it.append((5.0, "hdr", f"{nm}: {n} buc. - " + ("rotund" if t.get("name") else "gaura rotunda") +
+                       f" Ø{fnum(t['d'], 3)}"))
+        else:
+            it.append((5.0, "hdr", f"{nm}: {n} buc. - contur din {len(t['els'])} elemente "
+                                   f"(gabarit {fnum(t['bb'][2] - t['bb'][0], 3)} x {fnum(t['bb'][3] - t['bb'][1], 3)})"))
+            w, h = t["bb"][2] - t["bb"][0], t["bb"][3] - t["bb"][1]
+            sc = min(165.0 / max(w, 1e-6), 90.0 / max(h, 1e-6))
+            sc = next((q for q in SCALES if q <= sc), SCALES[-1])
+            it.append((h * sc + 16.0, "draw", (t, sc)))
+            it.append((CT_ROW, "row", ("Nr", "X", "Y", "element pana la urmatorul punct", "R", "Xc", "Yc")))
+            for i, e in enumerate(t["els"]):
+                if e["k"] == "L":
+                    it.append((CT_ROW, "row", (f"P{i + 1}", fnum(e["s"][0], 3), fnum(e["s"][1], 3), "linie", "", "", "")))
+                else:
+                    it.append((CT_ROW, "row", (f"P{i + 1}", fnum(e["s"][0], 3), fnum(e["s"][1], 3),
+                                               "arc " + ("trigonometric" if e["ccw"] else "orar"), fnum(e["R"], 3),
+                                               fnum(e["c"][0], 3), fnum(e["c"][1], 3))))
+            it.append((2.0, "gap", None))
+        pos = [f"({fnum(q[0], 3)}; {fnum(q[1], 3)}" + (f"; {fnum(q[2], 2)}°)" if abs(q[2]) > 1e-6 else ")")
+               for q in t["pos"]]
+        it.append((CT_ROW, "txt", "pozitiile " + ("centrului (X; Y):" if t.get("d") else
+                                                  "lui O (X; Y; unghi) fata de axa presei:")))
+        per = 3 if any(abs(q[2]) > 1e-6 for q in t["pos"]) else 4
+        for j in range(0, len(pos), per):
+            it.append((CT_ROW, "txt", "     " + "   ".join(pos[j:j + per])))
+        it.append((4.0, "gap", None))
+    return it
+
+
+def contour_pages(pt):
+    """Imparte continutul pe coloane / planse -> lista de pagini, fiecare = lista (coloana, y, tip, date)."""
+    pages, cur = [], []
+    col, y = 0, CT_TOP
+    items = _ct_items(pt)
+    for i, (h, kind, data) in enumerate(items):
+        x0, x1, yb = CT_COLS[col]
+        if kind == "hdr":                              # titlul ramane langa desen / primele randuri
+            h = h + sum(q[0] for q in items[i + 1:i + 3])
+        if y - h < yb and not (kind == "gap"):
+            col += 1
+            if col >= len(CT_COLS):
+                pages.append(cur)
+                cur, col = [], 0
+            y = CT_TOP
+        if kind == "gap" and y == CT_TOP:
+            continue
+        cur.append((col, y, kind, data))
+        y -= items[i][0]
+    if cur:
+        pages.append(cur)
+    return pages
+
+
+def _ct_draw(sh, x0, x1, ytop, t, sc):
+    """Conturul marit: elementele, punctele P1..Pn, punctul de referinta O si gabaritul cotat."""
+    H = sh.H
+    bb = t["bb"]
+    w, h = (bb[2] - bb[0]) * sc, (bb[3] - bb[1]) * sc
+    ox = (x0 + x1) / 2 - (bb[0] + bb[2]) / 2 * sc          # pozitia lui O pe hartie
+    oy = ytop - 8.0 - bb[3] * sc
+    P = lambda q: (ox + q[0] * sc, H - (oy + q[1] * sc))  # noqa: E731
+    d = []
+    for i, e in enumerate(t["els"]):
+        sx, sy = P(e["s"])
+        ex, ey = P(e["e"])
+        if i == 0 or math.dist(t["els"][i - 1]["e"], e["s"]) > 1e-6:
+            d.append(f"M{sx:.3f},{sy:.3f}")
+        if e["k"] == "L":
+            d.append(f"L{ex:.3f},{ey:.3f}")
+        else:
+            a0 = math.atan2(e["s"][1] - e["c"][1], e["s"][0] - e["c"][0])
+            a1 = math.atan2(e["e"][1] - e["c"][1], e["e"][0] - e["c"][0])
+            th = (a1 - a0) % (2 * math.pi) if e["ccw"] else (a0 - a1) % (2 * math.pi)
+            if th < 1e-9:
+                th = 2 * math.pi
+            R = e["R"] * sc
+            if th > math.pi * 1.999:                  # cerc intreg: doua jumatati
+                mx, my = P((2 * e["c"][0] - e["s"][0], 2 * e["c"][1] - e["s"][1]))
+                sw = 0 if e["ccw"] else 1
+                d.append(f"A{R:.3f},{R:.3f} 0 0 {sw} {mx:.3f},{my:.3f} A{R:.3f},{R:.3f} 0 0 {sw} {ex:.3f},{ey:.3f}")
+            else:
+                d.append(f"A{R:.3f},{R:.3f} 0 {1 if th > math.pi else 0} {0 if e['ccw'] else 1} {ex:.3f},{ey:.3f}")
+    sh.svg.append(f'<path d="{" ".join(d)}" fill="none" stroke="#000" stroke-width="0.45"/>')
+    n = len(t["els"])
+    fs = 1.8 if n <= 40 else 1.4
+    for i, e in enumerate(t["els"]):
+        px, py = P(e["s"])
+        sh.svg.append(f'<circle cx="{px:.3f}" cy="{py:.3f}" r="0.45" fill="#1d4ed8"/>')
+        vx, vy = e["s"][0] - 0.0, e["s"][1] - 0.0         # eticheta spre exterior (dinspre O)
+        L = math.hypot(vx, vy) or 1.0
+        tx, ty = px + vx / L * 2.2, py - vy / L * 2.2
+        sh.svg.append(f'<text x="{tx:.3f}" y="{ty + fs * 0.35:.3f}" font-family="{FONT}" font-size="{fs}" '
+                      f'fill="#1d4ed8" text-anchor="middle">P{i + 1}</text>')
+        if e["k"] == "A" and e["R"] * sc > 2.5:
+            cx_, cy_ = P(e["c"])
+            if x0 < cx_ < x1:
+                sh.svg.append(f'<path d="M{cx_ - 0.9:.3f},{cy_:.3f} H{cx_ + 0.9:.3f} M{cx_:.3f},{cy_ - 0.9:.3f} '
+                              f'V{cy_ + 0.9:.3f}" stroke="#888" stroke-width="0.15"/>')
+    # punctul de referinta O
+    oxp, oyp = P((0.0, 0.0))
+    sh.svg.append(f'<path d="M{oxp - 3:.3f},{oyp:.3f} H{oxp + 3:.3f} M{oxp:.3f},{oyp - 3:.3f} V{oyp + 3:.3f}" '
+                  f'stroke="#c00" stroke-width="0.2"/>')
+    sh.svg.append(f'<text x="{oxp + 0.8:.3f}" y="{oyp - 0.8:.3f}" font-family="{FONT}" font-size="2" fill="#c00">O</text>')
+    # gabaritul cotat
+    xa, xb = ox + bb[0] * sc, ox + bb[2] * sc
+    ya, yb = oy + bb[1] * sc, oy + bb[3] * sc
+    yd = ya - 5.0
+    sh.line(xa, ya - 1, xa, yd - 1.2, 0.15)
+    sh.line(xb, ya - 1, xb, yd - 1.2, 0.15)
+    sh.line(xa, yd, xb, yd, 0.15)
+    sh.svg.append(_arrow(xa, H - yd, 0.0) + _arrow(xb, H - yd, math.pi))
+    sh.text((xa + xb) / 2, yd + 0.8, fnum(bb[2] - bb[0], 3), 2.2, False, "middle")
+    xd = xb + 5.0
+    sh.line(xb + 1, ya, xd + 1.2, ya, 0.15)
+    sh.line(xb + 1, yb, xd + 1.2, yb, 0.15)
+    sh.line(xd, ya, xd, yb, 0.15)
+    sh.svg.append(_arrow(xd, H - ya, -math.pi / 2) + _arrow(xd, H - yb, math.pi / 2))
+    sh.text(xd + 1.2, (ya + yb) / 2 - 0.8, fnum(bb[3] - bb[1], 3), 2.2)
+    sh.text(x0, ytop - 3.0, f"scara {scale_txt(sc)}", 1.9, False, "start", "#555")
+
+
+def sheet_contours(doc, nr, pt, page, k, n):
+    d = pt["draw"]
+    sh = Sheet(doc, nr, "A3", (pt["name"] + " - CONTUR")[:48], pt["mat"], "Desen de executie - contur cotat")
+    sh.fields["scale"] = "-"
+    head = f"CONTURURI COTATE: {d.get('ctitle', '')}" + (f"  (plansa {k + 1} din {n})" if n > 1 else "")
+    sh.text(25, 281, head, 3.4, True)
+    sh.text(25, 276, "O = punctul de referinta (centrul de greutate al conturului); P1..Pn si centrele arcelor (Xc; Yc) "
+                     "fata de O; pozitiile lui O fata de axa presei 0,0; unghiul = rotirea fata de tabel (trigonometric)",
+            2.2)
+    sh.text(25, 272, (d.get("cref") + "; " if d.get("cref") else "") +
+            "cote in mm; contur taiat cu fir, abaterea profilului 0,005; fisierul DXF contine acelasi contur 1:1", 2.2)
+    tab = (0.0, 12.0, 34.0, 56.0, 118.0, 136.0, 160.0)
+    for col, y, kind, data in page:
+        x0, x1, _yb = CT_COLS[col]
+        if kind == "hdr":
+            sh.text(x0, y - 3.5, data, 2.8, True)
+        elif kind == "draw":
+            _ct_draw(sh, x0, x1, y, *data)
+        elif kind == "row":
+            bold = data[0] == "Nr"
+            for c_, v_ in zip(tab, data):
+                sh.text(x0 + c_, y - 2.4, v_, 2.1, bold)
+            sh.line(x0, y - 3.2, x1, y - 3.2, 0.1, "#999")
+        elif kind == "txt":
+            sh.text(x0, y - 2.4, data, 2.1)
     return sh
 
 

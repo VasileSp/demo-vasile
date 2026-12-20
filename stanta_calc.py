@@ -401,7 +401,7 @@ def _round_like(segs):
 def params_default():
     return dict(mat=MATERIALE[0][0], tau=MATERIALE[0][1], rho=MATERIALE[0][2], s=1.5, zp=None, Hd=HD_PRACTIC, ke=0.07,
                 a=None, b=None, ang=None, knife=True, kw=None, pilots=True, dmin=None, posturi=None,
-                presa="automata", Fnom=None, coloane="diag", h=None, alfa=None, crest=True, hull=False)
+                presa="automata", Fnom=None, coloane="diag", h=None, alfa=None, crest=True, hull=False, lseg=None)
 
 
 # ============================================================ recunoasterea operatiilor din desenul de produs
@@ -919,6 +919,12 @@ def proiect(piece, prm, steps=None):
     by0, by1 = min(0.0, min(P.bounds[1] for P in polys)), max(B, max(P.bounds[3] for P in polys))
     hx = max(cp[0] - bx0, bx1 - cp[0]) + m
     hy = max(cp[1] - by0, by1 - cp[1]) + m
+    # marginea de langa canalul benzii trebuie sa cuprinda randul de suruburi (distanta de la margine + garda)
+    M_ = screw_size(max(2 * hx, 2 * hy))
+    dcb_ = SCREWS[M_][1]
+    my = math.ceil(max(dcb_ / 2 + 5, 1.6 * M_) * 2) / 2 + max(dcb_ / 2 + 3, 1.5 * M_) + 2
+    if my > m:
+        hy = max(cp[1] - by0, by1 - cp[1]) + my
     PLx, PLy = 5 * math.ceil(2 * hx / 5 - 1e-9), 5 * math.ceil(2 * hy / 5 - 1e-9)
     Hg = next((h for h in PLATE_STD if h >= 0.8 * Hd), PLATE_STD[-1])
     # ---- verificarea poansoanelor la compresiune
@@ -1339,6 +1345,9 @@ SCREWS = {4: (4.5, 8.0, 4.5, 3.3), 5: (5.5, 10.0, 5.5, 4.2), 6: (6.6, 11.0, 6.5,
           10: (11.0, 18.0, 10.5, 8.5), 12: (13.5, 20.0, 12.5, 10.2), 16: (17.5, 26.0, 16.5, 14.0)}
 SCREW_L = [10, 12, 16, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160, 180, 200]
 DOWEL_L = [12, 16, 20, 24, 30, 36, 40, 45, 50, 60, 70, 80, 90, 100, 120]
+SCREW_PITCH = {6: 60.0, 8: 80.0, 10: 90.0, 12: 100.0, 16: 110.0}   # distanta maxima intre suruburi pe contur [mm]
+LSEG = 300.0          # lungimea maxima a unei bucati de placa activa calita (altfel: segmente) [mm]
+SEG_WALL = (15.0, 12.0, 10.0, 8.0)   # peretele minim intre imbinarea segmentelor si o deschidere [mm]
 COLUMNS = [(125, 20, 32), (200, 25, 38), (315, 32, 48), (1e9, 40, 58)]   # latura max placa -> Ø coloana, Ø bucsa
 BASE_H = [(220, 30), (320, 35), (450, 40), (1e9, 50)]                    # latura max placa de baza -> grosime
 COLOANE = [("diag", "2 coloane pe diagonala"), ("spate", "2 coloane in spate"), ("4", "4 coloane")]
@@ -1421,7 +1430,7 @@ def _r05(v):
     return round(v * 2) / 2
 
 
-def place_ring(X, Y, e, targets, forb, clear, mind, taken=()):
+def place_ring(X, Y, e, targets, forb, clear, mind, taken=(), maxd=None):
     """Gauri pe conturul dreptunghiului +-(X-e), +-(Y-e) (daca nu se poate, putin mai spre interior): pentru fiecare
     tinta, cel mai apropiat punct aflat la >= clear de forb si la >= mind de gaurile deja puse (si de taken).
     -> (puncte, cate nu s-au gasit)."""
@@ -1435,7 +1444,7 @@ def place_ring(X, Y, e, targets, forb, clear, mind, taken=()):
             ring = Polygon([(-X + ee, -Y + ee), (X - ee, -Y + ee), (X - ee, Y - ee), (-X + ee, Y - ee)]).exterior
             L = ring.length
             t0 = ring.project(Point(tx, ty))
-            for k in range(0, int(L / 2) + 1):
+            for k in range(0, int(min(L / 2, maxd or L)) + 1):
                 for sg in ((1, -1) if k else (1,)):
                     q = ring.interpolate((t0 + sg * k) % L)
                     q = (_r05(q.x), _r05(q.y))
@@ -1480,6 +1489,59 @@ def place_region(region, n, mind):
     return [(_r05(float(x)), _r05(float(y))) for x, y in out]
 
 
+def ring_targets(X, Y, e, pitch):
+    """Gauri de prindere pe tot conturul (colturi + intermediare la cel mult pitch mm)."""
+    ax, ay = X - e, Y - e
+    nx = max(1, math.ceil(2 * ax / pitch))
+    ny = max(1, math.ceil(2 * ay / pitch))
+    pts = []
+    for i in range(nx + 1):
+        x = -ax + 2 * ax * i / nx
+        pts += [(x, -ay), (x, ay)]
+    for j in range(1, ny):
+        y = -ay + 2 * ay * j / ny
+        pts += [(-ax, y), (ax, y)]
+    return pts
+
+
+def seg_cuts(X, Y, holes, lseg):
+    """Imbinarile placii active in segmente (linii x = c, departe de deschideri), fiecare bucata <= lseg.
+    -> (lista c, peretele folosit) sau ([], None) daca placa e destul de scurta; None daca nu se poate."""
+    from shapely.geometry import LineString
+    if 2 * X <= lseg + 1e-6:
+        return [], None
+    Lmin = 60.0
+    for w in SEG_WALL:
+        xs = [float(c) for c in np.arange(-X + Lmin, X - Lmin + 1e-9, 0.5)
+              if holes.is_empty or LineString([(c, -Y - 1), (c, Y + 1)]).distance(holes) >= w]
+        if not xs:
+            continue
+        cuts, a = [], -X
+        while X - a > lseg + 1e-6:              # cele mai putine bucati: imbinarea cat mai departe
+            cand = [c for c in xs if a + Lmin <= c <= a + lseg + 1e-6]
+            if not cand:
+                break
+            cuts.append(max(cand))
+            a = cuts[-1]
+        if X - a > lseg + 1e-6:
+            continue
+        n = len(cuts) + 1                       # apoi bucati cat mai egale, cu acelasi numar
+        bal, a, ok = [], -X, True
+        for k in range(1, n):
+            ideal = -X + 2 * X * k / n
+            cand = [c for c in xs if a + Lmin <= c <= a + lseg + 1e-6]
+            if not cand:
+                ok = False
+                break
+            c = min(cand, key=lambda c_: abs(c_ - ideal))
+            bal.append(c)
+            a = c
+        if ok and X - a <= lseg + 1e-6:
+            cuts = bal
+        return cuts, w
+    return None
+
+
 def _corner_targets(X, Y, e, n):
     t = [(-X + e, -Y + e), (X - e, -Y + e), (X - e, Y - e), (-X + e, Y - e)]
     if n >= 6:
@@ -1489,6 +1551,11 @@ def _corner_targets(X, Y, e, n):
 
 def _H(kind, x, y, d, label, D=None, hidden=False, letter=""):
     return dict(kind=kind, x=x, y=y, d=d, D=D, label=label, hidden=hidden, letter=letter)
+
+
+def bkey(pl):
+    """Cheia de baza a placii (segmentele placii taietoare 'pt1', 'pt2'... -> 'pt')."""
+    return pl.get("base") or pl["key"]
 
 
 def constructie(res):
@@ -1518,7 +1585,7 @@ def constructie(res):
     e = math.ceil(max(dcb / 2 + 5, 1.6 * M) * 2) / 2              # distanta gaurilor de la marginea placii
     clear = max(dcb / 2 + 3, 1.5 * M)
     mind = 2.5 * M
-    nscr = 4 if Lmax <= 220 else 6
+    pitch = SCREW_PITCH[M]
     Dc, Db = next((c_, b_) for lim, c_, b_ in COLUMNS if Lmax <= lim)
     ec = Db / 2 + 6
     BX = 5 * math.ceil((X + ec + Db / 2 + 12) / 5)
@@ -1646,7 +1713,8 @@ def constructie(res):
         punch_holes = [pu["segs"] for pu in punches]
         # -- sus: matrita + portpoanson + placa de presiune + placa de baza, suruburi de sus filetate in matrita
         forbU = _union([segs_poly(pock_seg).buffer(1.0)] + [segs_poly(sg) for sg in punch_holes])
-        su, m1 = place_ring(X, Y, e, _corner_targets(X, Y, e, nscr), forbU, clear, mind)
+        su, m1 = place_ring(X, Y, e, ring_targets(X, Y, e, pitch), forbU, clear, mind, maxd=0.45 * pitch)
+        m1 = max(0, 4 - len(su))
         du, m2 = place_ring(X, Y, e, [(-X + e + 3 * M, -Y + e), (X - e - 3 * M, Y - e)], forbU, clear, mind, su)
         # -- tijele de aruncare (prin placa de baza, placa de presiune, portpoanson) pe gulerul aruncatorului
         Fa = res["Fa"]
@@ -1805,11 +1873,24 @@ def constructie(res):
         xs = p / 2 - cx              # treapta de oprire = capatul de iesire al cutitului de pas
         kw = res["kw"]
         band = box(-X - 1, yb0, X + 1, yb1)
-        forbL = _union([segs_poly(sg) for sg in slug_pi] + [band])
-        sl, m1 = place_ring(X, Y, e, _corner_targets(X, Y, e, nscr), forbL, clear, mind)
+        # placa taietoare din segmente (o placa calita lunga nu se poate trata / rectifica dintr-o bucata)
+        lseg = float(prm.get("lseg") or LSEG)
+        rel_u = _union([segs_poly(sg) for sg in rel])
+        sc_ = seg_cuts(X, Y, rel_u, lseg)
+        if sc_ is None:
+            cuts, wseg = [], None
+            warn.append(f"Placa taietoare ({fnum(2 * X)} mm) nu se poate imparti in segmente de cel mult {fnum(lseg)} mm "
+                        "fara sa treaca imbinarea prin deschideri: mariti lungimea admisa a segmentului.")
+        else:
+            cuts, wseg = sc_
+        joints = _union([box(c - clear, -Y - 1, c + clear, Y + 1) for c in cuts])
+        forbL = _union([segs_poly(sg) for sg in slug_pi] + [band, joints])
+        sl, m1 = place_ring(X, Y, e, ring_targets(X, Y, e, pitch), forbL, clear, mind, maxd=0.45 * pitch)
+        m1 = max(0, 4 - len(sl))
         dl, m2 = place_ring(X, Y, e, [(-X + e + 3 * M, -Y + e), (X - e - 3 * M, Y - e)], forbL, clear, mind, sl)
         forbU = _union([pu["poly"] for pu in punches])
-        su, m3 = place_ring(X, Y, e, _corner_targets(X, Y, e, nscr), forbU, clear, mind)
+        su, m3 = place_ring(X, Y, e, ring_targets(X, Y, e, pitch), forbU, clear, mind, maxd=0.45 * pitch)
+        m3 = max(0, 4 - len(su))
         du, m4 = place_ring(X, Y, e, [(-X + e + 3 * M, -Y + e), (X - e - 3 * M, Y - e)], forbU, clear, mind, su)
         if m1 or m2 or m3 or m4:
             warn.append("Nu s-au putut pune toate gaurile de prindere (placa prea mica / deschideri prea aproape de "
@@ -1864,19 +1945,71 @@ def constructie(res):
                 "cutitului de pas): umarul taiat de cutit se opreste in ea dupa fiecare avans, la pornire se opreste "
                 "tot aici capatul benzii" if kw > 0 else "")],
               sec=dict(outline=_union([segs_poly(front), segs_poly(back)])))
-        plate("pt", "placa_taietoare.dxf", "PLACA TAIETOARE", MATERIAL_PL["taietoare"], Hd, "pt", [rectP],
-              [(sg, "DESCHIDERI", None) for _, sg in die_segs] + [(sg, "DEGAJARE", "DASHED") for sg in rel],
-              f_thr_l + f_dow_l,
-              [f"deschideri = cu jocul inclus; latime de taiere h = {fnum(h)} mm, apoi con de degajare "
-               f"{fnum(al, 2)} grade pana jos (punctat = fata de jos, +{fnum(widen, 2)} mm pe parte)"],
-              sec=dict(holes=_union([segs_poly(sg) for _, sg in die_segs])), Xh=X, Yh=Y)
+        pt_note = (f"deschideri = cu jocul inclus; latime de taiere h = {fnum(h)} mm, apoi con de degajare "
+                   f"{fnum(al, 2)} grade pana jos (punctat = fata de jos, +{fnum(widen, 2)} mm pe parte)")
+        seg_feats_bi, seg_hw = [], []
+        if not cuts:
+            plate("pt", "placa_taietoare.dxf", "PLACA TAIETOARE", MATERIAL_PL["taietoare"], Hd, "pt", [rectP],
+                  [(sg, "DESCHIDERI", None) for _, sg in die_segs] + [(sg, "DEGAJARE", "DASHED") for sg in rel],
+                  f_thr_l + f_dow_l, [pt_note],
+                  sec=dict(holes=_union([segs_poly(sg) for _, sg in die_segs])), Xh=X, Yh=Y)
+        else:
+            # fiecare segment: prins si centrat singur pe placa de baza (2 suruburi de jos + 2 stifturi), apoi
+            # strans si de suruburile pachetului (ghidare - rigle - segmente - baza)
+            edges = [-X] + cuts + [X]
+            nseg = len(edges) - 1
+            Ms = next((m_ for m_ in (12, 10, 8) if m_ <= M), 8)
+            ts, Ds, ks, dts = SCREWS[Ms]
+            Lss = scr_len(Hb - ks, 1.5 * Ms)
+            Lds = _std_len(3 * Ms, DOWEL_L)
+            taken = list(sl) + list(dl)
+            for i in range(nseg):
+                xa, xb = edges[i], edges[i + 1]
+                inside = lambda q: xa <= q[0] <= xb  # noqa: E731
+                its = [(sg, "DESCHIDERI", None) for _, sg in die_segs if xa < segs_poly(sg).centroid.x < xb]
+                its += [(sg, "DEGAJARE", "DASHED") for sg in rel if xa < segs_poly(sg).centroid.x < xb]
+                hole_s = _union([segs_poly(sg) for _, sg in die_segs if xa < segs_poly(sg).centroid.x < xb])
+                reg = box(xa + e, -Y + e, xb - e, Y - e).difference(
+                    _union([joints] + [segs_poly(sg).buffer(clear) for sg in slug_pi] +
+                           [Point(q).buffer(mind) for q in taken]))
+                own = place_region(reg, 4, 2 * mind)
+                ds_, ss_ = own[:2], own[2:4]
+                if len(own) < 4:
+                    warn.append(f"Segmentul {i + 1} al placii taietoare nu are loc pentru 2 suruburi + 2 stifturi proprii.")
+                taken += own
+                fs = [f for f in f_thr_l + f_dow_l if inside((f["x"], f["y"]))]
+                fs += [_H("dowel", *q, Ms, f"Ø{fnum(Ms)} H7 x {fnum(1.5 * Ms)} adanc (de jos) - stift ISO 8734 "
+                          f"Ø{fnum(Ms)} x {Lds} (centrare segment)", hidden=True) for q in ds_]
+                fs += [_H("tap", *q, dts, f"M{Ms} - filet adancime {fnum(1.5 * Ms)} (de jos) - surub segment",
+                          D=Ms, hidden=True) for q in ss_]
+                rect_i = rect_segs(xa, -Y, xb, Y)
+                plate(f"pt{i + 1}", f"placa_taietoare_s{i + 1}.dxf", f"PLACA TAIETOARE - SEGMENT {i + 1}/{nseg}",
+                      MATERIAL_PL["taietoare"], Hd, "pt", [rect_i], its, fs,
+                      [pt_note,
+                       f"segment {i + 1} din {nseg}: X de la {fnum(xa)} la {fnum(xb)} fata de axa presei (lungime "
+                       f"{fnum(xb - xa)} mm); fetele de imbinare rectificate, perpendiculare pe fata de sus",
+                       "segmentele se monteaza cap la cap pe placa de baza, se rectifica impreuna pe fata de sus; "
+                       f"prins singur cu {len(ss_)} suruburi M{Ms} de jos si centrat cu {len(ds_)} stifturi"],
+                      sec=dict(holes=hole_s, outline=box(xa, -Y, xb, Y)), Xh=(xb - xa) / 2, Yh=Y)
+                plates[-1]["base"] = "pt"
+                plates[-1]["seg"] = (i + 1, nseg, xa, xb)
+                seg_feats_bi += [_H("cb", *q, ts, f"Ø{fnum(ts)} / lamaj Ø{fnum(Ds)} x {fnum(ks)} (jos) - surub M{Ms} x "
+                                    f"{Lss} segment placa taietoare", D=Ds, hidden=True) for q in ss_]
+                seg_feats_bi += [_H("dowel", *q, Ms, f"Ø{fnum(Ms)} H7 - stift segment placa taietoare") for q in ds_]
+                seg_hw += [dict(t="screw", x=q[0], y=q[1], M=Ms, L=Lss, zh=-Hb + ks, up=False, what="surub segment")
+                           for q in ss_]
+                seg_hw += [dict(t="dowel", x=q[0], y=q[1], d=Ms, L=Lds, z0=1.5 * Ms - Lds, what="stift segment")
+                           for q in ds_]
+            notes.append(f"placa taietoare din {nseg} segmente (lungime maxima {fnum(lseg)} mm, perete minim "
+                         f"{fnum(wseg)} mm la imbinare)")
         plate("bi", "placa_baza_inf.dxf", "PLACA DE BAZA INFERIOARA", MATERIAL_PL["baza"], Hb, "bi", [rectB],
               [(sg, "DESCHIDERI", None) for sg in slug_pi] + [(sg, "BRIDE", "DASHED") for sg in bride],
               [_H("tap", *q, dtap, f"M{M} - filet strapuns (suruburile placii taietoare)", D=M) for q in sl] +
-              [_H("dowel", *q, dw, f"Ø{fnum(dw)} H7 - stift placa taietoare") for q in dl] + col_feats_i,
+              [_H("dowel", *q, dw, f"Ø{fnum(dw)} H7 - stift placa taietoare") for q in dl] + seg_feats_bi + col_feats_i,
               ["gaurile de cadere = deschiderea placii taietoare + " + fnum(widen + 1.0, 2) + " mm pe parte",
                "prindere pe masa presei cu bride pe marginile punctate"],
               sec=dict(holes=_union([segs_poly(sg) for sg in slug_pi])), Xh=BX, Yh=BY)
+        hw.extend(seg_hw)
         for q in sl:
             hw_scr(q, M, L_lo, Z["pg"][1] - kcb)
         for q in dl:
@@ -1889,9 +2022,14 @@ def constructie(res):
                    f"{len(sl)} x M{M} x {L_lo} ISO 4762, filetate in placa de baza; stifturi {len(dl)} x Ø{fnum(dw)} x {Ld_lo}"),
                   ("Suruburi sus (baza - presiune - portpoanson)",
                    f"{len(su)} x M{M} x {L_up} ISO 4762, filetate in portpoanson; stifturi {len(du)} x Ø{fnum(dw)} x {Ld_up}")]
+        if cuts:
+            nss = sum(1 for q in seg_hw if q["t"] == "screw")
+            nds = sum(1 for q in seg_hw if q["t"] == "dowel")
+            screws.append((f"Segmentele placii taietoare ({len(cuts) + 1} buc.)",
+                           f"{nss} x M{Ms} x {Lss} ISO 4762 de jos (filetate in segmente); stifturi {nds} x Ø{fnum(Ms)} x {Lds}"))
     # ordinea placilor de jos in sus (pentru sectiune / fisa)
     order = ["bi", "pm", "ds", "pt", "rg", "pg", "m", "pp", "pr", "bs"]
-    plates.sort(key=lambda q: order.index(q["key"]) if q["key"] in order else 99)
+    plates.sort(key=lambda q: order.index(bkey(q)) if bkey(q) in order else 99)
     ret_txt = "; ".join(f"{pu['op']['id']}: M{pu['M']}" if pu["M"] else f"{pu['op']['id']}: presat"
                         for pu in punches)
     zpp1 = Z["pp"][1]
@@ -1920,7 +2058,7 @@ def constructie(res):
             lab = f_["label"].replace(",", ".")
             m_ = (re.search(r"lamaj Ø[\d.]+ x ([\d.]+)", lab) if f_["kind"] == "cb" else
                   re.search(r"adancime ([\d.]+)", lab) if f_["kind"] == "tap" else
-                  re.search(r"x ([\d.]+) adanc", lab) if f_["kind"] == "pocket" else None)
+                  re.search(r"x ([\d.]+) adanc", lab) if f_["kind"] in ("pocket", "dowel") else None)
             if m_:
                 f_["dp"] = float(m_.group(1))
     Cmin = PENETR + s + 1.0
@@ -2011,11 +2149,11 @@ def plate_doc(pl, res, con):
         for k in range(0, len(pos), 4):
             _text(msp, "     " + "   ".join(pos[k:k + 4]), x0, yy, th * 0.7)
             yy -= th * 1.3
-    if pl["key"] in ("pt", "pm"):
+    if bkey(pl) in ("pt", "pm"):
         Hr_ = con.get("Hrel") or res["Hd"]
         S_ = max(2.0, min(4.0, math.floor(2 * (y1 - y0) / Hr_) / 2))
         _relief_detail(msp, x1 + 40, y1 - 15 - S_ * Hr_, con, res, S=S_)
-    if pl["key"] == "pt" and con.get("ysec") is not None:
+    if bkey(pl) == "pt" and con.get("ysec") is not None:
         ys = con["ysec"]
         msp.add_line((x0 - 8, ys), (x1 + 3, ys), dxfattribs={"layer": "AXE", "linetype": "DASHDOT"})
         _text(msp, "A", x0 - 12, ys + 1, th * 1.2)
@@ -2119,7 +2257,9 @@ def section_doc(res, con):
         for xa, xb in _cut_x(shape, y):
             _hatch_rect(msp, xa, xb, z0, z1, ang)
         ang = 90.0 - ang
-        lab.append((pl["title"].split(" (")[0], (z0 + z1) / 2))
+        t_ = pl["title"].split(" (")[0].split(" - SEGMENT")[0]
+        if not any(t_ == q[0] for q in lab):
+            lab.append((t_, (z0 + z1) / 2))
     # aruncatorul (combinata): corp in matrita + guler
     if res.get("comb"):
         ej = [pl for pl in con["plates"] if pl["key"] == "ej"][0]

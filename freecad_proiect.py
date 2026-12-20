@@ -27,6 +27,7 @@ COL = {"baza": "#5b6670", "activa": "#b8c2cc", "ghidare": "#8fa3b5", "rigla": "#
        "poanson": "#e0a63a", "coloana": "#dfe6ec", "bucsa": "#c9a227", "banda": "#c8ccd2", "piesa": "#3fa34d",
        "piesa2": "#2b8fc4", "aruncator": "#d07a52", "desprinz": "#8e9b6a", "surub": "#3b3f45", "stift": "#c7ccd1",
        "arc": "#c0392b", "tija": "#a0a8b0", "stiftej": "#e8d36a", "pilot": "#ff8c2a"}
+CONTUR_PL = ("pt", "m", "pm", "pg", "pp", "ds")     # placile cu planse de contur cotat
 COLMAP = {"bi": "baza", "bs": "baza", "pt": "activa", "m": "activa", "pm": "activa", "pg": "ghidare", "rg": "rigla",
           "pr": "presiune", "pp": "ghidare", "ds": "desprinz", "ej": "aruncator"}
 UPPER_PROG = {"bs", "pr", "pp"}
@@ -125,7 +126,7 @@ def _fit_arcs(P, tol=0.003):
             a0 = math.atan2(Q[k][1] - uy, Q[k][0] - ux)
             a1 = math.atan2(Q[k + 1][1] - uy, Q[k + 1][0] - ux)
             st = abs((a1 - a0 + math.pi) % (2 * math.pi) - math.pi)
-            if st > math.radians(12) or R * (1 - math.cos(st / 2)) > 0.08:
+            if st > math.radians(12) or R * (1 - math.cos(st / 2)) > 0.012:
                 return None
             steps.append(st)
             tot += st
@@ -229,6 +230,8 @@ def _feat_ops(f, z0, z1):
     E = 1.0
     dp = f.get("dp")
     cyl = lambda dd, a, b: {"op": "cyl", "cut": True, "x": x, "y": y, "d": float(dd), "z": [a, b]}
+    if k == "dowel" and dp and f["hidden"]:              # stift orb, de jos
+        return [cyl(d, z0 - E, z0 + dp)]
     if k in ("thru", "dowel", "col", "bush"):
         return [cyl(d, z0 - E, z1 + E)]
     if k == "tap":
@@ -258,6 +261,145 @@ def _hole_table(feats):
         out.append({"L": L_, "label": lab, "kind": fs[0]["kind"],
                     "pts": [[float(f["x"]), float(f["y"]), f"{L_}{i + 1}", float(f["d"])] for i, f in enumerate(fs)]})
     return out
+
+
+# ============================================================ geometria de executie a contururilor
+def _despike(segs):
+    """Elimina varfurile degenerate (doua linii consecutive care se intorc una peste alta)."""
+    out = [dict(g) for g in segs]
+    changed = True
+    while changed and len(out) > 3:
+        changed = False
+        for i in range(len(out)):
+            a, b = out[i - 1], out[i]
+            if a["k"] != "L" or b["k"] != "L":
+                continue
+            u = (a["e"][0] - a["s"][0], a["e"][1] - a["s"][1])
+            v = (b["e"][0] - b["s"][0], b["e"][1] - b["s"][1])
+            lu, lv = math.hypot(*u), math.hypot(*v)
+            if lu < 1e-9 or lv < 1e-9 or (u[0] * v[0] + u[1] * v[1]) / (lu * lv) > -0.995:
+                continue
+            nl = {"k": "L", "s": a["s"], "e": b["e"]}
+            if i == 0:
+                out = [nl] + out[1:-1]
+            else:
+                out = out[:i - 1] + [nl] + out[i + 1:]
+            changed = True
+            break
+    return out
+
+
+def _norm_segs(segs):
+    if len(segs) > 24 and all(g["k"] == "L" for g in segs):
+        try:
+            return _despike(_clean_lines(segs))
+        except Exception:
+            pass
+    return segs
+
+
+def _axis_ang(P, c):
+    """Unghiul axei principale a conturului (puncte la distante egale pe margine) [grade], sau None."""
+    L = P.exterior.length
+    pts = [P.exterior.interpolate(L * k / 240) for k in range(240)]
+    sxx = sum((q.x - c[0]) ** 2 for q in pts)
+    syy = sum((q.y - c[1]) ** 2 for q in pts)
+    sxy = sum((q.x - c[0]) * (q.y - c[1]) for q in pts)
+    if abs(sxx - syy) + abs(sxy) < 1e-6 * (sxx + syy):
+        return None
+    return math.degrees(0.5 * math.atan2(2 * sxy, sxx - syy))
+
+
+def _match_rot(P1, c1, P2, c2, v1, verts2, tol):
+    """Unghiul (grade) cu care P1 rotit in jurul lui c1 si mutat in c2 se suprapune peste P2, sau None."""
+    from shapely import affinity
+    d1 = math.dist(v1, c1)
+    a1 = math.atan2(v1[1] - c1[1], v1[0] - c1[0])
+    cands = []
+    for w in verts2:
+        if abs(math.dist(w, c2) - d1) < max(0.02, tol):
+            th = math.degrees(math.atan2(w[1] - c2[1], w[0] - c2[0]) - a1)
+            th = (th + 180.0) % 360.0 - 180.0
+            cands.append(th)
+    a1_, a2_ = _axis_ang(P1, c1), _axis_ang(P2, c2)
+    if a1_ is not None and a2_ is not None:
+        for d_ in (0.0, 180.0):
+            cands.insert(0, (a2_ - a1_ + d_ + 180.0) % 360.0 - 180.0)
+    for th in cands:
+        Q = affinity.translate(affinity.rotate(P1, th, origin=c1), c2[0] - c1[0], c2[1] - c1[1])
+        if Q.symmetric_difference(P2).area < tol * P2.length:
+            return th
+    return None
+
+
+def contour_types(contours, tol=0.004, index=None):
+    """Contururi (liste de elemente, coordonate fata de axa presei) -> tipurile distincte (identice prin
+    translatie + rotatie), fiecare cu tabelul elementelor fata de punctul de referinta O (centrul de greutate)
+    si pozitiile lui O + unghiul de rotatie pentru fiecare bucata."""
+    types = []
+    for segs in contours:
+        _r = _ct_one(segs, types, tol)
+        if index is not None:
+            index.append(_r)
+    out = []
+    order = sorted(range(len(types)), key=lambda i: (0 if types[i].get("d") else 1, -(types[i].get("d") or 0)))
+    for i in order:
+        out.append({k: v for k, v in types[i].items() if not k.startswith("_") and k != "sig"})
+    if index is not None:
+        inv = {o: n for n, o in enumerate(order)}
+        index[:] = [inv[i] if i is not None else None for i in index]
+    return out
+
+
+def _ct_one(segs, types, tol):
+    if True:
+        ci = sc.is_circle(segs)
+        if ci:
+            (x, y), R = ci
+            d = round(2 * R, 3)
+            t = next((t for t in types if t.get("d") == d), None)
+            if t is None:
+                t = {"d": d, "els": [], "pos": []}
+                types.append(t)
+            t["pos"].append([round(x, 3), round(y, 3), 0.0])
+            return types.index(t)
+        segs = _norm_segs(segs)
+        P = sc.segs_poly(segs)
+        if P.is_empty or P.area < 1e-6:
+            return None
+        c = (P.centroid.x, P.centroid.y)
+        verts = [tuple(map(float, g["s"])) for g in segs]
+        sig = (P.area, P.length)
+        hit = None
+        for t in types:
+            if t.get("sig") is None or abs(t["sig"][0] - sig[0]) > 0.002 * sig[0] + 0.01 or \
+                    abs(t["sig"][1] - sig[1]) > 0.002 * sig[1] + 0.01:
+                continue
+            th = _match_rot(t["_P"], t["_c"], P, c, t["_v"], verts, tol)
+            if th is not None:
+                hit = (t, th)
+                break
+        if hit:
+            hit[0]["pos"].append([round(c[0], 3), round(c[1], 3), round(hit[1], 3)])
+            return types.index(hit[0])
+        els = []
+        for g in segs:
+            e = {"k": g["k"], "s": [round(g["s"][0] - c[0], 4), round(g["s"][1] - c[1], 4)],
+                 "e": [round(g["e"][0] - c[0], 4), round(g["e"][1] - c[1], 4)]}
+            if g["k"] == "A":
+                e.update(c=[round(g["c"][0] - c[0], 4), round(g["c"][1] - c[1], 4)], R=round(g["R"], 4),
+                         ccw=bool(g["ccw"]))
+            els.append(e)
+        x0, y0, x1, y1 = P.bounds
+        types.append({"sig": sig, "els": els, "pos": [[round(c[0], 3), round(c[1], 3), 0.0]],
+                      "bb": [round(x0 - c[0], 3), round(y0 - c[1], 3), round(x1 - c[0], 3), round(y1 - c[1], 3)],
+                      "_P": P, "_c": c, "_v": verts[0]})
+        return len(types) - 1
+
+
+def _steps(grp):
+    st = sorted({q["op"]["step"] for q in grp})
+    return f"pasul {st[0]}" if len(st) == 1 else "pasii " + ", ".join(map(str, st))
 
 
 # ============================================================ modelul
@@ -322,7 +464,7 @@ def build_model(res, name):
         if pl["key"] != "ej" and n_rel > MAX_REL3D:
             notes.append(f"degajarea (+{sc.fnum(con['widen'], 2)} mm pe parte sub latimea h = {sc.fnum(con['h'])}) "
                          "nu este modelata in 3D (prea mica la scara desenului): vezi fisierul DXF")
-        if pl["key"] in ("pt", "m", "pm"):
+        if sc.bkey(pl) in ("pt", "m", "pm"):
             notes.append(f"joc total z = {sc.fnum(res['z'], 3)} mm ({sc.fnum(res['zp'], 1)}% din s = {sc.fnum(s)}), "
                          f"pe parte j = {sc.fnum(res['j'], 3)} mm")
         notes.append("fetele de asezare rectificate, paralelism 0,01; muchiile nespecificate tesite 0,5 x 45 grade")
@@ -332,19 +474,42 @@ def build_model(res, name):
             # sectiunea prin cele mai multe gauri de prindere
             cand = sorted({round(f["y"], 2) for f in hc})
             sec_y = max(cand, key=lambda y: (sum(1 for f in hc if abs(f["y"] - y) < f["d"] / 2 * 0.8), -abs(y)))
-        part(id=pl["key"], name=title, mat=pl["mat"], qty=qty, dims=dims, color=_hex(COL[COLMAP.get(pl["key"], "baza")]),
+        part(id=pl["key"], name=title, mat=pl["mat"], qty=qty, dims=dims, color=_hex(COL[COLMAP.get(sc.bkey(pl), "baza")]),
              group="sus" if pl["key"] in upper else "jos", ops=ops, dxf=pl["file"],
              draw={"kind": "placa", "notes": notes, "holes": _hole_table(pl["feats"]), "sec_y": sec_y,
                    "big": max(2 * (pl["X"] or 0), 2 * (pl["Y"] or 0)) > 0})
+        if sc.bkey(pl) in CONTUR_PL:
+            op_ = [sg for sg, lay, _lt in pl["items"] if lay == "DESCHIDERI"]
+            cts = contour_types(op_) if op_ else []
+            if cts and all(t.get("d") for t in cts):      # numai gauri rotunde: in note, fara plansa de contur
+                for t in cts:
+                    parts[-1]["draw"]["notes"].append(
+                        f"deschidere rotunda Ø{sc.fnum(t['d'], 3)} ({len(t['pos'])} buc.), centrul la " +
+                        ", ".join(f"({sc.fnum(q[0], 3)}; {sc.fnum(q[1], 3)})" for q in t["pos"]) +
+                        " fata de axa presei")
+                op_ = []
+            if op_:
+                parts[-1]["draw"]["contours"] = cts
+                parts[-1]["draw"]["ctitle"] = {"pt": "deschiderile de taiere (cu jocul inclus)",
+                                               "m": "deschiderile matritei (cu jocul inclus)",
+                                               "pm": "conturul exterior si gaurile poansonului-matrita",
+                                               "pg": "gaurile de ghidare a poansoanelor",
+                                               "pp": "locasurile poansoanelor (ajustaj H7)",
+                                               "ds": "conturul desprinzatorului"}.get(sc.bkey(pl), "deschiderile")
+                if pl.get("seg"):
+                    i_, n_, xa, xb = pl["seg"]
+                    parts[-1]["draw"]["cref"] = (f"segmentul {i_}/{n_}: muchia stanga la X = {sc.fnum(xa)}, muchia "
+                                                 f"dreapta la X = {sc.fnum(xb)} fata de axa presei")
         bom.append([title, qty, pl["mat"], dims, pl["key"]])
 
     # ---------------- poansoanele (identice -> o plansa, cu numarul lor)
     zpp1 = Z["pp"][1]
     groups = {}
-    for pu in con["punches"]:
+    idx = []
+    contour_types([pu["segs"] for pu in con["punches"]], index=idx)
+    for k_, pu in enumerate(con["punches"]):         # poansoane identice (si rotite) = acelasi reper
         o = pu["op"]
-        x0, y0, x1, y1 = sc.segs_bbox(o["punch"])
-        key = (o["kind"], o["step"], round(o["L"], 2), round(x1 - x0, 2), round(y1 - y0, 2))
+        key = (idx[k_] if idx[k_] is not None else f"x{k_}", bool(pu["M"]), len(pu["ej"]))
         groups.setdefault(key, []).append(pu)
     for gi, grp in enumerate(groups.values()):
         o = grp[0]["op"]
@@ -366,7 +531,7 @@ def build_model(res, name):
             draw = None
             if k == 0:
                 notes = [f"{n} buc. ({ids})" if n > 1 else f"1 buc. ({o['id']})",
-                         f"{sc.OP_KINDS.get(o['kind'], o['kind'])}, pasul {o['step']}; lungimea taiata "
+                         f"{sc.OP_KINDS.get(o['kind'], o['kind'])}, {_steps(grp)}; lungimea taiata "
                          f"{sc.fnum(o['L'])} mm, forta {sc.fnum(o['F'] / 1000, 1)} kN",
                          ("poanson = piesa - j" if o["kind"] in ("dec", "deci") else
                           "poanson = " + sc.contour_desc(o["punch"])) + f" (j = {sc.fnum(res['j'], 3)} pe parte)",
@@ -377,9 +542,13 @@ def build_model(res, name):
                     e_ = pu["ej"][0]
                     notes.append(f"aruncator cu arc: {len(pu['ej'])} x Ø{sc.fnum(e_['d'])} H7 strapuns + locas "
                                  f"Ø{sc.fnum(e_['D'])} x {sc.fnum(sc.EJ_POCKET)} de sus")
-                notes.append("conturul exact: fisierul poansoane.dxf; fata de lucru rectificata, muchii vii")
-                draw = {"kind": "poanson", "notes": notes,
-                        "holes": [], "sec_y": None}
+                notes.append("conturul cotat: plansele POANSOANE - CONTUR (tabelul elementelor si pozitiile); "
+                             "fisierul poansoane.dxf pentru taierea cu fir; fata de lucru rectificata, muchii vii")
+                draw = {"kind": "poanson", "notes": notes, "holes": [], "sec_y": None,
+                        "contours": contour_types([q["segs"] for q in grp]),
+                        "ctitle": "conturul poansonului (= piesa - j)" if o["kind"] in ("dec", "deci")
+                        else "conturul poansonului",
+                        "cref": "pozitiile = locasurile in portpoanson / placa de ghidare (fata de axa presei)"}
                 bom.append([f"Poanson {ids}" if n <= 6 else f"Poanson {o['id']} (x{n})", n, sc.MATERIAL_PL["poanson"],
                             dims, f"pu{gi + 1}_1"])
             part(id=f"pu{gi + 1}_{k + 1}", name=f"Poanson {pu['op']['id']}", mat=sc.MATERIAL_PL["poanson"],

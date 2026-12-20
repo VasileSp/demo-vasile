@@ -31,6 +31,15 @@
   (`_fit_arcs`), altfel mii de fete minuscule. Python 3.11 (fara `\` in expresiile f-string);
   `optimalBoundingBox` pentru gabarite exacte. Aruncatoare cu arc in poansoane: `punch_ejectors` (EJ_OUT, EJ_POCKET).
   `--autotest raport.txt --freecad` ruleaza si FreeCAD real (~35 s; stanta de tole ~5 min).
+- Prinderea si executia (v1.3, 20.12.2026, cerinta: "placile au prea putine elemente de prindere, nu exista desene
+  de executie pentru poansoane si placile active, placa activa dintr-o bucata e imposibil de facut"):
+  suruburi pe tot conturul (`ring_targets`, pas `SCREW_PITCH` dupa M, `place_ring(maxd=)` ramane langa tinta);
+  marginea de langa canalul benzii incape randul de suruburi; placa taietoare > `LSEG` (300, `prm["lseg"]`) ->
+  segmente `pt1..ptN` (`seg_cuts`: imbinari x = c prin material plin, perete `SEG_WALL`), fiecare cu 2 suruburi
+  de jos + 2 stifturi oarbe proprii; `bkey(pl)` = cheia de baza ('pt'). Contururi cotate: `fp.contour_types`
+  (tipuri identice prin translatie + rotatie, tabel de elemente fata de centrul de greutate O, pozitii X; Y;
+  unghi); poansoanele grupate pe tip de contur (36 crestaturi = un reper); `fc_stanta.sheet_contours` =
+  planse numai SVG (rapide), dupa fiecare placa din `CONTUR_PL` si plansele comune POANSOANE - CONTUR.
 - Valori de referinta: exemplu -> p 31,2, B 69,5, F 131,44 kN, 2 pasi; tola stator 200/125 Z36 + rotor Z28 ->
   75 operatii, 5 pasi, ~792 kN; tola E -> 3 pasi.
 - Nu folosi Frontend-ul ezdxf pentru imagini (o colectie matplotlib pe entitate = minute la stantele mari):
