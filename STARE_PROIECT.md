@@ -14,6 +14,11 @@ Următorul pas: la fabrică, cu HDD-ul vechi al mașinii conectat pe USB.
 - **Blocat până la mostre:** 1–2 fișiere IQ salvate de pe mașină (ideal unul cu conicitate).
   Formatul IQ nu se ghicește. De verificat și: import DXF în IQ, setare tip colț la conicitate.
 - Variantă intermediară oferită (export DXF cu cele 2 contururi) – amânată.
+- **Mașina/IQ știe forme diferite sus și jos** → metoda preferată pentru con: calculăm noi
+  ambele contururi (sus = la planul h, conturul final strâns cu m și rotunjit; jos = același
+  contur deplasat cu (T−h)·tan α, element cu element, același număr de elemente).
+  Controlul nu mai calculează conicitate → nu are ce segmente să piardă; unghiul nu mai e limitat la 1°.
+  De aflat din mostră: cum definește IQ planurile (înălțimi) și perechile de elemente sus/jos.
 
 ## Problema
 
