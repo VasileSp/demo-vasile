@@ -1,6 +1,6 @@
 # Cuptor impregnare AHT 7500-gk 2 (53-11396) – starea proiectului
 
-Ultima actualizare: 2026-12-08. Fișierul acesta ține minte ce s-a lucrat, ce s-a decis și ce mai e de
+Ultima actualizare: 2026-12-20. Fișierul acesta ține minte ce s-a lucrat, ce s-a decis și ce mai e de
 verificat, ca lucrul să poată continua pe orice calculator (inclusiv cu Claude, care îl citește la pornire).
 
 ## Instalația, pe scurt
@@ -22,6 +22,8 @@ verificat, ca lucrul să poată continua pe orice calculator (inclusiv cu Claude
   K8 (STB B8 arzător).
 - **Easy → IMAGO**: S1→K100→Bin.1 start program, S2→K101→Bin.2 anulare, S3→K102→Bin.3 manual/automat.
 - **IMAGO → Easy**: 1:5–1:6→R8 program pornit, 1:7–1:8→R9 program terminat, 3:7–3:8 (SK1)→R10 clapetă.
+- **Biții SK din program**: câmpul „Steuerkontakte 8...1” (JUMO pag. 27) → **SK1 = cifra din dreapta (LSB)**.
+  Programul 01: segm. 1 = 00000111 (SK1+SK2+SK3), segm. 2 = 00000010 (SK2).
 - **SK1** = clapeta de evacuare deschisă. **SK2/SK3** = așteptare / salt de segment la B20 = 150 °C (LK2).
   **SK4/SK5** = la fel, la 100 °C (LK5). SK2–SK5 rămân în IMAGO, nu ajung la Easy sau la arzător.
 - Releele interne IMAGO se notează după borne (N:5–N:6), nu K1…K10, ca să nu se confunde cu K7/K8 STB.
@@ -36,6 +38,9 @@ Sincronizate pe GitHub (ramura `cuptor-impregnare`):
   PDF generat din `make_tutorial.py`.
 - `Schema bloc IMAGO-Easy-Arzator/` – schema bloc de interacțiune (pag. 1) + tabele semnale, secvența
   în automat, defecte (pag. 2). PDF generat din `make_schema_bloc.py`.
+- `Biti SK si sonda B20/` – biții SK8…1 (SK1 = LSB) și unde acționează în schemă / pe contactele IMAGO;
+  sonda B20: montaj, conectare In 2, Analogeingang 2, LK2/LK5, legare SK2–SK5, programe noi, test pe banc.
+  PDF generat din `make_sk_b20.py` (2026-12-20).
 - `sincronizare_fabrica.bat` / `.ps1` / `sync_pull.ps1` – sincronizare automată pe calculatorul din fabrică.
 
 Doar pe calculatorul de birou (NU sunt pe GitHub – conțin documentația furnizorului, tradusă):
