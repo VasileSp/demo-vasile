@@ -1,7 +1,19 @@
 # Generator NC placă activă – Sodick ALC600G (electroeroziune cu fir)
 
-Ultima actualizare: 2026-12-17 (acasă). Stadiu: **discuție tehnică terminată, nimic programat încă.**
+Ultima actualizare: 2026-12-20. Stadiu: **direcție nouă – fișier IQ generat de DXF Manager; aștept mostre IQ de pe mașină.**
 Următorul pas: la fabrică, cu HDD-ul vechi al mașinii conectat pe USB.
+
+## Direcție nouă (2026-12-20): IQ-ul mașinii + fișier IQ din DXF Manager
+
+- Folosim softul **IQ de pe mașină** (are baza tehnologică proprie: condiții C, offseturi H, treceri);
+  DXF Manager generează doar **fișierul IQ** cu forma plăcii active.
+- „Se pierd segmente” peste 1° = deplasarea conului d = H·tan α (20 mm: 1° → 0,35; 2° → 0,70; 3° → 1,05 mm)
+  depășește razele interioare mici / segmentele scurte. Remediu: conturul conic strâns cu m și
+  **rotunjit la R ≥ H·tan α + rezervă**, segmente scurte unite, spline → arce.
+- Conturul final (poanson + joc) pentru trecerile drepte; trecerea conică cu planul de programare la h.
+- **Blocat până la mostre:** 1–2 fișiere IQ salvate de pe mașină (ideal unul cu conicitate).
+  Formatul IQ nu se ghicește. De verificat și: import DXF în IQ, setare tip colț la conicitate.
+- Variantă intermediară oferită (export DXF cu cele 2 contururi) – amânată.
 
 ## Problema
 
