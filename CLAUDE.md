@@ -50,6 +50,8 @@
   %APPDATA%/FreeCAD/v1-x/Mod/Stante + stante_cfg.json cu studio + python). Panoul lateral al FreeCAD poate fi in
   modul overlay (latimea nu se poate impune): formularul are etichetele deasupra campurilor. Test real: FreeCAD
   cu un script care activeaza workbench-ul si apasa Construieste 3D (exemplu ~6 s, tole ~40 s).
+- Tutorial_DXF_FreeCAD.pdf (20.12.2026): `manual/make_tutorial_dxf.py`, capturi reale FreeCAD 1.1 `manual/img/dxf_*.png`
+  cu `manual/exemple/placa_exemplu.dxf` (generic); denumirile meniurilor verificate in FreeCAD 1.1.
 - Valori de referinta: exemplu -> p 31,2, B 69,5, F 131,44 kN, 2 pasi; tola stator 200/125 Z36 + rotor Z28 ->
   75 operatii, 5 pasi, ~792 kN; tola E -> 3 pasi.
 - Nu folosi Frontend-ul ezdxf pentru imagini (o colectie matplotlib pe entitate = minute la stantele mari):

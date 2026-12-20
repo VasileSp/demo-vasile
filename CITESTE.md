@@ -4,6 +4,8 @@ Proiectarea si simularea stantelor de decupare plana (aplicatie separata, despri
 
 - Pornire: dublu-click pe `Stanta_Studio.bat` (sau `python stanta_studio.py [piesa.dxf | proiect.stanta]`).
 - Manual: `Manual_Stanta_Studio.pdf` (butonul Manual din program).
+- Tutorial: `Tutorial_DXF_FreeCAD.pdf` - importul desenelor DXF in FreeCAD 1.1 (de la contur la schita si piesa 3D);
+  exemplul `manual/exemple/placa_exemplu.dxf`, generat cu `python manual/make_tutorial_dxf.py`.
 - Verificare: `python stanta_studio.py --autotest raport.txt` (trebuie sa scrie TOTAL OK).
 - Biblioteci: `pip install -r requirements.txt`.
 - Proiectul FreeCAD (modelul 3D complet + plansele de executie TechDraw, PDF / DXF / STEP): FreeCAD 1.x
