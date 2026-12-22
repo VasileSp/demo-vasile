@@ -23,9 +23,10 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.95"
-DATA = "19.12.2026"
+VERSIUNE = "4.96"
+DATA = "22.12.2026"
 ISTORIC = [
+    ("4.96", "22.12.2026", "Offset la un profil deschis: copia se face pe partea pe care se da click (sau pe care e mouse-ul, dupa distanta + Enter), nu mereu spre exterior; cu caseta deschisa, click pe desen de cealalta parte schimba partea, iar -5 in caseta = partea opusa. Racordare si Tesire: profilul care se inchide ramane O SINGURA polilinie inchisa (tesirea descompunea polilinia in linii); un varf dublat in colt nu mai lasa conturul deschis."),
     ("4.95", "19.12.2026", "Modulul Stanta a fost scos din DXF Manager si a devenit aplicatia separata Stanta Studio (proiectare si simulare stante, Qt + 3D, folderul Motor\\Stanta_Studio). In DXF Manager ramane Forta de stantare."),
     ("4.94", "19.12.2026", "Prelungire = pastrarea traiectoriei pana la primul element intalnit: un singur click langa capatul care creste (fara click pe limita), rezultatul se vede inainte de click. Intersectie = cele doua traiectorii prelungite pana se intalnesc."),
     ("4.93", "19.12.2026", "Prelungire si Intersectie: un arc se prelungeste pana la un arc de pe acelasi cerc (golul dintre arcele unui contur se inchide in capatul arcului vecin), o linie pana la o linie de pe aceeasi dreapta."),
@@ -895,7 +896,11 @@ def continut():
                       "si dintr-o polilinie) si PARTEA: Exterior / Interior (contur inchis, cerc), Spre exterior / "
                       "Spre centru (arc), Sus / Jos / Stanga / Dreapta (linie; la un element al unui profil "
                       "inchis si Interior / Exterior), Ambele = doua copii. Copia se vede pe desen; Enter sau "
-                      "✔ Aplica o pune, Esc inchide caseta."],
+                      "✔ Aplica o pune, Esc inchide caseta. "
+                      "PROFIL DESCHIS: copia se face pe partea pe care dati click (putin intr-o parte a liniei), si "
+                      "la distanta scrisa inainte; click exact pe linie sau distanta cu minus = dupa semn. Cu caseta "
+                      "deschisa, click pe desen de cealalta parte a profilului schimba partea; o distanta scrisa cu "
+                      "minus in caseta (-5) = partea opusa celei alese."],
            ["Uneste", "selectati segmentele: trageti o FEREASTRA (de la stanga la dreapta = doar elementele "
                       "cuprinse complet; de la dreapta la stanga = si cele atinse), sau click pe un element "
                       "(tot conturul legat de el), sau T + Enter (tot desenul). Se deschide fereastra Uneste: "
@@ -909,8 +914,13 @@ def continut():
                       "decalate se inchide cu un segment de legatura."],
            ["Racordare", "click pe COLTUL de rotunjit (patratul verde arata coltul si arcul punctat), tastati raza "
                          "+ Enter. Merge linie-linie, linie-arc, arc-arc, in polilinii (raman intregi) si la doua "
-                         "linii in cruce (click in coltul care ramane). Enter gol = aceeasi raza. R0 = colt ascutit."],
-           ["Tesire", "tastati distanta (5) sau distantele (5;3) + Enter, apoi click pe cele doua linii."],
+                         "linii in cruce (click in coltul care ramane). Enter gol = aceeasi raza. R0 = colt ascutit. "
+                         "Daca tot conturul legat se inchide, el devine o singura polilinie inchisa (si cand era "
+                         "din linii si arce separate); elementele cu alt strat / culoare, cu constrangeri sau cu "
+                         "puncte de separare raman separate."],
+           ["Tesire", "tastati distanta (5) sau distantele (5;3) + Enter, apoi click pe cele doua linii. "
+                      "Polilinia ramane polilinie, iar conturul care se inchide devine o singura polilinie inchisa, "
+                      "ca la Racordare."],
            ["Oglindire", "click pe profil = tot conturul (Ctrl+click = un element; T = toate), Enter / click dreapta, apoi click pe o LINIE (sau latura "
                          "dreapta a unei polilinii): ea este axa de simetrie, fara al doilea punct; axa se vede "
                          "inainte de click. Pentru o axa oarecare: click pe un punct (capat, intersectie, centru) "
@@ -1953,7 +1963,8 @@ def continut():
     P("Offsetul se face pe tot conturul legat de elementul atins. Semnul distantei alege partea: "
       "+ = spre exterior, - = spre interior. La un contur deschis, exteriorul este cel al formei care "
       "s-ar obtine unind capetele (la un L: partea dinafara colturilor). La o singura linie dreapta, "
-      "+ inseamna in sus (linie orizontala) sau la dreapta (linie verticala). O racordare mai mica decat "
+      "+ inseamna in sus (linie orizontala) sau la dreapta (linie verticala). La profilele deschise, un click putin "
+      "intr-o parte a liniei pune copia pe partea aceea. O racordare mai mica decat "
       "distanta (ex. R0,02 la offset -0,15) dispare: laturile vecine se intalnesc, coltul devine ascutit.")
     STEPS([f"{K('Dreptunghi')}: {K('0;0')} {K('100;60')}; racordati cele 4 colturi cu {K('10')}.",
            f"{K('Offset')}: tastati {K('5')} Enter si dati click pe contur. Rezulta conturul exterior "

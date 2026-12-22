@@ -247,8 +247,8 @@ def _artists_extent(ax):
         return None
     return a_[0], a_[1], b_[0], b_[1]
 # versiunea programului (butonul Despre); aceeasi ca VERSIUNE / DATA din manual/make_manual.py (imagini.py verifica)
-VERSIUNE = "4.95"
-DATA_VERSIUNE = "19.12.2026"
+VERSIUNE = "4.96"
+DATA_VERSIUNE = "22.12.2026"
 AUTOR = "By eng Spirea Vasile"
 # tastele rapide matplotlib (l, g, s, p, o, ...) ar incurca tastarea coordonatelor
 for _k in list(matplotlib.rcParams):
@@ -1948,6 +1948,34 @@ def offset_chain(segs, closed, d):
         if i in extra:
             out.append(extra[i])
     return out
+
+
+def chain_dist(segs, p):
+    """Distanta de la punctul p la lantul orientat segs (liniile si arcele exacte)."""
+    best = math.inf
+    for g in segs:
+        if g["k"] == "L":
+            P = ("L", g["s"], g["e"])
+        else:
+            a, b = _ang(g["c"], g["s"]), _ang(g["c"], g["e"])
+            if not g["ccw"]:
+                a, b = b, a
+            P = ("A", g["c"], g["R"], a, b, math.dist(g["s"], g["e"]) < 1e-9)
+        best = min(best, prim_dist(P, p))
+    return best
+
+
+def offset_side_of(segs, closed, p):
+    """De ce parte a lantului se afla punctul p, in conventia offset_chain: "+" / "-"; None = nu se poate spune
+    (pe lant sau exact in prelungirea capatului). Se compara distanta la doua copii foarte apropiate."""
+    size = min([math.dist(g["s"], g["e"]) for g in segs if g["k"] == "L" and g["s"] != g["e"]]
+               + [g["R"] * min(1.0, _arc_theta(g)) for g in segs if g["k"] == "A"] or [1.0])
+    eps = max(size * 1e-3, 1e-7)
+    a, b = offset_chain(segs, closed, eps), offset_chain(segs, closed, -eps)
+    if isinstance(a, str) or isinstance(b, str):
+        return None
+    da, db = chain_dist(a, p), chain_dist(b, p)
+    return None if abs(da - db) < eps * 1e-3 else "+" if da < db else "-"
 
 
 def segs_to_chain(segs):
@@ -17721,8 +17749,10 @@ HELP = {
               "distanta, Fata de: Profil (tot conturul legat) / Element (doar linia sau arcul atins, si dintr-o\n"
               "polilinie), Partea: Exterior / Interior / Ambele (la elemente deschise: Sus, Jos, Stanga, Dreapta,\n"
               "spre centru...). Enter = aplica, Esc = renunta.\n"
+              "Partea se alege si cu mouse-ul: click pe desen de partea dorita a profilului; -5 = partea opusa.\n"
               "Rapid: tastati distanta + Enter si click: 5 = spre exterior, -5 = spre interior, s5 (±5, +-5) = simetric.\n"
-              "Contur deschis: exteriorul formei inchise imaginar intre capete; linie dreapta: + = sus / dreapta.\n"
+              "Profil deschis: copia se face pe partea pe care e mouse-ul la click (putin intr-o parte a liniei);\n"
+              "click exact pe linie: + = exteriorul formei inchise imaginar intre capete (la o dreapta: sus / dreapta).\n"
               "Click pe o axa X / Y: paralela la axa (s5 = doua linii simetrice fata de axa).",
     "join": "Uneste segmentele\nTrageti o fereastra peste segmente (stanga->dreapta = cuprinse complet,\n"
             "dreapta->stanga = si cele atinse), click pe un element (contur legat) sau T + Enter (tot desenul).\n"
@@ -17730,8 +17760,10 @@ HELP = {
     "fillet": "Racordare (fillet)\nClick pe coltul de rotunjit, tastati raza + Enter.\n"
               "Merge intre linii si arce (linie-linie, linie-arc, arc-arc), si in polilinii.\n"
               "La doua linii care se intersecteaza: click in coltul care ramane.\n"
-              "Raza 0 = colt ascutit. Raza ramane memorata: click + Enter pentru acelasi R.",
-    "chamfer": "Tesire (chamfer)\nTastati distanta (5) sau distantele (5;3) + Enter, apoi click pe cele 2 linii.",
+              "Raza 0 = colt ascutit. Raza ramane memorata: click + Enter pentru acelasi R.\n"
+              "Un contur care se inchide devine o singura polilinie inchisa.",
+    "chamfer": "Tesire (chamfer)\nTastati distanta (5) sau distantele (5;3) + Enter, apoi click pe cele 2 linii.\n"
+               "Un contur care se inchide devine o singura polilinie inchisa.",
     "mirror": "Oglindire\nClick pe obiecte (T = toate), Enter, apoi click pe o LINIE (axa) sau 2 puncte ale axei.\n"
               "Puteti pastra originalul sau il puteti muta in oglinda.",
     "rotate": "Rotire in jurul unui punct\nSelectati obiectele (T = toate), Enter; in fereastra: centrul X, Y\n"
@@ -19447,7 +19479,8 @@ class OffsetBox:
                           selectbackground="#0b5f80", highlightthickness=1, highlightbackground=self.EDGE,
                           highlightcolor=self.ACC)
         self.e.grid(row=0, column=3, sticky="w")
-        self.dist.trace_add("write", lambda *_a: self.visible and self.app.update_preview())
+        self.side_pt = None                              # punctul care a ales partea (None = aleasa cu butonul)
+        self.dist.trace_add("write", lambda *_a: self.visible and (self._paint(), self.app.update_preview()))
         for k_ in ("<Return>", "<KP_Enter>"):
             self.e.bind(k_, lambda ev: (self.apply(), "break")[1])
         self.e.bind("<Escape>", lambda ev: (self.close(), "break")[1])
@@ -19479,7 +19512,7 @@ class OffsetBox:
             b.configure(background=self.ON_BG if on else self.OFF_BG, foreground=self.ON_FG if on else self.FG)
         names = a.offset_side_names(*self.pt) if self.pt else ("Partea +", "Partea -")
         for k, b in self.b_side.items():
-            on = a.off_side == k
+            on = self.side() == k
             b.configure(text={"+": names[0], "-": names[1], "2": "Ambele"}[k],
                         background=self.ON_BG if on else self.OFF_BG, foreground=self.ON_FG if on else self.FG)
         tgt = a.offset_target(*self.pt, a.off_scope) if self.pt else None
@@ -19487,14 +19520,50 @@ class OffsetBox:
                 f"{tgt['what']}" + ("" if a.off_scope == "element" else f", {len(tgt['ents'])} element(e)"))
         self.info.configure(text=(what + "  ·  " if what else "") + "ENTER aplica  ·  ESC renunta")
 
+    def side(self):
+        """Partea ceruta: cea aleasa; o distanta scrisa cu minus (-5) = partea opusa."""
+        s = self.app.off_side
+        return {"+": "-", "-": "+"}.get(s, s) if self.dist.get().strip().startswith("-") else s
+
+    def auto_side(self, pt, force=False):
+        """Partea dupa punctul pt (partea pe care s-a dat click). Fara force: numai la profile / elemente deschise;
+        la contururi inchise ramane partea aleasa inainte (implicit Exterior)."""
+        a = self.app
+        self.side_pt = pt
+        prev, a.off_side_prev = a.off_side_prev, None
+        if prev is not None:
+            a.off_side = prev
+        t = a.offset_target(*self.pt, a.off_scope)
+        if not isinstance(t, dict) or (a.off_side == "2" and not force) or (t["closed"] and not force):
+            return
+        s = a.offset_side_at(t, *pt)
+        if s is not None and s != a.off_side:
+            a.off_side_prev, a.off_side = a.off_side, s
+
+    def _no_minus(self):
+        t = self.dist.get().strip()
+        if t.startswith("-"):
+            self.dist.set(t[1:])
+
+    def pick_side(self, x, y):
+        """Click pe desen langa elementul ales (caseta deschisa): copia trece pe partea aceea."""
+        self._no_minus()
+        self.auto_side((x, y), force=True)
+        self._paint()
+        self.app.update_preview()
+        self.e.focus_set()
+
     def set_scope(self, k):
         self.app.off_scope = k
+        if self.side_pt is not None:
+            self.auto_side(self.side_pt)
         self._paint()
         self.app.update_preview()
         self.e.focus_set()
 
     def set_side(self, k):
-        self.app.off_side = k
+        self._no_minus()
+        self.app.off_side, self.app.off_side_prev, self.side_pt = k, None, None
         self._paint()
         self.app.update_preview()
         self.e.focus_set()
@@ -19513,6 +19582,8 @@ class OffsetBox:
         self.pt = (x, y)
         if not self.dist.get().strip() and getattr(a, "offset_dist", None):
             self.dist.set(f"{abs(a.offset_dist):g}")
+        self._no_minus()
+        self.auto_side((x, y))
         self.visible = True
         a.di.reset()
         self._paint()
@@ -19530,7 +19601,7 @@ class OffsetBox:
             self.app.set_status("Offset: scrieti distanta in caseta (ex. 5) si Enter")
             self.e.focus_set()
             return False
-        if self.app.offset_apply(self.pt, d, self.app.off_side, self.app.off_scope):
+        if self.app.offset_apply(self.pt, d, self.side(), self.app.off_scope):
             self.close()
             return True
         return False
@@ -20181,6 +20252,7 @@ class App(tk.Tk):
         self.dim_inline = DimInline(self, cw)
         self.off_box = OffsetBox(self, self.input_zone)  # caseta Offset (distanta, profil / element, partea)
         self.off_scope, self.off_side, self.off_quick = "profil", "+", False
+        self.off_side_prev = None                        # partea dinainte de alegerea dupa click (profil deschis)
         self.cmd_entry = self.di.gen
         cw.bind("<Enter>", lambda e: None if (self.di.has_focus() or self.focus_get() is self.dim_inline.e)
                 else cw.focus_set(), add="+")
@@ -21447,6 +21519,56 @@ class App(tk.Tk):
                         + ".  Esc = renunta")
         self.update_preview()
 
+    def corner_items(self, groups, extra, V):
+        """Rezultatul unei racordari / tesiri in coltul V -> (entitati scoase, elemente noi, nota pentru mesaj).
+        groups = [[entitate, primitivele ei noi (None = consumata)]], extra = arcul / tesitura (sau None).
+        Daca tot conturul legat se inchide -> O SINGURA polilinie inchisa. Contur deschis: polilinia ramane polilinie,
+        liniile separate raman separate. Elementele cu constrangeri, puncte de separare sau alt strat / culoare nu se
+        contopesc cu vecinele. Segmentele de lungime zero (varf dublat in colt) dispar."""
+        zero = lambda P: _prim_len(P) <= 1e-9
+        polys = ("LWPOLYLINE", "POLYLINE")
+        cand = [o for o in self.doc.modelspace()
+                if is_profile_entity(o) and o.dxftype() in ("LINE", "ARC") + polys]
+        ids = {id(g[0]) for g in groups}
+        rest = {id(o): o for g in groups for o in chain_of(g[0], cand) if id(o) not in ids}
+        mine = [P for g in groups for P in g[1] if P is not None and not zero(P)]
+        if extra is not None and not zero(extra):
+            mine.append(extra)
+        first = next((g[0] for g in groups if g[0].dxftype() in polys), None)
+        at = ent_attribs(first or groups[0][0])
+        typ = first.dxftype() if first is not None else "LWPOLYLINE"
+        same = all(ent_attribs(o) == at for o in [g[0] for g in groups] + list(rest.values()))
+        free = not any(o.has_xdata(k) for o in [g[0] for g in groups] + list(rest.values())
+                       for k in (SEP_APPID, CID_APPID, CSTR_APPID))
+        # linii separate de lungime zero ramase chiar in colt: dispar si ele
+        dots = [o for o in cand if o.dxftype() == "LINE" and id(o) not in ids and zero(ent_prims(o)[0])
+                and prim_dist(ent_prims(o)[0], V) < 1e-6]
+        for o in dots:
+            rest.pop(id(o), None)
+        srcs = [g[0] for g in groups] + dots
+        poly = lambda segs, closed: ("POLY", typ, [(*_RP(g["s"]), _RN(_seg_bulge(g))) for g in segs]
+                                     + ([] if closed else [(*_RP(segs[-1]["e"]), 0.0)]), closed)
+        if same and (free or (not rest and len(groups) == 1)):
+            res = order_segments(mine + [P for o in rest.values() for P in ent_prims(o)])
+            if res is not None and res[1] and len(res[0]) > 1:
+                return srcs + list(rest.values()), [(poly(*res), at)], " (profil inchis, o singura polilinie)"
+        if first is not None and same and (free or len(groups) == 1):
+            res = order_segments(mine)
+            if res is not None and len(res[0]) > 1:
+                return srcs, [(poly(*res), at)], ""
+        # fara un lant simplu (ramificatii, straturi diferite...): fiecare element isi pastreaza tipul
+        added = []
+        for e, lst in groups:
+            a_ = ent_attribs(e)
+            lst = [P for P in lst if P is not None and not zero(P)]
+            if e.dxftype() in polys:
+                added += chain_items(prims_to_chains(lst), e.dxftype(), a_)
+            else:
+                added += [(P, a_) for P in lst]
+        if extra is not None and not zero(extra):
+            added.append((extra, ent_attribs(groups[0][0])))
+        return srcs, added, ""
+
     def apply_fillet(self, r):
         c, self.fcorner = self.fcorner, None
         res = self.fillet_result(c, r)
@@ -21465,34 +21587,9 @@ class App(tk.Tk):
             groups.setdefault(id(e), [e, list(prims)])
         groups[id(e1)][1][k1] = n1
         groups[id(e2)][1][k2] = n2
-        if arc is not None and e1 is e2:                 # arcul intra in aceeasi polilinie
-            lst = groups[id(e1)][1]
-            pos = None
-            try:                                         # varful j al poliliniei = inceputul segmentului j
-                lw = e1.dxftype() == "LWPOLYLINE"
-                verts = [(p[0], p[1]) for p in (e1.get_points("xy") if lw else e1.points())]
-                closed = e1.closed if lw else e1.is_closed
-                if len(prims1) == (len(verts) if closed else len(verts) - 1):
-                    for j, p in enumerate(verts):
-                        if math.dist(p, c["V"]) < 1e-6:
-                            pos = j
-            except Exception:
-                pos = None
-            if pos is None:
-                pos = max(k1, k2) if abs(k1 - k2) == 1 else len(lst)
-            lst.insert(pos if pos > 0 else len(lst), arc)
-        removed, added = [], []
-        for e, lst in groups.values():
-            removed.append(e)
-            at = ent_attribs(e)
-            if e.dxftype() in ("LWPOLYLINE", "POLYLINE"):
-                added += chain_items(prims_to_chains(lst), e.dxftype(), at)
-            else:
-                added += [(P, at) for P in lst if P is not None]
-        if arc is not None and e1 is not e2:
-            added.append((arc, ent_attribs(e1)))
+        removed, added, note = self.corner_items(list(groups.values()), arc, c["V"])
         msg = f"Racordare R{r:g} facuta" if r > 0 else "Colt ascutit (R0) facut"
-        self.replace_entities(removed, added, msg + ". Ctrl+Z = anuleaza.  Click pe urmatorul colt.")
+        self.replace_entities(removed, added, msg + note + ". Ctrl+Z = anuleaza.  Click pe urmatorul colt.")
         self._cp_cache = None
 
     def _fillet_live(self, *a):
@@ -21524,8 +21621,9 @@ class App(tk.Tk):
             return
         groups = {}
         for e in (e1, e2):
-            groups.setdefault(id(e), (e, list(ent_prims(e))))
+            groups.setdefault(id(e), [e, list(ent_prims(e))])
         L1, L2 = groups[id(e1)][1][k1], groups[id(e2)][1][k2]
+        X = _xsect(("l", L1[1], np.subtract(L1[2], L1[1])), ("l", L2[1], np.subtract(L2[2], L2[1])))
         if m == "fillet":
             res = corner_geom(L1, L2, c1, c2, "fillet", self.fillet_r)
         else:
@@ -21536,17 +21634,12 @@ class App(tk.Tk):
         n1, n2, extra = res
         groups[id(e1)][1][k1] = n1
         groups[id(e2)][1][k2] = n2
-        removed = [g[0] for g in groups.values()]
-        added = [(P, ent_attribs(g[0])) for g in groups.values() for P in g[1] if P is not None]
-        if extra:
-            added.append((extra, ent_attribs(e1)))
+        removed, added, note = self.corner_items(list(groups.values()), extra, X[0])
         if m == "fillet":
             msg = f"Fillet R{self.fillet_r:g} facut" if self.fillet_r > 0 else "Colt inchis (R0)"
         else:
             msg = f"Chamfer {self.chamfer_d[0]:g} × {self.chamfer_d[1]:g} facut"
-        if any(g[0].dxftype() != "LINE" for g in groups.values()):
-            msg += " (polilinia a fost descompusa in linii/arce)"
-        self.replace_entities(removed, added, msg + ". Ctrl+Z = anuleaza. " + MODE_HINT[m])
+        self.replace_entities(removed, added, msg + note + ". Ctrl+Z = anuleaza. " + MODE_HINT[m])
 
     # ------------------------------------------------------------ editare
     def pick_entity(self, x, y, types=None, px=10, filt=None):
@@ -23075,10 +23168,32 @@ class App(tk.Tk):
     def join_all(self):
         self.join_open(self.join_cands(), "tot desenul")
 
-    def offset_txt(self):
+    def offset_side_at(self, t, x, y):
+        """Partea ("+" / "-") tintei t (offset_target) pe care cade punctul (x, y); None = chiar pe element."""
+        if chain_dist(t["segs"], (x, y)) < self.px_tol(1.5):
+            return None
+        return offset_side_of(t["segs"], t["closed"], (x, y))
+
+    def offset_quick_d(self, x, y):
+        """Distanta tastata inainte de click (5 + Enter). La un profil deschis, distanta fara minus merge pe partea
+        mouse-ului; cu minus sau la contur inchis ramane semnul (+ exterior, - interior)."""
         d = self.offset_dist
+        if getattr(self, "offset_sym", False) or d < 0:
+            return d
+        t = self.offset_target(x, y)
+        if isinstance(t, dict) and not t["closed"] and self.offset_side_at(t, x, y) == "-":
+            return -d
+        return d
+
+    def offset_txt(self, x=None, y=None, d=None, scope=None):
+        """Textul offsetului; cu (x, y) pe un profil deschis: numele partii (Sus, Jos, Stanga...)."""
+        d = self.offset_dist if d is None else d
         if getattr(self, "offset_sym", False):
             return f"simetric ±{d:g} (ambele parti)"
+        if x is not None:
+            t = self.offset_target(x, y, scope)
+            if isinstance(t, dict) and not t["closed"]:
+                return f"{abs(d):g} ({self.offset_side_names(x, y, scope)[d < 0]})"
         return f"{d:+g} ({'spre exterior' if d > 0 else 'spre interior'})"
 
     def offset_plans(self, x, y, d=None, sym=None, scope=None):
@@ -23229,7 +23344,8 @@ class App(tk.Tk):
             self.set_status("Offset: " + res)
             return False
         ents, items = res[0], res[1]
-        self.replace_entities([], items, f"Offset {self.offset_txt()} fata de "
+        txt_ = self.offset_txt(pt[0], pt[1], scope=scope)
+        self.replace_entities([], items, f"Offset {txt_} fata de "
                                          + ("un element" if scope == "element" else
                                             f"un profil cu {len(ents)} elemente")
                                          + ". Click pe alt element pentru urmatorul offset. Ctrl+Z = anuleaza")
@@ -23239,7 +23355,8 @@ class App(tk.Tk):
         """Click in modul Offset: daca s-a tastat chiar inainte o distanta (+ Enter) -> offset direct (ca la
         linia de comanda); altfel se deschide caseta Offset (sub desen) pentru elementul atins."""
         if getattr(self, "off_quick", False) and getattr(self, "offset_dist", None):
-            res = self.offset_plans(x, y)
+            d_ = self.offset_quick_d(x, y)
+            res = self.offset_plans(x, y, d_)
             if res is None:
                 self.set_status("Offset: click pe o linie, cerc, arc sau polilinie")
                 return
@@ -23248,14 +23365,17 @@ class App(tk.Tk):
                 return
             self.off_quick = False
             ents, items = res[0], res[1]
-            self.replace_entities([], items, f"Offset {self.offset_txt()} fata de "
+            txt_ = self.offset_txt(x, y, d_)
+            self.replace_entities([], items, f"Offset {txt_} fata de "
                                              + ("un element" if self.off_scope == "element" else
                                                 f"un contur cu {len(ents)} elemente")
                                              + ". Click pe alt element sau alta distanta + Enter. Ctrl+Z = anuleaza")
             return
         t = self.offset_target(x, y)
+        if t is None and self.off_box.visible:           # click langa elementul ales: alege partea
+            self.off_box.pick_side(x, y)
+            return
         if t is None:
-            self.off_box.close()
             self.set_status("Offset: click pe o linie, cerc, arc sau polilinie (elementul se coloreaza portocaliu "
                             "sub mouse)")
             return
@@ -24138,7 +24258,7 @@ class App(tk.Tk):
                 v = abs(v)
             self.offset_dist, self.offset_sym, self.offset_sel = v, sym, None
             self.off_quick = True                        # urmatorul click aplica direct distanta tastata
-            self.off_side = "2" if sym else "-" if v < 0 else "+"
+            self.off_side, self.off_side_prev = "2" if sym else "-" if v < 0 else "+", None
             self.off_box.dist.set(f"{abs(v):g}")
             self.set_status(f"Offset {self.offset_txt()}: click pe conturul de copiat (se vede in timp real)")
             return
@@ -24715,10 +24835,10 @@ class App(tk.Tk):
                 hx, hy = ob.pt
                 d_ = ob.value()
                 res = None if d_ is None else self.offset_plans(
-                    hx, hy, -d_ if self.off_side == "-" else d_, self.off_side == "2", self.off_scope)
+                    hx, hy, -d_ if ob.side() == "-" else d_, ob.side() == "2", self.off_scope)
             else:
                 hx, hy = rx, ry
-                res = (self.offset_plans(rx, ry) if getattr(self, "off_quick", False)
+                res = (self.offset_plans(rx, ry, self.offset_quick_d(rx, ry)) if getattr(self, "off_quick", False)
                        and getattr(self, "offset_dist", None) else None)
             t_ = self.offset_target(hx, hy)
             if isinstance(t_, dict):
@@ -24733,8 +24853,8 @@ class App(tk.Tk):
                     u, v = segs_xy(part)
                     xs += list(u) + [np.nan]
                     ys += list(v) + [np.nan]
-                info = (f"offset {self.offset_txt()}" if not ob.visible else
-                        f"offset {ob.dist.get()} - Enter = aplica")
+                info = (f"offset {self.offset_txt(rx, ry, self.offset_quick_d(rx, ry))}" if not ob.visible else
+                        f"offset {ob.dist.get()} - Enter = aplica, click de cealalta parte = schimba partea")
         elif m == "extend" and not self.picks:            # elementul de sub mouse si unde ajunge
             rx, ry = getattr(self, "_raw_cursor", (x, y))
             r_ = self._ext_pick(rx, ry)
