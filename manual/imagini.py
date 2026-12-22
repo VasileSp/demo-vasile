@@ -1514,7 +1514,7 @@ def main():
     D.tool("chamfer"); D.typ("5")
     for p, q in [((40, 0), (80, 25)), ((80, 25), (40, 50)), ((40, 50), (0, 25)), ((0, 25), (40, 0))]:
         D.click(*p); D.click(*q)
-    segs = [M.ent_prims(e)[0] for e in D.ents("LINE")]
+    segs = [P for e in D.ents("LWPOLYLINE") for P in M.ent_prims(e)]          # tesirea pastreaza polilinia inchisa
     bottom = [P for P in segs if abs(P[1][1]) < 1e-9 and abs(P[2][1]) < 1e-9]
     ch = [P for P in segs if abs(math.dist(P[1], P[2]) - 7.071068) < 1e-5]
     check("Exercitiul 1: latura de jos 70, 4 tesituri de 7.071068",

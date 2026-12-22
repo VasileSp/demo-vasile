@@ -1,6 +1,13 @@
 DXF Manager - istoricul modificarilor
 ======================================
-Versiunea curenta: 4.95 (19.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 4.96 (22.12.2026). Cele mai noi modificari sunt primele.
+
+v4.96  -  22.12.2026
+    Offset la un profil deschis: copia se face pe partea pe care se da click (sau pe care e mouse-
+    ul, dupa distanta + Enter), nu mereu spre exterior; cu caseta deschisa, click pe desen de
+    cealalta parte schimba partea, iar -5 in caseta = partea opusa. Racordare si Tesire: profilul
+    care se inchide ramane O SINGURA polilinie inchisa (tesirea descompunea polilinia in linii); un
+    varf dublat in colt nu mai lasa conturul deschis.
 
 v4.95  -  19.12.2026
     Modulul Stanta a fost scos din DXF Manager si a devenit aplicatia separata Stanta Studio

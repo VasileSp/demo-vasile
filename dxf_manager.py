@@ -19541,6 +19541,7 @@ class OffsetBox:
             a.off_side_prev, a.off_side = a.off_side, s
 
     def _no_minus(self):
+        """Scoate minusul din caseta de distanta (partea a fost aleasa altfel: buton, click)."""
         t = self.dist.get().strip()
         if t.startswith("-"):
             self.dist.set(t[1:])
