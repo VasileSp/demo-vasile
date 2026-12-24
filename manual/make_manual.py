@@ -23,9 +23,10 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.96"
-DATA = "22.12.2026"
+VERSIUNE = "4.97"
+DATA = "24.12.2026"
 ISTORIC = [
+    ("4.97", "24.12.2026", "Gaurire G8x: doua operatii noi, dupa ciclurile G222 si G262 din Fidia ISOGRAPH - HEL Gaura frezata elicoidal (din plin sau cu pregaura, elice de degrosare si de finisare) si FRF Filet frezat (dreapta / stanga, un dinte sau freza pieptene, 1-6 treceri), cu G23 la Fidia si CP la Fermat. Gauri pe profil (sageata de langa Cerc): gauri egale pe un contur, dupa numar, dupa pas sau in varfuri, pe contur sau la o distanta de el."),
     ("4.96", "22.12.2026", "Offset la un profil deschis: copia se face pe partea pe care se da click (sau pe care e mouse-ul, dupa distanta + Enter), nu mereu spre exterior; cu caseta deschisa, click pe desen de cealalta parte schimba partea, iar -5 in caseta = partea opusa. Racordare si Tesire: profilul care se inchide ramane O SINGURA polilinie inchisa (tesirea descompunea polilinia in linii); un varf dublat in colt nu mai lasa conturul deschis."),
     ("4.95", "19.12.2026", "Modulul Stanta a fost scos din DXF Manager si a devenit aplicatia separata Stanta Studio (proiectare si simulare stante, Qt + 3D, folderul Motor\\Stanta_Studio). In DXF Manager ramane Forta de stantare."),
     ("4.94", "19.12.2026", "Prelungire = pastrarea traiectoriei pana la primul element intalnit: un singur click langa capatul care creste (fara click pe limita), rezultatul se vede inainte de click. Intersectie = cele doua traiectorii prelungite pana se intalnesc."),
@@ -839,6 +840,21 @@ def continut():
     else:
         story.append(txt)
 
+    H2("Gauri pe profil")
+    P(f"Sageata {K('▾')} de langa {K('Cerc')} → {K('Gauri pe profil…')} pune gauri egale de-a lungul unui contur "
+      "(flanse, capace, carcase). Conturul selectat se ia singur; altfel "
+      f"{K('Alege profilul pe desen')} si click pe contur. Previzualizarea este albastra, crucea rosie arata inceputul.")
+    TABLE([["Camp", "Ce inseamna"],
+           ["Numar de gauri", "gauri la distante egale, masurate pe profil (si pe arce)"],
+           ["Pas pe profil", "gauri la pasul dat, cate incap"],
+           ["In varfurile profilului", "cate o gaura la capetele elementelor; cu departare sta pe bisectoare"],
+           ["Prima gaura la", "distanta de la inceputul profilului (contur inchis: varful din stanga-jos, sens "
+            "trigonometric)"],
+           ["Departare de profil", "+ = spre interior la profilul inchis, spre stanga la cel deschis; - = in partea cealalta"]],
+          [4.4, 12.0])
+    P("Exemplu: dreptunghi 140 x 80, In varfuri, departare 10: gauri in 10;10, 130;10, 130;70 si 10;70. Daca doua gauri "
+      "se suprapun, fereastra avertizeaza. Un singur Ctrl+Z le sterge pe toate.")
+
     # ---------------- 5 modificare
     H1("Modificarea desenului")
     TABLE([["Instrument", "Cum se foloseste"],
@@ -1307,6 +1323,26 @@ def continut():
       "urmatoarele gauri se scriu doar coordonatele care se schimba (de ex. doar X daca gaurile sunt pe acelasi "
       "rand). La sfarsitul operatiei: G80, M09, M05. Programul incepe cu G17 Q1, G80, G00 Z final si se termina "
       "cu M30.")
+    H2("Gaura frezata elicoidal (HEL) si filet frezat (FRF)")
+    P("In aceeasi fereastra, dupa ciclurile G8x, sunt doua operatii facute cu freza, pe elice. Nu folosesc un ciclu al "
+      "masinii: miscarile se scriu desfasurat, cu elicea <b>G23 X Y Z I J P</b> la Fidia si cu <b>CP</b> la Fermat, deci "
+      "apar in Simulator 3D si in timpul estimat ca orice frezare.")
+    TABLE([["Operatie", "Ce face", "Parametri"],
+           ["HEL", "gaura cu diametrul din desen, facuta cu o freza mai mica: intrare pe semicerc din centru, elice pana la "
+            "adancime, un cerc plan la fund, iesire pe semicerc in centru",
+            "dintii frezei; pasul elicei (gol = 0,1 x Ø freza); Ø pregaura (0 = din plin); pasul radial maxim (gol = 0,5 x "
+            "Ø freza); adaosul de finisare, luat de ultima elice cu pasul Ø / 2"],
+           ["FRF", "filet metric interior cu freza de filetat: pe dreapta de jos in sus, pe stanga de sus in jos",
+            "filetul (ex. M30 sau M30x2); lungimea danturii (0 = un dinte, elice continua; altfel multiplu de pas); 1-6 "
+            "treceri radiale; Filet pe stanga"]],
+          [1.6, 7.0, 7.8])
+    P("Exemplu: gaura Ø40 cu freza Ø16, din plin, adancime 20, adaos 0,2: centrul frezei merge pe elice cu razele 7,2, "
+      "11,8 si 12 mm. Filet M30 in gaura Ø26,5 cu freza Ø20: raza centrului este 5 mm (15 - 10), pasul elicei 3,5 mm.")
+    P("Avansul F din fereastra este cel de la taisul frezei; in program se scrie avansul centrului frezei, mai mic: "
+      "F x raza traseului / (raza traseului + raza frezei).")
+    BOX("La FRF gaura trebuie facuta inainte, la Ø burghiului de filet si cel putin pana la adancimea filetului: freza "
+        "coboara rapid in centrul gaurii. La HEL cu pregaura, pregaura trebuie sa ajunga cel putin la aceeasi adancime.",
+        "warn")
     P("Cote: R = Z0 + apropierea, E = Z0 - adancimea; la G82 / G83 cu caseta <b>+ varful burghiului</b> se adauga "
       "0,3 x Ø (varful de 118°). Exemplu: Z0 = 0, R 2, adancime 25, burghiu Ø8,5 -> R2. E-27.55. Cu "
       "<b>R/E incrementale</b> (numai daca masina are CLFINCR = ON): R = Z ciclu - R absolut, E = R absolut - E "

@@ -247,8 +247,8 @@ def _artists_extent(ax):
         return None
     return a_[0], a_[1], b_[0], b_[1]
 # versiunea programului (butonul Despre); aceeasi ca VERSIUNE / DATA din manual/make_manual.py (imagini.py verifica)
-VERSIUNE = "4.96"
-DATA_VERSIUNE = "22.12.2026"
+VERSIUNE = "4.97"
+DATA_VERSIUNE = "24.12.2026"
 AUTOR = "By eng Spirea Vasile"
 # tastele rapide matplotlib (l, g, s, p, o, ...) ar incurca tastarea coordonatelor
 for _k in list(matplotlib.rcParams):
@@ -4202,10 +4202,12 @@ def fidia_program(ops, s):
 # (2.1.4.10), cote cu punct zecimal (2.1.1.4), F intreg mm/min.
 MILL_KINDS = [("ext", "Contur exterior"), ("int", "Contur interior"), ("pocket", "Pocket (golire cu insule)")]
 MILL_KIND = dict(MILL_KINDS, face="Planare fata",     # face = planarea fetei (operatii din Atelier 3D)
-                 trslot="Canal trocoidal")            # trslot = TslotDialog (canal alungit, intrare din exterior)
+                 hel="Gaura frezata elicoidal", frf="Filet frezat",
+                 trslot="Canal trocoidal")            # hel / frf = DrillDialog (G23); trslot = TslotDialog (canal alungit, intrare din exterior)
 MILL_VC = [(30, 38, 160), (20, 26, 110), (14, 18, 80), (24, 30, 120), (100, 130, 450), (50, 60, 220)]
 MILL_TOL = 0.002                       # toleranta verificarii "freza nu taie in piesa" [mm]
-MILL_SHORT = {"ext": "Ctr.ext", "int": "Ctr.int", "pocket": "Pocket", "face": "Planare", "trslot": "Troc.canal"}
+MILL_SHORT = {"ext": "Ctr.ext", "int": "Ctr.int", "pocket": "Pocket", "face": "Planare", "trslot": "Troc.canal",
+              "hel": "Elice", "frf": "Filet fr."}
 MILL_INFO = ("Alegeti operatia, apoi conturul pe desen. Traseul calculat apare pe desen: portocaliu = finisare, "
              "galben = degrosare cu adaos, albastru = golire, verde = intrare / iesire tangenta; sageata = sensul.\n"
              "Programul contine traseul CENTRULUI frezei (fara G41 / G42), in sensul avansului (frezare "
@@ -5302,8 +5304,131 @@ def _mill_ext_blocks(op, s, blk, com, levels):
     blk(f"G00 Z{nc_num(zs)}")
 
 
+# Frezarea elicoidala a gaurilor si a filetelor (ideea ciclurilor G222 / G223 si G262 / G263 din Fidia ISOGRAPH),
+# scrisa desfasurat cu G23 X Y Z I J P: merge si pe masinile fara aceste cicluri si se traduce in Klartext (CP).
+# Totul in sens trigonometric (axul M03 = frezare concordanta la interior).
+HELIX_OPS = [
+    ("HEL", "Gaura frezata elicoidal",
+     "Largeste o gaura (sau o face din plin) cu o freza mai mica decat gaura, care coboara pe elice (G23).\n"
+     "Miscari: rapid in centru  ->  intrare pe semicerc  ->  elice cu pasul dat pana la adancime  ->  un cerc plan "
+     "la fund  ->  iesire pe semicerc in centru  ->  rapid sus.\n"
+     "Pregaura 0 = din plin (prima elice are raza 0,45 x freza, taierea trece peste centru); apoi elice tot mai "
+     "mari, din pasul radial in pasul radial; ultima indeparteaza adaosul de finisare."),
+    ("FRF", "Filet frezat",
+     "Frezeaza un filet metric interior cu freza de filetat, pe elice G23 cu pasul filetului.\n"
+     "Filet pe dreapta: de jos in sus; pe stanga: de sus in jos (mereu frezare concordanta).\n"
+     "Dantura 0 = un singur dinte: elice continua pe toata adancimea. Dantura > 0 (freza pieptene, multiplu de "
+     "pas): cate o tura la fiecare lungime de dantura.\n"
+     "Aceeasi freza face mai multe diametre cu acelasi pas; gaura se face inainte la Ø burghiului de filet."),
+]
+DRILL_ALL = dict(FIDIA_CYCLE, **{c[0]: c for c in HELIX_OPS})
+MILL_STD = [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20, 25, 32, 40, 50]      # Ø freze uzuale
+HELIX_KIND = {"HEL": "hel", "FRF": "frf"}
+
+
+def helix_radii(Dh, D, D0=0.0, ae=None, fin=0.0):
+    """Razele traseului centrului frezei Ø D pentru gaura Ø Dh: din interior spre perete, cu pasul radial cel mult ae;
+    D0 = pregaura (0 = din plin); fin = adaosul lasat ultimei treceri."""
+    rmax = (Dh - D) / 2
+    if D <= 0 or rmax <= 1e-6:
+        raise ValueError(f"freza Ø{ro_num(D)} nu incape in gaura Ø{ro_num(Dh)}")
+    if D0 >= Dh - 1e-9:
+        raise ValueError(f"pregaura Ø{ro_num(D0)} nu e mai mica decat gaura Ø{ro_num(Dh)}")
+    ae = min(ae if ae and ae > 0 else D / 2, 0.9 * D)
+    rf = rmax - fin if 0 < fin < rmax else rmax
+    r0 = max(D0 / 2 - D / 2, 0.0)                     # freza atinge peretele pregaurii
+    first = r0 + ae if D0 > D else 0.45 * D           # din plin / pregaura mai mica decat freza: fara miez
+    out = [min(first, rf)]
+    if rf - out[0] > 1e-6:
+        n = int(math.ceil((rf - out[0]) / ae - 1e-9))
+        a = out[0]
+        out += [a + (rf - a) * k / n for k in range(1, n + 1)]
+    if rf < rmax - 1e-9:
+        out.append(rmax)
+    return out
+
+
+def thread_mill_radii(d, P, D, n=1):
+    """Razele centrului frezei de filetat pentru n treceri (sectiune de aschie egala: h x radical(k / n))."""
+    D1 = thread_data(d, P)["D1"]
+    if D >= D1 - 0.05:
+        raise ValueError(f"freza de filetat Ø{ro_num(D)} nu incape in gaura filetului (Ø{ro_num(D1, 2)})")
+    h = (d - D1) / 2
+    return [(D1 - D) / 2 + h * math.sqrt(k / n) for k in range(1, n + 1)]
+
+
+def _mill_helix_blocks(op, s, blk, com):
+    """Blocurile gaurilor frezate elicoidal ("hel") si ale filetelor frezate ("frf"): G23 cu intrare si iesire pe
+    semicerc din / in centrul gaurii. pts = [(nr, X, Y)] in coordonatele programului, dh = diametrele gaurilor."""
+    ij, z0, zs, FA = s.get("ij_incr", False), s.get("z0", 0.0), op["zs"], op["FA"]
+    zsafe, zb, D = z0 + op["ra"], z0 - op["depth"], op["D"]
+    N = nc_num
+
+    def turn(g, p, q, c, deg=None, z=None, F=None):
+        i, j = (c[0] - p[0], c[1] - p[1]) if ij else c
+        blk(f"{g} X{N(q[0])} Y{N(q[1])}" + (f" Z{N(z)}" if z is not None else "") + f" I{N(i)} J{N(j)}"
+            + (f" P{N(deg)}" if deg else "") + (f" F{F}" if F else ""))
+
+    for (nr, x, y), dh in zip(op["pts"], op["dh"]):
+        if op["kind"] == "hel":
+            radii = helix_radii(dh, D, op["D0"], op["ae"], op["fin"])
+            com(f"GAURA {nr}: D{N(dh)} - {len(radii)} ELICE CU PASUL {N(op['vs'])}"
+                + (f", ULTIMA (FINISARE) CU {N(max(op['vs'], D / 2))}" if op["fin"] > 0 and len(radii) > 1 else ""))
+        else:
+            radii = thread_mill_radii(op["d"], op["P"], D, op["npass"])
+            com(f"GAURA {nr}: {op['thr']}{' STANGA' if op['left'] else ''} - {len(radii)} TRECERI RADIALE")
+        c = (x, y)
+        blk(f"G00 X{N(x)} Y{N(y)}")
+        blk(f"G00 Z{N(zs)}")
+        blk(f"G00 Z{N(zsafe)}")
+        for r in radii:
+            # avansul programat e al centrului frezei: la peretele gaurii taisul ajunge la F
+            Fc = max(1, int(round(op["F"] * r / (r + D / 2))))
+            p, m, ce = (x + r, y), (x - r, y), (x + r / 2, y)
+            if op["kind"] == "hel":
+                turn("G03", c, p, ce, F=Fc)
+                fin = 0 < op["fin"] and len(radii) > 1 and r == radii[-1]     # finisarea ia putin: pas D / 2
+                n = max(1, int(math.ceil((zsafe - zb) / (max(op["vs"], D / 2) if fin else op["vs"]) - 1e-9)))
+                turn("G23", p, p, c, 360 * n, zb)
+                turn("G03", p, m, c)
+                turn("G03", m, p, c)
+                turn("G03", p, c, ce)
+                blk(f"G00 Z{N(zsafe)}")
+                continue
+            P = op["P"]
+            k = max(1, int(op["Ds"] / P + 1e-6))       # pasi acoperiti de dantura intr-o tura (1 = un dinte)
+            up = -1.0 if op["left"] else 1.0
+            if op["Ds"] > 0:                           # pieptene: cate o tura la fiecare k pasi, de jos in sus
+                starts, za = [], zb + P / 2
+                while not starts or za < z0 - 1e-9:
+                    starts.append((za, 1))
+                    za += k * P
+            else:                                      # un dinte: elice continua pana la un pas deasupra piesei
+                n = int(math.ceil((op["depth"] + P / 2) / P - 1e-9))
+                starts = [(zb + P / 2, n)]
+            for za, n in starts:
+                z1, z2 = (za, za + n * P) if up > 0 else (za + n * P, za)
+                blk(f"G00 Z{N(z1 - up * P / 2)}")       # in centrul gaurii: scula nu atinge peretele
+                turn("G23", c, p, ce, 180, z1, Fc)
+                turn("G23", p, p, c, 360 * n, z2)
+                turn("G23", p, c, ce, 180, z2 + up * P / 2)
+            blk(f"G00 Z{N(zsafe)}")
+        blk(f"G00 Z{N(zs)}")
+
+
 def fidia_mill_blocks(k, op, s, blk, com):
     """Blocurile unei operatii de frezare (contur exterior / interior, pocket) pentru Fidia."""
+    if op["kind"] in ("hel", "frf"):
+        com(f"OP {k}: {MILL_KIND[op['kind']].upper()} - FREZA D{nc_num(op['D'])} {op['tool']} Z{op['z']} - ADANCIME "
+            f"{nc_num(op['depth'])} - {len(op['pts'])} GAURI: {fmt_positions(p[0] for p in op['pts'])}")
+        blk(f"M06 T{op['T']}")
+        blk(f"S{op['S']} M03")
+        if s.get("coolant", True):
+            blk("M08")
+        _mill_helix_blocks(op, s, blk, com)
+        blk("M09")
+        blk("M05")
+        return
     o, ij = op["o"], s.get("ij_incr", False)
     z0, ra, zs = s.get("z0", 0.0), op["ra"], op["zs"]
     F, FA = op["F"], op["FA"]
@@ -8527,7 +8652,7 @@ class DrillDialog(tk.Toplevel):
         self.cycle = tk.StringVar(value="G82")
         cl = ttk.Frame(f2)
         cl.pack(fill="x")
-        for k, (code, name, expl) in enumerate(FIDIA_CYCLES):
+        for k, (code, name, expl) in enumerate(FIDIA_CYCLES + HELIX_OPS):
             b = ttk.Radiobutton(cl, text=f"{code}   {name}", value=code, variable=self.cycle)
             b.grid(row=k // 2, column=k % 2, sticky="w", padx=(0, 14), pady=1)
             Tooltip(b, expl)
@@ -8594,8 +8719,31 @@ class DrillDialog(tk.Toplevel):
         self.rigid_c = ttk.Checkbutton(f4, text="Tarodare rigida (ax cu traductor): M19 inainte si L = pasul in bloc",
                                        variable=self.rigid)
         self.rigid_c.pack(anchor="w", pady=(4, 0))
+        # frezare elicoidala (HEL / FRF): campurile apar in locul casetei Tarodare rigida
+        self.hf = ttk.Frame(f4)
+        self.left = tk.BooleanVar(value=False)
+        self.h_ents = {}
+        for k, (key, val, lbl, kinds, tip) in enumerate((
+                ("zt", "4", "Dinti freza:", "HEL FRF", "Numarul de dinti ai frezei: intra in avansul F."),
+                ("vs", "", "Pasul elicei [mm/tura]:", "HEL", "Cat coboara freza la o tura. Gol = 0,1 x Ø freza."),
+                ("D0", "0", "Ø pregaura (0 = plin):", "HEL", "Gaura existenta, strapunsa sau cel putin la aceeasi "
+                                                              "adancime. 0 = se frezeaza din plin."),
+                ("ae", "", "Pas radial max.:", "HEL", "Cat ia freza lateral la o elice. Gol = 0,5 x Ø freza."),
+                ("fin", "0,2", "Adaos finisare:", "HEL", "Adaosul pe raza lasat ultimei elice (0 = fara trecere "
+                                                         "separata). Finisarea coboara cu pasul Ø / 2."),
+                ("Ds", "0", "Lungime dantura:", "FRF", "0 = freza cu un singur dinte; altfel lungimea danturii "
+                                                       "frezei pieptene (multiplu de pas)."),
+                ("npass", "1", "Treceri radiale:", "FRF", "1-6 treceri; adancimea scade ca sectiunea aschiei sa fie "
+                                                          "egala."))):
+            self.v[key] = tk.StringVar(value=val)
+            w1 = ttk.Label(self.hf, text=lbl)
+            w2 = ttk.Entry(self.hf, textvariable=self.v[key], width=8)
+            Tooltip(w2, tip)
+            self.h_ents[key] = (w1, w2, kinds)
+        self.left_c = ttk.Checkbutton(self.hf, text="Filet pe stanga", variable=self.left)
         r = ttk.Frame(f4)
         r.pack(fill="x", pady=(4, 0))
+        self.recalc_row = r
         ttk.Button(r, text="↻ Recalculeaza S, F", command=self.recalc).pack(side="left")
         self.cinfo = ttk.Label(r, text="", foreground="#1f4e79")
         self.cinfo.pack(side="left", padx=8)
@@ -8612,7 +8760,7 @@ class DrillDialog(tk.Toplevel):
         self.checked = set()
         self.load_rows()
         self.cycle.trace_add("write", lambda *a: self.on_cycle())
-        for var in (self.tool, self.mat, self.v["D"], self.v["thr"]):
+        for var in (self.tool, self.mat, self.v["D"], self.v["thr"], self.v["zt"]):
             var.trace_add("write", lambda *a: self.recalc(quiet=True))
         self.on_cycle()
 
@@ -8711,8 +8859,29 @@ class DrillDialog(tk.Toplevel):
     # ---- ciclu / scula
     def on_cycle(self):
         cyc = self.cycle.get()
-        self.expl.configure(text=FIDIA_CYCLE[cyc][2])
-        self.thr_e.state(["!disabled"] if cyc == "G84" else ["disabled"])
+        self.expl.configure(text=DRILL_ALL[cyc][2])
+        hel = cyc in HELIX_KIND
+        self.ents["H"].state(["disabled"] if hel else ["!disabled"])
+        for w1, w2, _k in self.h_ents.values():
+            w1.grid_forget()
+            w2.grid_forget()
+        self.left_c.grid_forget()
+        if hel:
+            self.rigid_c.pack_forget()
+            n = 0
+            for w1, w2, kinds in self.h_ents.values():
+                if cyc in kinds:
+                    w1.grid(row=n // 2, column=(n % 2) * 2, sticky="w", pady=2, padx=(14 if n % 2 else 0, 0))
+                    w2.grid(row=n // 2, column=(n % 2) * 2 + 1, sticky="w", padx=4)
+                    n += 1
+            if cyc == "FRF":
+                self.left_c.grid(row=n // 2, column=(n % 2) * 2, columnspan=2, sticky="w",
+                                 padx=(14 if n % 2 else 0, 0))
+            self.hf.pack(anchor="w", pady=(4, 0), before=self.recalc_row)
+        else:
+            self.hf.pack_forget()
+            self.rigid_c.pack(anchor="w", pady=(4, 0), before=self.recalc_row)
+        self.thr_e.state(["!disabled"] if cyc in ("G84", "FRF") else ["disabled"])
         self.rigid_c.state(["!disabled"] if cyc == "G84" else ["disabled"])
         self.tip_c.state(["!disabled"] if cyc in ("G82", "G83") else ["disabled"])
         self.ents["peck"].state(["!disabled"] if cyc == "G83" else ["disabled"])
@@ -8735,7 +8904,10 @@ class DrillDialog(tk.Toplevel):
         if not rows:
             return
         ds = {round(r[3], 4) for r in rows}
-        if self.cycle.get() == "G84":
+        if self.cycle.get() == "HEL":                      # freza standard cea mai mare, cel mult 0,65 x gaura
+            self.v["D"].set(ro_num(max([m for m in MILL_STD if m <= 0.65 * min(ds)] or [round(0.65 * min(ds), 1)])))
+            return
+        if self.cycle.get() in ("G84", "FRF"):
             ths = {self.thr.get(r[0], "") for r in rows}
             if len(ths) == 1 and "" not in ths:
                 name = ths.pop()
@@ -8748,6 +8920,8 @@ class DrillDialog(tk.Toplevel):
             except ValueError:
                 return
             self.v["thr"].set(name)
+            if self.cycle.get() == "FRF":                  # freza de filetat: cel mult 0,7 x filet
+                d = max([m for m in MILL_STD if m <= 0.7 * d] or [round(0.65 * d, 1)])
             self.v["D"].set(ro_num(d))
         elif len(ds) == 1:
             self.v["D"].set(ro_num(next(iter(ds))))
@@ -8766,7 +8940,16 @@ class DrillDialog(tk.Toplevel):
             return
         if D <= 0:
             return
-        c = cut_data(cyc, self.tool.get(), self.mat.get(), D, P, smax)
+        if cyc in HELIX_KIND:
+            try:
+                zt = max(1, int(calc(self.v["zt"].get())))
+            except Exception:
+                return
+            c = mill_cut_data(self.tool.get(), self.mat.get(), D, zt, smax)
+            if cyc == "FRF":                               # dintii ascutiti ai filetului: jumatate din fz
+                c.update(F=max(1, c["F"] // 2), text=c["text"].replace("fz ", "fz/2 din "))
+        else:
+            c = cut_data(cyc, self.tool.get(), self.mat.get(), D, P, smax)
         self.v["S"].set(str(c["S"]))
         self.v["F"].set(str(c["F"]))
         self.cinfo.configure(text=f"{c['text']}  ->  S{c['S']}  F{c['F']}")
@@ -8805,6 +8988,8 @@ class DrillDialog(tk.Toplevel):
         S = int(round(num("S", "Turatia S")))
         F = int(round(num("F", "Avansul F")))
         thr, P, peck = "", None, 0.0
+        if cyc in HELIX_KIND:
+            return self.helix_op(cyc, rows, num, T, D, zs, r, depth, S, F)
         if cyc == "G84":
             try:
                 d_, P = thread_parse(self.v["thr"].get())
@@ -8829,13 +9014,65 @@ class DrillDialog(tk.Toplevel):
                     piece=self.app.post_tab.piece(),
                     hole_d=sorted({round(rr[3], 4) for rr in rows}))
 
+    def helix_op(self, cyc, rows, num, T, D, zs, r, depth, S, F):
+        """Operatia de frezare elicoidala (HEL = gaura, FRF = filet) din valorile ferestrei."""
+        z0 = self.app.post_tab.z0()
+        if r <= 0:
+            raise ValueError("R (apropierea deasupra piesei) trebuie sa fie mai mare ca 0.")
+        if zs < z0 + r:
+            raise ValueError(f"Z ciclu ({fmt_num(zs, 3)}) trebuie sa fie deasupra planului R = Z0 + R "
+                             f"({fmt_num(z0 + r, 3)}).")
+        if S < 1 or F < 1:
+            raise ValueError("S si F trebuie sa fie cel putin 1.")
+        zt = num("zt", "Numarul de dinti")
+        if zt < 1 or abs(zt - round(zt)) > 1e-9:
+            raise ValueError("Numarul de dinti trebuie sa fie intreg.")
+        if self.nearest.get():
+            order = [p[0] for p in order_nearest([(rw[0], rw[4], rw[5]) for rw in rows])]
+            rows = sorted(rows, key=lambda rw: order.index(rw[0]))
+        op = dict(kind=HELIX_KIND[cyc], tool=self.tool.get(), mat=self.mat.get(), T=T, D=D, z=int(round(zt)), S=S, F=F,
+                  FA=F, ra=r, zs=zs, depth=depth, pts=[(rw[0], rw[4], rw[5]) for rw in rows], dh=[rw[3] for rw in rows],
+                  origin=self.origin_text, doc_id=id(self.app.doc), piece=self.app.post_tab.piece(), plan={},
+                  o=(rows[0][1] - rows[0][4], rows[0][2] - rows[0][5]), hole_d=sorted({round(rw[3], 4) for rw in rows}))
+        if cyc == "HEL":
+            vs = num("vs", "Pasul elicei") if self.v["vs"].get().strip() else round(0.1 * D, 2)
+            ae = num("ae", "Pasul radial") if self.v["ae"].get().strip() else D / 2
+            if vs > D:
+                raise ValueError("Pasul elicei nu poate fi mai mare decat Ø frezei.")
+            if ae > 0.9 * D + 1e-9:
+                raise ValueError("Pasul radial: cel mult 0,9 x Ø frezei.")
+            op.update(vs=vs, ae=ae, D0=num("D0", "Ø pregaura", zero_ok=True), fin=num("fin", "Adaosul de finisare",
+                                                                                      zero_ok=True))
+            for d in op["hole_d"]:
+                helix_radii(d, D, op["D0"], ae, op["fin"])       # verifica freza si pregaura
+            return op
+        try:
+            d_, P = thread_parse(self.v["thr"].get())
+        except ValueError as ex:
+            raise ValueError(f"Filet: {ex}")
+        name, td = thread_name(d_, P), thread_data(d_, P)
+        for d in op["hole_d"]:
+            if not td["D1"] - 0.35 * P <= d <= d_ + 1e-6:
+                raise ValueError(f"Gaura Ø{ro_num(d)} nu se potriveste cu filetul {name} (burghiu "
+                                 f"Ø{ro_num(td['drill'])}).")
+        Ds, npass = num("Ds", "Lungimea danturii", zero_ok=True), num("npass", "Numarul de treceri")
+        if npass not in range(1, 7):
+            raise ValueError("Treceri radiale: numar intreg intre 1 si 6.")
+        if Ds and (Ds < P - 1e-6 or abs(Ds / P - round(Ds / P)) > 1e-3):
+            raise ValueError(f"Lungimea danturii trebuie sa fie multiplu de pas ({ro_num(P)} mm).")
+        if depth <= P / 2:
+            raise ValueError("Adancimea trebuie sa fie mai mare decat jumatate de pas.")
+        thread_mill_radii(d_, P, D, int(npass))
+        op.update(vs=P, P=P, d=d_, thr=name, Ds=Ds, npass=int(npass), left=self.left.get())
+        return op
+
     def apply(self):
         try:
             op = self.make_op()
         except ValueError as ex:
             messagebox.showerror("Gaurire", str(ex), parent=self)
             return None
-        if len(op["hole_d"]) > 1 and not messagebox.askyesno(
+        if len(op["hole_d"]) > 1 and op.get("kind") != "hel" and not messagebox.askyesno(
                 "Gaurire", "Gaurile bifate au diametre diferite: "
                 + ", ".join("Ø" + ro_num(d) for d in op["hole_d"])
                 + f".\nToate se fac cu aceeasi scula Ø{ro_num(op['D'])}. Continuati?", parent=self):
@@ -8845,7 +9082,8 @@ class DrillDialog(tk.Toplevel):
         app.post_tab.refresh()
         self.fill_tree()
         k = len(app.post_ops)
-        txt = (f"Operatia {k} adaugata: {op['cycle']} {FIDIA_CYCLE[op['cycle']][1]}, T{op['T']} "
+        nm = MILL_KIND[op["kind"]] if op.get("kind") else f"{op['cycle']} {FIDIA_CYCLE[op['cycle']][1]}"
+        txt = (f"Operatia {k} adaugata: {nm}, T{op['T']} "
                f"Ø{ro_num(op['D'])} {op['tool']}, {len(op['pts'])} gauri.")
         self.msg.configure(text=txt)
         app.set_status(txt + " Programul e in tab-ul Postprocesor (stanga).")
@@ -12153,7 +12391,8 @@ class PostTab(ttk.Frame):
             if op.get("kind") in MILL_KIND:
                 self.ops.insert("", "end", iid=str(k), values=(
                     k, MILL_SHORT[op["kind"]], f"T{op['T']} Ø{ro_num(op['D'])} {op['tool']}",
-                    f"adanc. {ro_num(op['depth'])}", op["S"], op["F"], tm))
+                    f"{len(op['pts'])}: {fmt_positions(p[0] for p in op['pts'])}" if op.get("pts")
+                    else f"adanc. {ro_num(op['depth'])}", op["S"], op["F"], tm))
                 continue
             th = f" {op['thr']}" if op["cycle"] == "G84" else ""
             cyc = op["cycle"]
@@ -16647,6 +16886,247 @@ class RotDialog(tk.Toplevel):
         self.destroy()
 
 
+def profile_points(segs, closed, mode="n", val=4, start=0.0, off=0.0):
+    """Puncte pe un profil (lant orientat): mode "n" = val puncte la distante egale, "pas" = la pasul val, "varf" =
+    varfurile (capetele elementelor). start = distanta primului punct de la inceput (la profil deschis cu "n" si de la
+    capat); off = departarea de profil: + spre interior la profil inchis, spre stanga la cel deschis. -> [(x, y)]"""
+    lens = [seg_len(g) for g in segs]
+    L = sum(lens)
+    left = 1.0 if not closed or chain_area(segs) > 0 else -1.0
+    nrm = lambda t: np.array((-t[1], t[0])) * left
+
+    if mode == "varf":
+        out = []
+        for i, g in enumerate(segs):
+            a = nrm(seg_dir(g, False))
+            if i or closed:
+                b = nrm(seg_dir(segs[i - 1], True))
+                q = 1 + float(a @ b)
+                if q < 1e-6:
+                    raise ValueError("profilul se intoarce la 180° intr-un varf")
+                a = (a + b) / q                       # pe bisectoare, la distanta off de ambele laturi
+            out.append(np.array(g["s"]) + off * a)
+        if not closed:
+            out.append(np.array(segs[-1]["e"]) + off * nrm(seg_dir(segs[-1], True)))
+        return [(float(p[0]), float(p[1])) for p in out]
+    if start < 0 or start > L:
+        raise ValueError(f"distanta de inceput: intre 0 si lungimea profilului ({L:.3f})")
+    if mode == "n":
+        n = int(round(val))
+        if abs(val - n) > 1e-9 or not 1 <= n <= 2000:
+            raise ValueError("numarul de gauri: intreg intre 1 si 2000")
+        if not closed and n > 1 and L - 2 * start < 1e-6:
+            raise ValueError("distanta de inceput e prea mare pentru acest profil")
+        step = L / n if closed else ((L - 2 * start) / (n - 1) if n > 1 else 0.0)
+    else:
+        if val <= 1e-6:
+            raise ValueError("pasul trebuie sa fie mai mare ca 0")
+        step = val
+        n = int(math.floor((L - (0 if closed else start)) / step + 1e-9)) + 1
+        if closed and (n - 1) * step > L - 1e-6:      # ultimul ar cadea peste primul
+            n -= 1
+        if n > 2000:
+            raise ValueError("prea multe gauri (peste 2000) - mariti pasul")
+    out = []
+    for k in range(n):
+        d = start + k * step
+        d = d % L if closed else min(d, L)
+        i = 0
+        while i < len(segs) - 1 and d > lens[i] + 1e-9:
+            d -= lens[i]
+            i += 1
+        g = segs[i]
+        if g["k"] == "L":
+            t = seg_dir(g, False)
+            p = np.array(g["s"]) + t * d
+        else:
+            a = math.atan2(g["s"][1] - g["c"][1], g["s"][0] - g["c"][0]) + (1 if g["ccw"] else -1) * d / g["R"]
+            u = np.array((math.cos(a), math.sin(a)))
+            p = np.array(g["c"]) + g["R"] * u
+            t = np.array((-u[1], u[0])) * (1 if g["ccw"] else -1)
+        p = p + off * nrm(t)
+        out.append((float(p[0]), float(p[1])))
+    return out
+
+
+class ProfileHolesDialog(tk.Toplevel):
+    """Gauri pe profil (Points on Profile din Fidia ISOGRAPH): gauri egale de-a lungul unui contur, dupa numar, dupa
+    pas sau in varfuri, pe profil sau la o distanta de el."""
+    MODES = [("n", "Numar de gauri (distante egale)"), ("pas", "Pas pe profil"), ("varf", "In varfurile profilului")]
+
+    def __init__(self, app):
+        super().__init__(app)
+        self.app, self.segs, self.closed, self._art = app, None, False, []
+        self.title("Gauri pe profil")
+        self.transient(app)
+        self.resizable(False, False)
+        f = ttk.Frame(self, padding=8)
+        f.pack(fill="both", expand=True)
+        last = getattr(app, "_last_phole", None) or {}
+        ttk.Button(f, text="⌖ Alege profilul pe desen", command=self.pick).grid(row=0, column=0, columnspan=2, sticky="we")
+        self.info = ttk.Label(f, text="", foreground="#555", wraplength=360, justify="left")
+        self.info.grid(row=1, column=0, columnspan=2, sticky="w", pady=(4, 4))
+        self.v = {"mode": tk.StringVar(value=last.get("mode", "n"))}
+        for k, (m, t) in enumerate(self.MODES):
+            ttk.Radiobutton(f, text=t, value=m, variable=self.v["mode"]).grid(row=2 + k, column=0, columnspan=2, sticky="w")
+        self.ents, self.lbl = {}, {}
+        for k, (key, lbl, val, tip) in enumerate((
+                ("n", "Numar de gauri:", "6", "Distantele se masoara pe profil (si pe arce)."),
+                ("pas", "Pas [mm]:", "20", "Distanta intre gauri, masurata pe profil."),
+                ("start", "Prima gaura la [mm]:", "0", "De la inceputul profilului (crucea rosie). La profil deschis "
+                                                       "cu numar de gauri, aceeasi distanta ramane si la capat."),
+                ("off", "Departare de profil [mm]:", "0", "0 = pe profil; + = spre interior la profil inchis (spre "
+                                                          "stanga la cel deschis); - = in partea cealalta."),
+                ("dia", "Ø gaura:", "6,6", "Diametrul cercurilor desenate."))):
+            self.v[key] = tk.StringVar(value=last.get(key, val))
+            self.lbl[key] = ttk.Label(f, text=lbl)
+            self.lbl[key].grid(row=6 + k, column=0, sticky="w", pady=2)
+            e = ttk.Entry(f, textvariable=self.v[key], width=12)
+            e.grid(row=6 + k, column=1, sticky="w", padx=4)
+            e.bind("<Return>", lambda ev: self.apply())
+            Tooltip(e, tip)
+            self.ents[key] = e
+        self.rev = tk.BooleanVar(value=False)
+        ttk.Checkbutton(f, text="Sens invers (de la celalalt capat)", variable=self.rev).grid(row=11, column=0, columnspan=2,
+                                                                                             sticky="w")
+        self.msg = ttk.Label(f, text="", foreground="#06c", wraplength=360, justify="left")
+        self.msg.grid(row=12, column=0, columnspan=2, sticky="w", pady=(4, 0))
+        b = ttk.Frame(f)
+        b.grid(row=13, column=0, columnspan=2, sticky="e", pady=(6, 0))
+        ttk.Button(b, text="Deseneaza gaurile", command=self.apply).pack(side="left", padx=4)
+        ttk.Button(b, text="Inchide", command=self.close).pack(side="left")
+        for var in (*self.v.values(), self.rev):
+            var.trace_add("write", lambda *a: self.refresh())
+        self.protocol("WM_DELETE_WINDOW", self.close)
+        self.bind("<Escape>", lambda e: self.close())
+        sel = [e for e in app.sel if e.is_alive and e.dxftype() in app.CO_GEO] if app.sel else []
+        if not (sel and self.set_profile(sel[0])):
+            self.refresh()
+
+    def pick(self):
+        self.app.set_status("Gauri pe profil: click pe contur")
+        self.app.pick_origin_cb = self.picked
+
+    def picked(self, x, y):
+        """Click pe desen -> profilul de sub mouse."""
+        app = self.app
+        e = app.pick_entity(x, y, types=app.CO_GEO, filt=is_profile_entity, px=14)
+        if e is None or not self.set_profile(e):
+            self.msg.config(text="Nu e niciun profil simplu in punctul ales (click pe o latura a conturului).",
+                            foreground="#c00")
+        self.lift()
+
+    def set_profile(self, e):
+        """Profilul care contine elementul e (toate elementele legate cap la cap). -> True daca e un lant simplu."""
+        geo = [o for o in self.app.doc.modelspace() if is_profile_entity(o) and o.dxftype() in self.app.CO_GEO]
+        try:
+            prims = [P for o in chain_of(e, geo) for P in ent_prims(o)]
+        except Exception:
+            return False
+        if len(prims) == 1 and prims[0][0] == "A" and prims[0][5]:
+            segs, closed = circle_segs(prims[0][1], prims[0][2]), True
+        else:
+            r = order_segments(prims)
+            if not r:
+                return False
+            segs, closed = r
+        if closed:                                     # sens trigonometric, inceput = varful din stanga-jos
+            if chain_area(segs) < 0:
+                segs = chain_reverse(segs)
+            if len(prims) > 1:
+                i = min(range(len(segs)), key=lambda k: (round(segs[k]["s"][0] + segs[k]["s"][1], 6), segs[k]["s"][0]))
+                segs = segs[i:] + segs[:i]
+        self.segs, self.closed = segs, closed
+        self.refresh()
+        return True
+
+    def points(self):
+        """(punctele, diametrul) dupa valorile din fereastra; ValueError daca sunt gresite."""
+        if not self.segs:
+            raise ValueError("alegeti intai profilul (butonul de sus, apoi click pe contur)")
+        m = self.v["mode"].get()
+        num = {}
+        for k in ("start", "off", "dia") + (() if m == "varf" else (m,)):
+            try:
+                num[k] = calc(self.v[k].get())
+            except Exception:
+                raise ValueError(f"{self.lbl[k].cget('text')} „{self.v[k].get()}”")
+        if num["dia"] <= 0:
+            raise ValueError("Ø gaura trebuie sa fie mai mare ca 0")
+        segs = chain_reverse(self.segs) if self.rev.get() else self.segs
+        return profile_points(segs, self.closed, m, num.get(m, 0), num["start"], num["off"]), num["dia"]
+
+    def refresh(self):
+        m = self.v["mode"].get()
+        for k, on in (("n", m == "n"), ("pas", m == "pas"), ("start", m != "varf")):
+            self.ents[k].state(["!disabled"] if on else ["disabled"])
+        for a in self._art:
+            try:
+                a.remove()
+            except Exception:
+                pass
+        self._art = []
+        if self.segs:
+            self.info.config(text=f"Profil {'inchis' if self.closed else 'deschis'}, {len(self.segs)} elemente, lungime "
+                                  f"{sum(seg_len(g) for g in self.segs):.3f} mm.")
+        else:
+            self.info.config(text="Niciun profil ales.")
+        try:
+            pts, d = self.points()
+        except ValueError as ex:
+            self.msg.config(text=f"Valoare invalida: {ex}" if self.segs else str(ex)[:1].upper() + str(ex)[1:],
+                            foreground="#c00" if self.segs else "#06c")
+            self.app.canvas.draw_idle()
+            return
+        t = f"{len(pts)} gauri Ø{ro_num(d)}"
+        gaps = [math.dist(p, q) for i, p in enumerate(pts) for q in pts[i + 1:]] if 1 < len(pts) <= 300 else []
+        if gaps and min(gaps) < d - 1e-6:
+            self.msg.config(text=t + f" - ATENTIE: gauri suprapuse (cele mai apropiate la {min(gaps):.3f} mm)",
+                            foreground="#c00")
+        else:
+            self.msg.config(text=t + (f", cele mai apropiate la {min(gaps):.3f} mm" if gaps else ""), foreground="#06c")
+        a = np.linspace(0, 2 * np.pi, 33)
+        xs = np.concatenate([np.append(p[0] + d / 2 * np.cos(a), np.nan) for p in pts])
+        ys = np.concatenate([np.append(p[1] + d / 2 * np.sin(a), np.nan) for p in pts])
+        ax = self.app.ax
+        s0 = (self.segs[-1]["e"] if self.rev.get() else self.segs[0]["s"])
+        self._art = ax.plot(xs, ys, "-", color="#0070ff", lw=1.3, zorder=1e6, scalex=False, scaley=False) + ax.plot(
+            [s0[0]], [s0[1]], "+", ms=14, mew=2, color="#c00000", zorder=1e6, scalex=False, scaley=False)
+        self.app.canvas.draw_idle()
+
+    def apply(self):
+        try:
+            pts, d = self.points()
+        except ValueError as ex:
+            self.msg.config(text=f"Valoare invalida: {ex}", foreground="#c00")
+            return
+        app = self.app
+        msp = app.doc.modelspace()
+        added = [msp.add_circle(p, d / 2) for p in pts]
+        app._last_phole = {k: var.get() for k, var in self.v.items()}
+        app.added_dims.append(("replace", [], added))          # un singur Ctrl+Z
+        app.modified = True
+        self.close()
+        app.collect_geometry()
+        app.render(keep_view=True)
+        app.update_info()
+        app.set_status(f"Gauri pe profil: {len(added)} gauri Ø{ro_num(d)}. Ctrl+Z = anuleaza. Tabel gauri si Gaurire G8x "
+                       "le gasesc direct.")
+
+    def close(self):
+        for a in self._art:
+            try:
+                a.remove()
+            except Exception:
+                pass
+        self._art = []
+        if self.app.pick_origin_cb == self.picked:
+            self.app.pick_origin_cb = None
+        self.app.phole_dialog = None
+        self.app.canvas.draw_idle()
+        self.destroy()
+
+
 class GridDialog(tk.Toplevel):
     """Copiere in grila (randuri x coloane) a unei piese intregi, pornind de la un punct de baza ales de
     utilizator (in interiorul piesei sau pe contur). Tabel cu pozitiile, ca la Rotire-copiere."""
@@ -17610,7 +18090,7 @@ HELP = {
               "explica fiecare marime; optional cercul exterior al butucului si tabel cu cota intre role MRI.",
     "holes": "Tabel gauri\nListeaza centrele si diametrele gaurilor; le numeroteaza in desen si le exporta in Excel.",
     "drill": "Gaurire G8x (postprocesor Fidia)\n1. Bifati pozitiile din tabelul de gauri.\n2. Alegeti ciclul: G82 "
-             "gaurire, G83 gaurire adanca, G84 tarodare, G85 / G86 alezare.\n3. Alegeti scula: HSS, HSS-Co sau "
+             "gaurire, G83 gaurire adanca, G84 tarodare, G85 / G86 alezare,\n   HEL gaura frezata pe elice, FRF filet frezat.\n3. Alegeti scula: HSS, HSS-Co sau "
              "Carbura (turatia si avansul se calculeaza).\nOperatia intra in programul din tab-ul Postprocesor; acolo se "
              "alege masina: Fidia (G8x) sau Fermat WFT 13 (cicluri Heidenhain TNC 200-207).",
     "wire": "Taiere cu fir (postprocesor Sodick ALC600G)\nConturul ales pe desen, gaura de pornire si tehnologia "
@@ -18304,6 +18784,16 @@ TUTORIALS = [
        [("set", "grid_dialog", "gap", True), ("set", "grid_dialog", "nc", "3"), ("set", "grid_dialog", "nr", "2"), ("set", "grid_dialog", "px", "10"),
         ("set", "grid_dialog", "py", "20"), ("apply", "grid_dialog")])],
      "Click pe un rand din tabel = pozitia nu apare. Pas negativ = spre stanga / in jos. Ctrl+Z anuleaza grila."),
+    ("Desenare", "Gauri pe profil", (-20, 160, -20, 100), [("call", "open_profile_holes")],
+     "Gauri egale de-a lungul unui contur, dupa numar, dupa pas sau in varfuri, pe contur sau la o distanta de el.",
+     [("O flansa dreptunghiulara 0;0 @140;80.", [("tool", "rect"), ("typ", "0;0"), ("typ", "@140;80")]),
+      ("Sageata ▾ de langa Cerc -> Gauri pe profil, apoi click pe contur (fereastra il cere cu butonul de sus).",
+       [("tool", ""), ("call", "open_profile_holes"), ("callin", "phole_dialog", "pick"), ("click", 70, 0)]),
+      ("10 gauri Ø6,6 la 10 mm spre interior, prima la 10 mm de colt; previzualizarea e albastra.",
+       [("set", "phole_dialog", "n", "10"), ("set", "phole_dialog", "start", "10"),
+        ("set", "phole_dialog", "off", "10"), ("set", "phole_dialog", "dia", "6,6")]),
+      ("Deseneaza gaurile: apar cercurile, gata pentru Tabel gauri si Gaurire G8x.", [("apply", "phole_dialog")])],
+     "In varfurile profilului cu departare: gaura sta pe bisectoare, la aceeasi distanta de ambele laturi."),
     ("Modificare", "Copiere cu fereastra (punct de baza -> punct tinta)", (-40, 560, -140, 230), [("call", "set_win_copy")],
      "Sageata ▾ de langa Coincidenta -> Copiere cu fereastra: obiectele prinse in fereastra se copiaza astfel incat "
      "punctul de baza ales sa ajunga in punctul tinta.",
@@ -18590,6 +19080,19 @@ TUTORIALS = [
         ("set", "drill_dialog", "depth", "18"), ("apply", "drill_dialog")])],
      "Salveaza programul... scrie fisierul .nc (implicit in folderul export). Bifa R/E incrementale numai daca "
      "masina are parametrul CLFINCR = ON."),
+    ("Masina", "Gaura si filet frezate pe elice", (-20, 120, -20, 80), [("call", "open_drill")],
+     "Gaurile mari se frezeaza pe elice cu o freza mai mica (fara burghiu mare), iar filetul mare se frezeaza cu freza "
+     "de filetat. Programul foloseste G23 la Fidia si CP la Fermat.",
+     [("O placa 100 x 60 cu o gaura Ø26,5 (burghiul de M30).",
+       [("tool", "rect"), ("typ", "0;0"), ("typ", "@100;60"), ("tool", "circle"), ("typ", "50;30"), ("typ", "d26,5")]),
+      ("Postprocesor -> Gaurire G8x, pozitia 1, apoi HEL Gaura frezata elicoidal: freza Ø16 e propusa singura.",
+       [("tool", ""), ("call", "post_new_program"), ("call", "open_drill"), ("set", "drill_dialog", "pos", "1"),
+        ("set", "drill_dialog", "cycle", "HEL"), ("set", "drill_dialog", "depth", "20")]),
+      ("Adauga operatia: elicele de degrosare si cea de finisare apar in program.", [("apply", "drill_dialog")]),
+      ("Operatia 2: FRF Filet frezat M30, scula T2, freza Ø20, adancime 18, 2 treceri radiale, Adauga.",
+       [("set", "drill_dialog", "cycle", "FRF"), ("set", "drill_dialog", "T", "2"), ("set", "drill_dialog", "D", "20"),
+        ("set", "drill_dialog", "depth", "18"), ("set", "drill_dialog", "npass", "2"), ("apply", "drill_dialog")])],
+     "Verificati traseul in Simulator 3D inainte de masina. Pregaura 0 = gaura se face din plin."),
     ("Fisier", "Verificare si curatare DXF", (-20, 130, -20, 80), [("call", "open_dxf_check")],
      "DXF-urile primite din alte programe au adesea probleme ascunse: blocuri, elemente 3D sau 'cu fata in jos', "
      "linii dublate, goluri foarte mici intre capete. Verificare DXF le arata, Curatare DXF le repara.",
@@ -18865,6 +19368,8 @@ class TutorialDialog(tk.Toplevel):
             a.open_coords()
         elif k == "call":                      # ("call", metoda App)
             getattr(a, act[1])()
+        elif k == "callin":                    # ("callin", fereastra, metoda ei)
+            getattr(getattr(a, act[1]), act[2])()
         elif k == "offbox":                    # caseta Offset: ("offbox", {dist, scope, side}) / ("offbox", "apply")
             ob = a.off_box
             if ob.visible:
@@ -19901,6 +20406,7 @@ class App(tk.Tk):
         self.pp = None                               # perpendicular: linia aleasa
         self.wc = None                               # copiere cu fereastra: obiecte, punct de baza, ultima tinta
         self.co_copy = False                         # coincidenta: True = copiere (de mai multe ori)
+        self.phole_dialog = None                     # gauri pe profil: fereastra deschisa
         self.grid_dialog = None                      # copiere in grila: fereastra deschisa
         self.thread_place = None                     # filet pus pe desen: {"kind": "click"/"box", "dlg": ThreadDialog}
         self._tdrag = None                           # tabel mutat cu mouse-ul
@@ -23827,7 +24333,19 @@ class App(tk.Tk):
         mnu = tk.Menu(self, tearoff=0)
         for lbl, m, txt in CIRCLE_KINDS:
             mnu.add_command(label=txt, command=lambda lbl=lbl, m=m: self.set_circle_kind(m, lbl))
+        mnu.add_separator()
+        mnu.add_command(label="Gauri pe profil… - dupa numar, pas sau in varfuri", command=self.open_profile_holes)
         mnu.tk_popup(w.winfo_rootx(), w.winfo_rooty() + w.winfo_height())
+
+    def open_profile_holes(self):
+        """Fereastra Gauri pe profil (conturul selectat sau ales cu click)."""
+        if self.doc is None:
+            messagebox.showinfo("Gauri pe profil", "Deschideti intai un desen.")
+            return
+        if self.phole_dialog is not None and self.phole_dialog.winfo_exists():
+            self.phole_dialog.lift()
+            return
+        self.phole_dialog = ProfileHolesDialog(self)
 
     def set_circle_kind(self, m, lbl=None):
         lbl = lbl or next(l for l, k, _ in CIRCLE_KINDS if k == m)
@@ -25020,6 +25538,8 @@ class App(tk.Tk):
         self.pp = None
         self.brk = None
         pre_sel = list(self.sel) if self.sel else []
+        if getattr(self, "phole_dialog", None) is not None:
+            self.phole_dialog.close()
         if getattr(self, "grid_dialog", None) is not None:
             try:
                 self.grid_dialog.close()

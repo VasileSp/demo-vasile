@@ -1761,6 +1761,22 @@ def main():
     check("Gaurire G8x: G17 Q1 ... M30, 2 x M06, G80 dupa fiecare ciclu",
           L_[0].endswith("G17 Q1") and L_[-1].endswith("M30") and sum("M06" in l_ for l_ in L_) == 2
           and sum(l_.endswith(" G80") for l_ in L_) == 3)
+    # frezare elicoidala HEL / FRF (se sterg dupa verificare: capturile raman cu cele doua operatii)
+    n0_ = len(a.post_ops)
+    a.open_drill(); dd = a.drill_dialog
+    dd.pos.set("3"); dd.cycle.set("HEL"); a.update()
+    check(f"Gaura frezata elicoidal Ø12: freza propusa {dd.v['D'].get()}", dd.v["D"].get() == "6")
+    dd.v["depth"].set("10"); dd.apply()
+    dd.pos.set("1"); dd.cycle.set("FRF"); a.update()
+    dd.v["depth"].set("9"); dd.apply(); dd.close()
+    check(f"Filet frezat in Ø8,5: {a.post_ops[-1].get('thr')}, elice G23 in program",
+          len(a.post_ops) == n0_ + 2 and a.post_ops[-1].get("thr") == "M10"
+          and sum(" G23 " in l_ for l_ in a.post_tab.lines) >= 4)
+    del a.post_ops[n0_:]; a.post_tab.refresh(); a.update()
+    check("Gauri pe profil: varfurile 140 x 80 la 10 mm spre interior", [tuple(round(c_, 6) for c_ in p_) for p_ in
+          M.profile_points([{"k": "L", "s": s_, "e": e_} for s_, e_ in (((0, 0), (140, 0)), ((140, 0), (140, 80)),
+                            ((140, 80), (0, 80)), ((0, 80), (0, 0)))], True, "varf", 0, 0, 10)]
+          == [(10, 10), (130, 10), (130, 70), (10, 70)])
     a.post_tab.incr.set(True); a.update()
     g83i_ = next(l_ for l_ in a.post_tab.lines if l_.startswith("N") and " G83 " in l_)
     check(f"Gaurire G8x: CLFINCR=ON -> {g83i_}", " R23. E29.55 " in g83i_)

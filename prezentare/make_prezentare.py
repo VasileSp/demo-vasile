@@ -640,7 +640,7 @@ p2, _ = pic(s, img("gaurire_dialog"), 5.8, 1.6, 7.0, 4.0)
 A.add(s, p1, "fade", trig="after", dur=600)
 A.add(s, p2, "fly", trig="after", dur=700, dir="r")
 items(s, 5.9, 5.75, 6.9, [
-    ("Cicluri G82-G86", "gaurire, tarodare, alezare; regimuri calculate"),
+    ("Cicluri G82-G86", "gaurire, tarodare, alezare; gauri si filete frezate pe elice"),
     ("Doua masini", "Fidia (.nc) sau Fermat WFT 13 (TNC 640, .H)"),
     ("Timp estimat", "pe fiecare operatie si total"),
 ], size=14, gap=0.42)
