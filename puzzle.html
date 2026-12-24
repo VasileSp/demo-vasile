@@ -1,0 +1,802 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Puzzle foto</title>
+<style>
+  :root {
+    --table: #27403f;
+    --table-deep: #1c302f;
+    --line: #45625f;
+    --text: #eef2ea;
+    --muted: #a9bdb6;
+    --accent: #f2b63c;
+    --accent-ink: #2a1e02;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--table);
+    color: var(--text);
+    font: 16px/1.45 "Segoe UI", system-ui, sans-serif;
+  }
+  button, input { font: inherit; }
+  button {
+    min-height: 40px;
+    padding: 0 14px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text);
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  button:hover { background: #ffffff14; }
+  button[aria-pressed="true"] { background: var(--text); border-color: var(--text); color: var(--table-deep); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+  button.primary:hover { background: #ffc957; }
+  button:disabled { opacity: .45; cursor: default; }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+  /* Ecranul de pregătire */
+  #setup {
+    min-height: 100%;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 340px;
+    gap: 40px;
+    padding: 32px 40px;
+    max-width: 1360px;
+    margin: 0 auto;
+    align-items: center;
+  }
+  #drop {
+    position: relative;
+    height: min(76vh, 760px);
+    min-height: 300px;
+    display: grid;
+    place-items: center;
+    border: 2px dashed var(--line);
+    border-radius: 10px;
+    background: var(--table-deep);
+  }
+  #drop.over { border-color: var(--accent); }
+  #drop.has-photo { border-color: transparent; background: none; }
+  #preview { position: absolute; inset: 0; margin: auto; max-width: 100%; max-height: 100%; }
+  .empty { text-align: center; padding: 24px; }
+  .empty p { margin: 0 0 20px; color: var(--muted); }
+  .empty p.lead { font-size: 22px; color: var(--text); margin-bottom: 6px; }
+  .empty button { margin: 4px; }
+  h1 { font-size: 34px; line-height: 1.1; margin: 0 0 24px; font-weight: 650; }
+  fieldset { border: 0; margin: 0 0 20px; padding: 0; }
+  legend { padding: 0; margin-bottom: 8px; color: var(--muted); }
+  .level {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    min-height: 46px;
+    padding: 0 14px;
+    border: 1px solid var(--line);
+    border-bottom-width: 0;
+    cursor: pointer;
+  }
+  .level:first-of-type { border-radius: 8px 8px 0 0; }
+  .level:last-of-type { border-radius: 0 0 8px 8px; border-bottom-width: 1px; }
+  .level:hover { background: #ffffff0d; }
+  .level:has(:checked) { background: var(--text); color: var(--table-deep); font-weight: 600; }
+  .level:has(:focus-visible) { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .level input { position: absolute; opacity: 0; pointer-events: none; }
+  .level span:last-child { font-variant-numeric: tabular-nums; }
+  .check { display: flex; gap: 10px; align-items: flex-start; padding: 6px 0; cursor: pointer; }
+  .check input { width: 18px; height: 18px; margin: 3px 0 0; accent-color: var(--accent); flex: none; }
+  .check small { display: block; color: var(--muted); font-size: 14px; }
+  .actions { display: grid; gap: 10px; margin-top: 20px; }
+  .actions .primary { min-height: 50px; font-size: 18px; }
+  #error { color: #ffb4a2; margin: 12px 0 0; min-height: 1.4em; }
+
+  /* Ecranul de joc */
+  #game { height: 100vh; height: 100dvh; display: flex; flex-direction: column; }
+  #bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 16px;
+    background: var(--table-deep);
+  }
+  #stats { display: flex; gap: 22px; margin-right: auto; font-variant-numeric: tabular-nums; }
+  #stats b { font-size: 20px; font-weight: 600; }
+  #stats span { color: var(--muted); }
+  #stage { flex: 1; min-height: 0; position: relative; overflow: hidden; }
+  #table { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; display: block; }
+  #photo {
+    position: absolute; right: 16px; top: 16px;
+    max-width: 38%; max-height: 55%;
+    border: 4px solid var(--text);
+    box-shadow: 0 8px 30px #0008;
+    pointer-events: none;
+  }
+
+  dialog {
+    border: 0; border-radius: 12px; padding: 32px;
+    background: var(--text); color: var(--table-deep);
+    width: min(420px, calc(100vw - 32px));
+  }
+  dialog::backdrop { background: #0f1c1b99; }
+  dialog h2 { margin: 0 0 8px; font-size: 28px; line-height: 1.15; }
+  dialog p { margin: 0 0 24px; }
+  dialog div { display: flex; gap: 10px; flex-wrap: wrap; }
+  dialog button { color: var(--table-deep); border-color: #9fb0a8; }
+
+  @media (max-width: 860px) {
+    #setup { grid-template-columns: minmax(0, 1fr); gap: 24px; padding: 20px 16px; align-items: start; }
+    #drop { height: 44vh; }
+    h1 { font-size: 28px; margin-bottom: 16px; }
+    #bar { padding: 8px; gap: 6px; }
+    #bar button { padding: 0 10px; font-size: 14px; }
+    #stats { width: 100%; }
+  }
+</style>
+</head>
+<body>
+
+<main id="setup">
+  <div id="drop">
+    <canvas id="preview" hidden aria-label="Poza aleasă, cu liniile de tăiere"></canvas>
+    <div class="empty" id="empty">
+      <p class="lead">Trage o poză aici</p>
+      <p>sau lipește una cu Ctrl+V</p>
+      <button class="primary" id="pick">Alege o poză</button>
+      <button id="sample">Folosește o imagine de probă</button>
+    </div>
+  </div>
+  <section>
+    <h1>Puzzle foto</h1>
+    <fieldset id="levels"><legend>Dificultate</legend></fieldset>
+    <label class="check"><input type="checkbox" id="optGhost">
+      <span>Model pe tablă<small>Poza se vede șters sub piese</small></span></label>
+    <label class="check"><input type="checkbox" id="optRotate">
+      <span>Piese rotite<small>Clic pe o piesă ca să o întorci</small></span></label>
+    <div class="actions">
+      <button class="primary" id="start" disabled>Începe jocul</button>
+      <button id="resume" hidden>Continuă jocul început</button>
+      <button id="change" hidden>Schimbă poza</button>
+    </div>
+    <p id="error" role="alert"></p>
+  </section>
+  <input type="file" id="file" accept="image/*" hidden>
+</main>
+
+<main id="game" hidden>
+  <div id="bar">
+    <div id="stats">
+      <div><b id="count">0</b> <span>piese la loc</span></div>
+      <div><b id="time">0:00</b></div>
+    </div>
+    <button id="bGhost" aria-pressed="false">Model pe tablă</button>
+    <button id="bPhoto" aria-pressed="false">Vezi poza</button>
+    <button id="bEdges" aria-pressed="false">Doar marginile</button>
+    <button id="bTidy">Împrăștie piesele</button>
+    <button id="bSound" aria-pressed="true">Sunet</button>
+    <button id="bMenu">Meniu</button>
+  </div>
+  <div id="stage">
+    <canvas id="table"></canvas>
+    <canvas id="photo" hidden></canvas>
+  </div>
+</main>
+
+<dialog id="win">
+  <h2>Ai terminat puzzle-ul!</h2>
+  <p id="winText"></p>
+  <div>
+    <button class="primary" id="again">Joacă din nou</button>
+    <button id="toMenu">Altă poză sau alt nivel</button>
+  </div>
+</dialog>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+
+const LEVELS = [
+  { id: "usor",    name: "Ușor",    n: 12,  ghost: true,  rotate: false },
+  { id: "mediu",   name: "Mediu",   n: 35,  ghost: false, rotate: false },
+  { id: "greu",    name: "Greu",    n: 80,  ghost: false, rotate: false },
+  { id: "expert",  name: "Expert",  n: 150, ghost: false, rotate: true },
+  { id: "maestru", name: "Maestru", n: 300, ghost: false, rotate: true },
+];
+const SIZE = 1600; // latura lungă a pozei, în unități de joc
+
+let photo = null;          // canvas cu poza normalizată
+let level = LEVELS[0];
+let cut = null;            // tăietura afișată în previzualizare și folosită la start
+let G = null;              // jocul curent
+let soundOn = true;
+
+/* ---------- Tăierea pozei ---------- */
+
+function gridFor(n, W, H) {
+  const cols = Math.max(2, Math.round(Math.sqrt(n * W / H)));
+  return { cols, rows: Math.max(2, Math.round(n / cols)) };
+}
+
+// O latură: 13 puncte (start + 4 curbe Bezier), în coordonatele pozei.
+function makeEdge(x0, y0, x1, y1, h, flat) {
+  const dx = x1 - x0, dy = y1 - y0, len = Math.hypot(dx, dy);
+  const nx = -dy / len, ny = dx / len;
+  const side = Math.random() < .5 ? -1 : 1;
+  const shift = (Math.random() - .5) * .12, k = .9 + Math.random() * .2;
+  const base = flat
+    ? Array.from({ length: 13 }, (_, i) => [i / 12, 0])
+    : [[0,0],[.25,.02],[.46,-.04],[.42,.08],[.385,.185],[.36,.27],[.5,.27],
+       [.64,.27],[.615,.185],[.58,.08],[.54,-.04],[.75,.02],[1,0]];
+  return base.map(([t, u], i) => {
+    if (!flat && i > 0 && i < 12) t += shift;
+    const v = u * h * side * k;
+    return [x0 + dx * t + nx * v, y0 + dy * t + ny * v];
+  });
+}
+
+function makeCut(W, H, n) {
+  const { cols, rows } = gridFor(n, W, H);
+  const cw = W / cols, ch = H / rows, m = Math.min(cw, ch);
+  const hor = [], ver = [];
+  for (let r = 0; r <= rows; r++) {
+    hor.push([]);
+    for (let c = 0; c < cols; c++)
+      hor[r].push(makeEdge(c * cw, r * ch, (c + 1) * cw, r * ch, m, r === 0 || r === rows));
+  }
+  for (let r = 0; r < rows; r++) {
+    ver.push([]);
+    for (let c = 0; c <= cols; c++)
+      ver[r].push(makeEdge(c * cw, r * ch, c * cw, (r + 1) * ch, m, c === 0 || c === cols));
+  }
+  return { W, H, cols, rows, cw, ch, m, hor, ver };
+}
+
+function traceEdge(path, pts) {
+  for (let i = 1; i < 13; i += 3)
+    path.bezierCurveTo(...pts[i], ...pts[i + 1], ...pts[i + 2]);
+}
+
+function piecePath(k, c, r) {
+  const p = new Path2D();
+  p.moveTo(...k.hor[r][c][0]);
+  traceEdge(p, k.hor[r][c]);
+  traceEdge(p, k.ver[r][c + 1]);
+  traceEdge(p, [...k.hor[r + 1][c]].reverse());
+  traceEdge(p, [...k.ver[r][c]].reverse());
+  p.closePath();
+  return p;
+}
+
+function newCanvas(w, h) {
+  const c = document.createElement("canvas");
+  c.width = Math.ceil(w); c.height = Math.ceil(h);
+  return c;
+}
+
+function makePiece(k, c, r) {
+  const path = piecePath(k, c, r);
+  const pad = Math.ceil(k.m * .34) + 6;
+  const x = Math.floor(c * k.cw - pad), y = Math.floor(r * k.ch - pad);
+  const w = k.cw + pad * 2 + 1, h = k.ch + pad * 2 + 1;
+
+  const img = newCanvas(w, h), g = img.getContext("2d");
+  g.translate(-x, -y);
+  g.save();
+  g.clip(path);
+  g.drawImage(photo, 0, 0);
+  const b = Math.max(1, k.m * .012);
+  g.lineWidth = b * 2;
+  g.translate(b, b);
+  g.strokeStyle = "rgba(255,255,255,.4)"; g.stroke(path);
+  g.translate(-2 * b, -2 * b);
+  g.strokeStyle = "rgba(0,0,0,.4)"; g.stroke(path);
+  g.restore();
+
+  const shadow = newCanvas(w, h), s = shadow.getContext("2d");
+  s.translate(-x, -y);
+  s.shadowColor = "rgba(0,0,0,.75)";
+  s.shadowBlur = Math.max(5, k.m * .07);
+  s.fill(path);
+
+  return {
+    c, r, path, x, y, img, shadow,
+    cx: (c + .5) * k.cw, cy: (r + .5) * k.ch,
+    border: c === 0 || r === 0 || c === k.cols - 1 || r === k.rows - 1,
+  };
+}
+
+/* ---------- Jocul ----------
+   Un grup = piese lipite între ele. Transformarea lui duce coordonatele pozei
+   pe masă: masă = pos + R(rot) * punct. Două grupuri se potrivesc exact când
+   au aceeași rotație și aceeași poziție. */
+
+const turn = (x, y, r) => r === 0 ? [x, y] : r === 1 ? [-y, x] : r === 2 ? [-x, -y] : [y, -x];
+
+function startGame() {
+  const k = cut, W = k.W, H = k.H;
+  $("setup").hidden = true;
+  $("game").hidden = false;
+  const st = $("stage").getBoundingClientRect();
+  const aspect = st.width / st.height;
+  let TH = Math.sqrt((k.cols * k.rows < 20 ? 3.8 : 3.1) * W * H / aspect), TW = TH * aspect;
+  const grow = Math.max(1, W * 1.08 / TW, H * 1.08 / TH);
+  TW *= grow; TH *= grow;
+
+  const pieces = [];
+  for (let r = 0; r < k.rows; r++)
+    for (let c = 0; c < k.cols; c++) pieces.push(makePiece(k, c, r));
+
+  G = {
+    k, pieces, TW, TH,
+    bx: (TW - W) / 2, by: (TH - H) / 2,
+    groups: pieces.map((p, i) => ({
+      set: new Set([i]), x: 0, y: 0, locked: false,
+      rot: $("optRotate").checked ? Math.floor(Math.random() * 4) : 0,
+    })),
+    rotate: $("optRotate").checked, level,
+    ghost: $("optGhost").checked, edges: false,
+    ms: 0, tick: performance.now(), done: false, fade: 0, drag: null, flash: null,
+  };
+  scatter();
+  const ph = $("photo");
+  ph.width = W / 2; ph.height = H / 2;
+  ph.getContext("2d").drawImage(photo, 0, 0, W / 2, H / 2);
+  ph.hidden = true;
+  press("bPhoto", false); press("bEdges", false); press("bGhost", G.ghost);
+  updateStats();
+  resize();
+}
+
+function scatter() {
+  const { k, TW, TH, bx, by } = G;
+  const singles = G.groups.filter(g => !g.locked && g.set.size === 1);
+  const ex = k.cw * .62, ey = k.ch * .62;
+  // Piesele mari au voie să acopere puțin tabla, altfel ar sta una peste alta.
+  const lap = G.pieces.length < 20 ? .5 : 1, tx = ex * lap, ty = ey * lap;
+  const placed = [];
+  for (const g of singles.sort(() => Math.random() - .5)) {
+    let best = null, bestScore = -Infinity;
+    for (let t = 0; t < 40; t++) {
+      const x = ex + Math.random() * Math.max(1, TW - 2 * ex);
+      const y = ey + Math.random() * Math.max(1, TH - 2 * ey);
+      const ox = Math.min(x + tx, bx + k.W) - Math.max(x - tx, bx);
+      const oy = Math.min(y + ty, by + k.H) - Math.max(y - ty, by);
+      let score = TW;
+      for (const q of placed) score = Math.min(score, Math.hypot(q[0] - x, q[1] - y));
+      if (ox > 0 && oy > 0) score -= 10 * TW + ox * oy / k.m;
+      if (score > bestScore) { bestScore = score; best = [x, y]; }
+    }
+    placed.push(best);
+    const p = G.pieces[[...g.set][0]];
+    const [px, py] = turn(p.cx, p.cy, g.rot);
+    g.x = best[0] - px; g.y = best[1] - py;
+  }
+}
+
+const isHidden = g => G.edges && !g.locked && ![...g.set].some(i => G.pieces[i].border);
+
+function touching(a, b) {
+  const { cols } = G.k;
+  const [s, l] = a.set.size < b.set.size ? [a.set, b.set] : [b.set, a.set];
+  for (const i of s) {
+    const c = i % cols;
+    if ((c > 0 && l.has(i - 1)) || (c < cols - 1 && l.has(i + 1)) ||
+        l.has(i - cols) || l.has(i + cols)) return true;
+  }
+  return false;
+}
+
+function merge(g, other) {
+  g.x = other.x; g.y = other.y;
+  g.locked = g.locked || other.locked;
+  for (const i of other.set) g.set.add(i);
+  G.groups.splice(G.groups.indexOf(other), 1);
+}
+
+function settle(g) {
+  const tol = Math.min(G.k.m * .35, Math.max(G.k.m * .18, 9 / view.s));
+  const fresh = [...g.set];
+  let snapped = false, again = true;
+  while (again) {
+    again = false;
+    if (!g.locked && g.rot === 0 && Math.hypot(g.x - G.bx, g.y - G.by) < tol) {
+      g.x = G.bx; g.y = G.by; g.locked = true;
+      const base = G.groups.find(o => o !== g && o.locked);
+      if (base) merge(g, base);
+      snapped = true;
+    }
+    if (g.locked) break;
+    for (const o of G.groups) {
+      if (o === g || o.locked || o.rot !== g.rot || isHidden(o)) continue;
+      if (Math.hypot(o.x - g.x, o.y - g.y) < tol && touching(g, o)) {
+        merge(g, o);
+        snapped = again = true;
+        break;
+      }
+    }
+  }
+  if (!g.locked && g.set.size === G.pieces.length && g.rot === 0) {
+    g.x = G.bx; g.y = G.by; g.locked = true;
+  }
+  // Grupurile mari stau dedesubt, ca să nu ascundă piesele mici.
+  G.groups.sort((a, b) => (b.locked - a.locked) || (b.set.size - a.set.size));
+  if (snapped) {
+    click();
+    G.flash = { set: fresh, g, t: performance.now() };
+  }
+  updateStats();
+  if (g.locked && g.set.size === G.pieces.length) finish();
+  draw();
+}
+
+function rotateAt(g, x, y) {
+  const dx = g.x - x, dy = g.y - y;
+  g.x = x - dy; g.y = y + dx;
+  g.rot = (g.rot + 1) % 4;
+}
+
+function placedCount() {
+  const b = G.groups.find(g => g.locked);
+  return b ? b.set.size : 0;
+}
+function updateStats() {
+  $("count").textContent = placedCount() + " / " + G.pieces.length;
+  $("time").textContent = fmt(G.ms);
+}
+function fmt(ms) {
+  const s = Math.floor(ms / 1000), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60;
+  return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(s % 60).padStart(2, "0");
+}
+
+function finish() {
+  G.done = true;
+  G.doneAt = performance.now();
+  const key = "puzzle-foto:" + G.level.id + (G.rotate ? ":rotit" : "");
+  let best = 0;
+  try { best = +localStorage.getItem(key) || 0; } catch {}
+  const record = !best || G.ms < best;
+  if (record) try { localStorage.setItem(key, Math.round(G.ms)); } catch {}
+  $("winText").textContent =
+    `${G.pieces.length} de piese, nivel ${G.level.name}${G.rotate ? " cu piese rotite" : ""}, în ${fmt(G.ms)}. ` +
+    (!best ? "Acesta e timpul de bătut data viitoare."
+      : record ? `Record nou! Cel vechi era ${fmt(best)}.` : `Recordul tău este ${fmt(best)}.`);
+  fanfare();
+  const game = G;
+  setTimeout(() => { if (G === game && !$("game").hidden) $("win").showModal(); }, 1500);
+}
+
+/* ---------- Desenarea ---------- */
+
+const table = $("table"), ctx = table.getContext("2d");
+const view = { s: 1, ox: 0, oy: 0, dpr: 1 };
+let queued = false;
+
+function resize() {
+  if (!G || $("game").hidden) return;
+  const r = $("stage").getBoundingClientRect();
+  if (!r.width || !r.height) return;
+  view.dpr = window.devicePixelRatio || 1;
+  table.width = Math.round(r.width * view.dpr);
+  table.height = Math.round(r.height * view.dpr);
+  view.s = Math.min(r.width / G.TW, r.height / G.TH);
+  view.ox = (r.width - G.TW * view.s) / 2;
+  view.oy = (r.height - G.TH * view.s) / 2;
+  draw();
+}
+
+function draw() {
+  if (!queued) { queued = true; requestAnimationFrame(paint); }
+}
+
+function paint(now) {
+  queued = false;
+  if (!G || $("game").hidden) return;
+  const { k, bx, by } = G, z = view.s * view.dpr;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, table.width, table.height);
+  ctx.imageSmoothingQuality = "high";
+  const toTable = () => ctx.setTransform(z, 0, 0, z, view.ox * view.dpr, view.oy * view.dpr);
+  toTable();
+
+  ctx.fillStyle = "#1c302f";
+  ctx.fillRect(bx, by, k.W, k.H);
+  if (G.ghost) {
+    ctx.globalAlpha = .28;
+    ctx.drawImage(photo, bx, by, k.W, k.H);
+    ctx.globalAlpha = 1;
+  }
+  ctx.strokeStyle = "#a9bdb6";
+  ctx.lineWidth = 1.5 / view.s;
+  ctx.strokeRect(bx, by, k.W, k.H);
+
+  for (const g of G.groups) {
+    if (isHidden(g)) continue;
+    toTable();
+    ctx.translate(g.x, g.y);
+    ctx.rotate(g.rot * Math.PI / 2);
+    if (G.drag && G.drag.g === g) {
+      const [sx, sy] = turn(k.m * .05, k.m * .07, (4 - g.rot) % 4);
+      for (const i of g.set) ctx.drawImage(G.pieces[i].shadow, G.pieces[i].x + sx, G.pieces[i].y + sy);
+    }
+    for (const i of g.set) ctx.drawImage(G.pieces[i].shadow, G.pieces[i].x, G.pieces[i].y);
+    for (const i of g.set) ctx.drawImage(G.pieces[i].img, G.pieces[i].x, G.pieces[i].y);
+    if (G.flash && G.flash.g === g) {
+      const a = 1 - (now - G.flash.t) / 350;
+      if (a > 0) {
+        ctx.fillStyle = `rgba(255,255,255,${Math.min(1, a) * .45})`;
+        for (const i of G.flash.set) ctx.fill(G.pieces[i].path);
+        draw();
+      } else G.flash = null;
+    }
+  }
+
+  if (G.done) { // îmbinările dispar și rămâne poza întreagă
+    const a = Math.max(0, Math.min(1, (now - G.doneAt - 300) / 900));
+    toTable();
+    ctx.globalAlpha = a;
+    ctx.drawImage(photo, bx, by, k.W, k.H);
+    ctx.globalAlpha = 1;
+    if (a < 1) draw();
+  }
+}
+
+/* ---------- Mouse și atingere ---------- */
+
+const probe = newCanvas(1, 1).getContext("2d");
+
+function toWorld(e) {
+  const r = table.getBoundingClientRect();
+  const x = (e.clientX - r.left - view.ox) / view.s, y = (e.clientY - r.top - view.oy) / view.s;
+  return [Math.max(0, Math.min(G.TW, x)), Math.max(0, Math.min(G.TH, y))];
+}
+
+function pieceAt(x, y) {
+  for (let n = G.groups.length - 1; n >= 0; n--) {
+    const g = G.groups[n];
+    if (g.locked || isHidden(g)) continue;
+    const [px, py] = turn(x - g.x, y - g.y, (4 - g.rot) % 4);
+    for (const i of g.set)
+      if (probe.isPointInPath(G.pieces[i].path, px, py)) return { g, i };
+  }
+  return null;
+}
+
+table.addEventListener("pointerdown", e => {
+  if (!G || G.done || G.drag || e.button !== 0) return;
+  const [x, y] = toWorld(e), hit = pieceAt(x, y);
+  if (!hit) return;
+  try { table.setPointerCapture(e.pointerId); } catch {}
+  G.groups.push(...G.groups.splice(G.groups.indexOf(hit.g), 1));
+  G.drag = { ...hit, id: e.pointerId, x, y, sx: e.clientX, sy: e.clientY, moved: false };
+  table.style.cursor = "grabbing";
+  draw();
+});
+
+table.addEventListener("pointermove", e => {
+  if (!G || G.done) return;
+  const [x, y] = toWorld(e), d = G.drag;
+  if (!d) {
+    if (e.pointerType === "mouse") table.style.cursor = pieceAt(x, y) ? "grab" : "";
+    return;
+  }
+  if (d.id !== e.pointerId) return;
+  if (!d.moved && Math.hypot(e.clientX - d.sx, e.clientY - d.sy) < 5) return;
+  d.moved = true;
+  d.g.x += x - d.x; d.g.y += y - d.y;
+  d.x = x; d.y = y;
+  draw();
+});
+
+function drop(e) {
+  const d = G && G.drag;
+  if (!d || d.id !== e.pointerId) return;
+  G.drag = null;
+  table.style.cursor = "";
+  if (!d.moved && !d.turned && G.rotate && e.type === "pointerup") {
+    const p = G.pieces[d.i], [cx, cy] = turn(p.cx, p.cy, d.g.rot);
+    rotateAt(d.g, d.g.x + cx, d.g.y + cy);
+  }
+  settle(d.g);
+}
+table.addEventListener("pointerup", drop);
+table.addEventListener("pointercancel", drop);
+
+function turnDragged() {
+  const d = G && G.drag;
+  if (!d || !G.rotate) return;
+  rotateAt(d.g, d.x, d.y);
+  d.turned = true;
+  draw();
+}
+table.addEventListener("contextmenu", e => { e.preventDefault(); turnDragged(); });
+addEventListener("keydown", e => {
+  if (e.key.toLowerCase() === "r" && !e.ctrlKey && !e.metaKey) turnDragged();
+});
+
+/* ---------- Sunet ---------- */
+
+let audio = null;
+function tone(freq, at, len, vol) {
+  if (!soundOn) return;
+  try {
+    audio = audio || new AudioContext();
+    const t = audio.currentTime + at, o = audio.createOscillator(), v = audio.createGain();
+    o.type = "triangle"; o.frequency.value = freq;
+    v.gain.setValueAtTime(vol, t);
+    v.gain.exponentialRampToValueAtTime(.0001, t + len);
+    o.connect(v).connect(audio.destination);
+    o.start(t); o.stop(t + len);
+  } catch {}
+}
+const click = () => { tone(520, 0, .06, .25); tone(780, .04, .08, .18); };
+const fanfare = () => [523, 659, 784, 1047].forEach((f, i) => tone(f, .15 + i * .13, .4, .2));
+
+/* ---------- Alegerea pozei ---------- */
+
+function setPhoto(src, w, h) {
+  const s = SIZE / Math.max(w, h);
+  const c = newCanvas(Math.max(1, Math.round(w * s)), Math.max(1, Math.round(h * s)));
+  const g = c.getContext("2d");
+  g.imageSmoothingQuality = "high";
+  g.fillStyle = "#fff"; // pentru imagini transparente
+  g.fillRect(0, 0, c.width, c.height);
+  g.drawImage(src, 0, 0, c.width, c.height);
+  photo = c;
+  G = null; // jocul vechi folosea altă poză
+  $("resume").hidden = true;
+  $("empty").hidden = true;
+  $("preview").hidden = false;
+  $("change").hidden = false;
+  $("start").disabled = false;
+  $("drop").classList.add("has-photo");
+  $("error").textContent = "";
+  refresh();
+}
+
+function loadFile(file) {
+  if (!file) return;
+  const url = URL.createObjectURL(file), img = new Image();
+  img.onload = () => {
+    if (img.naturalWidth) setPhoto(img, img.naturalWidth, img.naturalHeight);
+    URL.revokeObjectURL(url);
+  };
+  img.onerror = () => {
+    URL.revokeObjectURL(url);
+    $("error").textContent = "Fișierul nu poate fi deschis ca poză. Încearcă un JPG sau PNG.";
+  };
+  img.src = url;
+}
+
+function refresh() {
+  document.querySelectorAll(".level").forEach((el, i) => {
+    const n = LEVELS[i].n;
+    let label = "~" + n;
+    if (photo) { const q = gridFor(n, photo.width, photo.height); label = q.cols * q.rows; }
+    el.lastElementChild.textContent = label + (n >= 20 ? " de piese" : " piese");
+  });
+  if (!photo) return;
+  cut = makeCut(photo.width, photo.height, level.n);
+  const c = $("preview"), g = c.getContext("2d");
+  c.width = photo.width; c.height = photo.height;
+  g.drawImage(photo, 0, 0);
+  const p = new Path2D();
+  for (const set of [cut.hor.slice(1, -1), cut.ver.map(r => r.slice(1, -1))])
+    for (const row of set) for (const e of row) { p.moveTo(...e[0]); traceEdge(p, e); }
+  g.lineWidth = 5; g.strokeStyle = "rgba(0,0,0,.45)"; g.stroke(p);
+  g.lineWidth = 2.5; g.strokeStyle = "rgba(255,255,255,.9)"; g.stroke(p);
+}
+
+function samplePhoto() {
+  const W = 1600, H = 1067, c = newCanvas(W, H), g = c.getContext("2d");
+  const grad = (y0, y1, ...cs) => {
+    const q = g.createLinearGradient(0, y0, 0, y1);
+    cs.forEach((v, i) => q.addColorStop(i / (cs.length - 1), v));
+    return q;
+  };
+  g.fillStyle = grad(0, 620, "#27407a", "#c76b7a", "#ffc37a"); g.fillRect(0, 0, W, H);
+  g.fillStyle = "#fff1c4"; g.beginPath(); g.arc(1080, 430, 75, 0, 7); g.fill();
+  const ridge = (base, amp, f, col) => {
+    g.fillStyle = col; g.beginPath(); g.moveTo(0, H);
+    for (let x = 0; x <= W; x += 8)
+      g.lineTo(x, base - amp * (Math.sin(x * f) + .5 * Math.sin(x * f * 2.7 + 1) + .25 * Math.sin(x * f * 6.1)));
+    g.lineTo(W, H); g.fill();
+  };
+  ridge(520, 90, .006, "#8a5a80"); ridge(600, 60, .009, "#5b4672"); ridge(680, 35, .013, "#35395f");
+  g.fillStyle = grad(700, H, "#d98b76", "#3b4a7c", "#1d2a55"); g.fillRect(0, 710, W, H);
+  for (let i = 0; i < 170; i++) {
+    const y = 720 + Math.random() * 340, w = 30 + Math.random() * 130;
+    g.fillStyle = `rgba(255,${190 + Math.random() * 50 | 0},150,${.1 + Math.random() * .3})`;
+    g.fillRect(1080 + (Math.random() - .5) * (y - 560) * 2.4 - w / 2, y, w, 3 + (y - 700) / 60);
+  }
+  for (let i = 0; i < 34; i++) {
+    const x = i < 20 ? i * 27 + Math.random() * 20 : 1230 + (i - 20) * 28, h = 130 + Math.random() * 190, y = 1067 - (i % 3) * 22;
+    g.fillStyle = ["#12241f", "#1b3a2e", "#28503a"][i % 3];
+    for (let t = 0; t < 4; t++) {
+      const top = y - h + t * h * .2, w = 22 + t * 14;
+      g.beginPath(); g.moveTo(x, top); g.lineTo(x + w, top + h * .4); g.lineTo(x - w, top + h * .4); g.fill();
+    }
+  }
+  setPhoto(c, W, H);
+}
+
+/* ---------- Butoane ---------- */
+
+LEVELS.forEach((l, i) => {
+  const el = document.createElement("label");
+  el.className = "level";
+  el.innerHTML = `<span><input type="radio" name="level">${l.name}</span><span></span>`;
+  const input = el.querySelector("input");
+  input.checked = i === 0;
+  input.addEventListener("change", () => selectLevel(l));
+  $("levels").append(el);
+});
+function selectLevel(l) {
+  level = l;
+  $("optGhost").checked = l.ghost;
+  $("optRotate").checked = l.rotate;
+  refresh();
+}
+selectLevel(level);
+
+function press(id, on) { $(id).setAttribute("aria-pressed", on); }
+function showMenu() {
+  $("win").close();
+  $("game").hidden = true;
+  $("setup").hidden = false;
+  $("resume").hidden = !G || G.done;
+}
+
+$("pick").onclick = $("change").onclick = () => $("file").click();
+$("file").onchange = e => { loadFile(e.target.files[0]); e.target.value = ""; };
+$("sample").onclick = samplePhoto;
+$("start").onclick = startGame;
+$("resume").onclick = () => {
+  $("setup").hidden = true; $("game").hidden = false;
+  G.tick = performance.now();
+  resize();
+};
+$("bGhost").onclick = () => { G.ghost = !G.ghost; press("bGhost", G.ghost); draw(); };
+$("bPhoto").onclick = () => { const h = $("photo").hidden = !$("photo").hidden; press("bPhoto", !h); };
+$("bEdges").onclick = () => { G.edges = !G.edges; press("bEdges", G.edges); draw(); };
+$("bTidy").onclick = () => { if (!G.done) { scatter(); draw(); } };
+$("bSound").onclick = () => { soundOn = !soundOn; press("bSound", soundOn); };
+$("bMenu").onclick = $("toMenu").onclick = showMenu;
+$("again").onclick = () => {
+  $("win").close();
+  cut = makeCut(photo.width, photo.height, G.level.n);
+  startGame();
+};
+
+addEventListener("dragover", e => { e.preventDefault(); $("drop").classList.add("over"); });
+addEventListener("dragleave", e => { if (!e.relatedTarget) $("drop").classList.remove("over"); });
+addEventListener("drop", e => {
+  e.preventDefault();
+  $("drop").classList.remove("over");
+  if (!$("setup").hidden) loadFile(e.dataTransfer.files[0]);
+});
+addEventListener("paste", e => {
+  if ($("setup").hidden) return;
+  const f = [...e.clipboardData.files].find(f => f.type.startsWith("image/"));
+  if (f) loadFile(f);
+});
+
+new ResizeObserver(resize).observe($("stage"));
+
+// Cronometrul stă pe loc în meniu și când fereastra nu e vizibilă.
+setInterval(() => {
+  const now = performance.now();
+  if (G && !G.done && !$("game").hidden && !document.hidden) {
+    G.ms += Math.min(1000, now - G.tick);
+    $("time").textContent = fmt(G.ms);
+  }
+  if (G) G.tick = now;
+}, 250);
+</script>
+</body>
+</html>
