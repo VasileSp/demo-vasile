@@ -247,7 +247,7 @@ def _artists_extent(ax):
         return None
     return a_[0], a_[1], b_[0], b_[1]
 # versiunea programului (butonul Despre); aceeasi ca VERSIUNE / DATA din manual/make_manual.py (imagini.py verifica)
-VERSIUNE = "4.97"
+VERSIUNE = "4.98"
 DATA_VERSIUNE = "24.12.2026"
 AUTOR = "By eng Spirea Vasile"
 # tastele rapide matplotlib (l, g, s, p, o, ...) ar incurca tastarea coordonatelor
@@ -11602,6 +11602,9 @@ def cstr_solve(doc, active=(), keep_dims=(), all_dims=True, free=None, free0=Non
             S.eq([v[0]], lambda q, x0=p[0]: q[0] - x0)
             S.eq([v[1]], lambda q, y0=p[1]: q[0] - y0)
     x, err = _solve_min_move(S)
+    # cerc turtit la raza 0 (ex. linia tangenta mutata prin centrul lui): ecuatiile sunt respectate, geometria nu
+    if any(S.x[r] > 1e-3 and x[r] < 1e-4 for _c, r in circ.values()):
+        err = math.inf
     if err > 1e-6:
         if pivots:                               # rotirea in jurul intersectiei nu ajunge (alte constrangeri)
             return cstr_solve(doc, active, keep_dims, all_dims, free, free0, pivots=False)
@@ -11609,6 +11612,8 @@ def cstr_solve(doc, active=(), keep_dims=(), all_dims=True, free=None, free0=Non
             return cstr_solve(doc, active, keep_dims, all_dims, free=None, free0=free0, pivots=True)
         if all_dims:
             return cstr_solve(doc, active, keep_dims, all_dims=False, free=free0, free0=free0, pivots=True)
+        if err == math.inf:
+            raise ValueError("un cerc sau un arc constrans ar ramane cu raza 0")
         raise ValueError("constrangerile nu pot fi respectate impreuna cu cotele impuse / punctele fixe "
                          f"(abatere {err:.3g})")
     X = lambda i: float(x[i])

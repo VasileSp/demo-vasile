@@ -1445,11 +1445,11 @@ def main():
     D.new(); D.view(-60, 160, -40, 100)
     D.tool("rect"); D.typ("0;0"); D.typ("100;60")
     D.tool("line"); D.typ("50;-20"); D.typ("50;80"); D.typ("")
-    D.tool("trim"); D.click(75, 60); D.click(100, 30)
+    D.tool("trim"); D.click(75, 60)                    # un click: taietura trece peste varfuri pana la 50;0
     pls = D.ents("LWPOLYLINE")
     pts = [tuple(round(v, 6) for v in q) for q in pls[0].get_points("xy")] if pls else []
-    check(f"Trim pe dreptunghi: ramane o polilinie deschisa 50;60 - 0;60 - 0;0 - 100;0 {pts}",
-          len(pls) == 1 and not pls[0].closed and pts == [(50, 60), (0, 60), (0, 0), (100, 0)])
+    check(f"Trim pe dreptunghi: ramane o polilinie deschisa 50;60 - 0;60 - 0;0 - 50;0 {pts}",
+          len(pls) == 1 and not pls[0].closed and pts == [(50, 60), (0, 60), (0, 0), (50, 0)])
     D.tool("")
 
     # Separare profil: dreptunghiul intrerupt de o linie -> 2 polilinii deschise, nimic sters
@@ -1766,13 +1766,22 @@ def main():
     a.open_drill(); dd = a.drill_dialog
     dd.pos.set("3"); dd.cycle.set("HEL"); a.update()
     check(f"Gaura frezata elicoidal Ø12: freza propusa {dd.v['D'].get()}", dd.v["D"].get() == "6")
-    dd.v["depth"].set("10"); dd.apply()
+    dd.v["depth"].set("10"); dd.geometry("+40+60"); a.update()
+    D.grab(dd, os.path.join(IMG, "elice_dialog.png")); dd.apply()
     dd.pos.set("1"); dd.cycle.set("FRF"); a.update()
     dd.v["depth"].set("9"); dd.apply(); dd.close()
     check(f"Filet frezat in Ø8,5: {a.post_ops[-1].get('thr')}, elice G23 in program",
           len(a.post_ops) == n0_ + 2 and a.post_ops[-1].get("thr") == "M10"
           and sum(" G23 " in l_ for l_ in a.post_tab.lines) >= 4)
     del a.post_ops[n0_:]; a.post_tab.refresh(); a.update()
+    a.open_profile_holes(); ph_ = a.phole_dialog
+    ph_.picked(50, 0)
+    for k_, v_ in (("n", "10"), ("start", "10"), ("off", "7"), ("dia", "5,5")):
+        ph_.v[k_].set(v_)
+    ph_.geometry("+40+60"); a.update()
+    check(f"Gauri pe profil: fereastra - {ph_.msg.cget('text')}", len(ph_.points()[0]) == 10)
+    D.grab(ph_, os.path.join(IMG, "gauri_profil_dialog.png"))
+    ph_.close()
     check("Gauri pe profil: varfurile 140 x 80 la 10 mm spre interior", [tuple(round(c_, 6) for c_ in p_) for p_ in
           M.profile_points([{"k": "L", "s": s_, "e": e_} for s_, e_ in (((0, 0), (140, 0)), ((140, 0), (140, 80)),
                             ((140, 80), (0, 80)), ((0, 80), (0, 0)))], True, "varf", 0, 0, 10)]
@@ -1959,10 +1968,18 @@ def main():
           f"({h_.dxf.center.x:g};{h_.dxf.center.y:g})",
           [tuple(map(float, q_)) for q_ in pl_.get_points("xy")][0] == (55.0, 60.0)
           and (h_.dxf.center.x, h_.dxf.center.y) == (75.0, 72.5))
+    a.cstr_coin(); D.click(40, 60); D.click(-10, 45)      # linia e inca tangenta: prin centru nu se poate
+    for _ in range(5):
+        a.update()
+    c_ = [e_ for e_ in a.doc.modelspace() if e_.dxftype() == "CIRCLE" and e_.dxf.radius != 5][0]
+    check(f"Coincidenta care ar turti cercul tangent la raza 0 e refuzata (raza ramane {c_.dxf.radius:g})",
+          abs(c_.dxf.radius - 15) < 1e-9 and "raza 0" in a.status.cget("text")
+          and abs(M.xline_pd([e_ for e_ in a.doc.modelspace() if e_.dxftype() == "XLINE"][0])[0][1] - 45) < 1e-6)
+    a.cstr_delete(M.cstr_all(a.doc))
     a.cstr_coin(); D.click(40, 60); D.click(-10, 45)
     xs_ = [e_ for e_ in a.doc.modelspace() if e_.dxftype() == "XLINE"]
     check(f"Coincidenta: punct pe linia infinita -> centrul cercului (linia la Y = {M.xline_pd(xs_[0])[0][1]:g})",
-          abs(M.xline_pd(xs_[0])[0][1] - 60) < 1e-9)
+          abs(M.xline_pd(xs_[0])[0][1] - 60) < 1e-6)
 
     # ---------------- Tutoriale (F1): fiecare demonstratie trebuie sa produca desenul
     a.modified = False

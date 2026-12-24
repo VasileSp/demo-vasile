@@ -23,9 +23,10 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.97"
+VERSIUNE = "4.98"
 DATA = "24.12.2026"
 ISTORIC = [
+    ("4.98", "24.12.2026", "Constrangeri: o mutare care ar lasa un cerc sau un arc constrans cu raza 0 (de ex. linia tangenta adusa prin centrul cercului) este refuzata cu mesaj, iar desenul ramane neschimbat."),
     ("4.97", "24.12.2026", "Gaurire G8x: doua operatii noi, dupa ciclurile G222 si G262 din Fidia ISOGRAPH - HEL Gaura frezata elicoidal (din plin sau cu pregaura, elice de degrosare si de finisare) si FRF Filet frezat (dreapta / stanga, un dinte sau freza pieptene, 1-6 treceri), cu G23 la Fidia si CP la Fermat. Gauri pe profil (sageata de langa Cerc): gauri egale pe un contur, dupa numar, dupa pas sau in varfuri, pe contur sau la o distanta de el."),
     ("4.96", "22.12.2026", "Offset la un profil deschis: copia se face pe partea pe care se da click (sau pe care e mouse-ul, dupa distanta + Enter), nu mereu spre exterior; cu caseta deschisa, click pe desen de cealalta parte schimba partea, iar -5 in caseta = partea opusa. Racordare si Tesire: profilul care se inchide ramane O SINGURA polilinie inchisa (tesirea descompunea polilinia in linii); un varf dublat in colt nu mai lasa conturul deschis."),
     ("4.95", "19.12.2026", "Modulul Stanta a fost scos din DXF Manager si a devenit aplicatia separata Stanta Studio (proiectare si simulare stante, Qt + 3D, folderul Motor\\Stanta_Studio). In DXF Manager ramane Forta de stantare."),
@@ -852,6 +853,7 @@ def continut():
             "trigonometric)"],
            ["Departare de profil", "+ = spre interior la profilul inchis, spre stanga la cel deschis; - = in partea cealalta"]],
           [4.4, 12.0])
+    IMG_("gauri_profil_dialog.png", 6.5, "Fereastra Gauri pe profil: 10 gauri la 7 mm spre interior.")
     P("Exemplu: dreptunghi 140 x 80, In varfuri, departare 10: gauri in 10;10, 130;10, 130;70 si 10;70. Daca doua gauri "
       "se suprapun, fereastra avertizeaza. Un singur Ctrl+Z le sterge pe toate.")
 
@@ -1335,7 +1337,8 @@ def continut():
            ["FRF", "filet metric interior cu freza de filetat: pe dreapta de jos in sus, pe stanga de sus in jos",
             "filetul (ex. M30 sau M30x2); lungimea danturii (0 = un dinte, elice continua; altfel multiplu de pas); 1-6 "
             "treceri radiale; Filet pe stanga"]],
-          [1.6, 7.0, 7.8])
+          [2.2, 6.7, 7.5])
+    IMG_("elice_dialog.png", 15, "Gaura frezata elicoidal: parametrii elicei apar sub cei obisnuiti.")
     P("Exemplu: gaura Ø40 cu freza Ø16, din plin, adancime 20, adaos 0,2: centrul frezei merge pe elice cu razele 7,2, "
       "11,8 si 12 mm. Filet M30 in gaura Ø26,5 cu freza Ø20: raza centrului este 5 mm (15 - 10), pasul elicei 3,5 mm.")
     P("Avansul F din fereastra este cel de la taisul frezei; in program se scrie avansul centrului frezei, mai mic: "

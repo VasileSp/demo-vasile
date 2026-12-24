@@ -1,6 +1,17 @@
 DXF Manager - istoricul modificarilor
 ======================================
-Versiunea curenta: 4.96 (22.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 4.98 (24.12.2026). Cele mai noi modificari sunt primele.
+
+v4.98  -  24.12.2026
+    Constrangeri: o mutare care ar lasa un cerc sau un arc constrans cu raza 0 (de ex. linia
+    tangenta adusa prin centrul cercului) este refuzata cu mesaj, iar desenul ramane neschimbat.
+
+v4.97  -  24.12.2026
+    Gaurire G8x: doua operatii noi, dupa ciclurile G222 si G262 din Fidia ISOGRAPH - HEL Gaura
+    frezata elicoidal (din plin sau cu pregaura, elice de degrosare si de finisare) si FRF Filet
+    frezat (dreapta / stanga, un dinte sau freza pieptene, 1-6 treceri), cu G23 la Fidia si CP la
+    Fermat. Gauri pe profil (sageata de langa Cerc): gauri egale pe un contur, dupa numar, dupa pas
+    sau in varfuri, pe contur sau la o distanta de el.
 
 v4.96  -  22.12.2026
     Offset la un profil deschis: copia se face pe partea pe care se da click (sau pe care e mouse-
