@@ -13,8 +13,8 @@ import traceback
 
 FROZEN = getattr(sys, "frozen", False)
 BASE = os.path.dirname(sys.executable if FROZEN else os.path.abspath(__file__))
-VERSIUNE = "1.4"
-DATA_VERSIUNE = "20.12.2026"
+VERSIUNE = "2.0"
+DATA_VERSIUNE = "25.12.2026"
 AUTOR = "By eng Spirea Vasile"
 TITLU = "Stanta Studio"
 
@@ -110,6 +110,33 @@ def db_rows(db):
 
 # ============================================================ autotest (fara ecran)
 def autotest(path, with_freecad=False):
+    """Verificarile lente ruleaza in paralel (procese separate), fiecare cu rezultatele ei; raportul e unul singur."""
+    import subprocess
+    import tempfile
+    groups = ["interfata", "interfata_tola", "export", "model_freecad", "rest"] + (["freecad"] if with_freecad else [])
+    d = tempfile.mkdtemp(prefix="stanta_test_")
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen")
+    run = []
+    for g in groups:
+        f = os.path.join(d, g + ".txt")
+        run.append((g, f, subprocess.Popen([sys.executable, os.path.abspath(__file__), "--autotest-grup", g, f], env=env,
+                                           cwd=BASE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)))
+    lines, ok = [], True
+    for g, f, p in run:
+        rc = p.wait()
+        if os.path.isfile(f):
+            with open(f, encoding="utf-8") as fh:
+                lines.append(fh.read().rstrip())
+        else:
+            lines.append(f"EROARE grupul {g}: procesul s-a oprit fara raport (cod {rc})")
+        ok = ok and rc == 0
+    lines.append("TOTAL " + ("OK" if ok else "CU ERORI"))
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(lines) + "\n")
+    return ok
+
+
+def autotest_grup(group, path):
     lines, ok = [], True
 
     def chk(name, fn):
@@ -122,7 +149,12 @@ def autotest(path, with_freecad=False):
             ok = False
             lines.append(f"EROARE {name}: {ex}\n{traceback.format_exc()}")
 
-    st = {}
+    class _Res(dict):
+        """Rezultatele de baza, calculate cand e nevoie de ele in grupul curent."""
+        def __missing__(self, k):
+            {"demo": demo, "tola": tola}[k]()
+            return self[k]
+    st = _Res()
 
     def demo():
         r = sc.proiect(sc.piece_from_doc(sc.demo_doc()), sc.params_default())
@@ -270,12 +302,33 @@ def autotest(path, with_freecad=False):
         assert r and r[0]["Z"] == 36, r
         return f"crestare cu divizare: Z = {r[0]['Z']}, {r[0]['ang']:.3f} grade"
 
-    for n, f in (("stanta progresiva (exemplu)", demo), ("tola stator + rotor", tola), ("tola E transformator", ei),
-                 ("stanta combinata", comb), ("pasi mutati manual", manual), ("export DXF + PDF", export),
-                 ("proiect .stanta", proj), ("model 3D", v3d), ("crestare cu divizare", notch),
-                 ("model FreeCAD", fcmodel), ("workbench FreeCAD (puntea de calcul)", wbcalc)) + ((("proiect FreeCAD (FreeCAD real)", freecad),) if with_freecad else ()):
+    def ghid():
+        import test_ghid
+        return test_ghid.run()
+
+    def ghid_tola():
+        import test_ghid
+        return test_ghid.run("tola")
+
+    def variante():
+        pc = sc.piece_from_doc(sc.demo_doc())
+        r = st["demo"]
+        V = sc.strip_variants(pc, r["a"], r["b"], r["kw"])
+        assert abs(V[0]["p"] - r["p"]) < 1e-6 and abs(V[0]["B"] - r["B"]) < 1e-6, "prima varianta = cea calculata"
+        assert len(V) >= 2 and all(q["p"] * q["B"] >= V[0]["p"] * V[0]["B"] - 1e-6 for q in V), "ordinea"
+        r2 = sc.proiect(pc, dict(sc.params_default(), ang=V[1]["ang"]))
+        assert abs(r2["p"] - V[1]["p"]) < 1e-6 and abs(r2["eta"] - V[1]["eta"]) < 1e-9, "varianta aleasa"
+        return ", ".join(f"{q['ang']} grade: {100 * q['eta']:.1f}%" for q in V)
+
+    tests = {"interfata": (("interfata ghidata", ghid),),
+             "interfata_tola": (("interfata ghidata: tola", ghid_tola),), "export": (("export DXF + PDF", export),),
+             "model_freecad": (("model FreeCAD", fcmodel),), "freecad": (("proiect FreeCAD (FreeCAD real)", freecad),),
+             "rest": (("stanta progresiva (exemplu)", demo), ("variante de asezare", variante),
+                      ("tola stator + rotor", tola), ("tola E transformator", ei), ("stanta combinata", comb),
+                      ("pasi mutati manual", manual), ("proiect .stanta", proj), ("model 3D", v3d),
+                      ("crestare cu divizare", notch), ("workbench FreeCAD (puntea de calcul)", wbcalc))}
+    for n, f in tests[group]:
         chk(n, f)
-    lines.append("TOTAL " + ("OK" if ok else "CU ERORI"))
     with open(path, "w", encoding="utf-8") as fh:
         fh.write("\n".join(lines) + "\n")
     return ok
@@ -285,6 +338,8 @@ def autotest(path, with_freecad=False):
 def main(argv):
     if len(argv) > 2 and argv[1] == "--autotest":
         sys.exit(0 if autotest(argv[2], "--freecad" in argv) else 1)
+    if len(argv) > 3 and argv[1] == "--autotest-grup":
+        sys.exit(0 if autotest_grup(argv[2], argv[3]) else 1)
     from gui import run
     run(argv)
 

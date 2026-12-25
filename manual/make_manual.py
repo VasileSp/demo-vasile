@@ -91,7 +91,7 @@ def T(rows, widths, head=True):
     if head:
         st.append(("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#e3ebf5")))
     t.setStyle(TableStyle(st))
-    story.append(t)
+    story.append(KeepTogether([t]) if len(rows) <= 9 else t)     # tabelele mici nu se rup intre pagini
     story.append(Spacer(1, 6))
 
 
@@ -114,7 +114,7 @@ L("Decupare + perforare: stante progresive (2 - " + str(sc.MAX_STEPS) + " postur
   "Tole de motoare (stator + rotor in aceeasi banda) si tole E / I de transformator.",
   "Crestaturi separate pe cercul de baza (crestaturile statorului si rotorului) si crestare cu divizare "
   "(o crestatura pe cursa, masa rotativa).",
-  "Pasii propusi se pot muta de mana; programul verifica ordinea si peretii placii taietoare.",
+  "Pasii propusi se pot schimba tragand poansoanele cu mouse-ul; programul verifica ordinea si peretii placii taietoare.",
   "Export: desene DXF de executie (banda, placi, poansoane, sectiune) si fisa de calcul PDF.",
   "Proiect FreeCAD: modelul 3D complet al stantei (cu aruncatoare, arcuri, suruburi, stifturi, coloane) si "
   "plansele de executie TechDraw cu cartus, lista de componenta, PDF, DXF si STEP.")
@@ -126,25 +126,35 @@ P("Dublu-click pe " + B("Stanta_Studio.bat") + " (sau " + B("python stanta_studi
 
 # ------------------------------------------------------------------ 2
 H1("2. Fereastra programului")
-IM("banda", "Fereastra principala: parametrii in stanga, taburile in dreapta, tabelul operatiilor jos.")
-L(B("Bara de sus") + ": Desen DXF, Din baza, Tole motor, Tola E/I, Proiect (salvare / deschidere .stanta), "
-  "Export DXF + PDF, Proiect FreeCAD, Crestare divizare, Manual.",
-  B("Stanga") + ": 1. desenul de produs si ce s-a recunoscut; 2. materialul si grosimea; 3. banda si pasii; "
-  "4. constructia. Orice schimbare recalculeaza stanta.",
-  B("Taburi") + ": Banda si pasii, Stanta 3D si simulare, Desene de executie, Fisa de calcul.",
-  B("Jos") + ": tabelul operatiilor (Id, operatie, tip, contur, lungime taiata, forta, pasul, dupa ce operatii "
-  "trebuie facuta), butoanele de mutare a pasilor si mesajele (erori cu rosu, atentionari cu maro).")
+P("Lucrul merge pe " + B("5 etape") + ", in bara de sus. Etapele se parcurg cu butonul " + B("Inainte") + " sau cu "
+  "click direct pe etapa; bifa verde = etapa vazuta, rosu = sunt erori la pasi.")
+IM("pasi", "Fereastra principala: etapele sus, setarile etapei in stanga, desenul in dreapta.")
+T([["Etapa", "Ce faceti", "Ce vedeti in dreapta"],
+   ["1. Piesa", "alegeti desenul DXF, materialul si grosimea tablei", "piesa cu dimensiunile si gaurile recunoscute"],
+   ["2. Banda", "alegeti o varianta de asezare; piloti, cutit de pas", "planul benzii"],
+   ["3. Pasii", "acceptati propunerea sau trageti poansoanele in alt pas", "planul benzii si tabelul operatiilor"],
+   ["4. Stanta 3D", "coloane, grosimea placii taietoare; porniti simularea", "stanta 3D"],
+   ["5. Desene", "rasfoiti desenele si fisa de calcul, exportati", "desenul ales sau fisa"]], [2.6, 7.4, 7.0])
+L("In stanga, sub setari, apar mereu " + B("rezultatul") + " (banda, pasul, forta, presa, placa) si " +
+  B("Verificari") + " (erori cu rosu, atentionari cu maro).",
+  B("Avansat") + " (sageata de sub setari) deschide campurile tehnice: rezistenta, jocul, puntile, peretele minim, "
+  "segmentele, degajarea. Daca nu le deschideti, programul foloseste valorile calculate.",
+  "Orice schimbare recalculeaza singura stanta.",
+  "Pe planul benzii: rotita mouse-ului = marire, butonul drept tras = deplasare, " + B("Incadreaza") + " = tot desenul.")
 
 # ------------------------------------------------------------------ 3
 H1("3. Desenul de produs")
 P("Piesa se ia din conturul inchis cel mai mare al desenului (straturile de cote, axe, text sunt ignorate). "
   "Contururile din interior sunt gauri; o piesa aflata intr-o gaura (rotorul in alezajul statorului) devine "
   + B("piesa interioara") + " si se decupeaza in aceeasi banda; gaurile ei sunt perforate inainte.")
-L(B("Desen DXF...") + " - orice fisier DXF (linii, arce, cercuri, polilinii, spline, elipse).",
+L(B("Deschide desenul (DXF)...") + " - orice fisier DXF (linii, arce, cercuri, polilinii, spline, elipse); "
+  "fisierul se poate si trage cu mouse-ul direct peste fereastra.",
   B("Din baza...") + " - baza de desene a DXF Manager (desene.db); cautare dupa cod / denumire.",
-  B("Exemplu") + " - placuta cu capat rotunjit si 3 gauri (exemplu_stanta.dxf).",
+  B("Piesa exemplu") + " - placuta cu capat rotunjit si 3 gauri (exemplu_stanta.dxf).",
   B("Tola motor...") + " - stator + rotor din parametri (vezi capitolul 8).",
   B("Tola E / I...") + " - tole de transformator din marimea standard.")
+
+IM("piesa", "Etapa 1: piesa recunoscuta, cu dimensiunile si diametrele gaurilor.")
 
 # ------------------------------------------------------------------ 4
 H1("4. Recunoasterea operatiilor")
@@ -161,7 +171,7 @@ T([["Tip", "Ce este", "Cum se recunoaste"],
 P("Poansonul unei crestaturi este prelungit in deseu (rotunjit) cu " + B("min(1,5; max(0,5; s))") + " mm, ca "
   "taieturile sa se suprapuna fara bavura. Ordinea obligatorie (coloana Dupa din tabel): gaurile piesei "
   "interioare -> decuparea interioara -> crestaturile alezajului -> cercul de baza -> decuparea finala. "
-  "Bifa " + B("Crestaturi separate") + " activeaza descompunerea (implicit la tole), iar " +
+  "In etapa Pasii, la Avansat, bifa " + B("Crestaturi separate") + " activeaza descompunerea (implicit la tole), iar " +
   B("Crestaturi si pe contur necircular") + " o aplica si ferestrelor tolei E.")
 
 # ------------------------------------------------------------------ 5
@@ -172,6 +182,12 @@ P("Banda: unghiul piesei se alege pentru folosirea maxima a tablei (piesele rotu
 T([["s pana la [mm]"] + [sc.fnum(r[0]) for r in sc.PUNTI],
    ["a intre piese [mm]"] + [sc.fnum(r[1]) for r in sc.PUNTI],
    ["b lateral [mm]"] + [sc.fnum(r[2]) for r in sc.PUNTI]], [3.6] + [1.9] * len(sc.PUNTI), head=False)
+H2("Variantele de asezare (etapa 2)")
+P("Lista arata cele mai bune asezari ale piesei pe banda, fiecare cu miniatura, procentul de tabla folosita, unghiul, "
+  "tabla consumata pe piesa, latimea benzii si pasul. Prima (cu stea) consuma cel mai putin si este aleasa automat; "
+  "un click pe alta varianta o aplica imediat. Alt unghi se scrie la " + B("Avansat") + ".")
+IM("banda", "Etapa 2: variantele de asezare si planul benzii.")
+H2("Impartirea pe pasi (etapa 3)")
 P("Pasii: programul cauta " + B("cel mai mic numar de posturi") + " in care toate operatiile incap respectand "
   "ordinea obligatorie si " + B("peretele minim") + " al placii taietoare intre doua deschideri din acelasi "
   "post. Intre variantele cu acelasi numar de posturi o alege pe cea cu placa cea mai scurta in jurul centrului "
@@ -179,13 +195,22 @@ P("Pasii: programul cauta " + B("cel mai mic numar de posturi") + " in care toat
   "nu exista, programul adauga 2 gauri de pilotare in deseul benzii.")
 IM("tola_banda", "Tola de motor: 75 de operatii in 5 posturi (crestaturi rotor, decupare rotor, crestaturi "
    "stator, alezaj, decupare stator). Crucea rosie = centrul de presiune.")
-H2("Mutarea pasilor de mana")
-P("Alegeti operatia in tabel si apasati " + B("Pas - 1") + " / " + B("Pas + 1") + ". Cu bifa " +
-  B("Muta tot grupul") + " se muta impreuna toate crestaturile aceluiasi cerc, respectiv toate gaurile "
-  "identice din acelasi post. Daca o operatie ajunge in postul decuparii, decuparea se muta mai departe. "
-  "Ordinea gresita apare ca EROARE, peretii prea subtiri ca atentionare. " + B("Optimizeaza pasii") +
-  " revine la propunerea programului. Campul Posturi impune numarul de posturi (1 = stanta combinata).")
-IM("tola_mutat", "Crestaturile rotorului mutate in postul 2: eroare - trebuie taiate inainte de decuparea rotorului.")
+H2("Mutarea poansoanelor cu mouse-ul")
+P("In etapa " + B("Pasii") + " apasati pe un poanson de pe banda si trageti-l in alt pas. Coloana de sub mouse arata "
+  "inainte de eliberare daca se poate:")
+T([["Culoare", "Inseamna", "La eliberare"],
+   ["Verde", "se poate", "operatia se muta si stanta se recalculeaza"],
+   ["Portocaliu", "se poate, dar raman pereti prea subtiri in placa taietoare", "se muta, cu atentionare"],
+   ["Rosu", "ordinea nu este permisa (motivul este scris)", "nu se schimba nimic"]], [2.6, 8.2, 6.2])
+IM("tragere", "Perforarea de Ø10 trasa in pasul 2: verde, se poate.")
+L("Tras dupa ultimul pas (peste deseu), poansonul face un pas nou. Decuparea ramane singura dupa toate celelalte.",
+  "Cu bifa " + B("Muta impreuna gaurile / crestaturile identice") + " se muta deodata toate crestaturile aceluiasi "
+  "cerc, respectiv gaurile identice din acelasi pas.",
+  B("Anuleaza mutarea") + " revine cu cate o mutare; " + B("Propunerea programului") + " revine la impartirea optima.",
+  "Se poate si din tabel: alegeti operatia si apasati " + B("Pas - 1") + " / " + B("Pas + 1") + " (aici ordinea "
+  "gresita se accepta si apare ca EROARE).",
+  B("Numar de pasi") + " impune numarul de posturi; 1 = stanta combinata, iar la Avansat se alege presa.")
+IM("tola_mutat", "Cele 36 de crestaturi ale statorului trase in pasul 2: rosu - se fac dupa decuparea rotorului.")
 
 # ------------------------------------------------------------------ 6
 H1("6. Calcule")
@@ -201,7 +226,7 @@ T([["Marime", "Formula"],
     "cu el in axa presei"],
    ["Poansoane subtiri", f"verificate la compresiune (sigma admisibil {sc.fnum(sc.SIGMA_PUNCH, 0)} N/mm2)"]],
   [4.5, 12.5])
-P("Materiale predefinite (valori orientative). Campul " + B("Joc total [% din s]") + " ramane pe auto (valoarea "
+P("Materiale predefinite (valori orientative). La etapa Piesa, Avansat, campul " + B("Joc total [% din s]") + " ramane pe auto (valoarea "
   "materialului) sau se scrie de mana; la " + B(sc.ALT_MATERIAL) + " jocul implicit este " + sc.fnum(sc.ZP_ALT) +
   "% din grosime.")
 T([["Material", "tau_f [N/mm2]", "Joc total k [% din s]", "z la s = 0,5 / 1 / 2 mm"]] +
@@ -215,7 +240,7 @@ P("Stanta progresiva: placa de baza, placa taietoare, rigle, placa de ghidare, p
   "poanson-matrita jos, aruncator si desprinzator. Grosimile placilor se aleg din seria standard dupa forta; "
   "materialele: " + ", ".join(f"{k} {v}" for k, v in sc.MATERIAL_PL.items()) + ". Placile active (placa "
   "taietoare, matrita) au implicit " + sc.fnum(sc.HD_PRACTIC) + " mm, grosimea uzuala in atelier (campul " +
-  B("Placa taietoare / matrita") + "; auto = calcul H = cbrt(0,1 F) din seria standard). Placile se prind cu "
+  B("Grosime placa taietoare") + "; auto = calcul H = cbrt(0,1 F) din seria standard). Placile se prind cu "
   "suruburi ISO 4762 asezate pe tot conturul, la cel mult " +
   ", ".join(f"{sc.fnum(v)} mm (M{k})" for k, v in sc.SCREW_PITCH.items()) + " unul de altul, si se centreaza "
   "cu stifturi ISO 8734; pe fiecare desen de placa gaurile sunt notate (A = suruburi, B = stifturi, ...) cu "
@@ -227,9 +252,9 @@ P(B("Placa taietoare din segmente") + ": o placa calita mai lunga de " + sc.fnum
   "cu 2 suruburi de jos si 2 stifturi oarbe, apoi este strans si de suruburile pachetului (ghidare - rigle - "
   "segmente - baza). Segmentele se rectifica impreuna pe fata de sus dupa montaj.")
 IM("3d", "Stanta 3D: partea de sus poate fi transparenta si ridicata (cursorul Deschidere).")
-P("Tabul " + B("Stanta 3D si simulare") + ": vederi Iso / Fata / Lateral / Sus, banda vizibila sau nu. "
-  "Simularea arata cursa completa (avansul benzii, coborarea, taierea, ridicarea) - " + B("Porneste") + ", " +
-  B("Cursa") + " (o cursa), " + B("De la inceput") + ", viteza. Sub model: ce operatii taie la cursa curenta, "
+P("Etapa " + B("Stanta 3D") + ": vederi Iso / Fata / Lateral / Sus, banda vizibila sau nu. "
+  "Simularea arata cursa completa (avansul benzii, coborarea, taierea, ridicarea) - " + B("Simulare") + ", " +
+  B("O cursa") + ", " + B("De la inceput") + ", viteza. Sub model: ce operatii taie la cursa curenta, "
   "forta cursei, excentricitatea fata de axa presei si graficul fortelor pe curse (la pornire banda nu a ajuns "
   "inca la toate posturile).")
 IM("simulare", "Simularea: cursa 2 (regim stabil), forta 131,4 kN fata de presa recomandata.")
@@ -247,30 +272,30 @@ P(B("Tola E / I...") + ": E = 3a x 2a cu doua ferestre a/2 x 1,5a, I = 3a x a/2 
 IM("dlg_ei", "Tola E / I.", W * 0.7)
 H2("Crestare cu divizare")
 P("Pentru serii mici sau tole mari: semifabricatul rotund (cu alezajul deja taiat) se prinde pe o masa "
-  "divizoare si la fiecare cursa se taie o singura crestatura. Fereastra " + B("Crestare divizare") + " arata "
+  "divizoare si la fiecare cursa se taie o singura crestatura. Fereastra " + B("Crestare cu divizare") + " (meniul Tole) arata "
   "numarul de crestaturi, unghiul de divizare, forta pe cursa, presa, timpul pe tola si tolele pe ora, cu "
   "animatia taierii.")
 IM("dlg_crestare", "Crestarea cu divizare: 36 de crestaturi, 10 grade pe cursa.")
 
 # ------------------------------------------------------------------ 9
 H1("9. Desene de executie, export si proiecte")
-P("Tabul " + B("Desene de executie") + " afiseaza fiecare desen (banda, placile, poansoanele, sectiunea), cu "
-  "zoom si deplasare. Pe planul poansoanelor, poansoanele identice (ex. crestaturile tolei) apar o singura data, "
-  "cu numarul de bucati. " + B("Export DXF + PDF") + " scrie intr-un folder ales:")
+P("Etapa " + B("Desene") + " are in stanga lista desenelor (banda, placile, poansoanele, sectiunea); desenul ales "
+  "apare in dreapta, cu zoom si deplasare. Butonul " + B("Fisa de calcul") + " arata fisa. Pe planul poansoanelor, poansoanele identice (ex. crestaturile tolei) apar o singura data, "
+  "cu numarul de bucati. " + B("Export DXF + fisa PDF") + " scrie intr-un folder ales:")
 L("progresiva: banda.dxf (sau semifabricat.dxf la presa manuala), placa_taietoare.dxf, placa_ghidare.dxf, "
   "poansoane.dxf, celelalte placi, sectiune.dxf si fisa_calcul.pdf;",
   "combinata: in plus matrita.dxf, poanson_matrita.dxf, aruncator.dxf.")
 P(B("fisa_calcul.pdf") + " cuprinde fisa de calcul si " + B("documentatia de executie") + ": lista planselor "
   "(denumire, material, dimensiuni, bucati, fisier) si fiecare desen pe o pagina A4 orizontala, cu chenar si "
   "cartus (denumire, material, dimensiuni, bucati, fisierul DXF, grosimea si jocul).")
-IM("desene", "Desenul benzii cu cotele pasului si latimii.")
+IM("desene", "Etapa 5: lista desenelor si placa de ghidare.")
 IM("fisa", "Fisa de calcul: date de intrare, joc, operatii, forte, presa, constructie.")
-P(B("Proiect") + ": piesa, parametrii si pasii mutati de mana se salveaza intr-un fisier " + B(".stanta") +
+P(B("Salveaza proiectul") + ": piesa, parametrii si pasii mutati de mana se salveaza intr-un fisier " + B(".stanta") +
   " si se redeschid exact la fel.")
 
 # ------------------------------------------------------------------ 10
 H1("10. Proiectul FreeCAD (3D + desene de executie)")
-P(B("Proiect FreeCAD") + " (bara de sus, meniul Fisier sau Ctrl+F, si butonul din tabul Desene de executie) "
+P(B("Proiect FreeCAD") + " (butonul din etapa Desene, meniul Fisier sau Ctrl+F) "
   "porneste FreeCAD (1.x, instalat in Program Files; fara fereastra, in fundal) si construieste stanta "
   "completa. Fereastra de progres arata piesa / plansa la care a ajuns; o stanta obisnuita dureaza sub un "
   "minut, o stanta de tole cu zeci de poansoane cateva minute. Programul ramane utilizabil in acest timp. "

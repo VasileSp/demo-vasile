@@ -16,16 +16,14 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
 
 import matplotlib
 matplotlib.use("QtAgg")
-from matplotlib.figure import Figure                                         # noqa: E402
-from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg, NavigationToolbar2QT   # noqa: E402
 
 import stanta_calc as sc                                                    # noqa: E402
 import geom                                                                 # noqa: E402
 import tole                                                                 # noqa: E402
 import crestare                                                             # noqa: E402
+from ghid import ACC, Canvas, GhidMixin                                     # noqa: E402
 import stanta_studio as app_mod                                             # noqa: E402
 
-ACC = "#1f5fa8"
 STYLE = f"""
 QMainWindow, QWidget {{ font-family: 'Segoe UI'; font-size: 9pt; }}
 QGroupBox {{ font-weight: 600; border: 1px solid #c9d2dc; border-radius: 6px; margin-top: 10px; padding: 6px 6px 4px 6px;
@@ -35,6 +33,7 @@ QPushButton {{ padding: 4px 10px; border: 1px solid #b7c3cf; border-radius: 4px;
 QPushButton:hover {{ background: #e3ecf6; border-color: {ACC}; }}
 QPushButton#big {{ background: {ACC}; color: white; font-weight: 600; font-size: 10pt; padding: 7px; border: none; }}
 QPushButton#big:hover {{ background: #2a74c7; }}
+QPushButton#big:disabled {{ background: #cdd6df; color: #f7f9fb; }}
 QTabWidget::pane {{ border: 1px solid #c9d2dc; top: -1px; }}
 QTabBar::tab {{ padding: 6px 14px; border: 1px solid #c9d2dc; border-bottom: none; background: #eef2f6;
                border-top-left-radius: 5px; border-top-right-radius: 5px; margin-right: 2px; }}
@@ -48,6 +47,15 @@ QLineEdit:read-only {{ background: #eef1f4; color: #555; }}
 QToolBar {{ background: #20354d; spacing: 4px; padding: 3px; border: none; }}
 QToolBar QToolButton {{ color: white; padding: 4px 8px; border-radius: 3px; }}
 QToolBar QToolButton:hover {{ background: #30506f; }}
+QPushButton#stage {{ text-align: left; padding: 5px 12px; font-size: 10pt; border: 1px solid #c9d2dc; border-radius: 8px;
+                    background: #f6f8fa; color: #44515e; }}
+QPushButton#stage:hover {{ border-color: {ACC}; }}
+QPushButton#stage[st="cur"] {{ background: {ACC}; color: white; font-weight: 600; border-color: {ACC}; }}
+QPushButton#stage[st="done"] {{ background: #e9f5ea; color: #1d5e2a; border-color: #a9d3ae; }}
+QPushButton#stage[st="bad"] {{ background: #fdeaea; color: #a01818; border-color: #e0a0a0; }}
+QPushButton#stage:disabled {{ color: #a9b2bb; }}
+QPushButton:disabled {{ color: #a9b2bb; background: #f3f5f7; border-color: #d8dee4; }}
+QToolButton#fold {{ border: none; color: {ACC}; padding: 3px 0; font-weight: 600; }}
 QLabel#head {{ font-size: 13pt; font-weight: 700; color: white; padding: 0 10px; }}
 """
 
@@ -56,13 +64,6 @@ def fnum(v, d=2):
     return sc.fnum(v, d)
 
 
-class Canvas(FigureCanvasQTAgg):
-    def __init__(self, w=8, h=4):
-        self.fig = Figure(figsize=(w, h), facecolor="white")
-        super().__init__(self.fig)
-
-
-# ============================================================ dialoguri
 class DbDialog(QDialog):
     """Alegerea unui desen din baza DXF Manager."""
 
@@ -427,7 +428,7 @@ class _FcWorker(QThread):
 
 
 # ============================================================ fereastra principala
-class Main(QMainWindow):
+class Main(GhidMixin, QMainWindow):
     def __init__(self, with3d=True):
         super().__init__()
         self.setWindowTitle(f"{app_mod.TITLU} {app_mod.VERSIUNE} - proiectarea si simularea stantelor")
@@ -482,268 +483,15 @@ class Main(QMainWindow):
         h = QLabel("⚒  STANTA STUDIO")
         h.setObjectName("head")
         tb.addWidget(h)
-        for t, fn in (("📂 Desen DXF", self.open_dxf), ("🗄 Din baza", self.open_db), ("⚙ Tole motor", self.gen_tole),
-                      ("▭ Tola E/I", self.gen_ei), ("💾 Proiect", self.save_project),
-                      ("📤 Export DXF + PDF", self.export), ("🧊 Proiect FreeCAD", self.export_freecad),
-                      ("↻ Crestare divizare", self.open_notch),
+        for t, fn in (("📂 Deschide", self.open_dxf), ("🗄 Din baza", self.open_db), ("💾 Salveaza", self.save_project),
                       ("❔ Manual", self.open_manual)):
             a = QAction(t, self)
             a.triggered.connect(fn)
             tb.addAction(a)
 
-    # ---------------------------------------------------------------- interfata
-    def build_ui(self):
-        split = QSplitter(Qt.Horizontal)
-        self.setCentralWidget(split)
-        # ---- stanga: parametri
-        sa = QScrollArea()
-        sa.setWidgetResizable(True)
-        sa.setMinimumWidth(370)
-        sa.setMaximumWidth(460)
-        sa.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        lw = QWidget()
-        lv = QVBoxLayout(lw)
-        g = QGroupBox("1. Desenul de produs")
-        gv = QVBoxLayout(g)
-        self.lbl_piece = QLabel("Nicio piesa.")
-        self.lbl_piece.setWordWrap(True)
-        gv.addWidget(self.lbl_piece)
-        self.lbl_rec = QLabel("")
-        self.lbl_rec.setWordWrap(True)
-        self.lbl_rec.setStyleSheet("color:#1d5e2a;")
-        gv.addWidget(self.lbl_rec)
-        hb = QHBoxLayout()
-        for t, fn in (("Desen DXF...", self.open_dxf), ("Din baza...", self.open_db), ("Exemplu", self.load_demo)):
-            b = QPushButton(t)
-            b.clicked.connect(fn)
-            hb.addWidget(b)
-        gv.addLayout(hb)
-        hb = QHBoxLayout()
-        for t, fn in (("Tola motor...", self.gen_tole), ("Tola E / I...", self.gen_ei)):
-            b = QPushButton(t)
-            b.clicked.connect(fn)
-            hb.addWidget(b)
-        gv.addLayout(hb)
-        lv.addWidget(g)
-        self.v = {}
-        pr = sc.params_default()
-        g = QGroupBox("2. Material si grosime")
-        f = QFormLayout(g)
-        self.cb_mat = QComboBox()
-        self.cb_mat.addItems([m[0] for m in sc.MATERIALE] + [sc.ALT_MATERIAL])
-        self.cb_mat.currentIndexChanged.connect(self.on_mat)
-        f.addRow(self.cb_mat)
-        self.v["tau"] = self._edit(f, "tau_f [N/mm2]", fnum(pr["tau"]))
-        self.v["tau"].setReadOnly(True)
-        self.v["s"] = self._edit(f, "Grosime s [mm]", fnum(pr["s"]))
-        self.v["zp"] = self._edit(f, "Joc total [% din s] (auto = material)", "auto")
-        self.v["zp"].setToolTip("Jocul TOTAL (pe ambele parti) in procente din grosimea tablei. auto = valoarea "
-                                "materialului din lista (ex. tabla electrotehnica 10%: s 0,5 -> z 0,05, 0,025 pe parte).")
-        self.v["ke"] = self._edit(f, "Extragere ke (0,02 - 0,12)", fnum(pr["ke"], 3))
-        lv.addWidget(g)
-        g = QGroupBox("3. Banda si pasi (auto = calculat)")
-        f = QFormLayout(g)
-        self.v["a"] = self._edit(f, "Punte intre piese a [mm]", "auto")
-        self.v["b"] = self._edit(f, "Punte laterala b [mm]", "auto")
-        self.v["ang"] = self._edit(f, "Unghi piesa [grade]", "auto")
-        self.ck_knife = QCheckBox("Cutit de pas, latime [mm]")
-        self.ck_knife.setChecked(True)
-        self.v["kw"] = QLineEdit("auto")
-        self.v["kw"].editingFinished.connect(self.recalc)
-        self.ck_knife.toggled.connect(self.recalc)
-        f.addRow(self.ck_knife, self.v["kw"])
-        self.ck_pil = QCheckBox("Piloti (in gauri sau in deseu)")
-        self.ck_pil.setChecked(True)
-        self.ck_pil.toggled.connect(self.recalc)
-        f.addRow(self.ck_pil)
-        self.v["dmin"] = self._edit(f, "Perete minim in placa [mm]", "auto")
-        self.cb_post = QComboBox()
-        self.cb_post.addItems(["auto (cat mai putine)"] + [str(k) for k in range(1, sc.MAX_STEPS + 1)])
-        self.cb_post.currentIndexChanged.connect(lambda *_: self.recalc(reset=True))
-        f.addRow("Posturi (1 = combinata)", self.cb_post)
-        self.cb_presa = QComboBox()
-        self.cb_presa.addItems(sc.PRESE)
-        self.cb_presa.currentIndexChanged.connect(self.recalc)
-        f.addRow("Presa (1 post)", self.cb_presa)
-        self.v["Fnom"] = self._edit(f, "Forta nominala presa [kN]", "")
-        self.ck_crest = QCheckBox("Crestaturi separate (tole: cerc + crestaturi)")
-        self.ck_crest.setChecked(True)
-        self.ck_crest.toggled.connect(lambda *_: self.recalc(reset=True))
-        f.addRow(self.ck_crest)
-        self.ck_hull = QCheckBox("Crestaturi si pe contur necircular (ferestre E)")
-        self.ck_hull.toggled.connect(lambda *_: self.recalc(reset=True))
-        f.addRow(self.ck_hull)
-        lv.addWidget(g)
-        g = QGroupBox("4. Constructie (prindere cu bride)")
-        f = QFormLayout(g)
-        self.cb_col = QComboBox()
-        self.cb_col.addItems([c[1] for c in sc.COLOANE])
-        self.cb_col.currentIndexChanged.connect(self.recalc)
-        f.addRow("Coloane", self.cb_col)
-        self.v["Hd"] = self._edit(f, "Placa taietoare / matrita [mm]", fnum(sc.HD_PRACTIC))
-        self.v["Hd"].setToolTip("Grosimea placilor active. Uzual 30 mm; auto = calcul cbrt(0,1 F) din seria standard.")
-        self.v["lseg"] = self._edit(f, "Segment placa activa max [mm]", fnum(sc.LSEG))
-        self.v["lseg"].setToolTip("Placa taietoare mai lunga se imparte in segmente calite (fiecare prins si centrat "
-                                  "separat); imbinarile trec numai prin material plin.")
-        self.v["h"] = self._edit(f, "Latime de taiere h [mm]", "auto")
-        self.v["alfa"] = self._edit(f, "Unghi degajare alfa [grade]", "auto")
-        lv.addWidget(g)
-        b = QPushButton("Calculeaza stanta")
-        b.setObjectName("big")
-        b.clicked.connect(lambda: self.recalc(force=True))
-        lv.addWidget(b)
-        self.res_lbl = QLabel("")
-        self.res_lbl.setWordWrap(True)
-        self.res_lbl.setTextFormat(Qt.RichText)
-        lv.addWidget(self.res_lbl)
-        lv.addStretch(1)
-        for cb in lw.findChildren(QComboBox):
-            cb.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
-            cb.setMinimumContentsLength(10)
-        sa.setWidget(lw)
-        split.addWidget(sa)
-        # ---- dreapta: taburi + tabelul operatiilor
-        rs = QSplitter(Qt.Vertical)
-        self.tabs = QTabWidget()
-        rs.addWidget(self.tabs)
-        # tab banda
-        w = QWidget()
-        vv = QVBoxLayout(w)
-        self.cv_plan = Canvas(10, 4)
-        vv.addWidget(NavigationToolbar2QT(self.cv_plan, w))
-        vv.addWidget(self.cv_plan, 1)
-        self.tabs.addTab(w, "Banda si pasii")
-        # tab 3D + simulare
-        w = QWidget()
-        vv = QVBoxLayout(w)
-        vv.setContentsMargins(2, 2, 2, 2)
-        bar = QHBoxLayout()
-        for t, fn in (("Iso", lambda: self.view("iso")), ("Fata", lambda: self.view("xz")),
-                      ("Lateral", lambda: self.view("yz")), ("Sus", lambda: self.view("xy"))):
-            b = QPushButton(t)
-            b.clicked.connect(fn)
-            bar.addWidget(b)
-        self.ck_tr = QCheckBox("Sus transparent")
-        self.ck_tr.setChecked(True)
-        self.ck_tr.toggled.connect(self.apply_look)
-        bar.addWidget(self.ck_tr)
-        self.ck_band = QCheckBox("Banda")
-        self.ck_band.setChecked(True)
-        self.ck_band.toggled.connect(self.apply_look)
-        bar.addWidget(self.ck_band)
-        bar.addWidget(QLabel("  Deschidere:"))
-        self.sl_open = QSlider(Qt.Horizontal)
-        self.sl_open.setRange(0, 100)
-        self.sl_open.setValue(60)
-        self.sl_open.setMaximumWidth(140)
-        self.sl_open.valueChanged.connect(self.on_open)
-        bar.addWidget(self.sl_open)
-        bar.addSpacing(16)
-        for t, fn in (("⏮ De la inceput", self.sim_reset), ("⏭ Cursa", self.sim_step)):
-            b = QPushButton(t)
-            b.clicked.connect(fn)
-            bar.addWidget(b)
-        self.b_run = QPushButton("▶ Simulare")
-        self.b_run.setStyleSheet(f"font-weight:600; color:{ACC};")
-        self.b_run.clicked.connect(self.sim_toggle)
-        bar.addWidget(self.b_run)
-        bar.addWidget(QLabel("Viteza"))
-        self.sl_speed = QSlider(Qt.Horizontal)
-        self.sl_speed.setRange(1, 10)
-        self.sl_speed.setValue(4)
-        self.sl_speed.setMaximumWidth(100)
-        bar.addWidget(self.sl_speed)
-        bar.addStretch(1)
-        vv.addLayout(bar)
-        sp3 = QSplitter(Qt.Vertical)
-        if self.with3d:
-            from pyvistaqt import QtInteractor
-            self.plotter = QtInteractor(sp3)
-            self.plotter.set_background("#2b3440", top="#7d8b99")
-            sp3.addWidget(self.plotter.interactor)
-        else:
-            self.plotter = None
-            sp3.addWidget(QLabel("3D dezactivat"))
-        bot = QWidget()
-        bl = QHBoxLayout(bot)
-        bl.setContentsMargins(0, 0, 0, 0)
-        self.sim_lbl = QLabel("")
-        self.sim_lbl.setWordWrap(True)
-        self.sim_lbl.setMinimumWidth(300)
-        self.sim_lbl.setMaximumWidth(380)
-        self.sim_lbl.setStyleSheet("font-size:10pt;")
-        bl.addWidget(self.sim_lbl)
-        self.cv_force = Canvas(8, 1.8)
-        bl.addWidget(self.cv_force, 1)
-        sp3.addWidget(bot)
-        sp3.setSizes([620, 170])
-        vv.addWidget(sp3, 1)
-        self.tabs.addTab(w, "Stanta 3D si simulare")
-        # tab desene
-        w = QWidget()
-        vv = QVBoxLayout(w)
-        hb = QHBoxLayout()
-        hb.addWidget(QLabel("Desenul:"))
-        self.cb_draw = QComboBox()
-        self.cb_draw.setMinimumWidth(320)
-        self.cb_draw.currentIndexChanged.connect(self.show_drawing)
-        hb.addWidget(self.cb_draw)
-        b = QPushButton("Export DXF + fisa PDF...")
-        b.clicked.connect(self.export)
-        hb.addWidget(b)
-        b = QPushButton("Proiect FreeCAD (3D + desene)...")
-        b.setToolTip("Modelul 3D complet al stantei si plansele de executie TechDraw, generate in FreeCAD")
-        b.clicked.connect(self.export_freecad)
-        hb.addWidget(b)
-        hb.addStretch(1)
-        vv.addLayout(hb)
-        self.cv_draw = Canvas(10, 7)
-        vv.addWidget(NavigationToolbar2QT(self.cv_draw, w))
-        vv.addWidget(self.cv_draw, 1)
-        self.tabs.addTab(w, "Desene de executie")
-        # tab fisa
-        self.report = QTextBrowser()
-        self.tabs.addTab(self.report, "Fisa de calcul")
-        self.tabs.currentChanged.connect(self.on_tab)
-        # operatii
-        ow = QWidget()
-        oh = QHBoxLayout(ow)
-        oh.setContentsMargins(2, 2, 2, 2)
-        self.tbl = QTableWidget(0, 8)
-        self.tbl.setHorizontalHeaderLabels(["Id", "Operatie", "Tip", "Contur", "L [mm]", "F [kN]", "Pas", "Dupa"])
-        hh = self.tbl.horizontalHeader()
-        hh.setSectionResizeMode(1, QHeaderView.Stretch)
-        for c_, w_ in ((0, 44), (2, 95), (3, 125), (4, 70), (5, 62), (6, 40), (7, 90)):
-            self.tbl.setColumnWidth(c_, w_)
-        self.tbl.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.tbl.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.tbl.verticalHeader().setVisible(False)
-        self.tbl.itemSelectionChanged.connect(self.on_sel)
-        oh.addWidget(self.tbl, 1)
-        bv = QVBoxLayout()
-        for t, fn in (("◀ Pas - 1", lambda: self.move(-1)), ("Pas + 1 ▶", lambda: self.move(1)),
-                      ("✦ Optimizeaza pasii", self.auto)):
-            b = QPushButton(t)
-            b.clicked.connect(fn)
-            bv.addWidget(b)
-        self.ck_grp = QCheckBox("Muta tot grupul\n(ex. toate crestaturile)")
-        self.ck_grp.setChecked(True)
-        bv.addWidget(self.ck_grp)
-        bv.addStretch(1)
-        oh.addLayout(bv)
-        self.msgs = QListWidget()
-        self.msgs.setMaximumWidth(430)
-        self.msgs.setWordWrap(True)
-        oh.addWidget(self.msgs)
-        rs.addWidget(ow)
-        rs.setSizes([680, 230])
-        split.addWidget(rs)
-        split.setSizes([360, 1200])
-        self.setStatusBar(QStatusBar())
-
     def _edit(self, form, label, val):
         e = QLineEdit(val)
-        e.setMaximumWidth(95)
+        e.setMaximumWidth(110)
         e.editingFinished.connect(self.recalc)
         form.addRow(label, e)
         return e
@@ -754,6 +502,8 @@ class Main(QMainWindow):
     # ---------------------------------------------------------------- piesa
     def set_piece(self, pc, name, prm=None, manual=None):
         self.piece, self.name, self.manual = pc, name, manual
+        self._undo, self._var_key = [], None
+        self.seen = {0}
         if prm:
             self.set_params(prm)
         x0, y0, x1, y1 = sc.segs_bbox(pc["outer"])
@@ -765,6 +515,9 @@ class Main(QMainWindow):
         except Exception:
             self.lbl_rec.setText("")
         self.sim_stop()
+        self.res = None
+        self.tbl.clearSelection()
+        self.set_stage(0)
         self.recalc(force=True)
 
     def load_file(self, f):
@@ -835,6 +588,7 @@ class Main(QMainWindow):
             self.v["tau"].setReadOnly(True)
         else:
             self.v["tau"].setReadOnly(False)
+            self.fold_mat.open()
             self.v["tau"].setFocus()
         self.recalc()
 
@@ -902,6 +656,7 @@ class Main(QMainWindow):
             return None
         if reset:
             self.manual = None
+            self._undo = []
         try:
             prm = self.params()
         except ValueError as ex:
@@ -916,12 +671,14 @@ class Main(QMainWindow):
             self.res = None
             QApplication.restoreOverrideCursor()
             self._busy = False
+            self.set_stage(0)
             QMessageBox.critical(self, "Stanta", str(ex))
             return None
         except Exception as ex:
             self.res = None
             QApplication.restoreOverrideCursor()
             self._busy = False
+            self.set_stage(0)
             QMessageBox.critical(self, "Stanta", f"Eroare la calcul:\n{ex}\n\n{traceback.format_exc()[-1500:]}")
             return None
         QApplication.restoreOverrideCursor()
@@ -936,7 +693,7 @@ class Main(QMainWindow):
 
     def show_res(self):
         r = self.res
-        self.draw_plan()
+        self._view_keep = False
         sel = self.sel_id()
         self.tbl.blockSignals(True)
         self.tbl.setRowCount(len(r["ops"]))
@@ -980,10 +737,13 @@ class Main(QMainWindow):
             + (f"<br>Inaltimea inchisa {fnum(con['Hinch'])} mm" if con else "") +
             (f"<br><span style='color:#b00'><b>{len(r['errs'])} erori</b></span>" if r["errs"] else "") + "</div>")
         self.report.setHtml(self.report_html())
-        self.cb_draw.blockSignals(True)
-        self.cb_draw.clear()
-        self.cb_draw.addItems([t for t, _k in self.drawing_list()])
-        self.cb_draw.blockSignals(False)
+        row = max(0, self.lst_draw.currentRow())
+        self.lst_draw.blockSignals(True)
+        self.lst_draw.clear()
+        self.lst_draw.addItems([t for t, _k in self.drawing_list()])
+        self.lst_draw.setCurrentRow(min(row, self.lst_draw.count() - 1))
+        self.lst_draw.blockSignals(False)
+        self.refresh_state()
         self.on_tab(self.tabs.currentIndex())
 
     def report_html(self):
@@ -1002,23 +762,6 @@ class Main(QMainWindow):
             h.append(f"<h3 style='color:#9a5b00'>Atentie</h3><ul>" + "".join(f"<li>{w}</li>" for w in r["warn"]) +
                      "</ul>")
         return "".join(h)
-
-    # ---------------------------------------------------------------- planul benzii
-    def draw_plan(self):
-        fig = self.cv_plan.fig
-        fig.clear()
-        ax = fig.add_axes([0.01, 0.02, 0.98, 0.9])
-        sc.draw_plan(ax, self.res)
-        oid = self.sel_id()
-        if oid:
-            from matplotlib.patches import Polygon as MPoly
-            ids = self.group_ids(oid)
-            for o in self.res["ops"]:
-                if o["id"] in ids:
-                    pts = sc.segs_pts(sc.segs_xform(o["punch"] if o["kind"] == "cutit" else o["cut"], 0,
-                                                    (o["step"] - 1) * self.res["p"], 0))
-                    ax.add_patch(MPoly(pts, closed=True, fc="#ffd400", ec="#e05a00", lw=2.0, alpha=0.8, zorder=8))
-        self.cv_plan.draw_idle()
 
     # ---------------------------------------------------------------- operatii / pasi
     def sel_id(self):
@@ -1048,43 +791,7 @@ class Main(QMainWindow):
         return {oid}
 
     def on_sel(self):
-        if self.res:
-            self.draw_plan()
-
-    def move(self, d):
-        if self.res is None:
-            return
-        if self.res.get("comb"):
-            QMessageBox.information(self, "Stanta", "Stanta combinata (un post): toate operatiile sunt la aceeasi cursa.")
-            return
-        oid = self.sel_id()
-        if oid is None:
-            QMessageBox.information(self, "Stanta", "Alegeti o operatie din tabel.")
-            return
-        st = {o["id"]: o["step"] for o in self.res["ops"]}
-        for i in self.group_ids(oid):
-            st[i] = min(sc.MAX_STEPS, max(1, st[i] + d))
-        dec = [o["id"] for o in self.res["ops"] if o["kind"] == "dec"][0]
-        mx = max(v for k, v in st.items() if k != dec)
-        if st[dec] <= mx:
-            st[dec] = min(sc.MAX_STEPS, mx + 1)
-        self.manual = st
-        self.recalc()
-        self.select_id(oid)
-        self.draw_plan()
-
-    def auto(self):
-        self.manual = None
-        self.recalc(force=True)
-
-    # ---------------------------------------------------------------- taburi
-    def on_tab(self, i):
-        if self.res is None:
-            return
-        if i == 1:
-            self.build_3d()
-        elif i == 2:
-            self.show_drawing()
+        self.mark_selected()
 
     # ---------------------------------------------------------------- desene
     def drawing_list(self):
@@ -1113,9 +820,9 @@ class Main(QMainWindow):
         return d
 
     def show_drawing(self, *_):
-        if self.res is None or self.cb_draw.currentIndex() < 0:
+        if self.res is None or self.lst_draw.currentRow() < 0:
             return
-        key = self.drawing_list()[self.cb_draw.currentIndex()][1]
+        key = self.drawing_list()[self.lst_draw.currentRow()][1]
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
             doc = self.get_doc(key)

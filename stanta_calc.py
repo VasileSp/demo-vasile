@@ -390,6 +390,26 @@ def best_angle(piece, a, b, kw, step=5):
     return best[1]
 
 
+def strip_variants(piece, a, b, kw, step=5, nmax=6):
+    """Asezarile de ales pe banda: [cea mai economica, apoi celelalte minime locale ale consumului p * B, plus 0 si
+    90 de grade], fara cele care ies identice. Aceleasi valori ca layout / best_angle."""
+    if is_circle(piece["outer"]) or _round_like(piece["outer"]):
+        return [layout(piece, 0, a, b, kw)]
+    all_ = [layout(piece, ang, a, b, kw) for ang in range(0, 180, step)]
+    use = [L["p"] * L["B"] for L in all_]
+    n = len(all_)
+    pref = lambda i: round(use[i], 3) + (0 if all_[i]["ang"] in (0, 90) else 1e-3)
+    order = sorted(range(n), key=pref)
+    pick = [i for i in order if use[i] <= use[i - 1] and use[i] <= use[(i + 1) % n]]
+    pick = [order[0]] + [i for i in pick if i != order[0]]
+    out = []
+    for i in pick[:nmax - 1] + [i for i in order if all_[i]["ang"] in (0, 90)]:
+        L = all_[i]
+        if not any(abs(L["p"] - q["p"]) < 0.05 and abs(L["B"] - q["B"]) < 0.05 for q in out):
+            out.append(L)
+    return out[:1] + sorted(out[1:], key=lambda L: L["p"] * L["B"])
+
+
 # ============================================================ proiectul
 def _round_like(segs):
     """Contur aproape circular (tola rotunda cu crestaturi): orientarea pe banda nu schimba consumul."""
@@ -1038,11 +1058,17 @@ def strip_outline(res):
 def draw_plan(ax, res, title=True):
     """Planul benzii: la fiecare pas, contururile taiate pana acolo (umplute), axele pasilor, pilotii, centrul
     de presiune."""
+    from matplotlib.collections import PolyCollection
+    from matplotlib.colors import to_rgba
     from matplotlib.patches import Polygon as MPoly
     ax.clear()
     ax.set_aspect("equal")
     ax.axis("off")
     p, B = res["p"], res["B"]
+    base = {}                                       # contururile o singura data, apoi doar deplasate
+    for op in res["ops"]:
+        base[op["id"]] = np.asarray(segs_pts(op["cut"] if op["kind"] != "cutit" else op["punch"]), float)
+    vs, fcs, ecs = [], [], []                       # o singura colectie, in ordinea de desenare (rapid la tole)
     o = strip_outline(res)
     ax.add_patch(MPoly(o, closed=True, fc="#f4ecd8", ec="#555", lw=1.2, zorder=1))
     for k in range(1, res["nst"] + 1):
@@ -1051,19 +1077,21 @@ def draw_plan(ax, res, title=True):
         ax.text(x, -6, f"Pas {k}", ha="center", va="top", fontsize=8, color="#333")
         for op in res["ops"]:
             if op["step"] <= k:
-                pts = segs_pts(segs_xform(op["cut"] if op["kind"] != "cutit" else op["punch"], 0, x, 0))
-                if op["kind"] == "cutit":
-                    if op["step"] != k:
-                        continue
-                    pts = [(q[0], min(q[1], B)) for q in pts]
+                pts = base[op["id"]] + (x, 0.0)
                 new = op["step"] == k
-                ax.add_patch(MPoly(pts, closed=True, fc="white" if not new else KIND_COLOR[op["kind"]],
-                                   alpha=1.0 if not new else 0.55, ec=KIND_COLOR[op["kind"]], lw=1.0, zorder=3))
+                if op["kind"] == "cutit":
+                    if not new:
+                        continue
+                    pts[:, 1] = np.minimum(pts[:, 1], B)
+                vs.append(pts)
+                fcs.append(to_rgba(KIND_COLOR[op["kind"]], 0.55) if new else (1.0, 1.0, 1.0, 1.0))
+                ecs.append(to_rgba(KIND_COLOR[op["kind"]], 0.55 if new else 1.0))
+    ax.add_collection(PolyCollection(vs, facecolors=fcs, edgecolors=ecs, linewidths=1.0, zorder=3), autolim=False)
     xs_ = res["nst"] * p                                         # scheletul de deseu dupa ultimul pas
-    for op in res["ops"]:
-        if op["kind"] != "cutit" and not res.get("blank"):
-            ax.add_patch(MPoly(segs_pts(segs_xform(op["cut"], 0, xs_, 0)), closed=True, fc="white",
-                               ec="#888", lw=0.8, zorder=3))
+    rest = [base[op["id"]] + (xs_, 0.0) for op in res["ops"] if op["kind"] != "cutit"] if not res.get("blank") else []
+    if rest:
+        ax.add_collection(PolyCollection(rest, facecolors="white", edgecolors="#888", linewidths=0.8, zorder=3),
+                          autolim=False)
     if not res.get("blank"):
         ax.text(xs_, -6, "deseu", ha="center", va="top", fontsize=8, color="#666")
     for q in res.get("pins", []):
