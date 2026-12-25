@@ -14,6 +14,7 @@ from matplotlib.patches import Polygon as MPoly, Rectangle
 from matplotlib.transforms import Affine2D
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg, NavigationToolbar2QT
 
+import pasi
 import stanta_calc as sc
 
 ACC = "#1f5fa8"
@@ -343,13 +344,20 @@ class GhidMixin:
         f.addRow("Coloane", self.cb_col)
         self.v["Hd"] = self._edit(f, "Grosime placa taietoare [mm]", fnum(sc.HD_PRACTIC))
         self.v["Hd"].setToolTip("Grosimea placilor active. Uzual 30 mm; auto = calcul cbrt(0,1 F) din seria standard.")
+        self.v["masa"] = self._edit(f, "Deschiderea mesei presei [mm]", "auto")
+        self.v["masa"].setToolTip("Gaura din masa presei prin care cad piesele: 600 sau 800x500; 0 = masa plina. De ea "
+                                  "depinde cat se incovoaie placile. auto = cat gaurile de cadere.")
         v.addLayout(f)
-        a = Fold("Avansat: segmente si degajare")
+        a = Fold("Avansat: placa de baza, segmente, degajare")
+        self.v["Hb"] = self._edit(a.form, "Placa de baza jos [mm]", "auto")
+        self.v["Hb"].setToolTip("auto = aleasa ca muchia taietoare sa nu iasa din jocul de taiere sub sarcina.")
         self.v["lseg"] = self._edit(a.form, "Segment placa activa max [mm]", fnum(sc.LSEG))
         self.v["lseg"].setToolTip("Placa taietoare mai lunga se imparte in segmente calite (fiecare prins si centrat "
                                   "separat); imbinarile trec numai prin material plin.")
         self.v["h"] = self._edit(a.form, "Latime de taiere h [mm]", "auto")
         self.v["alfa"] = self._edit(a.form, "Unghi degajare alfa [grade]", "auto")
+        self.v["kr"] = self._edit(a.form, "Coeficient de retinere", "auto")
+        self.v["kr"].setToolTip("Forta care impinge o piesa prin gura activa / forta de taiere (0,03 - 0,1).")
         v.addWidget(a)
 
     def _page_out(self):
@@ -826,17 +834,7 @@ class GhidMixin:
     # ================================================================ mutarea operatiilor
     def moved_steps(self, oid, k):
         """Pasii dupa mutarea operatiei (cu grupul ei) in pasul k; decuparea ramane dupa toate celelalte."""
-        ops = self.res["ops"]
-        st = {o["id"]: o["step"] for o in ops}
-        dec = next(o["id"] for o in ops if o["kind"] == "dec")
-        tight = st[dec] == max([v for i, v in st.items() if i != dec] or [0]) + 1
-        delta = k - st[oid]
-        for i in self.group_ids(oid):
-            st[i] = min(sc.MAX_STEPS, max(1, st[i] + delta))
-        mx = max([v for i, v in st.items() if i != dec] or [0])
-        if oid != dec and (tight or st[dec] <= mx):
-            st[dec] = min(sc.MAX_STEPS, mx + 1)
-        return st
+        return pasi.moved_steps(self.res["ops"], self.group_ids(oid), oid, k, sc.MAX_STEPS)
 
     def check_move(self, oid, k):
         """(ok / warn / bad, motivul) pentru mutarea operatiei in pasul k."""
@@ -844,14 +842,10 @@ class GhidMixin:
         o = next(q for q in ops if q["id"] == oid)
         if k == o["step"]:
             return "ok", ""
-        if o["kind"] == "cutit":
-            return "bad", "cutitul de pas ramane in pasul 1"
         st = self.moved_steps(oid, k)
-        name = {q["id"]: q["name"] for q in ops}
-        for q in ops:
-            for a in q.get("after", []):
-                if a in st and st[q["id"]] <= st[a]:
-                    return "bad", f"{q['name']} se face dupa {name[a]}"
+        why = pasi.order_error(ops, st, oid)
+        if why:
+            return "bad", why
         new = [dict(q, step=st[q["id"]]) for q in ops]
         thin = [t for t in sc._min_dist(new, self.res["p"]) if t[2] < self.res["dmin"] - 1e-6]
         if thin:

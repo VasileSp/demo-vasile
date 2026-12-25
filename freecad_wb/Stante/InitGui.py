@@ -19,7 +19,15 @@ class StanteWorkbench(FreeCADGui.Workbench):
         self.appendMenu("Stante", cmds)
 
     def Activated(self):
-        pass
+        # fara document, sau cu un desen 2D deschis (DXF): panoul porneste singur la etapa 1, cu piesa din desen
+        import FreeCAD
+        from PySide import QtCore
+        import stante_wb
+
+        def go():
+            if stante_wb.PANEL is None and not FreeCADGui.Control.activeDialog():
+                stante_wb.auto_panel()
+        QtCore.QTimer.singleShot(300, go)
 
     def Deactivated(self):
         pass

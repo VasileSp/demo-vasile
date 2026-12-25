@@ -13,8 +13,8 @@ import traceback
 
 FROZEN = getattr(sys, "frozen", False)
 BASE = os.path.dirname(sys.executable if FROZEN else os.path.abspath(__file__))
-VERSIUNE = "2.0"
-DATA_VERSIUNE = "25.12.2026"
+VERSIUNE = "2.2"
+DATA_VERSIUNE = "26.12.2026"
 AUTOR = "By eng Spirea Vasile"
 TITLU = "Stanta Studio"
 
@@ -113,7 +113,7 @@ def autotest(path, with_freecad=False):
     """Verificarile lente ruleaza in paralel (procese separate), fiecare cu rezultatele ei; raportul e unul singur."""
     import subprocess
     import tempfile
-    groups = ["interfata", "interfata_tola", "export", "model_freecad", "rest"] + (["freecad"] if with_freecad else [])
+    groups = ["interfata", "interfata_tola", "export", "model_freecad", "rest", "calcul"] + (["freecad"] if with_freecad else [])
     d = tempfile.mkdtemp(prefix="stanta_test_")
     env = dict(os.environ, QT_QPA_PLATFORM="offscreen")
     run = []
@@ -310,6 +310,59 @@ def autotest_grup(group, path):
         import test_ghid
         return test_ghid.run("tola")
 
+    def rigid():
+        """Retinerea si rigiditatea: solutii cunoscute + proprietatile care trebuie respectate."""
+        import numpy as np
+        from scipy.sparse import diags
+        from shapely.geometry import box
+        import rigiditate as rg
+        R = rg.Retea(100, 100, 24)                          # placa patrata rezemata pe contur: w = 0,00406 q a^4 / D
+        K = R.matrice(rg._ke_placa(R.a, R.b), np.ones(len(R.el)), 3)
+        f, d = np.zeros(R.nn * 3), np.zeros(R.nn * 3)
+        np.add.at(f, R.el.ravel() * 3, -R.a * R.b / 4)
+        d[::3] = np.where(np.abs(R.xy).max(1) > 100 - 1e-6, 1e9, 0)
+        w = -rg._rezolva(K + diags(d).tocsc(), f)[::3].min() / 200 ** 4
+        assert abs(w / 0.00406 - 1) < 0.01, ("sageata placii", w)
+        I, A = rg.inertie_min(box(0, 0, 10, 4))
+        assert abs(I - 10 * 64 / 12) < 1e-9 and abs(A - 40) < 1e-9, (I, A)
+        r = st["demo"]
+        ret, rig = r["ret"], r["rig"]
+        assert ret["n"] == 2 and abs(ret["F"] - 2 * 0.055 * r["F"]) < 1, ret["F"]
+        assert abs(sc.sim_impingere(r, 9) - ret["F"]) < 1e-6 and sc.sim_impingere(r, 1) < ret["F"], "impingerea pe curse"
+        assert abs(r["Fpresa"] - sc.PRESS_K * (r["F"] + r["Fe"] + ret["F"])) < 1, "forta presei"
+        assert rig["ok"] and rig["r"]["max"] <= 0.5 * r["j"] and rig["Hbi"] == r["con"]["Hbi"], rig["r"]["max"]
+        t = st["tola"]
+        assert t["rig"]["ok"] and t["con"]["Hbi"] > t["con"]["Hb"], ("placa de baza ingrosata", t["con"]["Hbi"])
+        bi = [q for q in t["con"]["plates"] if q["key"] == "bi"][0]
+        assert bi["H"] == t["con"]["Hbi"] and bi["z"] == (-bi["H"], 0.0) and abs(
+            t["con"]["Hinch"] - t["con"]["Z"]["bs"][1] - bi["H"]) < 1e-9, "cotele placii de baza"
+        thin = sc.proiect(t["piece"], dict(t["prm"], Hb=30.0))
+        assert not thin["rig"]["ok"] and any("muchia taietoare" in q for q in thin["warn"]), "placa subtire neavertizata"
+        full = sc.proiect(t["piece"], dict(t["prm"], masa="0"))
+        assert full["con"]["Hbi"] <= t["con"]["Hbi"] and full["rig"]["r"]["sag"] < t["rig"]["r"]["sag"], "masa plina"
+        slim = sc.proiect(r["piece"], dict(r["prm"], tau=6000.0))       # forta uriasa: flambajul trebuie semnalat
+        assert any(q.startswith("Flambaj") for q in slim["warn"]), min(v["c"] for v in slim["rig"]["pu"].values())
+        return (f"placa {w:.5f} (teorie 0,00406); exemplu: muchia {rig['r']['max']:.3f} din j {r['j']:.3f}; tola: baza "
+                f"{t['con']['Hbi']:.0f} mm")
+
+    def simul():
+        import json
+        import simulare
+        from shapely.geometry import box
+        out = []
+        for key in ("demo", "tola"):
+            r = st[key]
+            d = simulare.date_sim(r)
+            json.dumps(d)
+            k = len(d["banda"]) + 3                             # ce iese pe un pas + scheletul ramas = banda pe un pas
+            x = (r["nst"] - 0.5) * r["p"]
+            left = sc.sim_strip(r, k, 1.0, True).intersection(box(x, -9, x + r["p"], 1e4)).area
+            cut = sum(g.area for g in simulare.decupaje(r).values())
+            assert abs(cut + left - r["p"] * r["B"]) < 0.01, (cut, left, r["p"] * r["B"])
+            assert len(d["ops"]) == len(r["ops"]) and all(o["m"]["t"] for o in d["ops"]), "forme goale"
+            out.append(f"{key}: {len(d['ops'])} feluri de bucati, bilant exact")
+        return "; ".join(out)
+
     def variante():
         pc = sc.piece_from_doc(sc.demo_doc())
         r = st["demo"]
@@ -323,6 +376,7 @@ def autotest_grup(group, path):
     tests = {"interfata": (("interfata ghidata", ghid),),
              "interfata_tola": (("interfata ghidata: tola", ghid_tola),), "export": (("export DXF + PDF", export),),
              "model_freecad": (("model FreeCAD", fcmodel),), "freecad": (("proiect FreeCAD (FreeCAD real)", freecad),),
+             "calcul": (("retinere, sageata, flambaj", rigid), ("simulare: bilantul materialului", simul)),
              "rest": (("stanta progresiva (exemplu)", demo), ("variante de asezare", variante),
                       ("tola stator + rotor", tola), ("tola E transformator", ei), ("stanta combinata", comb),
                       ("pasi mutati manual", manual), ("proiect .stanta", proj), ("model 3D", v3d),

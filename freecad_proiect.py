@@ -612,7 +612,7 @@ def build_model(res, name):
     hw = [dict(h) for h in con["hw"]]
     zb0, zb1 = Z["bs"]
     for c_ in con["cols"]:
-        hw.append(dict(t="column", x=c_["x"], y=c_["y"], d=c_["d"], z0=-con["Hb"], z1=-con["Hb"] + c_["L"],
+        hw.append(dict(t="column", x=c_["x"], y=c_["y"], d=c_["d"], z0=-con["Hbi"], z1=-con["Hbi"] + c_["L"],
                        what="coloana"))
         hw.append(dict(t="bush", x=c_["x"], y=c_["y"], d=c_["d"], D=c_["D"], z0=zb0 - 25, z1=zb1, what="bucsa"))
     zsplit = Z["m"][0] if comb else Z["pg"][1] + 1.0

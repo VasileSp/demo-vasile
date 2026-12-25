@@ -19,6 +19,8 @@ SRC = os.path.join(HERE, "freecad_wb", "Stante")
 
 
 def mod_dirs():
+    if os.environ.get("FREECAD_USER_HOME"):                 # profil separat (verificarile invizibile)
+        return [os.path.join(os.environ["FREECAD_USER_HOME"], "Mod")]
     base = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "FreeCAD")
     vers = sorted(d for d in glob.glob(os.path.join(base, "v1-*")) if os.path.isdir(d))
     if vers:
@@ -47,6 +49,7 @@ def main(argv):
             continue
         os.makedirs(md, exist_ok=True)
         shutil.copytree(SRC, dst, ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "stante_cfg.json"))
+        shutil.copy2(os.path.join(HERE, "pasi.py"), dst)              # regulile de mutare, comune cu aplicatia
         py = sys.executable
         if os.path.basename(py).lower() == "pythonw.exe":
             py = os.path.join(os.path.dirname(py), "python.exe")

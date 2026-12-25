@@ -1,0 +1,9 @@
+shapely>=2.0
+ezdxf
+matplotlib
+numpy
+scipy
+reportlab
+Pillow
+pypdf
+pymupdf

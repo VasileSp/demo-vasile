@@ -18,6 +18,7 @@ import matplotlib
 matplotlib.use("QtAgg")
 
 import stanta_calc as sc                                                    # noqa: E402
+import pasi                                                                 # noqa: E402
 import geom                                                                 # noqa: E402
 import tole                                                                 # noqa: E402
 import crestare                                                             # noqa: E402
@@ -619,6 +620,10 @@ class Main(GhidMixin, QMainWindow):
         pr["knife"], pr["pilots"] = self.ck_knife.isChecked(), self.ck_pil.isChecked()
         pr["coloane"] = sc.COLOANE[self.cb_col.currentIndex()][0]
         pr["h"], pr["alfa"] = opt("h", "Latimea de taiere h"), opt("alfa", "Unghiul de degajare")
+        pr["Hb"], pr["kr"] = opt("Hb", "Placa de baza"), opt("kr", "Coeficientul de retinere")
+        t_ = v["masa"].text().strip().lower()
+        pr["masa"] = None if t_ in ("", "auto") else t_
+        sc.rigiditate.masa_xy(pr["masa"])                  # scriere gresita = mesaj
         pr["crest"], pr["hull"] = self.ck_crest.isChecked(), self.ck_hull.isChecked()
         return pr
 
@@ -637,8 +642,10 @@ class Main(GhidMixin, QMainWindow):
         self.v["Hd"].setText("auto" if not pr.get("Hd") else fnum(pr["Hd"]))
         self.v["lseg"].setText(fnum(pr.get("lseg") or sc.LSEG))
         self.v["ke"].setText(fnum(pr["ke"], 3))
-        for k in ("a", "b", "ang", "kw", "dmin", "h", "alfa"):
+        for k in ("a", "b", "ang", "kw", "dmin", "h", "alfa", "Hb"):
             self.v[k].setText(A(pr.get(k)))
+        self.v["kr"].setText(A(pr.get("kr"), 3))
+        self.v["masa"].setText(str(pr.get("masa") or "auto"))
         self.v["Fnom"].setText("" if pr.get("Fnom") is None else fnum(pr["Fnom"]))
         self.cb_post.setCurrentIndex(0 if pr.get("posturi") is None else int(pr["posturi"]))
         self.cb_presa.setCurrentIndex(1 if pr.get("presa") == "manuala" else 0)
@@ -734,6 +741,8 @@ class Main(GhidMixin, QMainWindow):
             f"Joc z = {fnum(r['z'], 3)} mm (j = {fnum(r['j'], 3)} pe parte)<br>"
             f"Forta F = <b>{fnum(r['F'] / 1000, 1)} kN</b>, presa recomandata <b>{fnum(r['Fpresa'] / 1000, 0)} kN</b><br>"
             f"Placa taietoare {fnum(r['PLx'], 0)} x {fnum(r['PLy'], 0)} x {fnum(r['Hd'], 0)} mm"
+            + (f"<br>Placa de baza jos {fnum(r['rig']['Hbi'])} mm; muchia taietoare se muta "
+               f"{fnum(r['rig']['r']['max'], 3)} mm (admis {fnum(r['rig']['adm'], 3)})" if r.get("rig") and r["rig"]["r"] else "")
             + (f"<br>Inaltimea inchisa {fnum(con['Hinch'])} mm" if con else "") +
             (f"<br><span style='color:#b00'><b>{len(r['errs'])} erori</b></span>" if r["errs"] else "") + "</div>")
         self.report.setHtml(self.report_html())
@@ -779,16 +788,7 @@ class Main(GhidMixin, QMainWindow):
                 return
 
     def group_ids(self, oid):
-        if not self.ck_grp.isChecked():
-            return {oid}
-        o = next(q for q in self.res["ops"] if q["id"] == oid)
-        g = o.get("grp", "")
-        if o["kind"] == "crest" and g:
-            return {q["id"] for q in self.res["ops"] if q.get("grp") == g and q["kind"] == "crest"}
-        if o["kind"] == "perf":                       # gauri identice (aceeasi lungime) din acelasi post
-            return {q["id"] for q in self.res["ops"] if q["kind"] == "perf" and q.get("grp", "") == g
-                    and q["step"] == o["step"] and abs(q["L"] - o["L"]) < 0.01}
-        return {oid}
+        return pasi.group_ids(self.res["ops"], oid, self.ck_grp.isChecked())
 
     def on_sel(self):
         self.mark_selected()
@@ -947,10 +947,12 @@ class Main(GhidMixin, QMainWindow):
         self.strip_actor.SetPosition(dx, 0, 0)
         # piesele gata: cad prin placa (progresiva) / raman sus si sunt aruncate (combinata)
         con = r["con"]
-        fall = (con["Z"]["pt"][1] if "pt" in con["Z"] else con["Hinch"] * 0.5) + con["Hb"] + 40
+        fall = (con["Z"]["pt"][1] if "pt" in con["Z"] else con["Hinch"] * 0.5) + con["Hbi"] + 40
         deci_st = max([o["step"] for o in r["ops"] if o["kind"] == "deci"] or [0])
         for nm, a in self.prod:
             st_ = r["dec_step"] if nm == "piesa" else deci_st
+            if not (r.get("comb") and nm == "piesa"):
+                st_ += r["ret"]["n"]                       # tinuta in gura activa: cade abia cand o imping urmatoarele
             vis = cut and n >= st_ and drop < 0.98 and not static
             a.SetVisibility(bool(vis))
             if vis:
@@ -965,7 +967,8 @@ class Main(GhidMixin, QMainWindow):
             f"Operatii care taie: {len(st['ops'])} din {len(r['ops'])}<br>"
             f"Forta cursei: <b>{fnum(st['F'] / 1000, 1)} kN</b><br>"
             f"Excentricitate fata de axa presei: {fnum(st['ecc'], 1)} mm<br>"
-            f"Piese gata: <b>{st['pieces']}</b>" + ("<br><i>regim stabil: toate posturile lucreaza</i>" if st["full"] else
+            f"Impingere prin gura activa: {fnum(sc.sim_impingere(r, n) / 1000, 1)} kN ({r['ret']['n']} bucati tinute pe post)<br>"
+            f"Piese taiate: <b>{st['pieces']}</b>" + ("<br><i>regim stabil: toate posturile lucreaza</i>" if st["full"] else
                                                      "<br><i>pornire: banda n-a ajuns la toate posturile</i>"))
         if not static:
             self.plotter.render()

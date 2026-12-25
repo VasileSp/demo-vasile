@@ -115,7 +115,7 @@ def assembly(res):
     zb0, zb1 = con["Z"]["bs"]
     for c_ in con["cols"]:
         out.append(dict(name=f"Coloana Ø{sc.fnum(c_['d'])}", key="col",
-                        mesh=cylinder(c_["x"], c_["y"], c_["d"], -con["Hb"], -con["Hb"] + c_["L"]),
+                        mesh=cylinder(c_["x"], c_["y"], c_["d"], -con["Hbi"], -con["Hbi"] + c_["L"]),
                         color=COL["coloana"], upper=False, kind="coloana"))
         ring = Point(c_["x"], c_["y"]).buffer(c_["D"] / 2, quad_segs=16).difference(
             Point(c_["x"], c_["y"]).buffer(c_["d"] / 2, quad_segs=16))

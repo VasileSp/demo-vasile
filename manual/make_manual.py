@@ -133,7 +133,7 @@ T([["Etapa", "Ce faceti", "Ce vedeti in dreapta"],
    ["1. Piesa", "alegeti desenul DXF, materialul si grosimea tablei", "piesa cu dimensiunile si gaurile recunoscute"],
    ["2. Banda", "alegeti o varianta de asezare; piloti, cutit de pas", "planul benzii"],
    ["3. Pasii", "acceptati propunerea sau trageti poansoanele in alt pas", "planul benzii si tabelul operatiilor"],
-   ["4. Stanta 3D", "coloane, grosimea placii taietoare; porniti simularea", "stanta 3D"],
+   ["4. Stanta 3D", "coloane, grosimea placii taietoare, deschiderea mesei presei; porniti simularea", "stanta 3D"],
    ["5. Desene", "rasfoiti desenele si fisa de calcul, exportati", "desenul ales sau fisa"]], [2.6, 7.4, 7.0])
 L("In stanga, sub setari, apar mereu " + B("rezultatul") + " (banda, pasul, forta, presa, placa) si " +
   B("Verificari") + " (erori cu rosu, atentionari cu maro).",
@@ -221,7 +221,8 @@ T([["Marime", "Formula"],
    ["Perforare", "poansonul = cota gaurii; placa = gaura + j pe parte"],
    ["Forta de taiere", "F = L x s x tau_f (L = lungimea taiata)"],
    ["Forta de extragere", "Fe = ke x F (ke = 0,02 - 0,12)"],
-   ["Presa recomandata", f"{sc.fnum(sc.PRESS_K)} x (F + Fe)"],
+   ["Presa recomandata", f"{sc.fnum(sc.PRESS_K)} x (F + Fe + Fi); Fi = impingerea bucatilor prin gura activa (mai jos); la combinata cu "
+    "aruncator elastic se adauga si forta lui"],
    ["Centrul de presiune", "centrul de greutate al muchiilor taiate (ponderat cu lungimea); stanta se aseaza "
     "cu el in axa presei"],
    ["Poansoane subtiri", f"verificate la compresiune (sigma admisibil {sc.fnum(sc.SIGMA_PUNCH, 0)} N/mm2)"]],
@@ -232,6 +233,31 @@ P("Materiale predefinite (valori orientative). La etapa Piesa, Avansat, campul "
 T([["Material", "tau_f [N/mm2]", "Joc total k [% din s]", "z la s = 0,5 / 1 / 2 mm"]] +
   [[m[0], sc.fnum(m[1], 0), sc.fnum(m[3]), " / ".join(sc.fnum(m[3] / 100 * s_, 3) for s_ in (0.5, 1.0, 2.0))]
    for m in sc.MATERIALE], [6.6, 2.6, 3.6, 4.2])
+H2("Retinerea in gura activa")
+P("Piesele si deseurile raman intepenite in partea dreapta a gurii active (latimea de taiere h) si cad abia cand "
+  "urmatoarele le imping sub ea. Numarul lor: n = (h - patrunderea poansonului) / s, rotunjit in sus. Fiecare cere la "
+  "impingere k x F, deci Fi = n x k x F. Coeficientul k se alege dupa grosime si material (otel: 0,1 la 0,1 mm, 0,063 "
+  "pana la 0,5 mm, 0,055 pana la 2,5 mm, 0,045 pana la 6,5 mm; aluminiu 0,05; cupru si alama 0,06). " + B("Valorile sunt "
+  "orientative") + ": depind de joc, ungere si uzura; daca aveti valoarea dvs., scrieti-o la Avansat, " +
+  B("Coeficient de retinere") + ".")
+L("Mai mult de " + str(sc.RET_MAX) + " bucati retinute = atentionare: gura activa se incarca, latimea de taiere se micsoreaza.",
+  "Retinerea se compara cu aspiratia poansonului (vidul de sub deseu la tabla unsa). Daca este prea mica, deseul "
+  "poate urca odata cu poansonul si programul atentioneaza.")
+H2("Sageata placilor si flambajul")
+P("Sub forta de taiere pachetul de jos (placa taietoare + placa de baza) se incovoaie peste deschiderea mesei presei. "
+  "Programul calculeaza prin elemente finite cat se muta muchia taietoare a fiecarei operatii, din trei cauze adunate: "
+  "inclinarea placilor, deschiderea gurii active sub apasarea laterala (" + sc.fnum(sc.rigiditate.K_LAT) + " x F) si "
+  "incovoierea poansonului. " + B("Conditia") + ": suma sa nu treaca de " + sc.fnum(100 * sc.rigiditate.ADM, 0) +
+  "% din jocul pe parte, ca poansonul sa nu iasa din jocul de taiere.")
+L(B("Placa de baza jos") + " se alege automat, cea mai subtire din seria " +
+  ", ".join(sc.fnum(v, 0) for v in sc.rigiditate.BAZE) + " mm care respecta conditia. La Avansat se poate impune.",
+  B("Deschiderea mesei presei") + " conteaza cel mai mult. Scrieti valoarea presei dvs. (600, sau 800x500; 0 = masa plina, "
+  "cu gauri de cadere doar sub posturi). Pe auto se ia minimul prin care cad bucatile, adica varianta cea mai favorabila.",
+  "Daca nici placa cea mai groasa nu ajunge, apare o atentionare cu operatia si valoarea depasirii.",
+  B("Flambajul poansoanelor") + ": formula lui Euler, capat incastrat - capat ghidat, cu siguranta cel putin " +
+  sc.fnum(sc.rigiditate.C_FLAMB) + ".")
+P("Ipoteze: placile sunt asezate una pe alta, fara lipire; berbecul presei si ghidajele sunt socotite rigide, deci jocul "
+  "ghidajului presei nu este cuprins in rezultat.")
 
 # ------------------------------------------------------------------ 7
 H1("7. Constructia, 3D si simularea")
@@ -252,6 +278,8 @@ P(B("Placa taietoare din segmente") + ": o placa calita mai lunga de " + sc.fnum
   "cu 2 suruburi de jos si 2 stifturi oarbe, apoi este strans si de suruburile pachetului (ghidare - rigle - "
   "segmente - baza). Segmentele se rectifica impreuna pe fata de sus dupa montaj.")
 IM("3d", "Stanta 3D: partea de sus poate fi transparenta si ridicata (cursorul Deschidere).")
+P("Bucatile retinute in gura activa cad dupa numarul de curse din calcul. Simularea care arata fiecare piesa si fiecare "
+  "deseu in gura activa este in FreeCAD (capitolul 11).")
 P("Etapa " + B("Stanta 3D") + ": vederi Iso / Fata / Lateral / Sus, banda vizibila sau nu. "
   "Simularea arata cursa completa (avansul benzii, coborarea, taierea, ridicarea) - " + B("Simulare") + ", " +
   B("O cursa") + ", " + B("De la inceput") + ", viteza. Sub model: ce operatii taie la cursa curenta, "
@@ -339,7 +367,7 @@ L(B("<nume>.FCStd") + " - modelul 3D colorat si plansele (se deschide in FreeCAD
   B("<nume>.step") + " - ansamblul pentru alte programe CAD;",
   B("desene_freecad.pdf") + " - toate plansele intr-un singur PDF;",
   B("desene_freecad\\*.dxf") + " - fiecare plansa ca DXF.")
-IM("fc_ansamblu", "Plansa de ansamblu generata in FreeCAD (stanta combinata din exemplu).")
+IM("fc_ansamblu", "Plansa de ansamblu generata in FreeCAD (stanta din exemplu).")
 IM("fc_placa", "Plansa unei placi: vedere de sus cu literele gaurilor, sectiunea A-A, cote si tabelul gaurilor.")
 IM("fc_contur", "Plansa de contur cotat: tipurile de deschideri, punctele P1..Pn, tabelul elementelor, pozitiile.")
 
@@ -348,28 +376,46 @@ P("Stanta se poate proiecta si direct din FreeCAD, cu workbench-ul " + B("Stante
   "panou propriu). Calculul il face tot Stanta Studio (cu Python-ul calculatorului, in fundal); modelul 3D se "
   "construieste in documentul FreeCAD deschis, iar plansele se fac ca in capitolul 10.")
 H2("Instalarea")
-L("in Stanta Studio: meniul Fisier, " + B("Instaleaza workbench-ul Stante in FreeCAD") + " (sau, in folderul "
-  "aplicatiei: python instaleaza_workbench.py);",
-  "se copiaza in folderul Mod al utilizatorului FreeCAD (%APPDATA%\\FreeCAD\\v1-1\\Mod\\Stante) si se noteaza unde "
-  "este Stanta Studio si Python-ul cu bibliotecile lui;",
-  "reporniti FreeCAD si alegeti " + B("Stante") + " din lista de workbench-uri. Dupa actualizarea aplicatiei "
-  "instalarea se repeta (inlocuieste versiunea veche); python instaleaza_workbench.py --dezinstaleaza o sterge.")
-H2("Comenzile (meniul Stante si bara de unelte)")
-L(B("Stanta noua") + ": deschide panoul din stanga - piesa (exemplul, tola stator + rotor, tola E, un desen DXF "
-  "sau un proiect .stanta), numele, materialul, grosimea tablei, jocul, grosimea placii active, lungimea maxima a "
-  "segmentului, numarul de posturi (1 = stanta combinata), presa, pilotii si cutitul de pas;",
-  B("Calculeaza") + " (in panou): operatiile pe pasi, forta, presa, placile cu dimensiuni, prinderea si "
-  "avertismentele;",
-  B("Construieste 3D") + ": stanta completa in document, in grupul Stanta: partea de sus, partea de jos, banda, "
-  "elementele standard. Daca documentul are deja o stanta, ea se reface cu parametrii noi;",
-  B("Planse de executie") + ": proiectul complet din capitolul 10 intr-un folder ales (PDF, FCStd, STEP, DXF); "
-  "PDF-ul se deschide singur, iar proiectul cu plansele TechDraw se poate deschide in FreeCAD;",
-  B("Export DXF + fisa PDF") + ": desenele DXF si fisa de calcul, ca in Stanta Studio;",
-  B("Parametrii stantei") + ": redeschide panoul cu parametrii stantei din document (salvati in ea), pentru "
-  "modificare si reconstructie;",
-  B("Deschide / inchide stanta") + ": ridica partea de sus (vedere de montaj) si o coboara la loc;",
-  B("Deschide Stanta Studio") + " si " + B("Manualul") + ".")
-IM("fc_workbench", "Workbench-ul Stante: panoul cu parametrii si stanta construita in FreeCAD (deschisa).")
+L("instalati FreeCAD 1.1 (freecad.org) si Python 3 (python.org, cu " + B("Add python.exe to PATH") + " bifat);",
+  "dublu-click pe " + B("Instaleaza_FreeCAD.bat") + " din folderul Stanta_Studio (prima data descarca bibliotecile de "
+  "calcul, deci cere internet). Din Stanta Studio: meniul Fisier, " + B("Instaleaza workbench-ul Stante in FreeCAD") + ";",
+  "porniti FreeCAD si alegeti " + B("Stante") + " din lista de workbench-uri. Fara document deschis, panoul se deschide "
+  "singur; cu un desen DXF deschis, se deschide direct cu piesa din el; altfel apasati butonul 1 din bara Stante;",
+  "daca mutati folderul Stanta_Studio, porniti din nou Instaleaza_FreeCAD.bat. Dezinstalarea: python "
+  "instaleaza_workbench.py --dezinstaleaza.")
+H2("Cele 5 etape")
+L(B("1. Piesa") + ": un desen DXF, piesa din FreeCAD (desenul DXF deschis in el sau piesa selectata: schita, fata plana, corp "
+  "de tabla; grosimea se ia din corp), un exemplu sau un proiect .stanta. Apoi materialul si grosimea tablei;",
+  B("2. Banda") + ": variantele de asezare pe tabla; prima consuma cel mai putin. Pilotii si cutitul de pas;",
+  B("3. Pasii") + ": banda se vede de sus, in fereastra FreeCAD. Poansonul se trage cu mouse-ul in alt pas: verde = se "
+  "poate, portocaliu = perete subtire in placa, rosu = ordine gresita (scrie motivul). " + B("Anuleaza") + " da inapoi, " +
+  B("Propunere") + " revine la impartirea optima;",
+  B("4. Stanta 3D") + ": stanta se construieste in document, in grupul Stanta. " + B("Deschide stanta") + " ridica partea de "
+  "sus, " + B("Simulare") + " arata lucrul stantei (mai jos). Aici se scrie si " + B("Deschiderea mesei") + " presei;",
+  B("5. Desene") + ": plansele de executie din capitolul 10, fisierele DXF cu fisa de calcul, proiectul .stanta si "
+  "documentul FreeCAD.")
+P("Butoanele Inainte / Inapoi trec prin etape; butoanele 1 - 5 din bara Stante deschid direct etapa. Campurile tehnice "
+  "sunt la " + B("Avansat") + ": gol inseamna calculat de program. Caseta de jos arata rezultatul (verde), ce trebuie "
+  "verificat (galben) sau de ce nu se poate calcula (rosu).")
+IM("fc_pasi", "Etapa 3 in FreeCAD: banda cu pasii si panoul.")
+IM("fc_tragere_rosu", "O mutare care nu se poate: decuparea inaintea perforarilor.")
+IM("fc_3d", "Etapa 4: stanta construita in documentul FreeCAD, deschisa.")
+H2("Simularea si transparenta")
+P("La " + B("Simulare") + " banda avanseaza, poansoanele taie, iar piesele (verde) si deseurile (portocaliu) raman in gura "
+  "activa, tinute prin frecare. La fiecare cursa coboara cu o grosime de tabla; cand trec de latimea de taiere cad prin "
+  "placa de baza. La stanta combinata piesa ramane in matrita de sus si o scoate aruncatorul.")
+L(B("Pauza / Continua") + ", " + B("O cursa") + " (o singura lovitura, apoi se opreste), " + B("De la inceput") + " si " +
+  B("Viteza") + ";",
+  "bara arata " + B("forta de acum") + " fata de presa recomandata: varful la taiere, apoi impingerea prin gura activa;",
+  "caseta de jos: operatiile cursei, forta de impingere, cate bucati stau in gura activa, piese taiate si cazute;",
+  B("Transparenta") + ": cursorul face placile stravezii de la 0 la 95%, toate, numai cele de sus sau numai cele de jos; "
+  "poansoanele raman pline. Merge si fara simulare. La pornirea simularii placile se fac singure transparente;",
+  B("Opreste") + " aduce stanta si transparenta la loc; documentul nu este modificat de simulare.")
+IM("fc_sim_cade", "Simularea in FreeCAD: piesele si deseurile cazute pe masa.")
+IM("fc_sim_gura", "Vedere din fata, marita: bucatile tinute in gura activa, sub banda.")
+P("Parametrii si pasii mutati se salveaza in documentul FreeCAD (.FCStd): dupa redeschidere, butoanele 1 - 5 continua "
+  "de unde ati ramas. Prezentarea " + B("Prezentare_Stante_FreeCAD.pptx") + " arata tot drumul, de la instalare la prima "
+  "stanta.")
 
 doc = SimpleDocTemplate(OUT, pagesize=A4, leftMargin=2 * cm, rightMargin=2 * cm, topMargin=1.8 * cm,
                         bottomMargin=1.8 * cm, title="Manual Stanta Studio", author=app.AUTOR)
