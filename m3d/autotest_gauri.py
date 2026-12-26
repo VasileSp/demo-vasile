@@ -90,17 +90,17 @@ def calcul(dt):
     cen = [_pct(pct, x, y) for x in (12, 108) for y in (12, 68)]
     o = pune([{"pct": r, "d": [0.0, 0, 0]} for r in cen] + [xy(60, 40)], **lam)
     aprox("5 gauri odata: 4 puncte si o coordonata", cu(), 5 * PI * (49 * 8.6 + 4.5 ** 2 * 11.4))
-    ok("un singur grup, cu nume", len(d.grup_gauri(o[0]["id"])) == 5 and [x["nume"] for x in o] == [
+    ok("un singur grup, cu nume", len(d.grup(o[0]["id"])) == 5 and [x["nume"] for x in o] == [
         f"Lamaj {k}" for k in range(1, 6)])
     d.modifica(s["id"], dx=3.0)
     st = d.stare()["st"]
     ok("gaurile din puncte se muta cu desenul", np.allclose(st[o[0]["id"]]["T"][:3, 3], (15, 12, 20)) and
        np.allclose(st[o[4]["id"]]["T"][:3, 3], (60, 40, 20)), str(st[o[0]["id"]]["T"][:3, 3]))
     d.anuleaza()
-    d.modifica_gauri(o[1]["id"], o[1]["pus"], fel="stift", diam=6.0, filet=None, surub=None)
+    d.modifica_gauri(o[1]["id"], {"pus": o[1]["pus"]}, fel="stift", diam=6.0, filet=None, surub=None)
     aprox("felul se schimba la toate odata", cu(), 5 * PI * 9 * 20)
     ok("si numele", d.op(o[4]["id"])["nume"].startswith("Stift"))
-    d.modifica_gauri(o[4]["id"], xy(60, 20), toate=False, fel="simplu", diam=12.0)
+    d.modifica_gauri(o[4]["id"], {"pus": xy(60, 20)}, toate=False, fel="simplu", diam=12.0)
     aprox("sau numai la una", cu(), 4 * PI * 9 * 20 + PI * 36 * 20)
     ok("care si-a schimbat locul", np.allclose(d.stare()["st"][o[4]["id"]]["T"][:3, 3], (60, 20, 20)))
     d.modifica(a["id"], dist=30.0)

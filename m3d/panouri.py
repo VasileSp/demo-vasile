@@ -70,8 +70,18 @@ class _Panou(W.QWidget):
         self.mesaj.setStyleSheet("color:#b3261e" if rau else "color:#44525f")
 
 
+def buton_multe():
+    """Butonul care tine deschisa alegerea: fiecare clic adauga o forma."""
+    b = W.QPushButton("+  Mai multe forme")
+    b.setObjectName("camp")
+    b.setCheckable(True)
+    b.setToolTip("Cat este apasat, fiecare clic pe o forma o adauga; inca un clic pe ea o scoate.\n"
+                 "La fel, oricand: Ctrl + clic pe forma.")
+    return b
+
+
 class PanouExtrude(_Panou):
-    cere = QtCore.Signal(object)                 # "profil" sau felul bazei ales de utilizator
+    cere = QtCore.Signal(object)                 # "profil", "multe" sau felul bazei ales de utilizator
 
     def __init__(self):
         super().__init__("Extrude")
@@ -80,6 +90,9 @@ class PanouExtrude(_Panou):
         self.profil.setCheckable(True)
         self.profil.setToolTip("Apasati ca sa alegeti alt profil")
         self.profil.clicked.connect(lambda: self.cere.emit("profil"))
+        self.multe = buton_multe()
+        self.multe.clicked.connect(lambda: self.cere.emit("multe"))
+        self.toate = W.QCheckBox()
         self.baza = W.QComboBox()
         self.baza.setToolTip("De unde porneste extrudarea")
         for text, cod in (("alegeti baza...", None), ("", "schita"), ("Suprafata unui corp", "fata"),
@@ -94,7 +107,9 @@ class PanouExtrude(_Panou):
         self.contact.setWordWrap(True)
         self.unit, self.separat = W.QRadioButton("Se uneste cu ele"), W.QRadioButton("Ramane corp separat")
         self.unit.setChecked(True)
+        self.form.addRow(self.toate)
         self.form.addRow("Profil", self.profil)
+        self.form.addRow("", self.multe)
         self.form.addRow("Baza", self.baza)
         self.form.addRow(self.e_cota, self.cota)
         self.form.addRow("Distanta [mm]", self.dist)
@@ -103,6 +118,7 @@ class PanouExtrude(_Panou):
         self.form.addRow(self.unit)
         self.form.addRow(self.separat)
         self.atinge([])
+        self.pune_grup(None, 0)
         self.cota.schimbat.connect(self.schimbat)
         self.cota.returnPressed.connect(self.gata)
         self.dist.schimbat.connect(self.schimbat)
@@ -124,6 +140,13 @@ class PanouExtrude(_Panou):
         self.sens.setCurrentIndex(self.sens.findData(ales))
         self.sens.blockSignals(False)
         self.e_cota.setText(f"Cota {axa} [mm]")
+
+    def pune_grup(self, oid, n):                 # si la PanouGol
+        """oid = operatia care se modifica (atunci nu se mai adauga forme); n = cate s-au facut odata cu ea."""
+        self.form.setRowVisible(self.multe, oid is None)
+        self.form.setRowVisible(self.toate, n > 1)
+        self.toate.setText(f"Se schimba toate cele {n} facute odata")
+        self.toate.setChecked(n > 1)
 
     def pune_baza(self, cod, text_schita="", text_fata=None):
         self.baza.setItemText(1, text_schita)
@@ -278,7 +301,7 @@ class PanouMontaj(_Panou):
 
 class PanouGol(_Panou):
     """Gol: forma, felul golului (intrebat de fiecare data) si datele lui."""
-    actiune = QtCore.Signal(str)                 # "forma", "intoarce"
+    actiune = QtCore.Signal(str)                 # "forma", "multe", "intoarce"
 
     def __init__(self):
         super().__init__("Gol")
@@ -287,6 +310,9 @@ class PanouGol(_Panou):
         self.forma.setCheckable(True)
         self.forma.setToolTip("Apasati ca sa alegeti alta forma")
         self.forma.clicked.connect(lambda: self.actiune.emit("forma"))
+        self.multe = buton_multe()
+        self.multe.clicked.connect(lambda: self.actiune.emit("multe"))
+        self.toate = W.QCheckBox()
         self.intrebare = W.QLabel("<b>Ce fel de gol este?</b>")
         self.fel = {k: W.QRadioButton(t) for k, t in (
             ("stanta", "Gaura de stanta"), ("stift", "Gaura de stift"), ("surub", "Gaura de surub"),
@@ -315,7 +341,9 @@ class PanouGol(_Panou):
         self.b_int = W.QPushButton("Din partea cealalta")
         self.b_int.setToolTip("Golul porneste de pe partea opusa a corpului")
         self.b_int.clicked.connect(lambda: self.actiune.emit("intoarce"))
+        self.form.addRow(self.toate)
         self.form.addRow("Forma", self.forma)
+        self.form.addRow("", self.multe)
         self.form.addRow(self.intrebare)
         for r in self.fel.values():
             self.form.addRow(r)
@@ -376,6 +404,8 @@ class PanouGol(_Panou):
                     if o.get(k):
                         w.pune(o[k])
         self._randuri()
+
+    pune_grup = PanouExtrude.pune_grup
 
     def forma_noua(self, diametru):
         """S-a ales alta forma; diametru = al cercului sau None."""
@@ -470,7 +500,7 @@ class PanouGauri(PanouGol):
             self.cod.addItem(t, k)
         self.diam = Numar(10.0, pozitiv=True)
         self.filet.setCurrentIndex(self.filet.findData(8))
-        self.toate = W.QCheckBox()
+        self.form.setRowVisible(self.multe, False)
         self.b_fata, self.b_origine = W.QPushButton(), W.QPushButton()
         for k, b in (("fata", self.b_fata), ("origine", self.b_origine)):
             b.setObjectName("camp")
@@ -490,7 +520,6 @@ class PanouGauri(PanouGol):
         h.setContentsMargins(0, 0, 0, 0)
         h.addWidget(self.b_adauga)
         h.addWidget(self.b_scoate)
-        self.form.insertRow(0, self.toate)
         self.form.insertRow(0, "Felul", self.cod)
         self.form.insertRow(1, "Diametrul [mm]", self.diam)
         self.form.addRow("Suprafata", self.b_fata)

@@ -18,12 +18,12 @@ class Copiere:
             self.opreste()
             if not alta:
                 return
-        sel = self.sel
+        alese = self.alese
         self._alege(None)
         self.cmd = {"tip": "sterge2d", "oid": None, "ales": []}
         self.panou.setCurrentWidget(self.p_st)
-        if sel:
-            self._st_pune(sel[0], sel[1].cheie[0], sel[1])
+        for sid, p in alese:
+            self._st_pune(sid, p.cheie[0], p)
         self._st_arata()
 
     def _st_elemente(self, sid, i, profil):
@@ -98,7 +98,7 @@ class Copiere:
         """fel: "2d" sau "3d"; oid = copia de modificat."""
         if self.cmd is not None:
             self.opreste()
-        o, sel, ales = self.doc.op(oid), self.sel, self._oid()
+        o, sel, ales = self.doc.op(oid), self.sel if len(self.alese) == 1 else None, self._oid()
         if o:
             fel = "2d" if o["tip"] == "copie2d" else "3d"
         self._alege(None)

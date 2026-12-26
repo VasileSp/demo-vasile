@@ -1,4 +1,6 @@
 """Iconitele butoanelor, desenate din cod (se vad curat la orice marime)."""
+from functools import lru_cache
+
 from PySide6 import QtCore, QtGui
 
 P = QtCore.QPointF
@@ -269,6 +271,7 @@ def mostra(culoare):
     return QtGui.QIcon(pm)
 
 
+@lru_cache(maxsize=None)
 def iconita(nume):
     ic = QtGui.QIcon()
     for m in (32, 48, 64, 96):

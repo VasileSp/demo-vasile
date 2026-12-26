@@ -15,6 +15,7 @@ from OCP.BRepGProp import BRepGProp
 from OCP.BRepMesh import BRepMesh_IncrementalMesh
 from OCP.BRepOffsetAPI import BRepOffsetAPI_DraftAngle, BRepOffsetAPI_ThruSections
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeCone, BRepPrimAPI_MakePrism
+from OCP.BRepTools import BRepTools
 from OCP.collections import Array1_double, Array1_gp_Pnt, Array1_int, List_TopoDS_Shape
 from OCP.GC import GC_MakeArcOfCircle
 from OCP.GCPnts import GCPnts_TangentialDeflection
@@ -23,6 +24,7 @@ from OCP.GeomAbs import GeomAbs_CurveType, GeomAbs_SurfaceType
 from OCP.gp import gp_Ax2, gp_Ax3, gp_Circ, gp_Dir, gp_Pln, gp_Pnt, gp_Trsf, gp_Vec
 from OCP.GProp import GProp_GProps
 from OCP.IFSelect import IFSelect_ReturnStatus
+from OCP.IMeshTools import IMeshTools_MeshAlgoType, IMeshTools_Parameters
 from OCP.Interface import Interface_Static
 from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
 from OCP.STEPControl import STEPControl_StepModelType, STEPControl_Writer
@@ -257,6 +259,29 @@ def _curata(s, mesaj):
     return s
 
 
+def scade_multe(corp, grupe):
+    """Corpul fara toate uneltele, taiate odata; None daca nu iese curat (se incearca atunci pe rand).
+    grupe = uneltele fiecarui gol: fiecare gol trebuie sa taie ceva."""
+    c = BRepAlgoAPI_Cut()
+    for f, forme in ((c.SetArguments, [corp]), (c.SetTools, [u for g in grupe for u in g])):
+        ls = List_TopoDS_Shape()
+        for x in forme:
+            ls.Append(x)
+        f(ls)
+    c.SetRunParallel(True)
+    c.Build()
+    if not c.IsDone():
+        return None
+    b = list(_exploreaza(c.Shape(), TopAbs_ShapeEnum.TopAbs_SOLID))
+    if len(b) != 1 or not all(any(not c.IsDeleted(f) for u in g for f in _exploreaza(u, TopAbs_ShapeEnum.TopAbs_FACE))
+                              for g in grupe):
+        return None
+    try:
+        return _curata(b[0], "")
+    except EroareSolid:
+        return None
+
+
 def scade(corp, unelte):
     """Corpul fara uneltele date (golurile)."""
     v0, rau = volum(corp), None
@@ -288,17 +313,17 @@ def scade(corp, unelte):
     raise rau
 
 
-def adancime(corp, T, plan, sens):
-    """Cat se intinde corpul de la plan in directia golului; T = pozitia planului (montaj)."""
-    P = puncte(corp)                            # cutia de incadrare OCC poate fi mai mare decat corpul
+def adancime(P, T, plan, sens):
+    """Cat se intinde corpul de la plan in directia golului; T = pozitia planului (montaj).
+    P = punctele lui (`puncte`): cutia de incadrare OCC poate fi mai mare decat corpul."""
     v = T[:3, :3] @ plan.n * (1 if sens == "+" else -1)
     return float(((P - (T[:3, :3] @ plan.o + T[:3, 3])) @ v).max())
 
 
 def puncte(s):
-    """Puncte aflate pe corp: varfuri, muchii si plasa fina a fetelor."""
-    V, _T, M, _F = plasa(s, 0.0, 0.02)
-    return np.vstack([V, *M])
+    """Punctele muchiilor corpului. Ajung pentru intinderea lui in orice directie: toate fetele facute aici sunt plane sau
+    riglate (cilindri, conuri, extrudari), deci cel mai departe ajung pe marginea lor. Fara triangulare: este mult mai iute."""
+    return np.vstack(muchii(s))
 
 
 def comun(a, b):
@@ -309,14 +334,8 @@ def comun(a, b):
 
 
 def muchii(s, defl=0.01):
-    """Muchiile corpului ca segmente: (inceputuri N x 3, sfarsituri N x 3)."""
-    A, B = [], []
-    for e in _exploreaza(s, TopAbs_ShapeEnum.TopAbs_EDGE):
-        d = GCPnts_TangentialDeflection(BRepAdaptor_Curve(TopoDS.Edge(e)), 0.1, defl)
-        P = np.array([(p.X(), p.Y(), p.Z()) for p in (d.Value(i) for i in range(1, d.NbPoints() + 1))])
-        A.append(P[:-1])
-        B.append(P[1:])
-    return np.vstack(A), np.vstack(B)
+    """Muchiile corpului ca linii frante."""
+    return [_linie(e, defl) for e in _muchii_unice(s)]
 
 
 # ------------------------------------------------------------ unire
@@ -394,9 +413,13 @@ def volum_plasa(s, defl=0.0005, unghi=0.01):
 
 
 def volum(s):
-    g = GProp_GProps()
-    BRepGProp.VolumeProperties_s(s, g)
-    return abs(g.Mass())
+    k = s.TShape()                               # nu depinde de locul corpului
+    v = _VOLUME.get(k)
+    if v is None:
+        g = GProp_GProps()
+        BRepGProp.VolumeProperties_s(s, g)
+        v = _pastreaza(_VOLUME, k, abs(g.Mass()), 2000)
+    return v
 
 
 # ------------------------------------------------------------ afisare
@@ -407,36 +430,97 @@ def _exploreaza(s, tip):
         ex.Next()
 
 
-def plasa(s, diag, defl=None, unghi=0.15):
+def plasa(s, diag, defl=None, unghi=0.25):
     """-> (puncte, triunghiuri, muchii, fata fiecarui triunghi). Fetele nu au puncte comune; muchii = linii frante."""
     defl = defl or min(max(diag * 5e-4, 0.005), 0.5)
+    _plane_iute(s, defl, unghi)
     BRepMesh_IncrementalMesh(s, defl, False, unghi, True)
-    V, T, F, n0 = [], [], [], 0
+    V, T, F, n0 = [np.zeros((0, 3))], [np.zeros((0, 3), int)], [np.zeros(0, int)], 0
     for k, f in enumerate(_exploreaza(s, TopAbs_ShapeEnum.TopAbs_FACE)):
-        f = TopoDS.Face(f)
         loc = TopLoc_Location()
-        tr = BRep_Tool.Triangulation_s(f, loc)
+        tr = BRep_Tool.Triangulation_s(TopoDS.Face(f), loc)
         if tr is None:
             continue
-        m = loc.Transformation()
-        for i in range(1, tr.NbNodes() + 1):
-            p = tr.Node(i).Transformed(m)
-            V.append((p.X(), p.Y(), p.Z()))
-        rev = f.Orientation() == TopAbs_Orientation.TopAbs_REVERSED
-        for i in range(1, tr.NbTriangles() + 1):
-            a, b, c = tr.Triangle(i).Get()
-            T.append((n0 + a - 1, n0 + c - 1, n0 + b - 1) if rev else (n0 + a - 1, n0 + b - 1, n0 + c - 1))
-            F.append(k)
-        n0 += tr.NbNodes()
-    M, vazut = [], []
-    for e in _exploreaza(s, TopAbs_ShapeEnum.TopAbs_EDGE):
-        if any(e.IsSame(x) for x in vazut) if len(vazut) < 200 else False:
+        P, t = _triunghiuri(f.TShape(), tr)
+        V.append(_la_loc(P, loc))
+        T.append((t[:, [0, 2, 1]] if f.Orientation() == TopAbs_Orientation.TopAbs_REVERSED else t) + n0)
+        F.append(np.full(len(t), k))
+        n0 += len(P)
+    return np.vstack(V), np.vstack(T), [_linie(e, defl) for e in _muchii_unice(s)], np.concatenate(F)
+
+
+def _plane_iute(s, defl, unghi):
+    """Fetele plane cu multe gauri, triangulate inainte cu Delabella: de cateva ori mai iute. Numai cele plane: pe fetele
+    curbe ea lasa uneori fata goala. Ce nu iese cu aria exacta se sterge si ramane pentru algoritmul obisnuit."""
+    for f in _exploreaza(s, TopAbs_ShapeEnum.TopAbs_FACE):
+        f = TopoDS.Face(f)
+        if BRepAdaptor_Surface(f).GetType() != GeomAbs_SurfaceType.GeomAbs_Plane or f.NbChildren() < 6:
             continue
-        vazut.append(e)
-        c = BRepAdaptor_Curve(TopoDS.Edge(e))
-        d = GCPnts_TangentialDeflection(c, 0.1, defl)
-        M.append(np.array([(p.X(), p.Y(), p.Z()) for p in (d.Value(i) for i in range(1, d.NbPoints() + 1))]))
-    return np.array(V, float), np.array(T, int), M, np.array(F, int)
+        vechi = BRep_Tool.Triangulation_s(f, TopLoc_Location())
+        q = IMeshTools_Parameters()
+        q.Deflection, q.Angle, q.InParallel = defl, unghi, True
+        q.MeshAlgo = IMeshTools_MeshAlgoType.IMeshTools_MeshAlgoType_Delabella
+        BRepMesh_IncrementalMesh(f, q)
+        tr = BRep_Tool.Triangulation_s(f, TopLoc_Location())
+        if tr is None or tr is vechi:
+            continue
+        P, t = _triunghiuri(f.TShape(), tr)
+        a = np.linalg.norm(np.cross(P[t[:, 1]] - P[t[:, 0]], P[t[:, 2]] - P[t[:, 0]]), axis=1).sum() / 2
+        g = GProp_GProps()
+        BRepGProp.SurfaceProperties_s(f, g)
+        if abs(a - g.Mass()) > 2e-3 * g.Mass():
+            BRepTools.Clean_s(f)
+
+
+# O taietura schimba putine fete si muchii din corp: ce s-a citit din celelalte se foloseste din nou.
+_FETE, _LINII, _VOLUME = {}, {}, {}
+
+
+def _pastreaza(d, k, v, limita=40000):
+    if len(d) >= limita:
+        for x in list(d)[:limita // 4]:
+            del d[x]
+    d[k] = v
+    return v
+
+
+def _triunghiuri(fata, tr):
+    """Punctele (in locul initial al fetei) si triunghiurile ei."""
+    x = _FETE.get(fata)
+    if x is None or x[0] is not tr:              # la o precizie mai mare fata primeste alta triangulare
+        P = np.array([(p.X(), p.Y(), p.Z()) for p in (tr.Node(i) for i in range(1, tr.NbNodes() + 1))], float)
+        t = np.array([tr.Triangle(i).Get() for i in range(1, tr.NbTriangles() + 1)], int).reshape(-1, 3) - 1
+        x = _pastreaza(_FETE, fata, (tr, P.reshape(-1, 3), t))
+    return x[1:]
+
+
+def _la_loc(P, loc):
+    if loc.IsIdentity():
+        return P
+    t = loc.Transformation()
+    M = np.array([[t.Value(i, j) for j in range(1, 5)] for i in range(1, 4)])
+    return P @ M[:, :3].T + M[:, 3]
+
+
+def _muchii_unice(s):
+    """Muchiile corpului; cea comuna a doua fete, o singura data."""
+    d = {}
+    for e in _exploreaza(s, TopAbs_ShapeEnum.TopAbs_EDGE):
+        x = d.setdefault(e.TShape(), [])
+        if not any(e.IsSame(q) for q in x):
+            x.append(e)
+    return [e for x in d.values() for e in x]
+
+
+def _linie(e, defl):
+    """Muchia ca linie franta."""
+    e, loc = TopoDS.Edge(e), e.Location()
+    k = (e.TShape(), defl)
+    P = _LINII.get(k)
+    if P is None:
+        d = GCPnts_TangentialDeflection(BRepAdaptor_Curve(TopoDS.Edge(e.Located(TopLoc_Location()))), 0.1, defl)
+        P = _pastreaza(_LINII, k, np.array([(p.X(), p.Y(), p.Z()) for p in (d.Value(i) for i in range(1, d.NbPoints() + 1))]))
+    return _la_loc(P, loc)
 
 
 # ------------------------------------------------------------ STEP

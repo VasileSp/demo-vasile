@@ -274,8 +274,11 @@ class Vedere(QtInteractor):
             p.SetColor(pv.Color(C_CORP_SEL if k == oid else C_MUCHIE).float_rgb)
             p.SetLineWidth((3.2 if k == oid else 1.4) * self.devicePixelRatioF())
 
+    def ctrl(self):
+        """Tasta Ctrl era apasata la ultimul eveniment de mouse?"""
+        return bool(self.iren.interactor.GetControlKey())
+
     def _evid(self, lista, sid, profil, culoare, gros, opac):
-        self._scoate(lista)
         if profil is None or sid not in self.schite:
             return
         plan = self.schite[sid]["plan"]
@@ -284,15 +287,18 @@ class Vedere(QtInteractor):
             lista.append(self._actor(f, culoare, self.sus, opac=opac))
         lista.append(self._actor(linii([plan.p3(profil.pts)]), culoare, self.sus, gros=gros))
 
-    def evidentiaza(self, sid=None, profil=None):
-        """Profilul ales."""
-        self._evid(self._ev, sid, profil, C_SEL, 3.5, 0.18)
+    def evidentiaza(self, forme=()):
+        """Profilele alese: [(sid, profil)]."""
+        self._scoate(self._ev)
+        for sid, profil in forme:
+            self._evid(self._ev, sid, profil, C_SEL, 3.5, 0.18)
 
     def sub_cursor(self, sid=None, profil=None):
         k = (sid, profil.cheie) if profil else None
         if k == self._cheie_sub:
             return
         self._cheie_sub = k
+        self._scoate(self._sub)
         self._evid(self._sub, sid, profil, C_SUB, 3.0, 0.12)
         self.render()
 

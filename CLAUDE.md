@@ -7,9 +7,9 @@ sesiuni, pe doua calculatoare (acasa si la fabrica).
 1. `git pull` la inceput. Se citesc acest fisier si `JURNAL.md` (cerintele utilizatorului, deciziile, unde s-a ramas).
 2. Dupa fiecare schimbare terminata si verificata: nota in `JURNAL.md`, commit si `git push`, fara sa mai intrebi
    (sincronizarea cu fabrica este ceruta de utilizator).
-3. Verificarea (obligatoriu `TOTAL OK` la toate unsprezece; se ruleaza deodata, cu rapoarte diferite, ~30 s):
+3. Verificarea (obligatoriu `TOTAL OK` la toate treisprezece; se ruleaza deodata, cu rapoarte diferite, ~50 s):
    `python modelare3d.py --autotest r1.txt --calcul`, la fel `--fereastra`, `--goluri`, `--fereastra2`, `--puncte`, `--fereastra3`,
-   `--gauri`, `--fereastra4`, `--figuri`, `--fereastra5`, `--legatura` (ferestrele sunt in afara ecranului; `--capturi` scrie imaginile in `capturi/` langa raport - de privit la orice schimbare de aspect).
+   `--gauri`, `--fereastra4`, `--figuri`, `--fereastra5`, `--multe`, `--fereastra6`, `--legatura` (ferestrele sunt in afara ecranului; `--capturi` scrie imaginile in `capturi/` langa raport - de privit la orice schimbare de aspect).
 4. Versiunea: `VERSIUNE` / `DATA_VERSIUNE` in `m3d/__init__.py`.
 
 Git: ramura `modelare3d` din repo-ul PUBLIC VasileSp/demo-vasile. Nu se pun desene, piese sau date ale firmei
@@ -25,6 +25,8 @@ Git: ramura `modelare3d` din repo-ul PUBLIC VasileSp/demo-vasile. Nu se pun dese
   gaura de stanta (portiune dreapta, apoi aceeasi forma golita pe unghi); la cercuri si stift (cilindru de sus pana
   jos) sau surub (tabel de filete metrice normale M3 - M22), in trei variante: pentru tarod (diametrul burghiului), de
   trecere, de trecere cu lamaj pentru cap imbus.
+- La Extrude si la Gol se pot alege mai multe forme odata.
+- Programul trebuie sa raspunda fara intarziere: la functiile noi se masoara si pe o piesa cu multe gauri (~40).
 - Butoane pentru stergerea formelor 2D; meniu de copiere pentru forme 2D si 3D.
 - Punctele importante (centre, mijlocuri) se pun in evidenta. Butonul Axe: axe printr-un punct, paralele cu X si Y.
   Copierea se face si fata de axe, in oglinda sau simetric fara oglindire, si circular in jurul unui punct ales.
@@ -54,6 +56,12 @@ Git: ramura `modelare3d` din repo-ul PUBLIC VasileSp/demo-vasile. Nu se pun dese
   schimba la fiecare unire. Orice operatie noua care face suprafete trebuie sa le dea in `fete_op`.
   `stare(pana, proba)` da si `st`: unde a dus montajul fiecare extrudare (`T`); operatiile de dupa montaj lucreaza pe
   pozitia noua. Orice loc care foloseste geometria unei extrudari trece prin `_geo(oid, st)`.
+- Viteza: `stare` tine minte rezultatul (cheia = continutul operatiilor), deci NU se modifica ce intoarce; memoriile sunt
+  `_Tine` (pleaca ce nu s-a mai folosit). `_goleste_multe` taie golurile consecutive odata si renunta (False) cand depind unul
+  de altul; atunci se fac pe rand. `solid.plasa` citeste numai fetele si muchiile noi (`_FETE`, `_LINII`, dupa TShape).
+  Triangularea Delabella numai la fete plane: la cele curbe lasa uneori fata goala.
+- Mai multe forme: `Fereastra.alese` = [(sid, profil)], `sel` = prima; la Gol, `cmd["lista"]` = [{"forma", "loc"}] ("forma",
+  "loc", "op" = ale primeia). Operatiile facute odata au acelasi `grup` (`Document.grup`, `extrude_multe`, `gauri`).
 - Golurile (`_goleste`): unealta = corp drept + con; `st[gol]` are contururile (`p`) si inaltimile (`h`) la "start",
   "mijloc", "sfarsit", din care poate porni alt gol (`sursa`). `gauri.py` = felurile si tabelele de suruburi; la lamaj
   `st[gol]` are si "umar" (marginea de jos a lamajului) si `salt` (diferenta de raza). Peretele
@@ -87,7 +95,7 @@ Git: ramura `modelare3d` din repo-ul PUBLIC VasileSp/demo-vasile. Nu se pun dese
 - `m3d/puncte.py` - punctele de sub cursor si comanda Axe; semnele au marime fixa pe ecran (`Vedere._aseaza_semne`).
 - `m3d/goluri.py` (comanda Gol), `m3d/gaurire.py` (meniul Gauri), `m3d/copiere.py` (Sterge 2D, Copiere), `planuri.py`, `figuri.py`, `masura.py` (taburile noi; panourile in `panouri2.py`): parti din `Fereastra`, ca `ansamblu.py`.
 - `m3d/fereastra.py`, `panouri.py`, `iconite.py` - fereastra. `m3d/autotest.py`, `autotest_goluri.py`, `autotest_puncte.py`, `autotest_gauri.py`,
-  `autotest_figuri.py`, `exemple.py` - verificarea.
+  `autotest_figuri.py`, `autotest_multe.py`, `exemple.py` - verificarea.
 
 O operatie noua: tipul ei in `document.py` (calcul + fisier), panoul in `panouri.py`, butonul in `fereastra.py`,
 teste in `autotest.py`.

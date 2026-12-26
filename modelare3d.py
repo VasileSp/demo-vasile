@@ -20,6 +20,27 @@ def _eroare(tip, val, tb):
         QtWidgets.QMessageBox.critical(None, "modelare3d", f"Eroare neprevazuta:\n{val}\n\nDetalii in erori.log")
 
 
+def _asteapta(QtWidgets):
+    """Fereastra mica aratata pana porneste programul."""
+    from PySide6 import QtCore, QtGui
+    from m3d import VERSIUNE
+    r = QtGui.QGuiApplication.primaryScreen().devicePixelRatio()
+    pm = QtGui.QPixmap(int(360 * r), int(120 * r))
+    pm.setDevicePixelRatio(r)
+    pm.fill(QtGui.QColor("#f7f9fb"))
+    q = QtGui.QPainter(pm)
+    q.setPen(QtGui.QPen(QtGui.QColor("#2c6fb0"), 3))
+    q.drawRect(1, 1, 357, 117)
+    for text, marime, y in ((f"modelare3d {VERSIUNE}", 20, 26), ("Se porneste...", 11, 70)):
+        q.setFont(QtGui.QFont("Segoe UI", marime))
+        q.setPen(QtGui.QColor("#1d4f80"))
+        q.drawText(QtCore.QRect(0, y, 360, 40), QtCore.Qt.AlignCenter, text)
+    q.end()
+    s = QtWidgets.QSplashScreen(pm)
+    s.show()
+    return s
+
+
 def main():
     if "--autotest" in sys.argv:
         from m3d import autotest
@@ -29,9 +50,12 @@ def main():
     app = QtWidgets.QApplication(sys.argv)
     app.setStyle("Fusion")
     sys.excepthook = _eroare
+    s = _asteapta(QtWidgets)                     # bibliotecile 3D se incarca in cateva secunde
+    app.processEvents()
     from m3d.fereastra import Fereastra
     w = Fereastra()
     w.show()
+    s.finish(w)
     w.primeste([os.path.abspath(a) for a in sys.argv[1:] if os.path.isfile(a)])
     sys.exit(app.exec())
 

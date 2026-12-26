@@ -136,11 +136,32 @@ class Schita:
                    and i not in self.sterse)
 
 
+class _Tine(dict):
+    """Rezultate tinute minte; peste limita pleaca cele nefolosite de cel mai mult timp (nu toate odata, altfel o piesa
+    mare s-ar recalcula mereu de la zero)."""
+
+    def __init__(self, limita):
+        super().__init__()
+        self.limita = limita
+
+    def __getitem__(self, k):
+        v = self.pop(k)
+        super().__setitem__(k, v)
+        return v
+
+    def __setitem__(self, k, v):
+        self.pop(k, None)
+        while len(self) >= self.limita:
+            del self[next(iter(self))]
+        super().__setitem__(k, v)
+
+
 class Document:
     def __init__(self):
         self.ops, self.cale, self.modificat = [], None, False
-        self._undo, self._redo, self._solide, self._uniri, self._montaje = [], [], {}, {}, {}
-        self._unelte, self._taieri, self._muchii = {}, {}, {}
+        self._undo, self._redo = [], []
+        self._solide, self._uniri, self._montaje, self._unelte = _Tine(1000), _Tine(1000), _Tine(300), _Tine(4000)
+        self._taieri, self._muchii, self._puncte, self._stari = _Tine(1500), _Tine(60), _Tine(300), _Tine(24)
 
     # -------------------------------------------------- operatii
     def op(self, oid):
@@ -189,13 +210,37 @@ class Document:
         return noi, erori
 
     def extrude(self, schita_id, cheie, dist, sens, baza=None, uneste=False):
-        o = dict(tip="extrude", nume=self._nume("Extrude"), vizibil=True, schita_id=schita_id, profil=list(cheie),
-                 dist=float(dist), sens=sens, baza=baza or {"tip": "schita"}, uneste=uneste)
-        self.calculeaza(o)                      # intai se verifica, apoi intra in arbore
+        return self.extrude_multe([dict(schita_id=schita_id, profil=list(cheie), dist=dist, sens=sens, baza=baza,
+                                        uneste=uneste)])[0]
+
+    def extrude_multe(self, date):
+        """Cate o extrudare de fiecare forma, un singur pas de anulat; date = lista de operatii (dictionare)."""
+        ops = [dict(d, tip="extrude", vizibil=True, dist=float(d["dist"]), baza=dict(d.get("baza") or {"tip": "schita"}))
+               for d in date]
+        for o in ops:                            # intai se verifica, apoi intra in arbore
+            self.calculeaza(o)
         self._inainte()
-        o["id"] = self._id()
-        self.ops.append(o)
-        return o
+        grup = {"grup": self._id()} if len(ops) > 1 else {}
+        for o in ops:
+            o.update(id=self._id(), nume=self._nume("Extrude"), **grup)
+            self.ops.append(o)
+        return ops
+
+    def grup(self, oid):
+        """Operatiile facute odata cu oid (si oid)."""
+        x = self.op(oid)
+        g = x.get("grup")
+        return [o for o in self.ops if o["tip"] == x["tip"] and o.get("grup") == g and g is not None]
+
+    def modifica_extrude(self, oid, comune, **d):
+        """Schimba extrudarea oid cu d si, la cele facute odata cu ea, numai valorile din `comune`."""
+        noi = [dict(o, **(d if o["id"] == oid else comune)) for o in self.grup(oid) or [self.op(oid)]]
+        for o in noi:
+            self.calculeaza(o)
+        self._inainte()
+        for o in noi:
+            self.op(o["id"]).update(o)
+        self._reface_2d()
 
     def modifica(self, oid, **val):
         o = self.op(oid)
@@ -322,8 +367,6 @@ class Document:
         pl = self.plan(s)
         k = (s["schita"], p.cheie, pl.cheie, d, o["dist"], o["sens"])
         if k not in self._solide:
-            if len(self._solide) > 300:
-                self._solide.clear()
             self._solide[k] = solid.extrude(p, pl.mutat(d), o["dist"], o["sens"])
         return self._solide[k]
 
@@ -632,23 +675,24 @@ class Document:
     def _pe_corp(self, forma, lin):
         """Care dintre liniile date se afla (macar in parte) pe muchiile corpului: unirile si golurile sterg din ele."""
         if id(forma) not in self._muchii:
-            if len(self._muchii) > 60:
-                self._muchii.clear()
-            self._muchii[id(forma)] = (solid.muchii(forma), forma)
-        (A, B), _tine = self._muchii[id(forma)]
-        D = B - A
-        L2 = np.maximum((D * D).sum(1), 1e-18)
+            L = solid.muchii(forma)
+            self._muchii[id(forma)] = (L, np.array([P.min(axis=0) for P in L]) - 0.05,
+                                       np.array([P.max(axis=0) for P in L]) + 0.05, forma)
+        L, mic, mare, _tine = self._muchii[id(forma)]
+
+        def pe(q):                               # numai muchiile a caror cutie contine punctul
+            for k in np.flatnonzero(((mic <= q) & (q <= mare)).all(axis=1)):
+                A, D = L[k][:-1], np.diff(L[k], axis=0)
+                t = np.clip(((q - A) * D).sum(1) / np.maximum((D * D).sum(1), 1e-18), 0, 1)
+                if ((A + D * t[:, None] - q) ** 2).sum(1).min() < 0.05 ** 2:
+                    return True
+            return False
         out = []
         for P in lin:
             m = len(P)
             probe = P if m == 1 else [(P[i] + P[i + 1]) / 2 for i in sorted({(m - 1) // 2, (m - 1) // 5, m - 2})] \
                 if m > 2 else [P[0] + (P[1] - P[0]) * f for f in (0.5, 0.13, 0.87)]
-            out.append(False)
-            for q in probe:
-                t = np.clip(((q - A) * D).sum(1) / L2, 0, 1)
-                if np.sqrt(((A + D * t[:, None] - q) ** 2).sum(1).min()) < 0.05:
-                    out[-1] = True
-                    break
+            out.append(any(pe(q) for q in probe))
         return out
 
     def elemente_schita(self, oid, st):
@@ -693,8 +737,6 @@ class Document:
         k = (id(corp["forma"]), tuple((r["fel"], r["sens"], r.get("dist") or 0.0, r.get("mod")) + tuple(
             float(v) for g in (r["ga"], r["gb"]) for w in (g["p"], g["d"]) if w is not None for v in w) for r in rg))
         if k not in self._montaje:
-            if len(self._montaje) > 300:
-                self._montaje.clear()
             a, b = solid.cutie(corp["forma"])
             M, liber = montaj.rezolva(rg, (a + b) / 2, max(float(np.linalg.norm(b - a)), 1.0))
             self._montaje[k] = (M, liber, None if M is None else solid.mutat(corp["forma"], M), corp["forma"])
@@ -735,16 +777,24 @@ class Document:
     def _uneste(self, a, b):
         k = (id(a), id(b))
         if k not in self._uniri:
-            if len(self._uniri) > 300:
-                self._uniri.clear()
             self._uniri[k] = (solid.uneste(a, b), a, b)      # a, b tinute in viata: id-urile raman unice
         return self._uniri[k][0]
 
     def stare(self, pana=None, proba=None):
         """Piesa dupa toate operatiile (sau numai cele dinaintea operatiei `pana`), plus operatia (operatiile) de `proba`.
         -> {"corpuri", "rele", "uniri", "st", "libere"}: corp = {"id": prima operatie, "forma", "membri", "st"};
+        Rezultatul este tinut minte si dat tuturor: nu se modifica de cel care il primeste.
         rele = {op: mesaj}; uniri = {op: [corpurile cu care s-a unit]}; libere = {montaj: miscari ramase};
         st = {extrudare: {"d": distanta bazei, "T": unde a dus-o montajul (4 x 4)}}."""
+        proba = [proba] if isinstance(proba, dict) else proba or []
+        # id-urile raman unice cat timp operatiile si desenele sunt tinute in viata, langa rezultat
+        cheie = (pana, repr([[(id(o), id(o.get("schita")))] + [x for x in o.items() if x[0] not in ("schita", "dxf")]
+                             for o in self.ops]), repr(proba))
+        if cheie not in self._stari:
+            self._stari[cheie] = (self._stare(pana, proba), list(self.ops), [o.get("schita") for o in self.ops])
+        return self._stari[cheie][0]
+
+    def _stare(self, pana, proba):
         corpuri, rele, uniri, st, libere = [], {}, {}, {}, {}
         ops, masuri = [], []
         for o in self.ops:
@@ -752,8 +802,11 @@ class Document:
                 break
             if o["tip"] != "plan":
                 (masuri if o["tip"] == "cota" else ops).append(o)
-        proba = [proba] if isinstance(proba, dict) else proba or []
-        for o in ops + proba:
+        ops += proba
+        sir = 0                                  # pana unde s-au facut deja golurile, mai multe odata
+        for i, o in enumerate(ops):
+            if i < sir:
+                continue
             try:
                 if o["tip"] == "montaj":
                     libere[o["id"]] = self._monteaza(o, corpuri, st)
@@ -765,7 +818,10 @@ class Document:
                     st[o["id"]] = dict(op=o, s=None, p=None, h={}, T=np.eye(4), p0=self.punct(o["punct"], st).p)
                     continue
                 if o["tip"] == "gol":
-                    self._goleste(o, corpuri, st)
+                    sir = next((k for k in range(i, len(ops)) if ops[k]["tip"] != "gol"), len(ops))
+                    if sir - i < 3 or not self._goleste_multe(ops[i:sir], corpuri, st, rele):
+                        sir = 0
+                        self._goleste(o, corpuri, st)
                     continue
                 if o["tip"] == "copie3d":
                     nou = self._copie(o, corpuri, st)
@@ -796,11 +852,15 @@ class Document:
         return dict(corpuri=corpuri, rele=rele, uniri=uniri, st=st, libere=libere)
 
     # ---- golurile
+    def _adancime(self, forma, T, pl, sens):
+        k = id(forma)
+        if k not in self._puncte:
+            self._puncte[k] = (solid.puncte(forma), forma)
+        return solid.adancime(self._puncte[k][0], T, pl, sens)
+
     def _largit(self, p, d):
         k = (id(p), round(d, 10))
         if k not in self._unelte:
-            if len(self._unelte) > 600:
-                self._unelte.clear()
             try:
                 self._unelte[k] = (profile.largit(p, d), p)
             except ValueError as e:
@@ -853,8 +913,8 @@ class Document:
         T[:3, 3] = q - n * float((q - f[1]) @ n)
         return T
 
-    def _goleste(self, o, corpuri, st):
-        """Scade golul din corpul lui si il trece in starea st."""
+    def _pregateste(self, o, corpuri, st):
+        """-> (corpul in care se face golul, starea golului)."""
         corp = next((c for c in corpuri if o["corp"] in c["membri"]), None)
         if corp is None:
             raise solid.EroareSolid("Corpul in care se face golul nu mai exista.")
@@ -866,10 +926,61 @@ class Document:
             T, d = g["T"], g["h"][o["sursa"]["la"]]
         else:
             d, T = self.baza_dist(o, st), self._cu(o, st)
-        g = self._unealta_gol(o, s, p, d, T, corp["forma"])
-        self._scade(corp, g["unelte"], T)
+        return corp, self._unealta_gol(o, s, p, d, T, corp["forma"])
+
+    def _goleste(self, o, corpuri, st):
+        """Scade golul din corpul lui si il trece in starea st."""
+        corp, g = self._pregateste(o, corpuri, st)
+        corp["forma"] = self._scade(corp["forma"], [g])
         st[o["id"]] = g
         corp["membri"] = corp["membri"] + [o["id"]]
+
+    def _goleste_multe(self, sir, corpuri, st, rele):
+        """Golurile consecutive, taiate odata din fiecare corp: mult mai iute decat pe rand, cu acelasi rezultat.
+        -> False, fara sa schimbe nimic, daca golurile depind unul de altul si trebuie facute pe rand."""
+        st1, rau = dict(st), {}
+        cop = [dict(c) for c in corpuri]
+        lucru = {}                               # corpul -> golurile lui
+        for o in sir:
+            try:
+                corp, g = self._pregateste(o, cop, st1)
+            except solid.EroareSolid as e:
+                rau[o["id"]] = str(e)
+                continue
+            st1[o["id"]] = g
+            corp["membri"] = corp["membri"] + [o["id"]]
+            lucru.setdefault(corp["id"], []).append(g)
+        for corp in cop:
+            ramase, forma = lucru.get(corp["id"], []), corp["forma"]
+            bune = []
+            while ramase:
+                # cel mai lung inceput taiat deja; altfel toate odata, iar daca nu se poate, unul singur
+                n = next((n for n in range(len(ramase), 0, -1) if self._scazut(forma, ramase[:n])), 0)
+                if not n:
+                    n = len(ramase) if len(ramase) > 2 else 1
+                    if n > 1 and not self._scade_lot(forma, ramase):
+                        n = 1
+                try:
+                    forma = self._scade(forma, ramase[:n])
+                    bune += ramase[:n]
+                except solid.EroareSolid as e:   # n = 1
+                    k = ramase[0]["op"]["id"]
+                    rau[k] = str(e)
+                    del st1[k]
+                    corp["membri"] = [m for m in corp["membri"] if m != k]
+                    if any(k in ((o.get("sursa") or {}).get("op"), (o.get("baza") or {}).get("op"), o["corp"]) for o in sir):
+                        return False             # altele se sprijina pe golul care nu se poate face
+                ramase = ramase[n:]
+            # golurile strapunse s-au masurat pe corpul intreg: el trebuie sa fi ramas la fel de gros
+            if any(g["strapuns"] and abs(self._adancime(corp["forma"], g["T"], self.plan(g["s"]), g["op"]["sens"]) -
+                                         self._adancime(forma, g["T"], self.plan(g["s"]), g["op"]["sens"])) > 1e-7 for g in bune):
+                return False
+            corp["forma"] = forma
+        for c, nou in zip(corpuri, cop):
+            c.update(nou)
+        st.update(st1)
+        rele.update(rau)
+        return True
 
     def _unealta_gol(self, o, s, p, d, T, forma):
         """Ce se scade din corpul `forma` si starea golului (vezi `stare`); p = forma golului, d = inaltimea de pornire."""
@@ -893,7 +1004,7 @@ class Document:
         pl = self.plan(s).mutat(d)
         strapuns = fel in ("stanta", "stift") or o["dist"] is None
         sg = 1 if o["sens"] == "+" else -1
-        h = solid.adancime(forma, T, pl, o["sens"]) if strapuns else o["dist"]
+        h = self._adancime(forma, T, pl, o["sens"]) if strapuns else o["dist"]
         if h < 1e-6:
             raise solid.EroareSolid("Golul nu intalneste corpul in directia aleasa.")
         hc = 0.0
@@ -946,14 +1057,27 @@ class Document:
             self._taieri[k] = (x is not None and solid.volum(x) > 1e-6 * g["p"]["start"].arie, forma, g["unelte"])
         return self._taieri[k][0]
 
-    def _scade(self, corp, unelte, T):
-        k = (id(corp["forma"]), id(unelte), T.tobytes())
+    @staticmethod
+    def _cheie_scade(forma, goluri):
+        return (id(forma), *((id(g["unelte"]), g["T"].tobytes()) for g in goluri))
+
+    def _scazut(self, forma, goluri):
+        return (self._taieri.get(self._cheie_scade(forma, goluri)) or (None,))[0] is not None
+
+    def _scade(self, forma, goluri):
+        """Corpul fara golurile date (starile lor); refolosit cat nu se schimba."""
+        k = self._cheie_scade(forma, goluri)
+        if k not in self._taieri or self._taieri[k][0] is None:
+            self._taieri[k] = (solid.scade(forma, [u for g in goluri for u in self.unelte(g)]), forma,
+                               [g["unelte"] for g in goluri])
+        return self._taieri[k][0]
+
+    def _scade_lot(self, forma, goluri):
+        """Taie toate golurile odata -> s-a putut? (fiecare trebuie sa scoata ceva, iar corpul sa ramana intreg)."""
+        k = self._cheie_scade(forma, goluri)
         if k not in self._taieri:
-            if len(self._taieri) > 300:
-                self._taieri.clear()
-            loc = unelte if np.array_equal(T, np.eye(4)) else [solid.mutat(u, T) for u in unelte]
-            self._taieri[k] = (solid.scade(corp["forma"], loc), corp["forma"], unelte)
-        corp["forma"] = self._taieri[k][0]
+            self._taieri[k] = (solid.scade_multe(forma, [self.unelte(g) for g in goluri]), forma, [g["unelte"] for g in goluri])
+        return self._taieri[k][0] is not None
 
     def _verifica(self, o, pana=None):
         """Ridica EroareSolid daca operatia nu se poate face dupa cele dinaintea ei."""
@@ -1005,19 +1129,18 @@ class Document:
             self.ops.append(o)
         return ops
 
-    def grup_gauri(self, oid):
-        """Gaurile facute odata cu oid (si oid)."""
-        g = self.op(oid).get("grup")
-        return [o for o in self.ops if o["tip"] == "gol" and o.get("grup") == g and g is not None]
-
-    def modifica_gauri(self, oid, pus, toate=True, **d):
-        """Felul si cotele se schimba la toate gaurile facute odata (sau numai la oid), locul numai la oid."""
+    def modifica_gauri(self, oid, al_lui, toate=True, **d):
+        """Felul si cotele (d) se schimba la toate golurile facute odata (sau numai la oid); al_lui = locul si forma,
+        numai ale lui oid."""
         noi = []
-        for o in self.grup_gauri(oid) if toate else [self.op(oid)]:
+        for o in self.grup(oid) if toate else [self.op(oid)]:
             o = dict(o, **d)
             if o["id"] == oid:
-                o["pus"] = pus
-            self._verifica(o, o["id"])
+                o.update(al_lui)
+            try:
+                self._verifica(o, o["id"])
+            except solid.EroareSolid as e:
+                raise solid.EroareSolid(str(e) if o["id"] == oid else f"{o['nume']}: {e}") from e
             noi.append(o)
         self._inainte()
         for o in noi:
@@ -1050,7 +1173,7 @@ class Document:
             pe_loc = any(np.allclose(st[k]["T"], np.eye(4)) for k in ale)
             for cu in [None] + [k for k in ale if not np.allclose(st[k]["T"], np.eye(4))]:
                 T = st[cu]["T"] if cu else np.eye(4)
-                hi, lo = solid.adancime(c["forma"], T, pl, "+"), -solid.adancime(c["forma"], T, pl, "-")
+                hi, lo = self._adancime(c["forma"], T, pl, "+"), -self._adancime(c["forma"], T, pl, "-")
                 x = solid.comun(solid.mutat(solid.extrude(p, pl.mutat(lo - 1), hi - lo + 2, "+"), T), c["forma"])
                 if x is None:
                     continue
@@ -1075,7 +1198,7 @@ class Document:
     @staticmethod
     def unelte(g):
         """Corpurile scazute de un gol, in pozitia lui."""
-        return [solid.mutat(u, g["T"]) for u in g["unelte"]]
+        return g["unelte"] if np.array_equal(g["T"], np.eye(4)) else [solid.mutat(u, g["T"]) for u in g["unelte"]]
 
     # ---- copiile
     @staticmethod
@@ -1181,7 +1304,7 @@ class Document:
             for c in sorted(atinse, key=lambda c: c is not corp):        # intai corpul originalului
                 k = f"{oid}:{g}" if c is corp else f"{oid}:{c['id']}:{g}"
                 st[k] = self._unealta_gol(G["op"], G["s"], *G["baza"], T, c["forma"])
-                self._scade(c, st[k]["unelte"], T)
+                c["forma"] = self._scade(c["forma"], [st[k]])
                 st.setdefault(oid, dict(op=o, s=None, p=None, h={}, T=np.eye(4), gol=k))
                 c["membri"] = c["membri"] + [oid, k]
             return None
@@ -1469,9 +1592,17 @@ class Document:
         ids = [c["id"] for c in atinse]
         return [unit if c["id"] == ids[0] else c for c in corpuri if c["id"] not in ids[1:]], ids
 
-    def atinse(self, forma, pana=None):
-        """Corpurile (dinaintea operatiei `pana`) pe care le atinge forma."""
-        return [c for c in self.evalueaza(pana)[0] if self._uneste(c["forma"], forma) is not None]
+    def atinse(self, forme, pana=None):
+        """Corpurile (dinaintea operatiei `pana`) pe care le atinge macar una din forme."""
+        return [c for c in self.evalueaza(pana)[0] if any(self._uneste(c["forma"], f) is not None for f in forme)]
+
+    def se_ating(self, forme):
+        """Se ating intre ele macar doua din forme?"""
+        if len(forme) < 2:
+            return False
+        a, b = (np.array(x) for x in zip(*map(solid.cutie, forme)))
+        return any((a[i] <= b[k]).all() and (a[k] <= b[i]).all() and self._uneste(forme[i], forme[k]) is not None
+                   for i in range(len(forme)) for k in range(i + 1, len(forme)))
 
     def corp_al(self, oid):
         """Corpul unei extrudari sau al unui montaj."""

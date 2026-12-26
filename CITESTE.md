@@ -18,6 +18,9 @@ Pornire: `Modelare3D.bat`.
    Daca exista deja corpuri, programul cere **baza**: clic pe o suprafata plana a unui corp (paralela cu desenul) sau,
    din lista Baza, planul desenului ori un plan la o cota. Daca noul corp atinge altele, alegeti daca **se uneste** cu
    ele sau ramane separat.
+   **Mai multe forme deodata** (la Extrude si la Gol): Ctrl + clic pe fiecare, inainte de comanda sau in timpul ei, ori
+   butonul **Mai multe forme** din panou si apoi clicuri simple. Inca un clic pe o forma o scoate. Fiecare forma apare
+   separat in arbore; la modificare, bifa **Se schimba toate...** le tine impreuna.
 4. **Gol** - scoate dintr-un corp o forma: un contur din desen sau marginea altui gol. Programul intreaba ce fel de gol este:
    - **Gaura de stanta** (orice forma): portiune dreapta, apoi aceeasi forma largita pe unghi pana jos;
    - **Gaura de stift** (cerc): cilindru de sus pana jos;

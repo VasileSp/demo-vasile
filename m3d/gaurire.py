@@ -30,7 +30,7 @@ class Gaurire:
             return
         p.titlu.setText("Modifica " + o["nume"] if o else "Gauri pe un corp")
         p.pune_coordonate((0.0, 0.0, 0.0))
-        grup = len(self.doc.grup_gauri(oid)) if o else 0
+        grup = len(self.doc.grup(oid)) if o else 0
         p.pune_gaura(o, fel, float(self.setari.value("gol_drept", 5.0)), float(self.setari.value("gol_unghi", 1.0)), grup)
         self.panou.setCurrentWidget(p)
         if o:
@@ -250,7 +250,7 @@ class Gaurire:
                 oid = self.doc.gauri(date)[-1]["id"]
             else:
                 d = dict(date[0])
-                self.doc.modifica_gauri(oid, d.pop("pus"), self.p_gauri.toate.isChecked(), **d)
+                self.doc.modifica_gauri(oid, {"pus": d.pop("pus")}, self.p_gauri.toate.isChecked(), **d)
         except EroareSolid as e:
             self.p_gauri.spune(str(e), True)
             return

@@ -235,7 +235,7 @@ def baza_si_unire(dt):
     c = doc.evalueaza()[0]
     a, b = _cutie(doc.calculeaza(doc.op(e4)))
     ok("plan la cota 12; fara contact ramane separat", len(c) == 2 and abs(a[2] - 12) < 1e-6 and e4 == c[1]["id"])
-    ok("atinse: lista corpurilor in contact", [x["id"] for x in doc.atinse(doc.calculeaza(doc.op(e2)), e2)] == [e1])
+    ok("atinse: lista corpurilor in contact", [x["id"] for x in doc.atinse([doc.calculeaza(doc.op(e2))], e2)] == [e1])
     # un corp care le leaga pe amandoua
     def punte(d, m):
         m.add_lwpolyline([(100, 25), (150, 25), (150, 45), (100, 45)], close=True)
@@ -448,11 +448,11 @@ class Robot:
         r = v.devicePixelRatioF()
         return self.C.QPoint(round(x / r), round((v.render_window.GetSize()[1] - 1 - y) / r))
 
-    def misca(self, q, but=None):                # QTest.mouseMove ar muta cursorul adevarat al utilizatorului
+    def misca(self, q, but=None, taste=None):    # QTest.mouseMove ar muta cursorul adevarat al utilizatorului
         Qt = self.Qt
         g = self.C.QPointF(self.w.v.mapToGlobal(q))
         self.app.sendEvent(self.w.v, self.G.QMouseEvent(self.C.QEvent.MouseMove, self.C.QPointF(q), g, Qt.NoButton,
-                                                        but or Qt.NoButton, Qt.NoModifier))
+                                                        but or Qt.NoButton, taste or Qt.NoModifier))
 
     def rotita(self, q, sus=True):
         Qt = self.Qt
@@ -461,10 +461,10 @@ class Robot:
             self.C.QPointF(q), g, self.C.QPoint(), self.C.QPoint(0, 120 if sus else -120), Qt.NoButton,
             Qt.NoModifier, Qt.NoScrollPhase, False))
 
-    def clic(self, p):
-        q = self.pixel(p)
-        self.misca(q)
-        self.T.mouseClick(self.w.v, self.Qt.LeftButton, self.Qt.NoModifier, q)
+    def clic(self, p, ctrl=False):
+        q, taste = self.pixel(p), self.Qt.ControlModifier if ctrl else self.Qt.NoModifier
+        self.misca(q, taste=taste)
+        self.T.mouseClick(self.w.v, self.Qt.LeftButton, taste, q)
         self.T.qWait(60)
 
     def but(self, a):
@@ -709,12 +709,13 @@ def ruleaza(raport):
         sys.excepthook = lambda t, v, tb: erori.append("".join(traceback.format_exception(t, v, tb)))
         exemple.placa(os.path.join(dt, "placa.dxf"))
         exemple.capac(os.path.join(dt, "capac.dxf"))
-        from . import autotest_figuri as i, autotest_gauri as h, autotest_goluri as g, autotest_puncte as q
+        from . import autotest_figuri as i, autotest_gauri as h, autotest_goluri as g, autotest_multe as m, autotest_puncte as q
         toate = {"--calcul": lambda: calcul(dt), "--fereastra": lambda: fereastra(dt, cap),
                  "--goluri": lambda: g.calcul(dt), "--fereastra2": lambda: g.fereastra(dt, cap),
                  "--puncte": lambda: q.calcul(dt), "--fereastra3": lambda: q.fereastra(dt, cap),
                  "--gauri": lambda: h.calcul(dt), "--fereastra4": lambda: h.fereastra(dt, cap),
                  "--figuri": lambda: i.calcul(dt), "--fereastra5": lambda: i.fereastra(dt, cap),
+                 "--multe": lambda: m.calcul(dt), "--fereastra6": lambda: m.fereastra(dt, cap),
                  "--legatura": lambda: i.legatura(dt, cap)}
         parti = [f for a, f in toate.items() if a in sys.argv] or list(toate.values())
         for f in parti:

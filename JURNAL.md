@@ -2,6 +2,31 @@
 
 Cele mai noi sus. La fiecare sesiune: ce a cerut utilizatorul, ce s-a facut, ce s-a hotarat, unde s-a ramas.
 
+## 26.12.2026 - v0.9 (mai multe forme la Extrude si Gol; programul mai iute)
+
+**Cerinta:** la Extrude si la Gol sa se poata alege mai multe forme. Programul are latenta: de optimizat.
+
+**Facut:**
+- Mai multe forme: Ctrl + clic adauga o forma sau o scoate, inainte de comanda sau in timpul ei; butonul "Mai multe forme"
+  din panou tine alegerea deschisa pentru clicuri simple. La Extrude, cat nu exista corpuri, clicurile aduna singure.
+- Fiecare forma devine operatia ei in arbore; toate intra ca un singur pas de anulat. La modificare, bifa "Se schimba toate
+  cele N facute odata" (ca la Gauri); forma si locul se schimba numai la cea deschisa. Sterge 2D ia toate formele alese.
+- Viteza, pe o placa cu 9 gauri de stanta (inainte -> acum): refacerea vederii 7,2 s -> 0,01 s; OK la Gol 15,7 s -> 0,13 s;
+  previzualizarea golului ~3 s -> 0,2 s; pornirea comenzii Gol 5,1 s -> 0,06 s; Anuleaza 8 s -> 0,05 s. (Valorile "inainte"
+  sunt masurate cu profilatorul pornit, deci ceva mai mari decat in realitate.) Cu 40 de gauri: OK 0,2 s, grosimea placii
+  schimbata 0,8 s; inainte masuratoarea nu se termina in 110 s.
+- La pornire apare dupa ~1 s o fereastra mica; programul se deschide tot in 6-8 s (incarcarea bibliotecilor 3D).
+
+**Cauza latentei:** piesa se recalcula la fiecare afisare, iar adancimea fiecarui gol se masura triangulind tot corpul.
+Acum starea se tine minte cat nu se schimba operatiile, se citesc numai fetele noi, iar golurile consecutive se taie odata.
+
+**Hotarat (de confirmat de utilizator):** formele de la Extrude au aceeasi baza, distanta si directie si trebuie sa fie in
+plane paralele. La Gol, toate au acelasi fel si aceleasi cote; stiftul si surubul apar numai daca toate sunt cercuri.
+
+**Verificat:** autotest in treisprezece parti (533 de verificari); golurile taiate odata dau acelasi volum ca pe rand.
+
+**Unde s-a ramas:** utilizatorul incearca v0.9. Pornirea nu se poate scurta usor: tine de biblioteci.
+
 ## 26.12.2026 - v0.8 (taburi: Planuri, Figuri 2D, Masura; Desenare complexa in DXF Manager)
 
 **Cerinta:** un tab de masura orizontala, verticala, aliniata, unghiulara; un tab cu figuri uzuale: cerc, dreptunghi,

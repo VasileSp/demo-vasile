@@ -46,7 +46,7 @@ class Puncte:
 
     def _arata_pct(self, x, y, linie=None, profil=None, interior=False):
         """In afara comenzilor: punctele formei alese, ale celei de sub cursor si ale muchiei de sub cursor."""
-        p = self._pct_forma(self.sel[0], self.sel[1]) if self.sel else []
+        p = [q for a in self.alese for q in self._pct_forma(*a)]
         if x >= 0:
             m = self._muchie_la(x, y)
             if profil and not (m and interior):  # muchia de sub cursor, inaintea formei de dedesubt
