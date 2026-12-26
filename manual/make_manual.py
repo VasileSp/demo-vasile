@@ -684,11 +684,13 @@ def continut():
            f"{K('Scoate din lista')} renunta la cele selectate.",
            "Alegeti asezarea (tabelul de mai jos).",
            f"{K('Importa')}. Tot importul este o singura operatie: Ctrl+Z il anuleaza."])
+    IMG_("import_dialog.png", 11, "Fereastra Importa: fisierele alese, asezarea si distanta.")
     TABLE([["Asezare", "Ce face"],
            ["Unul langa altul", "Fiecare fisier se pune la dreapta desenului, la distanta scrisa (implicit 20 mm), cu "
             "marginea de jos aliniata."],
            ["La coordonatele din fisier", "Nimic nu se muta: originile 0;0 ale fisierelor se suprapun. Potrivit pentru "
             "piese desenate fata de aceeasi origine."]], [5.6, 10.8])
+    IMG_("import_desen.png", 14, "O placa si doua fisiere importate (DXF si PLD), unul langa altul.")
     P(f"Cuplarea: {K('Coincidenta')} (punct pe punct, latura pe latura, centru pe centru) sau {K('Translatie')} muta "
       "piesa importata cu tot ce contine: gauri, cote.")
     TABLE([["Situatie", "Ce face importul"],

@@ -128,6 +128,7 @@ class Driver:
             if widget.winfo_ismapped() and widget.winfo_width() > 20 and widget.winfo_height() > 20:
                 break
             self.app.after(100)
+        widget.winfo_toplevel().lift()               # si peste alte ferestre ramase "mereu deasupra"
         widget.update()
         self.app.after(250)
         widget.update()
@@ -136,6 +137,11 @@ class Driver:
         if crop:
             w, h = crop
         ImageGrab.grab((x, y, x + w, y + h)).save(path)
+        try:
+            if widget.winfo_toplevel() is not self.app:
+                widget.winfo_toplevel().attributes("-topmost", False)
+        except Exception:
+            pass
         GRABS.append(path)
 
     def screen_fig(self, path, dpi=110):
@@ -1927,6 +1933,23 @@ def main():
     finally:
         _sh.rmtree(td_, ignore_errors=True)
 
+    # ---------------- Importa: mai multe fisiere DXF / PLD pe desenul curent
+    D.new(); D.view(-20, 520, -60, 190)
+    a.doc.modelspace().add_lwpolyline([(0, 0), (100, 0), (100, 60), (0, 60)], close=True)
+    a.collect_geometry(); a.render(keep_view=True); a.update()
+    im_ = M.ImportDialog(a, [os.path.join(M.BASE, "exemplu_flansa.dxf"), pld_])
+    a.import_dialog = im_; im_.geometry("+300+200"); a.update()
+    D.grab(im_, os.path.join(IMG, "import_dialog.png"))
+    n0_ = len(a.doc.modelspace()); im_.how.set("langa"); im_.gap.set("20"); im_.apply(); a.update()
+    n1_ = len(a.doc.modelspace())
+    b_ = M.bbox.extents(list(a.doc.modelspace())[n0_:])
+    D.grab(a.canvas.get_tk_widget(), os.path.join(IMG, "import_desen.png"))
+    check(f"Importa: DXF + PLD langa placa 100 x 60 ({n1_ - n0_} elemente, de la X = {b_.extmin.x:g})",
+          n1_ - n0_ == 22 and abs(b_.extmin.x - 120) < 1e-6)
+    a.undo_dim(); a.update()
+    check("Importa: un singur Ctrl+Z scoate toate fisierele", len(a.doc.modelspace()) == n0_)
+    a.modified = False
+
     # ---------------- Linii infinite orizontale / verticale, constrangeri pe linii de constructie, Coincidenta
     D.new()
     a.set_line_kind("hxl")
@@ -2001,6 +2024,9 @@ def main():
           + (f" (fara rezultat: {', '.join(bad_)})" if bad_ else ""), not bad_)
     i5 = [t_[1] for t_ in M.TUTORIALS].index("Cerc tangent la 2 linii + raza")
     td.tree.selection_set(f"t{i5}"); a.update(); td.show(i5, 3)
+    for w_ in a.winfo_children():                     # ferestrele lasate deschise de demonstratii
+        if isinstance(w_, M.tk.Toplevel) and w_ is not td and w_.winfo_exists() and w_.winfo_ismapped():
+            w_.withdraw()
     td.geometry("900x540+40+60"); a.update()
     D.grab(td, os.path.join(IMG, "tutoriale.png"))
     td.close(); a.modified = False
