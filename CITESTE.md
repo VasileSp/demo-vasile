@@ -17,6 +17,9 @@ Proiectarea si simularea stantelor de decupare plana (aplicatie separata, despri
 - Workbench-ul FreeCAD "Stante" (proiectarea stantei direct din FreeCAD): dublu-click pe
   `Instaleaza_FreeCAD.bat` (sau meniul Fisier din aplicatie), apoi reporniti FreeCAD si alegeti workbench-ul Stante.
 
+- Stante proiectate separat: workbench-ul simuleaza si un document .FCStd care are simularea scrisa in el; formatul
+  modelului este in `freecad_wb/Stante/stante_extern.py`, exemplul in `exemplu_extern.py`.
+
 Lucrul merge pe 5 etape (Piesa, Banda, Pasii, Stanta 3D, Desene); poansoanele se muta intre pasi cu mouse-ul.
 
 Ce face: primeste desenul de produs (DXF, baza de desene DXF Manager, tole generate din parametri),

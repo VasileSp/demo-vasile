@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Verificarea workbench-ului FreeCAD "Stante" in FreeCAD real, pe un desktop nevazut si cu profil propriu.
 
-    python test_wb.py [exemplu | tola | selectie | planse | tola3d | desen | sim | simcomb] [--img folder] [--capturi]
+    python test_wb.py [exemplu | tola | selectie | planse | tola3d | desen | sim | simcomb | extern] [--img folder] [--capturi]
     (fara nume: toate, in paralel; --capturi = copiaza capturile fc_*.png in manual/img)
 """
 import json
@@ -9,7 +9,7 @@ import os
 import sys
 import time
 
-PARTS = ("exemplu", "tola", "selectie", "planse", "tola3d", "desen", "sim", "simcomb")
+PARTS = ("exemplu", "tola", "selectie", "planse", "tola3d", "desen", "sim", "simcomb", "extern")
 
 
 # ============================================================ in FreeCAD
@@ -325,6 +325,56 @@ def inner():
             P().changed()
             idle()
             check("masa plina acceptata", not P().err, P().err)
+        elif part == "extern":                      # stanta proiectata separat: simularea e scrisa in document
+            import stante_extern as se
+            until(lambda: wb.PANEL is not None, 10)
+            P().reject()
+            d = App.newDocument("Saiba")
+            g, rau = se.construieste(os.path.join(img, "model.json"), d)
+            check("extern: piesele au volumul corect", not rau and len([o for o in d.Objects if hasattr(o, "Shape") and o.TypeId == "Part::Feature"]) == 7, rau)
+            f = os.path.join(img, "saiba.FCStd")
+            d.saveAs(f)
+            App.closeDocument(d.Name)
+            d = App.openDocument(f)
+            pos = {o.Name: (o.Placement.Base.z, o.ViewObject.Visibility) for o in d.Objects if hasattr(o, "Placement")}
+            wb.auto_panel()
+            spin(0.6)
+            check("extern: panoul simularii se deschide singur", isinstance(P(), se.ExternPanel) and P().form.isVisible(), type(P()).__name__)
+            S = P().sim
+            check("extern: panoul pe etape nu porneste peste el", wb.show_panel(None, 2) is P() and isinstance(P(), se.ExternPanel))
+            up = S.tr["Partea_superioara"][0].translation
+            P().go(1, 0.0)
+            z0 = up.getValue()[2]
+            P().go(1, 180.0)
+            check("extern: berbecul face cursa intreaga", abs(z0 - 60) < 1e-3 and abs(up.getValue()[2]) < 1e-3, (z0, up.getValue()[2]))
+            check("extern: piesele numarate", S.piese() == (1, 0), S.piese())
+            on = lambda: [[w.whichChild.getValue() for _, w in C] for _, C in S.buc]
+            check("extern: la prima cursa nu exista bucati vechi", on() == [[0, -1], [0, -1]], on())
+            P().go(3, 90.0)
+            check("extern: dupa cursa 2 piesa iese cu banda", on() == [[-1, 0], [-1, 0]] and S.buc[0][1][1][0].translation.getValue()[0] ==
+                  S.trb.translation.getValue()[0] and S.piese() == (2, 1), (on(), S.piese()))
+            P().sl_v.setValue(200)
+            P().go(1, 0.0)
+            P().one_stroke()
+            check("extern: o cursa, apoi se opreste", until(lambda: not P().t.isActive(), 20) and (S.cursa, S.a) == (2, 0.0), (S.cursa, S.a))
+            P().go(3, 60.0)
+            shot("extern")
+            P().cb_sec.setCurrentIndex(1)
+            P().go(3, 180.0)
+            check("extern: sectiunea, cu fetele taiate pline", S.clip.on.getValue() and S.caps.whichChild.getValue() == 0 and
+                  sum(q.getNumChildren() for q in S.caps.getChild(0).getChildren() or []) == 7 + len(S.tr), [q.getNumChildren() for q in S.caps.getChild(0).getChildren() or []])
+            shot("extern_sectiune")
+            width("extern")
+            P().sl_t.setValue(70)
+            tr = {o.Label: o.ViewObject.Transparency for o in d.Objects if o.TypeId == "Part::Feature"}
+            check("extern: transparenta", tr["Placa superioara"] == 70 and tr["Inel"] == 0 and tr["Placa de baza"] == 0, tr)
+            n = Gui.activeDocument().activeView().getSceneGraph().getNumChildren()
+            P().reject()
+            spin(0.3)
+            check("extern: la inchidere documentul e neschimbat", wb.PANEL is None and pos == {
+                o.Name: (o.Placement.Base.z, o.ViewObject.Visibility) for o in d.Objects if hasattr(o, "Placement")} and
+                Gui.activeDocument().activeView().getSceneGraph().getNumChildren() == n - 3 and
+                all(o.ViewObject.Transparency == 0 for o in d.Objects if o.TypeId == "Part::Feature"))
         elif part == "tola3d":
             until(lambda: wb.PANEL is not None, 10)
             P().set_source(dict(kind="tola"))
@@ -500,6 +550,10 @@ def outer(part, img):
         shutil.copy2(os.environ["STANTE_CFG"], os.path.join(home, "user.cfg"))
     work = os.path.join(img, part)
     os.makedirs(work, exist_ok=True)
+    if part == "extern":
+        import exemplu_extern
+        with open(os.path.join(work, "model.json"), "w", encoding="utf-8") as fh:
+            json.dump(exemplu_extern.model(), fh)
     r = os.path.join(work, "rezultat.json")
     if os.path.isfile(r):
         os.remove(r)

@@ -235,6 +235,14 @@ pic(s, "fc_tola_3d", 6.75, 1.5, 6.05, 3.9, (0.185, 0.16, 0.735, 0.94))
 cards(s, [("Etapa 1, Exemple, Tola de motor (stator + rotor)",
            "5 pasi, 75 de operatii. Cele 36 de crestaturi se trag toate odata. Tola proprie se incarca din DXF.")], y=5.65, h=0.95)
 
+s = slide(trans="push")
+head(s, "Simulati si o stanta proiectata separat")
+at = ecran(s, "fc_extern")
+todo(s, [("Deschideti fisierul .FCStd", "Simularea e scrisa in el; panoul porneste singur in workbench-ul Stante."),
+         ("Unghi", "Trageti cursorul si opriti berbecul in orice punct al cursei."),
+         ("Sectiune", "Taie stanta cu un plan: se vad piesele pline din interior."),
+         ("Forta de acum", "Fata de forta presei, in fiecare moment al cursei.")], w=3.95, gap=1.25)
+
 # ---------------------------------------------------------------- mai tarziu, probleme, verificari
 s = slide()
 head(s, "Continuati alta data o stanta salvata")

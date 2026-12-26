@@ -50,6 +50,13 @@
   %APPDATA%/FreeCAD/v1-x/Mod/Stante + stante_cfg.json cu studio + python). Panoul lateral al FreeCAD poate fi in
   modul overlay (latimea nu se poate impune): formularul are etichetele deasupra campurilor. Test real: FreeCAD
   cu un script care activeaza workbench-ul si apasa Construieste 3D (exemplu ~6 s, tole ~40 s).
+- Stante proiectate separat (v2.3, 26.12.2026, cerinta: "model pentru simulare in workbenchul de la freecad" pentru o
+  stanta combinata facuta cu scripturi proprii): `stante_extern.py` = `construieste(model.json, doc)` (piese cu ops ca la
+  `fc.build_part`, verifica volumul si validitatea), `Sim` (tot ce se misca vine din tabele unghi -> valoare, deci starea
+  depinde numai de (cursa, unghi)) si `ExternPanel`. Documentul are `StantaSimulare` (JSON) pe grupul Stanta;
+  `wb.show_panel` / `auto_panel` deschid atunci panoul acesta in locul celui pe etape. Sectiunea = SoClipPlane + fetele
+  taiate calculate cu `Shape.slice`. Taierile deschise spre margine se dau pe straturi (booleanul OCC greseste volumul).
+  Test: `test_wb.py extern` cu `exemplu_extern.py`. Modelele clientilor raman in afara repo-ului (e public).
 - Tutorial_DXF_FreeCAD.pdf (20.12.2026): `manual/make_tutorial_dxf.py`, capturi reale FreeCAD 1.1 `manual/img/dxf_*.png`
   cu `manual/exemple/placa_exemplu.dxf` (generic); denumirile meniurilor verificate in FreeCAD 1.1.
 - Valori de referinta: exemplu -> p 31,2, B 69,5, F 131,44 kN, 2 pasi; tola stator 200/125 Z36 + rotor Z28 ->

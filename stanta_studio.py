@@ -13,7 +13,7 @@ import traceback
 
 FROZEN = getattr(sys, "frozen", False)
 BASE = os.path.dirname(sys.executable if FROZEN else os.path.abspath(__file__))
-VERSIUNE = "2.2"
+VERSIUNE = "2.3"
 DATA_VERSIUNE = "26.12.2026"
 AUTOR = "By eng Spirea Vasile"
 TITLU = "Stanta Studio"

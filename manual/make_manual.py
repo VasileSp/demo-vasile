@@ -416,6 +416,21 @@ IM("fc_sim_gura", "Vedere din fata, marita: bucatile tinute in gura activa, sub 
 P("Parametrii si pasii mutati se salveaza in documentul FreeCAD (.FCStd): dupa redeschidere, butoanele 1 - 5 continua "
   "de unde ati ramas. Prezentarea " + B("Prezentare_Stante_FreeCAD.pptx") + " arata tot drumul, de la instalare la prima "
   "stanta.")
+H2("Simularea unei stante proiectate separat")
+P("Un document FreeCAD poate avea scrisa in el simularea unei stante care nu a fost calculata de Stanta Studio (de exemplu o "
+  "stanta combinata cu doua piese pe cursa). Deschideti fisierul .FCStd si alegeti workbench-ul " + B("Stante") + ": panoul "
+  + B("Simularea cursei") + " porneste singur. Daca l-ati inchis, il redeschide butonul " + B("Simularea cursei") +
+  " din bara. Calculul Stanta Studio nu este folosit aici.")
+L(B("Porneste simularea / Pauza") + ", " + B("O cursa") + " si " + B("De la inceput") + ";",
+  B("Unghi") + ": trageti cursorul ca sa opriti berbecul in orice punct al cursei, inainte sau inapoi;",
+  B("Mai incet cat timp taie") + ": taierea dureaza putin fata de restul cursei, asa ca simularea o incetineste;",
+  "caseta arata faza, unghiul, inaltimea berbecului si piesele taiate si iesite; bara arata forta de acum fata de presa;",
+  B("Stanta intreaga / Sectiune") + ": taie modelul cu un plan ales de proiectant; piesele taiate se vad pline;",
+  B("Transparenta sus") + ": placile de sus devin stravezii, piesele care taie raman pline.")
+P("Modelul se construieste dintr-un fisier JSON cu piesele si miscarile lor; formatul este descris in stante_extern.py, iar "
+  "exemplu_extern.py scrie un exemplu complet (o saiba).")
+IM("fc_extern", "O stanta proiectata separat: saiba cazuta pe banda iese odata cu avansul.", W * 0.88)
+IM("fc_extern_sectiune", "Aceeasi stanta in sectiune, inchisa.", W * 0.88)
 
 doc = SimpleDocTemplate(OUT, pagesize=A4, leftMargin=2 * cm, rightMargin=2 * cm, topMargin=1.8 * cm,
                         bottomMargin=1.8 * cm, title="Manual Stanta Studio", author=app.AUTOR)

@@ -463,6 +463,8 @@ class GhidPanel:
 
     # ---- starea
     def _info(self, out):
+        if wb.PANEL is not self:
+            return                                  # panoul a fost inchis pana a venit raspunsul
         if not out.get("ok"):
             self.err = str(out.get("error", "Calculul nu porneste."))
             return self.refresh()

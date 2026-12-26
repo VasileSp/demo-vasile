@@ -368,6 +368,9 @@ def show_panel(state=None, stage=0):
     if Gui.Control.activeDialog():
         QtWidgets.QMessageBox.information(Gui.getMainWindow(), "Stante", "Inchideti intai panoul deschis (Close).")
         return None
+    import stante_extern
+    if state is None and stante_extern.simulabila() is not None:      # stanta proiectata in alta parte: numai simularea
+        return stante_extern.show(stante_extern.simulabila())
     if not check_config():
         return None
     g = find_stanta()
@@ -398,7 +401,8 @@ def show_panel(state=None, stage=0):
 def auto_panel():
     """La alegerea workbench-ului: fara document -> panoul gol; cu un desen 2D deschis -> panoul cu piesa din el."""
     doc = App.ActiveDocument
-    if doc is None:
+    import stante_extern
+    if doc is None or stante_extern.simulabila(doc) is not None:
         return show_panel()
     import stante_ghid
     if find_stanta(doc) is None and not Gui.Selection.getSelection():
@@ -477,6 +481,18 @@ class CmdS5(_Stage):
     text, tip = "5. Desene", "Planse de executie, DXF, fisa de calcul"
 
 
+class CmdSim(_Cmd):
+    name, ic = "Stante_Simulare", "stante_3d"
+    text, tip = "Simularea cursei", "Pentru o stanta proiectata separat, cu simularea scrisa in document"
+
+    def IsActive(self):
+        import stante_extern
+        return PANEL is None and App.ActiveDocument is not None and stante_extern.simulabila() is not None
+
+    def Activated(self):
+        show_panel()
+
+
 class CmdStudio(_Cmd):
     name, ic = "Stante_Studio", "stante"
     text, tip = "Deschide Stanta Studio", "Aplicatia completa: simularea benzii, desenele 2D, baza de desene"
@@ -507,7 +523,7 @@ class CmdHelp(_Cmd):
             os.startfile(p)
 
 
-COMMANDS = [CmdNew, CmdS1, CmdS2, CmdS3, CmdS4, CmdS5, None, CmdStudio, CmdHelp]
+COMMANDS = [CmdNew, CmdS1, CmdS2, CmdS3, CmdS4, CmdS5, None, CmdSim, CmdStudio, CmdHelp]
 
 
 def register():
