@@ -33,11 +33,20 @@ Pornire: `Modelare3D.bat`.
 
 7. **Sterge 2D** - clic pe formele de sters din desen, apoi Sterge. Corpurile facute din ele raman. Formele se aduc inapoi
    din panoul desenului (clic pe desen in arbore).
-8. **Copiere** - o forma 2D, un corp sau un gol, in linie sau in cerc. Centrul cercului se poate lua din desen.
+8. **Axe** - clic pe un punct (centrul unui cerc, mijlocul unei linii sau muchii, un capat): se traseaza doua axe prin el,
+   paralele cu X si Y. Clicul pe un cerc ia centrul lui, iar cel pe o linie, mijlocul ei.
+9. **Copiere** - o forma 2D, un corp sau un gol. Asezarea:
+   - **In linie** - cu un pas pe X, Y (si Z);
+   - **In cerc, in jurul unui punct** - clic pe punct, apoi numarul de copii si unghiul dintre ele;
+   - **In oglinda, fata de axe** - clic pe axa sau pe un punct; fata de axa paralela cu X, cu Y sau de amandoua (3 copii);
+   - **Simetric, fara oglindire** - copia vine in locul simetric, dar nu este intoarsa.
+
+Cu mouse-ul pe o forma sau pe o muchie se vad punctele ei importante: cerc cu cruce = centru, triunghi = mijloc,
+patrat = capat. Aproape de un punct apar numele si coordonatele lui.
 
 In arbore: bifa arata / ascunde, dublu-clic modifica, clic dreapta redenumeste sau sterge.
 Mouse: stanga tras = roteste, dreapta sau mijloc tras = muta, rotita = mareste la cursor.
-Taste: E Extrude, G Gol, Del sterge, F incadreaza, Esc renunta, Ctrl+Z / Ctrl+Y anuleaza / refa, Ctrl+1..4 vederile.
+Taste: E Extrude, G Gol, A Axe, Del sterge, F incadreaza, Esc renunta, Ctrl+Z / Ctrl+Y anuleaza / refa, Ctrl+1..4 vederile.
 
 Piesa se salveaza in fisier `.m3d` (contine si desenele). Corpurile vizibile se exporta STEP din meniul Fisier.
 Desenele si piesele NU se sincronizeaza prin Git, fiindca depozitul este public.

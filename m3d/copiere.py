@@ -3,7 +3,7 @@ import numpy as np
 
 from . import solid
 from .profile import nr
-from .solid import EroareSolid
+from .solid import EroareSolid, Plan
 
 ROSU = "#d6453d"
 
@@ -103,6 +103,7 @@ class Copiere:
             fel = "2d" if o["tip"] == "copie2d" else "3d"
         self._alege(None)
         self.v.alege_corp(None)
+        self.v.sub_cursor()
         self.cmd = {"tip": "copiere", "oid": oid, "fel": fel, "pas": "ce", "ce": None, "bun": None}
         p = self.p_cop
         p.titlu.setText("Modifica " + o["nume"] if o else
@@ -117,8 +118,31 @@ class Copiere:
             self.cmd["ce"] = {"sid": sel[0], "profil": sel[1]}
         elif fel == "3d" and ales is not None and self.doc.corp_al(ales):
             self._cop_sursa(ales)
-        self.cmd["pas"] = "ce" if self.cmd["ce"] is None else "gata"
+        if o:
+            self.cmd["pas"] = "gata"
+        else:
+            self._cop_urmeaza()
         self._cop_arata()
+
+    def _cop_urmeaza(self):
+        """Ce mai este de ales in vedere: forma, apoi centrul sau axele."""
+        c, p = self.cmd, self.p_cop
+        c["pas"] = "ce" if c["ce"] is None else "gata"
+        if c["ce"] is None or p.mod.currentData() == "liniar" or p.pct:
+            return
+        axe = [q for q in self._toate_pct() if q["ref"]["pct"] == "axe"]
+        if len(axe) == 1 and p.mod.currentData() != "circular":
+            self._cop_pune_punct(axe[0]["ref"])      # o singura pereche de axe in piesa: acelea
+        else:
+            c["pas"] = "centru"
+
+    def _cop_pune_punct(self, ref):
+        p = self.p_cop
+        p.pct = dict(ref)
+        if self.cmd["fel"] == "3d" and p.mod.currentData() == "circular":
+            n = self.doc.punct(ref, self.doc.stare(self.cmd["oid"])["st"]).n
+            p.axa.setCurrentText("XYZ"[int(np.argmax(np.abs(n)))])      # se roteste in planul formei alese
+            p._randuri()
 
     def _cop_sursa(self, oid):
         """Golul ales ramane gol; orice altceva inseamna corpul intreg."""
@@ -138,7 +162,9 @@ class Copiere:
         if c is None or c["tip"] != "copiere":
             return
         self._t_prev.stop()
-        ce, d, rau, spus, linii, forme = c["ce"], p.valori(), "", "", [], []
+        rau, spus, linii, forme = "", "", [], []
+        axe = self._cop_punct()
+        ce, d = c["ce"], p.valori()
         c["bun"], c["op"] = None, None
         p.ce.setChecked(c["pas"] == "ce")
         p.b_centru.setChecked(c["pas"] == "centru")
@@ -156,7 +182,9 @@ class Copiere:
             rau = "Valorile marcate cu rosu nu sunt bune."
         else:
             try:
-                if d["mod"] == "liniar" and not any(d["d"]):
+                if d["mod"] in ("oglinda", "simetric") and not d["pct"]:
+                    spus = "Alegeti axa: clic pe ea sau pe un punct (centru, mijloc, capat) prin care sa treaca."
+                elif d["mod"] == "liniar" and not any(d["d"]):
                     spus = "Scrieti cat se deplaseaza fiecare copie."
                 elif d["mod"] == "circular" and (not d["unghi"] or abs(d["n"] * d["unghi"]) > 360 - 1e-6):
                     rau = "Unghiul trebuie sa fie diferit de 0." if not d["unghi"] else \
@@ -164,12 +192,15 @@ class Copiere:
                          f"{max(int((360 - 1e-6) / abs(d['unghi'])), 0)}.")
                 elif c["fel"] == "2d":
                     date = dict(din=ce["sid"], elemente_sursa=self._cop_elemente(), **d)
+                    date = self.doc.cu_punct_2d(date, c["oid"])
+                    date["n"] = self.doc.cate(date)
                     sc = self.doc.schita_copie(date)
                     pl = self.doc.plan(self.doc.op(ce["sid"]))
                     linii = [pl.p3(P) for P in sc.puncte]
                     c["bun"] = dict(date, schita=sc)
                 else:
-                    n = d.pop("n")
+                    n = self.doc.cate(d)
+                    d.pop("n")
                     self._cop_verifica(ce["sursa"], n, d)
                     forme = self._cop_forme(ce["sursa"], n, d)
                     c["bun"] = dict(d, n=n)
@@ -181,19 +212,52 @@ class Copiere:
         gol = c["fel"] == "3d" and ce and self.doc.op(ce["sursa"])["tip"] == "gol"
         p.form.setRowVisible(p.uneste, c["fel"] == "3d" and not gol)
         (self.v.unealta if gol else lambda f: self.v.previzualizeaza(*f))(forme)
+        self.v.alege_axe(axe)
+        if c["pas"] == "centru":
+            self._arata_alegere()
+        else:
+            self._pune_puncte([], None)
         self.v.contururi(linii + (self._st_linii(ce["sid"], self._cop_elemente()) if ce and c["fel"] == "2d" else []))
         if ce and c["fel"] == "3d":
             k = self.doc.corp_al(ce["sursa"])
             self.v.alege_corp(k and k["id"])
+        self.v.cuprinde([q for ln in linii for q in ln] if linii else
+                        [q for f in forme for q in solid.cutie(f)])
         p.b_ok.setEnabled(c["bun"] is not None)
         p.spune(rau or spus, bool(rau))
         self._indica()
         self._stare()
         self.v.randeaza()
 
+    def _cop_punct(self):
+        """Centrul sau axele, scrise in panou -> axele de simetrie de aratat."""
+        p, c = self.p_cop, self.cmd
+        cerc = p.mod.currentData() == "circular"
+        p.b_centru.setText("alegeti un punct" if cerc else "alegeti axa sau un punct")
+        if not p.pct:
+            if cerc and c["pas"] != "centru":
+                p.b_centru.setText("scris de mana")
+            return ()
+        try:
+            q = self.doc.punct(p.pct, self.doc.stare(c["oid"])["st"])
+        except EroareSolid as e:
+            p.b_centru.setText(str(e))
+            return ()
+        p.b_centru.setText(q.text + ("" if p.pct["pct"] == "axe" else f"  ({self.doc.nume(p.pct['op'])})"))
+        p.pune_plan(q.plan)
+        din = self.doc.op(c["ce"]["sid"]) if c["ce"] and c["fel"] == "2d" else None
+        for w, v in zip(p.c, q.p if c["fel"] == "3d" else self.doc.plan(din).p2(q.p) if din else ()):
+            if w.text() != nr(v):
+                w.pune(v)
+        if p.mod.currentData() not in ("oglinda", "simetric"):
+            return ()
+        ax = self.v.capete_axe(q.p, Plan(q.plan))
+        return {"x": ax[:1], "y": ax[1:], "xy": ax}[p.pe.currentData()]
+
     def _cop_verifica(self, sursa, n, d):
         oid = self.cmd["oid"]
         if oid is not None:
+            self.doc.verifica_grup(oid, d)
             self.doc._verifica(dict(self.doc.op(oid), **d), oid)
             return
         for k in range(1, n + 1):
@@ -209,28 +273,32 @@ class Copiere:
             f, T = g["unelte"], g["T"]
         else:
             f, T = [next(c["forma"] for c in s["corpuri"] if sursa in c["membri"])], np.eye(4)
-        o = self.doc.op(self.cmd["oid"])
-        return [solid.mutat(x, self.doc.matrice(d, k) @ T) for k in ([o["k"]] if o else range(1, n + 1)) for x in f]
+        o, corp = self.doc.op(self.cmd["oid"]), next(c for c in s["corpuri"] if sursa in c["membri"])
+        d = dict(d, sursa=sursa)
+        return [solid.mutat(x, self.doc.miscare(d, k, s["st"], corp) @ T) for k in ([o["k"]] if o else range(1, n + 1)) for x in f]
 
     def _cop_indica(self):
         c = self.cmd
         if c["pas"] == "centru":
-            return "Copiere: clic pe un cerc sau un arc; centrul lui devine centrul de rotire."
+            return "Copiere: clic pe punctul in jurul caruia se roteste: centrul unui cerc, mijlocul unei muchii, un capat." \
+                if self.p_cop.mod.currentData() == "circular" else \
+                "Copiere: clic pe axa de simetrie sau pe un punct prin care sa treaca axele."
         if c["pas"] == "ce":
             return "Copiere: alegeti forma din desen." if c["fel"] == "2d" else \
                 "Copiere: clic pe corpul de copiat sau pe peretele / marginea golului."
+        if self.p_cop.mod.currentData() in ("oglinda", "simetric"):
+            return "Copiere: alegeti fata de care axa, apoi Enter sau OK. Alte axe: apasati pe Axele prin. Esc = renunta."
         return "Copiere: scrieti cate copii si unde, apoi Enter sau OK. Esc = renunta."
 
     def _cop_sub(self, x, y):
         c = self.cmd
         if c["pas"] == "centru":
-            ln = self.v.linie_la(x, y)
-            if ln:
-                s = self.v.schite[ln[0]]
-                e = s["schita"].elemente[ln[1]]
-                if e["t"] in "CA":
-                    return "centru", (e["c"], s["plan"].p3([e["c"]])[0]), [s["plan"].p3(s["schita"].puncte[ln[1]])]
-            return None
+            if self.p_cop.mod.currentData() != "circular" and self.v.punct_la(x, y, self._toate_pct()) is None:
+                a = self.v.linie_axa(x, y)
+                if a and any(q["ref"] == {"op": a[0], "pct": "axe"} for q in self._toate_pct()):
+                    return "axa", a, [np.array(self.v.axe[a[0]]["capete"][a[1]])]
+            q = self._arata_alegere(x, y)
+            return ("centru", q["ref"], []) if q else None
         if c["pas"] != "ce":
             return None
         if c["fel"] == "2d":
@@ -246,7 +314,7 @@ class Copiere:
         r = self._cop_sub(x, y) if x >= 0 else None
         if r is None:
             self.v.sub_cursor()
-        elif r[0] == "centru":
+        elif r[0] in ("centru", "axa"):
             self.v.sub_linii(r[2])
         elif self.cmd["fel"] == "2d":
             self.v.sub_cursor(*r[2])
@@ -259,13 +327,16 @@ class Copiere:
         if r is None:
             return
         if r[0] == "centru":
-            self.p_cop.pune_centru(r[1][0] if self.cmd["fel"] == "2d" else r[1][1])
+            self._cop_pune_punct(r[1])
+        elif r[0] == "axa":
+            self._cop_pune_punct({"op": r[1][0], "pct": "axe"})
+            self.p_cop.pe.setCurrentIndex(r[1][1])
         elif self.cmd["fel"] == "2d":
             self.cmd["ce"] = r[1]
         else:
             k = r[1]
             self._cop_sursa(k if isinstance(k, int) else int(k.split(":")[0]))
-        self.cmd["pas"] = "gata"
+        self._cop_urmeaza()
         self._cop_arata()
 
     def _cop_actiune(self, ce):
@@ -275,7 +346,13 @@ class Copiere:
         if ce == "ce" and c["oid"] is not None:
             self._cop_arata()                    # originalul unei copii facute nu se schimba
             return
-        c["pas"] = ce if ce in ("ce", "centru") and c["pas"] != ce else "gata" if c["ce"] else "ce"
+        if ce == "mod":
+            self._cop_urmeaza()
+        elif ce == "mana":                       # centrul scris de mana: nu se mai asteapta clicul
+            c["pas"] = "gata" if c["ce"] else "ce"
+            return
+        else:
+            c["pas"] = ce if ce == "centru" or c["pas"] != ce or not c["ce"] else "gata"
         self._cop_arata()
 
     def _cop_gata(self):
@@ -295,14 +372,25 @@ class Copiere:
         elif oid is None:
             oid = self.doc.copiaza_corp(c["ce"]["sursa"], **d)[-1]["id"]
         else:
-            d.pop("n")
+            d = {k: v for k, v in d.items() if k != "n"}
             self.doc.modifica_copii(oid, **d)
         self.opreste()
         self._pune_ales(oid)
 
-    @staticmethod
-    def _cop_descriere(o):
+    def _cop_descriere(self, o):
         """Copia, in cuvinte, pentru arbore."""
+        if o["mod"] in ("oglinda", "simetric"):
+            r = o["pct"]
+            ax = self.doc.op(r["op"])
+            pl = ax["plan"] if ax["tip"] == "axe" else self.doc.plan(self._desenul(ax)).nume
+            t = {"x": f"axa paralela cu {pl[0]}", "y": f"axa paralela cu {pl[1]}", "xy": "amandoua axele"}[o["pe"]]
+            return f"{'in oglinda' if o['mod'] == 'oglinda' else 'simetric, neintors'}, fata de {t} ({ax['nume']})"
         if o["mod"] == "liniar":
             return "deplasare " + " / ".join(nr(x) for x in o["d"])
-        return f"rotire {nr(o['unghi'])}°"
+        return f"rotire {nr(o['unghi'])}°" + (f" ({self.doc.nume(o['pct']['op'])})" if o.get("pct") else "")
+
+    def _desenul(self, o):
+        """Operatia desenului din care s-a facut o."""
+        while "schita" not in o:
+            o = self.doc.op(o["schita_id"] if o.get("schita_id") else o["sursa"]["op"])
+        return o

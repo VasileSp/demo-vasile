@@ -8,7 +8,7 @@ from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
 from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepBuilderAPI import (BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeVertex,
-                                BRepBuilderAPI_MakeWire)
+                                BRepBuilderAPI_MakeWire, BRepBuilderAPI_Transform)
 from OCP.BRepCheck import BRepCheck_Analyzer
 from OCP.BRepGProp import BRepGProp
 from OCP.BRepMesh import BRepMesh_IncrementalMesh
@@ -308,15 +308,25 @@ def uneste(a, b):
 
 
 def mutat(s, M):
-    """Corpul mutat cu matricea rigida M (4 x 4)."""
+    """Corpul mutat (sau oglindit) cu matricea M (4 x 4)."""
     t = gp_Trsf()
     t.SetValues(*(float(v) for v in M[:3, :].ravel()))
+    if t.IsNegative():                          # oglindire: geometria se rescrie, nu se poate numai muta
+        return BRepBuilderAPI_Transform(s, t, True).Shape()
     return s.Moved(TopLoc_Location(t))
 
 
 def cutie(s):
     """-> (coltul mic, coltul mare)."""
     a, b = _cutie(s).CornerMin(), _cutie(s).CornerMax()
+    return np.array([a.X(), a.Y(), a.Z()]), np.array([b.X(), b.Y(), b.Z()])
+
+
+def cutie_exacta(s):
+    """Ca `cutie`, dar masurata pe suprafetele adevarate."""
+    b = Bnd_Box()
+    BRepBndLib.AddOptimal_s(s, b, False, False)
+    a, b = b.CornerMin(), b.CornerMax()
     return np.array([a.X(), a.Y(), a.Z()]), np.array([b.X(), b.Y(), b.Z()])
 
 

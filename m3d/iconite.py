@@ -106,6 +106,14 @@ def _deseneaza(q, nume):
         q.setPen(_pen(ALBASTRU, 2.4))
         q.drawRect(QtCore.QRectF(14, 14, 20, 20))
         q.drawEllipse(P(24, 24), 4.5, 4.5)
+    elif nume == "axe":                          # doua axe linie-punct prin centrul unui cerc
+        q.setBrush(QtCore.Qt.NoBrush)
+        q.setPen(_pen(ALBASTRU, 2.4))
+        q.drawEllipse(P(20, 20), 10, 10)
+        q.setPen(_pen("#c2255c", 2.2))
+        for a, b in ((2, 13), (18.5, 21.5), (27, 38)):
+            q.drawLine(P(a, 20), P(b, 20))
+            q.drawLine(P(20, a), P(20, b))
     elif nume == "copie3d":
         q.save()
         q.scale(0.68, 0.68)

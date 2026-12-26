@@ -709,9 +709,10 @@ def ruleaza(raport):
         sys.excepthook = lambda t, v, tb: erori.append("".join(traceback.format_exception(t, v, tb)))
         exemple.placa(os.path.join(dt, "placa.dxf"))
         exemple.capac(os.path.join(dt, "capac.dxf"))
-        from . import autotest_goluri as g
+        from . import autotest_goluri as g, autotest_puncte as q
         toate = {"--calcul": lambda: calcul(dt), "--fereastra": lambda: fereastra(dt, cap),
-                 "--goluri": lambda: g.calcul(dt), "--fereastra2": lambda: g.fereastra(dt, cap)}
+                 "--goluri": lambda: g.calcul(dt), "--fereastra2": lambda: g.fereastra(dt, cap),
+                 "--puncte": lambda: q.calcul(dt), "--fereastra3": lambda: q.fereastra(dt, cap)}
         parti = [f for a, f in toate.items() if a in sys.argv] or list(toate.values())
         for f in parti:
             try:

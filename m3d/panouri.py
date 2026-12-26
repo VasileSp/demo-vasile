@@ -456,20 +456,39 @@ class PanouSterge(_Panou):
         return self.ce.currentData()
 
 
+class PanouAxe(_Panou):
+    def __init__(self):
+        super().__init__("Axe printr-un punct")
+        self.plan = W.QComboBox()
+        for t, k in (("Ca desenul formei", None), ("X si Y", "XY"), ("X si Z", "XZ"), ("Y si Z", "YZ")):
+            self.plan.addItem(t, k)
+        self.form.addRow("Paralele cu", self.plan)
+        self.b_ok.setText("Gata")
+        self.b_nu.hide()                         # axele se fac la fiecare clic; se scot cu Anuleaza
+
+
 class PanouCopiere(_Panou):
-    actiune = QtCore.Signal(str)                 # "ce", "centru"
+    actiune = QtCore.Signal(str)                 # "ce", "centru", "mod", "mana"
+    MODURI = {"liniar": "In linie", "circular": "In cerc, in jurul unui punct", "oglinda": "In oglinda, fata de axe",
+              "simetric": "Simetric, fara oglindire"}
 
     def __init__(self):
         super().__init__("Copiaza")
-        self.ce, self.b_centru = W.QPushButton(), W.QPushButton("Ia centrul unui cerc din desen")
+        self.ce, self.b_centru = W.QPushButton(), W.QPushButton()
         for cod, b in (("ce", self.ce), ("centru", self.b_centru)):
             b.setCheckable(True)
+            b.setObjectName("camp")
             b.clicked.connect(lambda _c, cod=cod: self.actiune.emit(cod))
-        self.ce.setObjectName("camp")
+        self.et_centru = W.QLabel()
+        self.pct = None                          # punctul ales, ca in document.py; None = coordonatele scrise
+        self.pe = W.QComboBox()
+        for k in ("x", "y", "xy"):
+            self.pe.addItem("", k)
+        self.pune_plan("XY")
         self.interior = W.QCheckBox("Si tot ce se afla in ea")
         self.mod = W.QComboBox()
-        self.mod.addItem("In linie", "liniar")
-        self.mod.addItem("In cerc", "circular")
+        for k, t in self.MODURI.items():
+            self.mod.addItem(t, k)
         self.n = W.QSpinBox()
         self.n.setRange(1, 200)
         self.d = [Numar(0.0) for _ in "XYZ"]
@@ -485,9 +504,11 @@ class PanouCopiere(_Panou):
         for x, w in zip("XYZ", self.d):
             self.form.addRow(f"Pas pe {x} [mm]", w)
         self.form.addRow("Axa paralela cu", self.axa)
+        self.form.addRow(self.et_centru, self.b_centru)
         for x, w in zip("XYZ", self.c):
             self.form.addRow(f"Centrul {x} [mm]", w)
-        self.form.addRow(self.b_centru)
+            w.textEdited.connect(self._de_mana)
+        self.form.addRow("Fata de axa", self.pe)
         self.form.addRow("Unghi intre copii [°]", self.unghi)
         self.form.addRow(self.uneste)
         for w in (*self.d, *self.c, self.unghi):
@@ -496,8 +517,9 @@ class PanouCopiere(_Panou):
         self.n.valueChanged.connect(self.schimbat)
         self.interior.toggled.connect(self.schimbat)
         self.uneste.toggled.connect(self.schimbat)
-        for w in (self.mod, self.axa):
+        for w in (self.axa, self.pe):
             w.activated.connect(self._schimbat)
+        self.mod.activated.connect(self._alt_mod)
 
     def pune(self, fel, o):
         self.tip = fel
@@ -512,30 +534,47 @@ class PanouCopiere(_Panou):
             for x, v in zip(w, [*(o[k] if o else ()), 0.0, 0.0, 0.0]):
                 x.pune(v)
         self.unghi.pune(o["unghi"] if o else 90.0)
+        self.pct = o and o.get("pct")
+        self.pe.setCurrentIndex(self.pe.findData(o and o.get("pe") or "y"))
         self.blockSignals(False)
         self._randuri()
+
+    def pune_plan(self, plan):
+        """Axele se numesc dupa planul lor."""
+        x, y = plan
+        for k, t in enumerate((f"paralela cu {x}", f"paralela cu {y}", "amandoua (3 copii)")):
+            self.pe.setItemText(k, t)
+
+    def _de_mana(self, *_):
+        self.pct = None                          # centrul scris de mana nu mai urmeaza punctul ales
+        self.actiune.emit("mana")
+
+    def _alt_mod(self, *_):
+        self._randuri()
+        self.actiune.emit("mod")
 
     def _schimbat(self, *_):
         self._randuri()
         self.schimbat.emit()
 
     def _randuri(self):
-        vis, linie, tri = self.form.setRowVisible, self.mod.currentData() == "liniar", self.tip == "3d"
+        vis, mod, tri = self.form.setRowVisible, self.mod.currentData(), self.tip == "3d"
+        linie, cerc = mod == "liniar", mod == "circular"
         for k, (a, b) in enumerate(zip(self.d, self.c)):
             vis(a, linie and (tri or k < 2))
-            vis(b, not linie and "XYZ"[k] != (self.axa.currentText() if tri else "Z"))
-        vis(self.axa, not linie and tri)
+            vis(b, cerc and "XYZ"[k] != (self.axa.currentText() if tri else "Z"))
+        vis(self.axa, cerc and tri)
+        vis(self.n, linie or cerc)
         vis(self.b_centru, not linie)
-        vis(self.unghi, not linie)
-
-    def pune_centru(self, p):
-        for w, v in zip(self.c, p):
-            w.pune(round(float(v), 6))
+        self.et_centru.setText("Centrul" if cerc else "Axele prin")
+        vis(self.pe, not linie and not cerc)
+        vis(self.unghi, cerc)
 
     def valori(self):
         k = 3 if self.tip == "3d" else 2
         d = dict(mod=self.mod.currentData(), n=self.n.value(), d=[w.valoare() for w in self.d[:k]],
-                 c=[w.valoare() for w in self.c[:k]], unghi=self.unghi.valoare())
+                 c=[w.valoare() for w in self.c[:k]], unghi=self.unghi.valoare(),
+                 pct=self.pct if self.mod.currentData() != "liniar" else None, pe=self.pe.currentData())
         if None in d["d"] or None in d["c"] or d["unghi"] is None:
             return None
         if k == 3:

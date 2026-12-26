@@ -22,6 +22,7 @@ FUNDAL, FUNDAL_SUS = "#eef2f6", "#cfdae6"
 C_LINIE, C_AUX, C_DESCHIS = "#12406e", "#a06a2c", "#8a939c"
 C_CORP, C_CORP_SEL, C_MUCHIE = "#b9c4cf", "#1c7ed6", "#26313c"
 C_SUB, C_SEL, C_PREV = "#2f9e44", "#e8590c", "#f7a34b"
+C_PUNCT, C_AXE = "#9c36b5", "#c2255c"
 PRAG_PX = 7                                       # cat de aproape de o linie trebuie sa fie clicul [pixeli]
 
 
@@ -38,6 +39,26 @@ def linii(parti):
     m.points = np.vstack(parti)
     m.lines = np.concatenate(cel)
     return m
+
+
+def _semn(fel):
+    """Semnul unui punct important, in unitati de marime -1 ... 1: linii frante."""
+    if fel == "centru":                           # cerc cu cruce
+        u = np.linspace(0, 2 * np.pi, 17)
+        return [np.column_stack([np.cos(u), np.sin(u)]), np.array([(-1.6, 0), (1.6, 0)]), np.array([(0, -1.6), (0, 1.6)])]
+    if fel == "mijloc":
+        return [np.array([(-1, -0.8), (1, -0.8), (0, 1), (-1, -0.8)])]
+    return [np.array([(-0.85, -0.85), (0.85, -0.85), (0.85, 0.85), (-0.85, 0.85), (-0.85, -0.85)])]
+
+
+def linie_punct(a, b, pas):
+    """Linia de axa de la a la b: liniute lungi si puncte."""
+    L = float(np.linalg.norm(b - a))
+    n = max(int(round(L / pas)), 1)
+    s = L / n
+    u = (b - a) / L
+    return [np.array([a + u * (s * (i + f)), a + u * (s * (i + g))]) for i in range(n)
+            for f, g in ((0.0, 0.35), (0.46, 0.54), (0.65, 1.0))]
 
 
 def suprafata(profil, plan):
@@ -120,6 +141,20 @@ class Vedere(QtInteractor):
         self.schite, self.corpuri = {}, {}        # id -> dict(...)
         self._ev, self._sub, self._prev, self._org, self._baza, self._el = [], [], [], [], [], []
         self._cheie_sub = None
+        self.axe, self._semne, self._loc_semne, self._cheie_p, self._ales_axa = {}, [], [], None, []
+        t = self._text = vtk.vtkTextActor()       # numele punctului de sub cursor
+        t.GetPositionCoordinate().SetCoordinateSystemToDisplay()
+        p = t.GetTextProperty()
+        p.SetFontSize(round(13 * self.devicePixelRatioF()))
+        p.SetFontFamilyToArial()
+        p.SetColor(pv.Color("#10202f").float_rgb)
+        p.SetBackgroundColor(1, 1, 1)
+        p.SetBackgroundOpacity(0.9)
+        p.SetFrame(True)
+        p.SetFrameColor(pv.Color(C_SUB).float_rgb)
+        t.SetVisibility(False)
+        self.sus.AddViewProp(t)
+        self.renderer.AddObserver("StartEvent", lambda *_: self._aseaza_semne())
         self._picker = vtk.vtkCellPicker()
         self._picker.SetTolerance(0.0005)
         self._picker.PickFromListOn()
@@ -315,6 +350,104 @@ class Vedere(QtInteractor):
         for el, c in perechi:
             self._evid_el(self._el, el, c)
 
+    # ---- punctele importante si axele
+    def arata_puncte(self, puncte=(), ales=None):
+        """Semnele punctelor date (centru, mijloc, capat); `ales` = cel de sub cursor, mare si cu numele lui.
+        Semnele au aceeasi marime pe ecran la orice marire. -> True daca s-a schimbat ceva."""
+        k = (tuple(id(p) for p in puncte), ales and id(ales))
+        if k == self._cheie_p:
+            return False
+        self._cheie_p, self._tine_p = k, (puncte, ales)       # tinute in viata: id-urile raman unice
+        self._scoate(self._semne)
+        self._loc_semne = []
+        for lista, cul, mar, gros in ((puncte, C_PUNCT, 4.5, 1.6), ([ales] if ales else [], C_SUB, 7.0, 3.0)):
+            for fel in ("centru", "mijloc", "capat"):
+                P = np.array([p["p"] for p in lista if p["fel"] == fel])
+                if not len(P):
+                    continue
+                S = _semn(fel)
+                m = linii([np.zeros((len(s), 3)) for _p in P for s in S])
+                a = self._actor(m, cul, self.sus, gros=gros)
+                a.UseBoundsOff()
+                self._semne.append(a)
+                S = np.vstack(S)
+                self._loc_semne.append((m, np.repeat(P, len(S), axis=0), np.tile(S * mar, (len(P), 1))))
+        self._text.SetVisibility(ales is not None)
+        if ales:
+            self._text.SetInput(f" {ales['text']} ")
+        return True
+
+    def _aseaza_semne(self):
+        """Inainte de fiecare desenare: semnele stau in planul ecranului, la marimea lor in pixeli."""
+        if not self._loc_semne:
+            return
+        cam, px = self.renderer.GetActiveCamera(), self._pas_pixel()
+        n, up = np.array(cam.GetDirectionOfProjection()), np.array(cam.GetViewUp())
+        dr = np.cross(n, up)
+        dr /= np.linalg.norm(dr)
+        up = np.cross(dr, n)
+        for m, P, S in self._loc_semne:
+            m.points = P + (S[:, :1] * dr + S[:, 1:] * up) * px
+        ales = self._cheie_p and self._tine_p[1]
+        if ales:
+            x, y = self._pixeli(ales["p"][None, :])[0]
+            r, L = self.devicePixelRatioF(), self.render_window.GetSize()[0]
+            self._text.SetPosition(min(x + 14 * r, L - 8.5 * r * len(ales["text"])), y + 14 * r)
+
+    def punct_la(self, x, y, puncte, prag=10):
+        """Punctul important de sub cursor sau None. Dintre cele suprapuse pe ecran, cel mai apropiat de privitor."""
+        if not puncte:
+            return None
+        P = np.array([p["p"] for p in puncte])
+        r = self.devicePixelRatioF()
+        d = np.hypot(*(self._pixeli(P) - np.array([x, y], float)).T) / r
+        ad = P @ np.array(self.renderer.GetActiveCamera().GetDirectionOfProjection())
+        bune = np.flatnonzero(d < prag)
+        return puncte[min(bune, key=lambda k: (round(d[k] / 3), ad[k]))] if len(bune) else None
+
+    def capete_axe(self, p, plan):
+        """Cele doua axe prin p, cat sa treaca de tot ce se vede: [(inceput, sfarsit), ...]."""
+        lim = self.limite()
+        a, b = lim if lim is not None else (p - 50.0, p + 50.0)
+        a, b = np.minimum(a, p), np.maximum(b, p)
+        m = max(0.06 * float(np.linalg.norm(b - a)), 5.0)
+        out = []
+        for u in (plan.x, plan.y):
+            out.append((p + u * float((a - p) @ u - m), p + u * float((b - p) @ u + m)))
+        return out
+
+    def pune_axe(self, axe):
+        """Toate axele vizibile: {id: (punctul, planul)}."""
+        for x in self.axe.values():
+            self._scoate(x["actori"])
+        self.axe = {}
+        for k, (p, plan) in axe.items():
+            c = self.capete_axe(p, plan)
+            pas = max(float(np.linalg.norm(b - a)) for a, b in c) / 18
+            m = linii([s for a, b in c for s in linie_punct(a, b, pas)])
+            self.axe[k] = dict(actori=[self._actor(m, C_AXE, self.sus, gros=1.5)], capete=c, p=p, plan=plan)
+            self.axe[k]["actori"][0].UseBoundsOff()
+
+    def linie_axa(self, x, y):
+        """Axa de sub cursor -> (id, 0 = paralela cu prima axa a planului | 1) sau None."""
+        best, q = (PRAG_PX * self.devicePixelRatioF(), None), np.array([x, y], float)
+        for k, ax in self.axe.items():
+            for i, c in enumerate(ax["capete"]):
+                a, b = self._pixeli(np.array(c))
+                d = b - a
+                t = min(max(float((q - a) @ d) / max(float(d @ d), 1e-12), 0.0), 1.0)
+                e = float(np.hypot(*(a + d * t - q)))
+                if e < best[0]:
+                    best = (e, (k, i))
+        return best[1]
+
+    def alege_axe(self, capete=()):
+        """Axele de simetrie alese pentru copiere, ingrosate."""
+        self._scoate(self._ales_axa)
+        if len(capete):
+            self._ales_axa.append(self._actor(linii([np.array(c) for c in capete]), C_SEL, self.sus, gros=2.6))
+            self._ales_axa[0].UseBoundsOff()
+
     def _pas_pixel(self):
         """Marimea unui pixel, in mm."""
         return 2 * self.renderer.GetActiveCamera().GetParallelScale() / max(self.render_window.GetSize()[1], 1) \
@@ -378,9 +511,11 @@ class Vedere(QtInteractor):
         else:
             self.randeaza()
 
-    def incadreaza(self):
+    def incadreaza(self, *si):
+        """Tot ce se vede, plus punctele `si`."""
         lim = self.limite()
         a, b = lim if lim is not None else (np.array([-50.0, -50, 0]), np.array([150.0, 100, 0]))
+        a, b = np.min([a, *si], axis=0), np.max([b, *si], axis=0)
         cam = self.renderer.GetActiveCamera()
         c = (a + b) / 2
         raza = max(float(np.linalg.norm(b - a)) / 2, 1.0)
@@ -413,6 +548,16 @@ class Vedere(QtInteractor):
         cam.SetPosition(*(np.array(cam.GetPosition()) + d))
         cam.SetParallelScale(s * k)
         self.randeaza()
+
+    def cuprinde(self, P):
+        """Daca mijlocul punctelor P nu se vede, micsoreaza cat sa incapa si ele."""
+        if not len(P):
+            return
+        a, b = np.min(P, axis=0), np.max(P, axis=0)
+        x, y = self._pixeli(((a + b) / 2)[None, :])[0]
+        L, H = self.render_window.GetSize()
+        if not (0 <= x <= L and 0 <= y <= H):
+            self.incadreaza(a, b)
 
     def drept_pe(self, plan):
         """Privirea este perpendiculara pe plan (inaltimea nu s-ar vedea)?"""

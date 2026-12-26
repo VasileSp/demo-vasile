@@ -24,8 +24,15 @@ Operatii:
     in loc de schita_id / profil / baza: "sursa": {"op": alt gol, "la": "start" | "umar" | "mijloc" | "sfarsit"} = muchia lui
   copie2d: ca un import, dar cu "din": desenul copiat (planul lui) si datele copierii {"profil", "interior", "mod", "n"...}
   copie3d: {"id", "tip": "copie3d", "nume", "vizibil", "sursa": extrudare / gol / copie, "k": a cata copie, "mod":
-            "liniar" | "circular", "d": [dx, dy, dz], "axa", "c": centrul, "unghi", "uneste", "grup"}
+            "liniar" | "circular" | "oglinda" | "simetric", "d": [dx, dy, dz], "axa", "c": centrul, "unghi", "uneste",
+            "grup", "pct": punctul din care se iau centrul sau axele de simetrie (lipsa = "c"), "pe": "x" | "y" | "xy"}
+    oglinda = simetrie cu oglindire; simetric = copia vine in locul simetric, dar neintoarsa (numai deplasata);
+    pe: axa din punct fata de care se face, paralela cu prima ("x") sau a doua ("y") axa a planului; "xy" = 3 copii
     elementele unei copii se numesc "id copie:id original" (de ex. "7:3"); op("7:3") este operatia 3
+  axe    : {"id", "tip": "axe", "nume", "vizibil", "punct": un punct important, "plan": "XY" | "XZ" | "YZ"} = doua axe
+            prin punct, paralele cu axele planului
+  Un punct important ("punct", "pct"): {"op": desenul sau corpul, "el": elementul, "la": ca la montaj, "pct": "centru" |
+    "mijloc" | "capat" | "capat2"}, sau {"op": axele, "pct": "axe"} = locul unde se taie axele. Se muta cu forma lui.
   Import si copie2d pot avea "sterse": elementele sterse din desen. Corpurile facute din ele raman.
 Fisierul .m3d este JSON si contine elementele desenelor, deci nu mai are nevoie de fisierele DXF.
 """
@@ -39,7 +46,7 @@ import shapely
 
 from . import VERSIUNE, dxf, gauri, montaj, profile, solid
 
-FORMAT = 5
+FORMAT = 6
 
 
 class Schita:
@@ -151,10 +158,11 @@ class Document:
         if set(val) - {"nume", "vizibil", "culoare", "sterse"}:
             if o["tip"] == "extrude":
                 self.calculeaza(nou)
-            elif o["tip"] == "gol":
+            elif o["tip"] in ("gol", "axe"):
                 self._verifica(nou, oid)
         self._inainte()
         self.op(oid).update(val)
+        self._reface_2d({oid} if "schita" in val else ())
 
     def vizibil(self, oid, da):
         """Se aplica intregului corp. Afisarea nu este o modificare a piesei: nu intra in Anuleaza."""
@@ -180,6 +188,7 @@ class Document:
         for o in self.ops:                      # o operatie depinde numai de cele de deasupra ei
             s = o.get("sursa")
             r = [g[k]["op"] for g in o.get("reguli", ()) for k in "ab"]
+            r += [(o.get(k) or {}).get("op") for k in ("punct", "pct")]
             r += [o.get("corp"), o.get("cu"), o.get("schita_id"), o.get("din"), (o.get("baza") or {}).get("op"),
                   s["op"] if isinstance(s, dict) else s]
             if {int(k) for x in r if x is not None for k in str(x).split(":")} & jos:
@@ -457,6 +466,88 @@ class Document:
         da = self._pe_corp(corp["forma"], [e["p"][None, :] if e["linie"] is None else e["linie"] for e in out])
         return [e for e, d in zip(out, da) if d]
 
+    # ---- punctele importante: centre, mijlocuri, capete
+    @staticmethod
+    def _puncte_el(e):
+        """[(felul, punctul 2D, textul)] ale unui element de desen."""
+        out = []
+        if e["t"] in "CA":
+            out.append(("centru", e["c"], ("centru Ø" + profile.nr(2 * e["r"])) if e["t"] == "C" else
+                        "centru R" + profile.nr(e["r"])))
+        if e["t"] != "C":
+            a, b = profile.capete(e)
+            if math.dist(a, b) > profile.TOL:
+                out += [("mijloc", profile.mijloc(e), "mijloc"), ("capat", a, "capat"), ("capat2", b, "capat")]
+        return out
+
+    def puncte_desen(self, oid):
+        """Punctele importante ale unui desen: [{"ref", "fel", "p", "text", "el"}]."""
+        o = self.op(oid)
+        sc, pl, out = self.schita(o), self.plan(o), []
+        for i, e in enumerate(sc.elemente):
+            if e.get("aux") or i in sc.sterse or i in sc.copii:
+                continue
+            for fel, q, text in self._puncte_el(e):
+                out.append(dict(ref={"op": oid, "el": i, "la": "", "pct": fel}, fel=fel.rstrip("2"), p=pl.p3([q])[0],
+                                text=text, el=i))
+        return out
+
+    def puncte_corp(self, corp, elemente=None):
+        """Punctele importante de pe muchiile unui corp; elemente = cele date de `elemente(corp)`."""
+        out = []
+        for e in self.elemente(corp) if elemente is None else elemente:
+            r = e["ref"]
+            fel = {"cerc": "centru", "muchie": "mijloc", "punct": "capat"}.get(e["tip"])
+            if fel:
+                text = e["text"].replace("cerc", "centru") if fel == "centru" else fel
+                out.append(dict(ref={"op": r["op"], "el": r["el"], "la": r["la"], "pct": fel}, fel=fel, p=e["p"], text=text,
+                                el=None))
+                if fel == "centru":              # si mijlocul arcelor
+                    x = self._geo(r["op"], corp["st"]).el[r["la"]][r["el"]]
+                    if x["t"] == "A":
+                        ref = dict(out[-1]["ref"], pct="mijloc")
+                        out.append(dict(ref=ref, fel="mijloc", p=self.punct(ref, corp["st"]).p, text="mijloc", el=None))
+        # din muchiile taiate de goluri sau de uniri raman numai punctele care mai exista
+        da = self._pe_corp(corp["forma"], [q["p"][None, :] for q in out])
+        return [q for q, d in zip(out, da) if d or q["fel"] == "centru"]
+
+    def punct(self, ref, st):
+        """Un punct important, in pozitia din starea st -> p (3D), plan (numele), n (normala lui), text."""
+        o = self.op(ref["op"])
+        if o is None or ref["op"] not in st:
+            raise solid.EroareSolid("Punctul folosit nu mai exista.")
+        if ref["pct"] == "axe":
+            g = st[ref["op"]]
+            return SimpleNamespace(p=g["p0"], plan=o["plan"], n=solid.Plan(o["plan"]).n, text=o["nume"])
+        if "schita" in o:
+            e, pl = o["schita"].elemente, self.plan(o)
+            q = next((x for x in self._puncte_el(e[ref["el"]]) if x[0] == ref["pct"]), None) \
+                if ref["el"] < len(e) else None
+            if q:
+                return SimpleNamespace(p=pl.p3([q[1]])[0], plan=pl.nume, n=pl.n, text=q[2])
+        elif st[ref["op"]]["p"]:
+            g = self._geo(ref["op"], st)
+            la = ("start", "sfarsit") if ref["la"] == "varf" else (ref["la"],)
+            els = [g.el.get(k, {}).get(ref["el"]) for k in la]
+            if all(els):
+                if ref["la"] == "varf":          # mijlocul unei muchii in lungul extrudarii
+                    P = [g.pct([e["c"] if e["t"] == "C" else profile.capete(e)[0]], g.h[k])[0] for e, k in zip(els, la)]
+                    return SimpleNamespace(p=(P[0] + P[1]) / 2, plan=g.pl.nume, n=g.dir(g.pl.n), text="mijloc")
+                q = next((x for x in self._puncte_el(els[0]) if x[0] == ref["pct"]), None)
+                if q:
+                    return SimpleNamespace(p=g.pct([q[1]], g.h[la[0]])[0], plan=g.pl.nume, n=g.dir(g.pl.n), text=q[2])
+        raise solid.EroareSolid("Punctul folosit nu mai exista in forma lui.")
+
+    def axe(self, ref, plan=None):
+        """Doua axe prin punctul ales, paralele cu axele planului (lipsa = planul desenului de care tine punctul)."""
+        plan = plan or self.punct(ref, self.stare()["st"]).plan
+        o = next((o for o in self.ops if o["tip"] == "axe" and o["punct"] == ref and o["plan"] == plan), None)
+        if o is None:
+            o = dict(tip="axe", nume=self._nume("Axe"), vizibil=True, punct=dict(ref), plan=plan)
+            self._verifica(o)
+            self._pune(o)
+        return o
+
     def contururi_gol(self, corp):
         """Muchiile inchise ale golurilor din corp, din care poate porni alt gol: elemente cu tip "contur"."""
         out = []
@@ -597,6 +688,9 @@ class Document:
                     continue
                 if o["tip"] in ("import", "copie2d"):
                     st[o["id"]] = dict(op=o, s=o, p=None, h={"start": 0.0}, T=np.eye(4))
+                    continue
+                if o["tip"] == "axe":
+                    st[o["id"]] = dict(op=o, s=None, p=None, h={}, T=np.eye(4), p0=self.punct(o["punct"], st).p)
                     continue
                 if o["tip"] == "gol":
                     self._goleste(o, corpuri, st)
@@ -829,9 +923,28 @@ class Document:
 
     # ---- copiile
     @staticmethod
-    def matrice(o, k):
-        """Miscarea copiei k (1, 2, ...) fata de original."""
+    def cate(d):
+        """Cate copii da asezarea aleasa."""
+        return d["n"] if d["mod"] in ("liniar", "circular") else 3 if d["pe"] == "xy" else 1
+
+    @staticmethod
+    def matrice(o, k, axe=None, cutie=None):
+        """Miscarea copiei k (1, 2, ...) fata de original. La simetrie: axe = directiile celor doua axe care trec prin
+        o["c"], cutie = colturile formei copiate (mijlocul ei ajunge in locul simetric)."""
         M = np.eye(4)
+        if o["mod"] in ("oglinda", "simetric"):
+            c = np.array(o["c"], float)
+            # fata de axa paralela cu X se schimba Y, si invers; la "xy": stanga-dreapta, sus-jos, apoi amandoua
+            v = {"x": [axe[1]], "y": [axe[0]], "xy": [[axe[0]], [axe[1]], list(axe)][k - 1]}[o["pe"]]
+            for u in v:
+                if o["mod"] == "oglinda":
+                    S = np.eye(4)
+                    S[:3, :3] -= 2 * np.outer(u, u)
+                    S[:3, 3] = 2 * u * float(c @ u)
+                    M = S @ M
+                else:
+                    M[:3, 3] += 2 * u * float((c - (cutie[0] + cutie[1]) / 2) @ u)
+            return M
         if o["mod"] == "liniar":
             M[:3, 3] = np.array(o["d"], float) * k
             return M
@@ -843,6 +956,56 @@ class Document:
         M[:3, 3] = c - M[:3, :3] @ c
         return M
 
+    PESTE = "Copia ar veni chiar peste original: forma este asezata pe axa."
+
+    def miscare(self, o, k, st, corp):
+        """Miscarea copiei k a unui corp sau gol, cu punctul si axele ei din starea st."""
+        if o["mod"] == "liniar":
+            return self.matrice(o, k)
+        if o.get("pct"):
+            q = self.punct(o["pct"], st)
+            o = dict(o, c=q.p)
+        elif o["mod"] != "circular":
+            raise solid.EroareSolid("Alegeti axele sau punctul prin care trec.")
+        if o["mod"] == "circular":
+            return self.matrice(o, k)
+        g = st[o["sursa"]].get("gol", o["sursa"] if "unelte" in st[o["sursa"]] else None)
+        cheie = ("sim", id(corp["forma"]), k, o["mod"], o["pe"], g, tuple(q.p), q.plan)
+        if cheie in self._taieri:
+            return self._taieri[cheie][0]
+        cutie = None
+        if o["mod"] == "simetric":
+            if g is None:
+                cutie = solid.cutie_exacta(corp["forma"])
+            else:                                # din contururile golului: uneltele ies putin din corp
+                G = self._geo(g, st)
+                C = [c for la, p in st[g]["p"].items() for c in [profile.cutie(p.lant)]
+                     for c in G.pct([[x, y] for x in (c[0][0], c[1][0]) for y in (c[0][1], c[1][1])], G.h[la])]
+                cutie = np.min(C, axis=0), np.max(C, axis=0)
+        pl = solid.Plan(q.plan)
+        M = self.matrice(o, k, (pl.x, pl.y), cutie)
+        el = [(st[m], la, e) for m in ([g] if g is not None else self._cu_geometrie(corp))
+              for la, p in st[m]["p"].items() for e in p.lant]
+        semn = lambda N: {self._amprenta(e, lambda q, s=s, la=la: self._loc(s, la, q, N)) for s, la, e in el}
+        if semn(M) == semn(np.eye(4)):
+            raise solid.EroareSolid(self.PESTE)
+        self._taieri[cheie] = (M, corp["forma"])     # corpul tinut in viata: id-ul lui ramane unic
+        return M
+
+    def _loc(self, s, la, q, N):
+        """Punctul 2D q de pe conturul `la` al elementului de stare s, dus de miscarea N."""
+        pl = self.plan(s["s"])
+        x = s["T"][:3, :3] @ (pl.p3([q])[0] + pl.n * s["h"][la]) + s["T"][:3, 3]
+        return N[:3, :3] @ x + N[:3, 3]
+
+    @staticmethod
+    def _amprenta(e, f):
+        """Acelasi lucru pentru doua elemente care se suprapun, oricare ar fi sensul lor; f = unde ajunge un punct."""
+        r = lambda q: tuple((np.round(f(q), 3) + 0.0).tolist())
+        if e["t"] == "C":
+            return "C", r(e["c"]), round(e["r"], 3)
+        return e["t"], frozenset(r(q) for q in profile.capete(e)), r(profile.mijloc(e))
+
     def _copie(self, o, corpuri, st):
         """Corpul nou, sau None daca s-a copiat un gol (in corpul lui)."""
         src, oid = o["sursa"], o["id"]
@@ -851,7 +1014,7 @@ class Document:
         corp = next((c for c in corpuri if src in c["membri"]), None)
         if corp is None:
             raise solid.EroareSolid("Corpul copiat nu mai exista.")
-        M = self.matrice(o, o["k"])
+        M = self.miscare(o, o["k"], st, corp)
         g = st[src].get("gol", src if "unelte" in st[src] else None)
         if g is not None:
             T = M @ st[g]["T"]
@@ -890,11 +1053,20 @@ class Document:
     def modifica_copii(self, oid, **d):
         """Aceleasi date la toate copiile facute odata cu oid."""
         g = [o for o in self.ops if o["tip"] == "copie3d" and o["grup"] == self.op(oid)["grup"]]
+        self.verifica_grup(oid, d)
         for o in g:
             self._verifica(dict(o, **d), o["id"])
         self._inainte()
         for o in g:
             self.op(o["id"]).update(d)
+        self._reface_2d()
+
+    def verifica_grup(self, oid, d):
+        """La modificare raman atatea copii cate s-au facut: altele pot fi deja folosite de operatiile de mai jos."""
+        n = sum(o["tip"] == "copie3d" and o["grup"] == self.op(oid)["grup"] for o in self.ops)
+        d = dict(self.op(oid), **d)
+        if d["mod"] in ("oglinda", "simetric") and self.cate(d) != n:
+            raise solid.EroareSolid(f"La modificare raman {n} copii." if n > 1 else "La modificare ramane o copie.")
 
     # ---- desenele 2D
     def elemente_forma(self, sid, cheie, interior=False):
@@ -921,25 +1093,52 @@ class Document:
             self.op(sid)["sterse"] = e
 
     def schita_copie(self, d):
-        """Desenul format din copiile unei forme."""
+        """Desenul format din copiile unei forme; punctul si axele sunt deja in d["c"] (vezi `cu_punct_2d`)."""
         sc = self.op(d["din"])["schita"]
+        if d["elemente_sursa"] and max(d["elemente_sursa"]) >= len(sc.elemente):
+            raise solid.EroareSolid("Forma copiata nu mai exista.")
         src = [sc.elemente[i] for i in d["elemente_sursa"]]
-        els = []
-        for k in range(1, d["n"] + 1):
-            M = self.matrice(dict(d, axa="Z", d=[*d.get("d", (0, 0))[:2], 0.0], c=[*d.get("c", (0, 0))[:2], 0.0]), k)
-            f = lambda q, M=M: (M[:2, :2] @ np.asarray(q, float) + M[:2, 3]).tolist()
-            for e in src:
-                e = dict(e)
-                for key in ("a", "b", "m", "c"):
-                    if key in e:
-                        e[key] = f(e[key])
-                if "P" in e:
-                    e["P"] = [f(q) for q in e["P"]]
-                els.append(e)
+        d = dict(d, axa="Z", d=[*d.get("d", (0, 0))[:2], 0.0], c=[*d.get("c", (0, 0))[:2], 0.0])
+        sim, cutie, els = d["mod"] in ("oglinda", "simetric"), None, []
+        if sim:
+            cutie = [np.array([*c, 0.0]) for c in profile.cutie(src)]
+        loc = {self._amprenta(e, np.array) for e in src}
+        for k in range(1, self.cate(d) + 1):
+            M = self.matrice(d, k, np.eye(3)[:2], cutie)
+            nou = [profile.mutat(e, M) for e in src]
+            if sim and {self._amprenta(e, np.array) for e in nou} == loc:
+                raise solid.EroareSolid(self.PESTE)
+            els += nou
         return Schita(els, {"unitati": "copie", "ignorate": {}})
 
+    def cu_punct_2d(self, d, pana=None):
+        """Datele unei copii 2D cu "c" luat din punctul ales, in coordonatele desenului copiat."""
+        if not d.get("pct"):
+            if d["mod"] in ("oglinda", "simetric"):
+                raise solid.EroareSolid("Alegeti axele sau punctul prin care trec.")
+            return d
+        q, pl = self.punct(d["pct"], self.stare(pana)["st"]), self.plan(self.op(d["din"]))
+        if d["mod"] in ("oglinda", "simetric") and q.plan != pl.nume:
+            raise solid.EroareSolid(f"Axele sunt in planul {q.plan}, iar desenul este in planul {pl.nume}.")
+        return dict(d, c=[round(v, 9) for v in pl.p2(q.p)])
+
+    def _reface_2d(self, noi=()):
+        """Copiile 2D urmeaza punctul dupa care au fost facute si desenul copiat; noi = desenele deja schimbate."""
+        noi = set(noi)
+        for o in self.ops:
+            if o["tip"] == "copie2d" and (o.get("pct") or o["din"] in noi):
+                try:
+                    d = self.cu_punct_2d(o, o["id"])
+                    if o["din"] in noi or d.get("c") != o.get("c"):
+                        o.update(c=d.get("c"), schita=self.schita_copie(d))
+                        noi.add(o["id"])
+                except solid.EroareSolid:        # punctul nu mai exista: copia ramane unde era
+                    pass
+
     def copiaza_2d(self, **d):
-        """d: din, elemente_sursa, mod, n, d / c + unghi."""
+        """d: din, elemente_sursa, mod, n, d / c + unghi, pct, pe."""
+        d = self.cu_punct_2d(d)
+        d["n"] = self.cate(d)
         return self._pune(dict(dict(tip="copie2d", nume=self._nume("Copie 2D"), vizibil=True,
                                     schita=self.schita_copie(d)), **d))
 

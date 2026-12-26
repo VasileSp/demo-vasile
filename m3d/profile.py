@@ -189,6 +189,46 @@ def tangenta(el, la_capat=False):
     return d / (np.hypot(*d) or 1.0)
 
 
+def mijloc(el):
+    """Mijlocul elementului, dupa lungimea lui."""
+    if el["t"] == "L":
+        return [(el["a"][0] + el["b"][0]) / 2, (el["a"][1] + el["b"][1]) / 2]
+    if el["t"] == "A":
+        return list(el["m"])
+    P = puncte(el)
+    s = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(P, axis=0).T))])
+    return [float(np.interp(s[-1] / 2, s, P[:, k])) for k in (0, 1)]
+
+
+def mutat(el, M):
+    """Elementul mutat cu matricea M (4 x 4, in planul XY); M poate fi si o oglindire."""
+    f = lambda q: (M[:2, :2] @ np.asarray(q, float) + M[:2, 3]).tolist()
+    e = dict(el)
+    for key in ("a", "b", "m", "c"):
+        if key in e:
+            e[key] = f(e[key])
+    if "P" in e:
+        e["P"] = [f(q) for q in e["P"]]
+    if "ccw" in e and np.linalg.det(M[:2, :2]) < 0:
+        e["ccw"] = not e["ccw"]
+    return e
+
+
+def cutie(els):
+    """Dreptunghiul de incadrare al elementelor, exact la linii, cercuri si arce -> (coltul mic, coltul mare)."""
+    P = []
+    for e in els:
+        P.append(puncte(e))
+        if e["t"] in "CA":
+            c, r = np.array(e["c"], float), e["r"]
+            for v in ((1, 0), (0, 1), (-1, 0), (0, -1)):         # punctele extreme ale cercului, daca arcul trece pe acolo
+                q = c + r * np.array(v, float)
+                if e["t"] == "C" or dxf.arc_unghi(dict(e, b=q.tolist())) <= dxf.arc_unghi(e):
+                    P.append(q[None, :])
+    P = np.vstack(P)
+    return P.min(axis=0), P.max(axis=0)
+
+
 def nr(v, z=3):
     """Numar cu virgula, fara zerouri inutile."""
     s = f"{round(float(v), z):.{z}f}".rstrip("0").rstrip(".")

@@ -2,6 +2,30 @@
 
 Cele mai noi sus. La fiecare sesiune: ce a cerut utilizatorul, ce s-a facut, ce s-a hotarat, unde s-a ramas.
 
+## 26.12.2026 - v0.6 (puncte importante, axe, copii in oglinda / simetrice / in cerc)
+
+**Cerinta:** programul sa puna in evidenta punctele importante ale formelor 2D si ale muchiilor (centrul cercului,
+mijlocul unei muchii). Un buton care traseaza automat axe printr-un punct ales, paralele cu X si Y. Copierea sa se poata
+face fata de aceste axe, ca simetrie in oglinda sau ca simetrie fara oglindire, si circular in jurul unui punct ales
+(centrul unui cerc sau al unei muchii circulare, mijlocul unei muchii drepte).
+
+**Facut:**
+- Puncte: cu mouse-ul pe o forma sau pe o muchie de corp apar centrul, mijlocurile si capetele ei; aproape de un punct
+  se scriu numele si coordonatele lui. Forma aleasa isi pastreaza punctele. In comenzi se vad toate punctele (pana la 800;
+  peste, numai cele de sub cursor).
+- Axe (tasta A): fiecare clic pe un punct traseaza doua axe; pe un cerc = centrul lui, pe o linie = mijlocul ei. Axele
+  sunt in arbore si se muta cu forma de care tine punctul.
+- Copiere (2D, corpuri, goluri): in oglinda sau simetric, fata de o axa sau de amandoua (3 copii); in cerc, in jurul
+  oricarui punct. Se poate alege si direct un punct, fara axe trasate. Copiile urmeaza punctul si axele.
+- Copia care ar cadea in afara ecranului este adusa in vedere. Panoul din stanga ocupa numai cat ii trebuie.
+
+**Hotarat (de confirmat de utilizator):** "simetrie fara oglindire" = copia vine in locul simetric, dar ramane cu aceeasi
+orientare (este numai deplasata). La modificarea copiilor 3D numarul lor ramane acelasi.
+
+**Verificat:** autotest in sase parti; miscarea mouse-ului pe desene reale de pana la 25 000 de linii: sub 0,1 s.
+
+**Unde s-a ramas:** utilizatorul incearca v0.6.
+
 ## 26.12.2026 - v0.5 (gaura de surub: tarod, trecere, lamaj)
 
 **Cerinta:** gaura de surub ramane la diametrul burghiului pentru tarod, dar sa fie si celelalte variante: gaura de
