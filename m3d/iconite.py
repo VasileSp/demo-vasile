@@ -35,6 +35,39 @@ def _cub(q, fata=None):
         q.drawPolygon(pg)
 
 
+def _plan(q, nume):
+    """Planurile: un paralelogram asezat ca planul, in vederea izometrica a butoanelor."""
+    F = {"XY": [P(20, 12), P(37, 21), P(20, 30), P(3, 21)], "XZ": [P(7, 9), P(33, 22), P(33, 37), P(7, 24)],
+         "YZ": [P(33, 9), P(7, 22), P(7, 37), P(33, 24)]}
+
+    def fata(pg, c, plin=True):
+        q.setPen(_pen(c, 2.0))
+        k = QtGui.QColor(c)
+        k.setAlpha(90 if plin else 0)
+        q.setBrush(k)
+        q.drawPolygon(pg)
+    if nume[4:] in F:
+        fata(F[nume[4:]], ALBASTRU)
+        f = QtGui.QFont("Segoe UI")
+        f.setPixelSize(12)
+        f.setBold(True)
+        q.setFont(f)
+        q.setPen(QtGui.QColor("#10304f"))
+        c = sum(F[nume[4:]], P(0, 0)) / 4
+        q.drawText(QtCore.QRectF(c.x() - 15, c.y() - 9, 30, 18), QtCore.Qt.AlignCenter, nume[4:])
+    elif nume == "plan_inclinat":
+        fata([p + P(0, 7) for p in F["XY"]], GRI, False)
+        fata([P(3, 28), P(20, 37), P(33, 17), P(16, 8)], PORT)
+    elif nume == "vedere_plan":
+        fata([P(6, 14), P(34, 14), P(34, 36), P(6, 36)], ALBASTRU)
+        _sageata(q, P(20, 3), P(20, 22), PORT)
+    else:                                        # plan, plan_paralel
+        fata([p + P(0, 7) for p in F["XY"]], GRI, False)
+        fata([p + P(0, -7) for p in F["XY"]], PORT)
+        if nume == "plan_paralel":
+            _sageata(q, P(20, 27), P(20, 16), GRI, 1.8, 3.4)
+
+
 def _deseneaza(q, nume):
     if nume == "import":
         q.setPen(_pen(GRI, 1.8))
@@ -149,6 +182,69 @@ def _deseneaza(q, nume):
         q.setPen(QtCore.Qt.NoPen)
         q.setBrush(QtGui.QColor(ALBASTRU))
         q.drawPolygon([P(3, 18), P(14, 6), P(17, 21)])
+    elif nume.startswith("plan") or nume == "vedere_plan":
+        _plan(q, nume)
+    elif nume in ("linie", "dreptunghi", "cerc", "desen"):
+        q.setBrush(QtCore.Qt.NoBrush)
+        q.setPen(_pen(ALBASTRU, 2.6))
+        pct = {"linie": [P(6, 32), P(34, 8)], "dreptunghi": [P(5, 31), P(35, 9)], "cerc": [P(20, 20)],
+               "desen": []}[nume]
+        if nume == "linie":
+            q.drawLine(*pct)
+        elif nume == "dreptunghi":
+            q.drawRect(QtCore.QRectF(5, 9, 30, 22))
+        elif nume == "cerc":
+            q.drawEllipse(P(20, 20), 15, 15)
+        else:
+            q.drawRect(QtCore.QRectF(4, 14, 20, 20))
+            q.drawEllipse(P(26, 14), 10, 10)
+        q.setPen(QtCore.Qt.NoPen)
+        q.setBrush(QtGui.QColor(PORT))
+        for x in pct:
+            q.drawEllipse(x, 3.4, 3.4)
+    elif nume == "complex":                      # o foaie cu desen si un creion
+        q.setPen(_pen(GRI, 1.8))
+        q.setBrush(QtGui.QColor(ALB))
+        q.drawRect(QtCore.QRectF(4, 5, 28, 30))
+        q.setBrush(QtCore.Qt.NoBrush)
+        q.setPen(_pen(ALBASTRU, 2.2))
+        q.drawEllipse(P(15, 16), 6, 6)
+        q.drawPolyline([P(9, 30), P(9, 25), P(21, 25), P(21, 30), P(9, 30)])
+        q.setPen(_pen("#8a4b12", 1.2))
+        q.setBrush(QtGui.QColor("#f7a34b"))
+        q.drawPolygon([P(35, 8), P(39, 12), P(25, 27), P(20, 28), P(21, 23)])
+    elif nume == "trim":
+        q.setPen(_pen(ALBASTRU, 2.6))
+        q.drawLine(P(12, 3), P(12, 37))
+        q.drawLine(P(28, 3), P(28, 37))
+        q.drawLine(P(2, 20), P(12, 20))
+        q.drawLine(P(28, 20), P(38, 20))
+        q.setPen(QtGui.QPen(QtGui.QColor("#d6453d"), 2.4, QtCore.Qt.DotLine))
+        q.drawLine(P(14, 20), P(26, 20))
+        q.setPen(_pen("#d6453d", 2.6))
+        q.drawLine(P(16.5, 16.5), P(23.5, 23.5))
+        q.drawLine(P(23.5, 16.5), P(16.5, 23.5))
+    elif nume.startswith("cota"):
+        fel = nume[5:]
+        q.setBrush(QtCore.Qt.NoBrush)
+        if fel == "unghi":
+            q.setPen(_pen(ALBASTRU, 2.6))
+            q.drawLine(P(5, 34), P(36, 34))
+            q.drawLine(P(5, 34), P(28, 6))
+            q.setPen(_pen(PORT, 2.2))
+            q.drawArc(QtCore.QRectF(-17, 12, 44, 44), 0, 50 * 16)
+        else:
+            q.save()
+            q.translate(20, 20)
+            q.rotate({"oriz": 0, "vert": -90, "alin": -35}[fel])
+            q.setPen(_pen(ALBASTRU, 2.6))
+            q.drawLine(P(-15, 11), P(15, 11))
+            q.setPen(_pen(GRI, 1.4))
+            for x in (-15, 15):
+                q.drawLine(P(x, 8), P(x, -11))
+            _sageata(q, P(0, -6), P(-13, -6), PORT, 2, 4)
+            _sageata(q, P(0, -6), P(13, -6), PORT, 2, 4)
+            q.restore()
     elif nume == "incadreaza":
         q.setPen(_pen(GRI, 2.6))
         for x, y, sx, sy in ((5, 5, 1, 1), (35, 5, -1, 1), (5, 35, 1, -1), (35, 35, -1, -1)):

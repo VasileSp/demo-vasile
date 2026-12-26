@@ -1,7 +1,12 @@
 """Piesa = lista ordonata de operatii (arborele). Fiecare operatie se poate modifica; corpurile se recalculeaza.
 
 Operatii:
-  import : {"id", "tip": "import", "nume", "vizibil", "plan": "XY"|"XZ"|"YZ", "cota", "dx", "dy", "schita": Schita}
+  plan   : {"id", "tip": "plan", "nume", "vizibil", "fel": "paralel" | "inclinat", "baza": "XY"|"XZ"|"YZ", "cota": distanta
+            fata de el; la cel inclinat si "axa": "x" | "y" = axa bazei in jurul careia se inclina, "unghi" [grade],
+            "loc": unde este axa pe cealalta directie}. Oriunde se cere un plan ("plan": ...) se scrie numele unuia
+            standard sau id-ul unei operatii `plan`.
+  import : {"id", "tip": "import", "nume", "vizibil", "plan", "cota", "dx", "dy", "schita": Schita}
+  desen  : la fel ca un import, dar facut in program (tabul Figuri 2D). Figurile se pot adauga si intr-un import.
   extrude: {"id", "tip": "extrude", "nume", "vizibil", "schita_id", "profil": [indicii elementelor], "dist", "sens",
             "baza", "uneste", "culoare": "#rrggbb" sau None / lipsa}
     baza  : {"tip": "schita"}                       planul desenului
@@ -37,20 +42,27 @@ Operatii:
             prin punct, paralele cu axele planului
   Un punct important ("punct", "pct"): {"op": desenul sau corpul, "el": elementul, "la": ca la montaj, "pct": "centru" |
     "mijloc" | "capat" | "capat2"}, sau {"op": axele, "pct": "axe"} = locul unde se taie axele. Se muta cu forma lui.
-  Import si copie2d pot avea "sterse": elementele sterse din desen. Corpurile facute din ele raman.
+    un desen venit din DXF Manager are si "dxf": fisierul lui (zlib + base64), ca sa se redeschida acolo cu cote cu tot
+  cota   : {"id", "tip": "cota", "nume", "vizibil", "fel": "oriz" | "vert" | "alin" | "unghi", "a", "b": ce se masoara,
+            "plan", "h": departarea liniei de cota}; la unghi: "s": [+-1, +-1] = latura aleasa a fiecarei linii, "r": raza.
+            Vezi cote.py. Se calculeaza dupa toate operatiile, deci arata mereu piesa asa cum este.
+  Desenele pot avea "sterse": elementele sterse, si "taiate": cele inlocuite de Trim cu bucatile ramase (adaugate la
+    sfarsit, ca indicii sa nu se schimbe). Corpurile facute din ele raman. O copie 2D in care se deseneaza sau se taie
+    devine "desen": nu mai urmeaza originalul.
 Fisierul .m3d este JSON si contine elementele desenelor, deci nu mai are nevoie de fisierele DXF.
 """
 import json
 import math
 import os
+from functools import cached_property
 from types import SimpleNamespace
 
 import numpy as np
 import shapely
 
-from . import VERSIUNE, dxf, gauri, montaj, profile, solid
+from . import VERSIUNE, cote, dxf, gauri, montaj, profile, solid, taiere
 
-FORMAT = 7
+FORMAT = 8
 
 
 PLAN0 = {"plan": "XY", "cota": 0.0, "dx": 0.0, "dy": 0.0, "nume": "Gauri"}      # "desenul" gaurilor puse direct pe corp
@@ -63,11 +75,39 @@ class Schita:
     def __init__(self, elemente, info, sterse=frozenset(), puncte=None):
         self.elemente, self.info, self.sterse = elemente, info, frozenset(sterse)
         self.puncte = puncte or [profile.puncte(e) for e in elemente]
-        self.profile, self.copii = profile.gaseste(elemente, fara=self.sterse)      # copii: linii desenate de doua ori
         self._fara = {}
-        self._dupa_cheie = {p.cheie: p for p in self.profile}
-        self.in_profile = {i for p in self.profile for i in p.cheie}
-        self.in_profile |= {i for i, j in self.copii.items() if j in self.in_profile}
+
+    @cached_property
+    def _gasite(self):
+        return profile.gaseste(self.elemente, fara=self.sterse)
+
+    @property
+    def profile(self):
+        return self._gasite[0]
+
+    @property
+    def copii(self):
+        """Liniile desenate de doua ori: {dublura: linia pastrata}."""
+        return self._gasite[1]
+
+    @cached_property
+    def _dupa_cheie(self):
+        return {p.cheie: p for p in self.profile}
+
+    @cached_property
+    def in_profile(self):
+        s = {i for p in self.profile for i in p.cheie}
+        return s | {i for i, j in self.copii.items() if j in s}
+
+    @cached_property
+    def cutii(self):
+        """Dreptunghiurile de incadrare ale elementelor (N x 4), cu o mica rezerva."""
+        r = 2 * profile.SAGEATA
+        return np.array([[*(P.min(axis=0) - r), *(P.max(axis=0) + r)] for P in self.puncte]).reshape(-1, 4)
+
+    def cu(self, elemente):
+        """Schita cu elemente adaugate la sfarsit."""
+        return Schita(self.elemente + elemente, self.info, (), self.puncte + [profile.puncte(e) for e in elemente])
 
     def profil(self, cheie):
         """Profilul format de elementele date, chiar daca nu mai este intre cele de ales."""
@@ -191,16 +231,24 @@ class Document:
 
     def dependente(self, oid):
         """Operatiile care nu pot exista fara oid: folosesc desenul lui sau stau pe o suprafata a lui."""
-        jos = {oid}
-        for o in self.ops:                      # o operatie depinde numai de cele de deasupra ei
+        jos, n = {oid}, 0
+        while len(jos) != n:                    # un desen poate sta si intr-un plan facut dupa el
+            n = len(jos)
+            self._leaga(jos)
+        return [o for o in self.ops if o["id"] in jos and o["id"] != oid]
+
+    def _leaga(self, jos):
+        for o in self.ops:
             s = o.get("sursa")
             r = [g[k]["op"] for g in o.get("reguli", ()) for k in "ab"]
             r += [(x or {}).get("op") for x in (o.get("punct"), o.get("pct"), (o.get("pus") or {}).get("pct"))]
-            r += [o.get("corp"), o.get("cu"), o.get("schita_id"), o.get("din"), (o.get("baza") or {}).get("op"),
+            r += [cote.op_ref(o[k]) for k in "ab" if o["tip"] == "cota"]
+            r += [o["plan"]] if isinstance(o.get("plan"), int) else []
+            b = o.get("baza")                    # la un plan este numele planului standard
+            r += [o.get("corp"), o.get("cu"), o.get("schita_id"), o.get("din"), b.get("op") if isinstance(b, dict) else None,
                   s["op"] if isinstance(s, dict) else s]
             if {int(k) for x in r if x is not None for k in str(x).split(":")} & jos:
                 jos.add(o["id"])
-        return [o for o in self.ops if o["id"] in jos and o["id"] != oid]
 
     def sterge(self, oid):
         self._inainte()
@@ -236,11 +284,20 @@ class Document:
     def plan(self, o):
         if "din" in o:                          # copia 2D sta in planul desenului ei
             return self.plan(self.op(o["din"]))
-        return solid.Plan(o["plan"], o["cota"], o["dx"], o["dy"])
+        return self.plan_ref(o["plan"]).cu(o["cota"], o["dx"], o["dy"])
+
+    def plan_ref(self, ref):
+        """Planul standard sau cel facut in program (id-ul operatiei lui)."""
+        if isinstance(ref, str):
+            return solid.Plan(ref)
+        o = self.op(ref)
+        if o is None or o["tip"] != "plan":
+            raise solid.EroareSolid("Planul folosit nu mai exista.")
+        return solid.Plan.facut(o)
 
     def schita(self, o):
         """Desenul unui import / al unei copii 2D, fara elementele sterse."""
-        return o["schita"].fara(o.get("sterse"))
+        return o["schita"].fara({*(o.get("sterse") or ()), *(o.get("taiate") or ())})
 
     def profil(self, o, st=None):
         """-> (operatia desenului, profilul). La golurile pornite din muchia altui gol, profilul acelei muchii."""
@@ -263,7 +320,7 @@ class Document:
         s, p = self.profil(o)
         d = self.baza_dist(o, st)
         pl = self.plan(s)
-        k = (s["schita"], p.cheie, pl.nume, tuple(pl.o), d, o["dist"], o["sens"])
+        k = (s["schita"], p.cheie, pl.cheie, d, o["dist"], o["sens"])
         if k not in self._solide:
             if len(self._solide) > 300:
                 self._solide.clear()
@@ -291,7 +348,7 @@ class Document:
             return 0.0
         pl = self.plan(self.op(o["schita_id"]))
         if b["tip"] == "plan":
-            a = np.array(solid.Plan.AXA_COTA[pl.nume][1], float)
+            a = pl.axa[1]
             return float((b["cota"] - pl.o @ a) * (pl.n @ a))
         if st is None:
             st = self.stare(o.get("id"))["st"]
@@ -336,7 +393,7 @@ class Document:
         """Geometria unei extrudari, a unui gol sau a unui desen, in pozitia din starea st."""
         g = st[oid]
         s, T = g["s"], g["T"]
-        if g["op"]["tip"] in ("import", "copie2d"):   # cercurile si liniile desenului 2D pot fi loc de montaj
+        if "schita" in g["op"]:                  # cercurile si liniile desenului 2D pot fi loc de montaj
             sc = self.schita(s)
             i = [k for k, e in enumerate(sc.elemente) if not e.get("aux") and k not in sc.sterse]
             p = {"start": SimpleNamespace(idx=i, lant=[sc.elemente[k] for k in i])}
@@ -527,19 +584,21 @@ class Document:
             raise solid.EroareSolid("Punctul folosit nu mai exista.")
         if ref["pct"] == "axe":
             g = st[ref["op"]]
-            return SimpleNamespace(p=g["p0"], plan=o["plan"], n=solid.Plan(o["plan"]).n, text=o["nume"])
+            return SimpleNamespace(p=g["p0"], plan=o["plan"], n=self.plan_ref(o["plan"]).n, text=o["nume"])
         if "schita" in o:
             e, pl = o["schita"].elemente, self.plan(o)
             q = next((x for x in self._puncte_el(e[ref["el"]]) if x[0] == ref["pct"]), None) \
                 if ref["el"] < len(e) else None
             if q:
-                return SimpleNamespace(p=pl.p3([q[1]])[0], plan=pl.nume, n=pl.n, text=q[2])
+                return SimpleNamespace(p=pl.p3([q[1]])[0], plan=pl.ref, n=pl.n, text=q[2])
         elif st[ref["op"]]["p"]:
             g = self._geo(ref["op"], st)
             la = ("start", "sfarsit") if ref["la"] == "varf" else (ref["la"],)
             els = [g.el.get(k, {}).get(ref["el"]) for k in la]
             n = g.dir(g.pl.n)
-            plan = ("YZ", "XZ", "XY")[int(np.argmax(np.abs(n)))]        # planul in care sta acum forma, dupa montaj
+            plan = g.pl.ref                      # planul in care sta acum forma; dupa un montaj, cel standard mai apropiat
+            if not np.allclose(g.T[:3, :3], np.eye(3)):
+                plan = ("YZ", "XZ", "XY")[int(np.argmax(np.abs(n)))]
             if all(els):
                 if ref["la"] == "varf":          # mijlocul unei muchii in lungul extrudarii
                     P = [g.pct([e["c"] if e["t"] == "C" else profile.capete(e)[0]], g.h[k])[0] for e, k in zip(els, la)]
@@ -687,18 +746,19 @@ class Document:
         rele = {op: mesaj}; uniri = {op: [corpurile cu care s-a unit]}; libere = {montaj: miscari ramase};
         st = {extrudare: {"d": distanta bazei, "T": unde a dus-o montajul (4 x 4)}}."""
         corpuri, rele, uniri, st, libere = [], {}, {}, {}, {}
-        ops = []
+        ops, masuri = [], []
         for o in self.ops:
             if o["id"] == pana:
                 break
-            ops.append(o)
+            if o["tip"] != "plan":
+                (masuri if o["tip"] == "cota" else ops).append(o)
         proba = [proba] if isinstance(proba, dict) else proba or []
         for o in ops + proba:
             try:
                 if o["tip"] == "montaj":
                     libere[o["id"]] = self._monteaza(o, corpuri, st)
                     continue
-                if o["tip"] in ("import", "copie2d"):
+                if "schita" in o:
                     st[o["id"]] = dict(op=o, s=o, p=None, h={"start": 0.0}, T=np.eye(4))
                     continue
                 if o["tip"] == "axe":
@@ -723,6 +783,11 @@ class Document:
                         uniri[o["id"]] = cu
                 else:
                     corpuri.append(nou)
+            except solid.EroareSolid as e:
+                rele[o["id"]] = str(e)
+        for o in masuri:                        # la urma: arata piesa asa cum a ramas
+            try:
+                st[o["id"]] = dict(op=o, s=None, p=None, h={}, T=np.eye(4), cota=self.masura(o, st))
             except solid.EroareSolid as e:
                 rele[o["id"]] = str(e)
         if proba:
@@ -849,7 +914,7 @@ class Document:
             pc = self._largit(p0, k * (h - hc) - d0)
         if ps:
             pc = ps
-        cheie = (id(p), id(ps), pl.nume, tuple(pl.o), o["sens"], h, hc, unghi)
+        cheie = (id(p), id(ps), pl.cheie, o["sens"], h, hc, unghi)
         if cheie not in self._unelte:
             u = []
             if hc or not unghi:
@@ -1004,7 +1069,7 @@ class Document:
                 b = self.refera(c, f[0], f[1])
                 if b:
                     return dict(corp=b["op"], sens=sens, baza=b, **cu)
-        a = np.array(solid.Plan.AXA_COTA[pl.nume][1], float)
+        a = pl.axa[1]
         return dict(corp=c["id"], sens=sens, baza={"tip": "plan", "cota": round(float((pl.o + n * h) @ a), 6)}, **cu)
 
     @staticmethod
@@ -1061,7 +1126,8 @@ class Document:
         if o["mod"] == "circular":
             return self.matrice(o, k)
         g = st[o["sursa"]].get("gol", o["sursa"] if "unelte" in st[o["sursa"]] else None)
-        cheie = ("sim", id(corp["forma"]), k, o["mod"], o["pe"], g, tuple(q.p), q.plan)
+        pl = self.plan_ref(q.plan)
+        cheie = ("sim", id(corp["forma"]), k, o["mod"], o["pe"], g, tuple(q.p), pl.cheie)
         if cheie in self._taieri:
             return self._taieri[cheie][0]
         cutie = None
@@ -1073,7 +1139,6 @@ class Document:
                 C = [c for la, p in st[g]["p"].items() for c in [profile.cutie(p.lant)]
                      for c in G.pct([[x, y] for x in (c[0][0], c[1][0]) for y in (c[0][1], c[1][1])], G.h[la])]
                 cutie = np.min(C, axis=0), np.max(C, axis=0)
-        pl = solid.Plan(q.plan)
         M = self.matrice(o, k, (pl.x, pl.y), cutie)
         el = [(st[m], la, e) for m in ([g] if g is not None else self._cu_geometrie(corp))
               for la, p in st[m]["p"].items() for e in p.lant]
@@ -1180,13 +1245,159 @@ class Document:
         nou = {}
         for sid, e in elemente.items():
             o, e = self.op(sid), set(e)
-            for i, j in o["schita"].copii.items():      # si liniile desenate de doua ori
+            for i, j in self.schita(o).copii.items():      # si liniile desenate de doua ori
                 if j in e:
                     e.add(i)
             nou[sid] = sorted(set(o.get("sterse") or ()) | e)
         self._inainte()
         for sid, e in nou.items():
             self.op(sid)["sterse"] = e
+            self.op(sid).pop("dxf", None)
+
+    # ---- figurile desenate in program
+    def desene_in(self, ref):
+        """Desenele vizibile aflate chiar in planul dat (cele in care se pot adauga figuri)."""
+        pl = self.plan_ref(ref)
+        return [o for o in self.ops if "schita" in o and o["vizibil"] and pl.coplanar(self.plan(o))]
+
+    @staticmethod
+    def _trece(din, in_):
+        """Matricea care duce coordonatele 2D ale planului `din` in cele ale planului coplanar `in_`."""
+        P = np.array([in_.p2(q) for q in din.p3([(0, 0), (1, 0), (0, 1)])])
+        M = np.eye(4)
+        M[:2, 3] = P[0]
+        M[:2, :2] = np.column_stack([P[1] - P[0], P[2] - P[0]])
+        return M
+
+    def _liber(self, o):
+        """Datele desenului ca desen de sine statator: o copie 2D nu mai urmeaza originalul."""
+        if o["tip"] != "copie2d":
+            return dict(o)
+        sus = self.op(o["din"])
+        while "din" in sus:
+            sus = self.op(sus["din"])
+        return dict({k: v for k, v in o.items() if k in ("id", "nume", "vizibil", "schita", "sterse", "taiate")},
+                    tip="desen", **{k: sus[k] for k in ("plan", "cota", "dx", "dy")})
+
+    def _inlocuieste(self, o):
+        self.ops[next(k for k, x in enumerate(self.ops) if x["id"] == o["id"])] = o
+
+    def adauga_figura(self, elemente, plan="XY", in_=None):
+        """Elemente noi, in coordonatele planului dat; in_ = desenul in care intra, None = desen nou. -> desenul."""
+        elemente = [dict(e, strat=e.get("strat", "0")) for e in elemente]
+        if in_ is None:
+            return self._pune(dict(tip="desen", nume=self._nume("Desen"), vizibil=True, plan=plan, cota=0.0, dx=0.0, dy=0.0,
+                                   schita=Schita(elemente, {"unitati": "mm (desenat aici)", "ignorate": {}})))
+        o = self.op(in_)
+        a, b = self.plan_ref(plan), self.plan(o)
+        if not a.coplanar(b):
+            raise solid.EroareSolid("Desenul ales nu este in planul de lucru.")
+        M = self._trece(a, b)
+        if not np.allclose(M, np.eye(4), atol=1e-12):
+            elemente = [profile.mutat(e, M) for e in elemente]
+        o = self._liber(o)
+        o["schita"] = o["schita"].cu(elemente)
+        o.pop("dxf", None)
+        self._inainte()
+        self._inlocuieste(o)
+        return o
+
+    def pune_desen(self, elemente, info, dxf_, plan, oid=None):
+        """Desenul venit din DXF Manager (dxf_ = fisierul lui, impachetat). La modificare, elementele neschimbate isi
+        pastreaza indicii, ca extrudarile si golurile facute din ele sa ramana legate."""
+        if oid is None:
+            return self._pune(dict(tip="desen", nume=self._nume("Desen complex"), vizibil=True, plan=plan, cota=0.0, dx=0.0,
+                                   dy=0.0, schita=Schita(elemente, info), dxf=dxf_))
+        o = self._liber(self.op(oid))
+        sc, nou, tinut = self.schita(o), [], set()
+        vechi = {}
+        for i, e in enumerate(sc.elemente):
+            if i not in sc.sterse:
+                vechi.setdefault((self._amprenta(e, np.array), bool(e.get("aux"))), []).append(i)
+        for e in elemente:
+            k = (self._amprenta(e, np.array), bool(e.get("aux")))
+            if vechi.get(k):
+                tinut.add(vechi[k].pop(0))
+            else:
+                nou.append(e)
+        o["taiate"] = sorted({*(o.get("taiate") or ()), *(i for i in range(len(sc.elemente)) if i not in sc.sterse | tinut)})
+        if nou:
+            o["schita"] = o["schita"].cu(nou)
+        o["dxf"] = dxf_
+        self._inainte()
+        self._inlocuieste(o)
+        return o
+
+    def taieturi(self, sid, i):
+        """Unde este taiata linia i de celelalte linii vizibile din planul ei: parametrii de la 0 la 1."""
+        o = self.op(sid)
+        pl, sc, tai = self.plan(o), self.schita(o), []
+        e, r = sc.elemente[i], sc.cutii[i]
+        for q in self.ops:
+            if "schita" not in q or not (q["vizibil"] or q is o):
+                continue
+            p2 = self.plan(q)
+            if not pl.coplanar(p2):
+                continue
+            s2 = self.schita(q)
+            M = self._trece(p2, pl)
+            ident = np.allclose(M, np.eye(4), atol=1e-12)
+            if ident:
+                C = s2.cutii
+                k = np.flatnonzero((C[:, 0] <= r[2]) & (C[:, 2] >= r[0]) & (C[:, 1] <= r[3]) & (C[:, 3] >= r[1]))
+            else:
+                k = range(len(s2.elemente))
+            for j in k:
+                f = s2.elemente[j]
+                if (q is o and (j == i or s2.copii.get(j) == i)) or j in s2.sterse or f.get("aux"):
+                    continue
+                tai += taiere.intersectii(e, f if ident else profile.mutat(f, M))
+        return tai
+
+    def bucata(self, sid, i, q, tai=None):
+        """Bucata din linia i pe care ar taia-o Trim la punctul 2D q -> (de scos, [bucatile care raman])."""
+        e = self.schita(self.op(sid)).elemente[i]
+        return taiere.bucata(e, self.taieturi(sid, i) if tai is None else tai, taiere.proiectie(e, q)[0])
+
+    def trim(self, sid, i, q):
+        """Scoate bucata din linia i dintre taieturile vecine punctului q; fara taieturi, toata linia."""
+        scos, raman = self.bucata(sid, i, q)
+        o = self._liber(self.op(sid))
+        dub = [j for j, k in self.schita(o).copii.items() if k == i]
+        ce = "taiate" if raman else "sterse"
+        o[ce] = sorted({*(o.get(ce) or ()), i, *dub})
+        o.pop("dxf", None)
+        if raman:
+            o["schita"] = o["schita"].cu([dict(p, strat=o["schita"].elemente[i].get("strat", "0")) for p in raman])
+        self._inainte()
+        self._inlocuieste(o)
+        return scos, raman
+
+    # ---- planurile si masurile
+    def fa_plan(self, **d):
+        return self._pune(dict(tip="plan", nume=self._nume("Plan"), vizibil=True, **d))
+
+    def capat_cota(self, ref, st, alt=None):
+        """Punctul 3D masurat: un punct important, capatul unei muchii ("cap") sau piciorul perpendicularei din celalalt
+        punct, `alt`, pe o linie ("pe")."""
+        if "cap" in ref:
+            return np.array(self.element(ref["m"], st)["linie"][ref["cap"]], float)
+        if "pe" in ref:
+            ln = self.element(ref["pe"], st)["linie"]
+            u = (ln[-1] - ln[0]) / np.linalg.norm(ln[-1] - ln[0])
+            return ln[0] + u * float((alt - ln[0]) @ u)
+        return np.array(self.punct(ref, st).p, float)
+
+    def masura(self, o, st):
+        """Geometria unei cote (vezi cote.py), in starea st."""
+        if o["fel"] == "unghi":
+            return cote.unghi(self.element(o["a"], st)["linie"], self.element(o["b"], st)["linie"], o["s"], o["r"])
+        a = self.capat_cota(o["a"], st)
+        return cote.liniara(a, self.capat_cota(o["b"], st, a), o["fel"], self.plan_ref(o["plan"]), o["h"])
+
+    def cota(self, **d):
+        self.masura(d, self.stare()["st"])
+        return self._pune(dict(tip="cota", nume=self._nume("Cota"), vizibil=True, **d))
 
     def schita_copie(self, d):
         """Desenul format din copiile unei forme; punctul si axele sunt deja in d["c"] (vezi `cu_punct_2d`)."""
@@ -1214,8 +1425,9 @@ class Document:
                 raise solid.EroareSolid("Alegeti axele sau punctul prin care trec.")
             return d
         q, pl = self.punct(d["pct"], self.stare(pana)["st"]), self.plan(self.op(d["din"]))
-        if d["mod"] in ("oglinda", "simetric") and q.plan != pl.nume:
-            raise solid.EroareSolid(f"Axele sunt in planul {q.plan}, iar desenul este in planul {pl.nume}.")
+        if d["mod"] in ("oglinda", "simetric") and \
+                not self.plan_ref(q.plan).paralel(pl):
+            raise solid.EroareSolid(f"Axele sunt in planul {self.plan_ref(q.plan).nume}, iar desenul este in planul {pl.nume}.")
         return dict(d, c=[round(v, 9) for v in pl.p2(q.p)])
 
     def _reface_2d(self, noi=()):

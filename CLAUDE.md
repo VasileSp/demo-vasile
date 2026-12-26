@@ -7,9 +7,9 @@ sesiuni, pe doua calculatoare (acasa si la fabrica).
 1. `git pull` la inceput. Se citesc acest fisier si `JURNAL.md` (cerintele utilizatorului, deciziile, unde s-a ramas).
 2. Dupa fiecare schimbare terminata si verificata: nota in `JURNAL.md`, commit si `git push`, fara sa mai intrebi
    (sincronizarea cu fabrica este ceruta de utilizator).
-3. Verificarea (obligatoriu `TOTAL OK` la toate opt; se ruleaza deodata, cu rapoarte diferite, ~30 s):
+3. Verificarea (obligatoriu `TOTAL OK` la toate unsprezece; se ruleaza deodata, cu rapoarte diferite, ~30 s):
    `python modelare3d.py --autotest r1.txt --calcul`, la fel `--fereastra`, `--goluri`, `--fereastra2`, `--puncte`, `--fereastra3`,
-   `--gauri`, `--fereastra4` (ferestrele sunt in afara ecranului; `--capturi` scrie imaginile in `capturi/` langa raport - de privit la orice schimbare de aspect).
+   `--gauri`, `--fereastra4`, `--figuri`, `--fereastra5`, `--legatura` (ferestrele sunt in afara ecranului; `--capturi` scrie imaginile in `capturi/` langa raport - de privit la orice schimbare de aspect).
 4. Versiunea: `VERSIUNE` / `DATA_VERSIUNE` in `m3d/__init__.py`.
 
 Git: ramura `modelare3d` din repo-ul PUBLIC VasileSp/demo-vasile. Nu se pun desene, piese sau date ale firmei
@@ -31,6 +31,9 @@ Git: ramura `modelare3d` din repo-ul PUBLIC VasileSp/demo-vasile. Nu se pun dese
 - Golul copiat taie orice corp solid pe care il intalneste. Meniul Gauri: gauri puse direct pe un corp, la coordonate
   sau in puncte, fara desen.
 - Meniul Ansamblu: corpurile se monteaza dupa reguli (centre de cerc, muchii...); piesa pleaca din locul ei din plansa.
+- Taburi: Planuri (paralele sau inclinate fata de cele standard), Figuri 2D (cerc, dreptunghi, linie, trim; in XY sau in planul
+  ales), Masura (orizontala, verticala, aliniata, unghiulara).
+- Desenare complexa: porneste DXF Manager cu proiectia corpurilor pe plan; desenul de acolo vine in planul din 3D.
 - Butoanele in partea de sus a ecranului; in stanga, arborele cu operatiile.
 - Interfata si documentele fara diacritice (ca in celelalte programe); numerele cu virgula.
 - Doua incercari 3D mai vechi in DXF Manager nu i-au placut: functiile noi se fac dupa cerintele lui, pe rand,
@@ -68,15 +71,23 @@ Git: ramura `modelare3d` din repo-ul PUBLIC VasileSp/demo-vasile. Nu se pun dese
   (2D; desenul copiei este calculat, iar `_reface_2d` il reface cand se muta punctul). La oglindire `T` are determinantul
   -1: `solid.mutat` rescrie geometria, iar normalele ies bune fiindca trec toate prin `_geo`.
 - Stergerea 2D: lista `sterse` la import; schita ramane intreaga, `schita(o)` da desenul fara ele, cu aceiasi indici.
+- Planul unui desen: "XY" / "XZ" / "YZ" sau id-ul unei operatii `plan`; peste tot se trece prin `Document.plan_ref` / `plan`,
+  care dau `solid.Plan` (`axe`, `axa` = axa cotei, `cheie`). Nu se compara nume de planuri.
+- Desenele facute aici (`desen`) cresc prin adaugare la sfarsit; ce s-a taiat sta in `taiate`, ce s-a sters in `sterse`:
+  indicii elementelor nu se schimba niciodata, fiindca extrudarile se leaga de ei. `taiere.py` = intersectiile pentru Trim.
+- Cotele (`cota`, geometria in `cote.py`) se socotesc ultimele in `stare`; se sterg fara intrebare cu ce masoara.
+- DXF Manager: `desen_complex.py` (butonul, urmarirea fisierului), `schimb.py` (desenul dus si intors; reperele pe straturile
+  PROIECTIE_3D, DESEN_3D), `legatura_dxfm.py` (ruleaza in procesul DXF Manager-ului, ii inlocuieste numai Salveaza; foloseste
+  din el `App`, `load_file`, `save_changes`, `confirm_discard`, `NON_PROFILE_LAYERS`). Codul DXF Manager nu se schimba de aici.
 - Cutia de incadrare OpenCASCADE poate fi mai mare decat corpul (0,2 mm la spline): se folosesc `solid.puncte`.
 - Stilul mouse-ului se pune cu `iren.style`: pus direct in VTK, pyvista il inlocuieste la dublu-clic.
 - `m3d/montaj.py` - regulile si rezolvarea lor (Gauss-Newton pe miscarea rigida, 24 de pozitii de pornire);
   `m3d/ansamblu.py` - comanda din fereastra. O regula noua: `FELURI`, `ELEMENTE`, `PERECHI`, `variante`, `_ecuatii`.
 - `m3d/vedere.py` - VTK / pyvistaqt: stratul de sus arata desenele prin corpuri; alegerea profilului cu mouse-ul.
 - `m3d/puncte.py` - punctele de sub cursor si comanda Axe; semnele au marime fixa pe ecran (`Vedere._aseaza_semne`).
-- `m3d/goluri.py` (comanda Gol), `m3d/gaurire.py` (meniul Gauri), `m3d/copiere.py` (Sterge 2D, Copiere): parti din `Fereastra`, ca `ansamblu.py`.
+- `m3d/goluri.py` (comanda Gol), `m3d/gaurire.py` (meniul Gauri), `m3d/copiere.py` (Sterge 2D, Copiere), `planuri.py`, `figuri.py`, `masura.py` (taburile noi; panourile in `panouri2.py`): parti din `Fereastra`, ca `ansamblu.py`.
 - `m3d/fereastra.py`, `panouri.py`, `iconite.py` - fereastra. `m3d/autotest.py`, `autotest_goluri.py`, `autotest_puncte.py`, `autotest_gauri.py`,
-  `exemple.py` - verificarea.
+  `autotest_figuri.py`, `exemple.py` - verificarea.
 
 O operatie noua: tipul ei in `document.py` (calcul + fisier), panoul in `panouri.py`, butonul in `fereastra.py`,
 teste in `autotest.py`.

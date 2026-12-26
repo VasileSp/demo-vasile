@@ -1,4 +1,5 @@
 """Corpuri solide exacte (OpenCASCADE prin OCP): extrudare, volum, triangulare pentru afisare, export STEP."""
+import copy
 import math
 
 import numpy as np
@@ -18,7 +19,7 @@ from OCP.collections import Array1_double, Array1_gp_Pnt, Array1_int, List_TopoD
 from OCP.GC import GC_MakeArcOfCircle
 from OCP.GCPnts import GCPnts_TangentialDeflection
 from OCP.Geom import Geom_BSplineCurve
-from OCP.GeomAbs import GeomAbs_SurfaceType
+from OCP.GeomAbs import GeomAbs_CurveType, GeomAbs_SurfaceType
 from OCP.gp import gp_Ax2, gp_Ax3, gp_Circ, gp_Dir, gp_Pln, gp_Pnt, gp_Trsf, gp_Vec
 from OCP.GProp import GProp_GProps
 from OCP.IFSelect import IFSelect_ReturnStatus
@@ -37,20 +38,56 @@ class EroareSolid(Exception):
 
 # ------------------------------------------------------------ planul desenului
 class Plan:
-    """Plan de lucru: origine, axele X si Y ale desenului si normala, in coordonatele piesei."""
+    """Plan de lucru: origine, axele X si Y ale desenului si normala, in coordonatele piesei.
+    ref = "XY" | "XZ" | "YZ" sau id-ul operatiei `plan`; axe = numele axelor lui; axa = (numele, directia) pe care se
+    masoara cota lui."""
     AXE = {"XY": ((1, 0, 0), (0, 1, 0), (0, 0, 1)),
            "XZ": ((1, 0, 0), (0, 0, 1), (0, -1, 0)),
            "YZ": ((0, 1, 0), (0, 0, 1), (1, 0, 0))}
     AXA_COTA = {"XY": ("Z", (0, 0, 1)), "XZ": ("Y", (0, 1, 0)), "YZ": ("X", (1, 0, 0))}
 
     def __init__(self, nume="XY", cota=0.0, dx=0.0, dy=0.0):
-        self.nume = nume
+        self.nume, self.ref, self.axe = nume, nume, tuple(nume)
         self.x, self.y, self.n = (np.array(v, float) for v in self.AXE[nume])
-        self.o = np.array(self.AXA_COTA[nume][1], float) * cota + self.x * dx + self.y * dy
+        self.axa = (self.AXA_COTA[nume][0], np.array(self.AXA_COTA[nume][1], float))
+        self.o = self.axa[1] * cota + self.x * dx + self.y * dy
+
+    @classmethod
+    def facut(cls, o):
+        """Planul unei operatii `plan`: paralel cu unul standard sau inclinat in jurul unei axe a lui."""
+        p = cls(o["baza"], o["cota"])
+        p.ref, p.nume = o["id"], o["nume"]
+        if o["fel"] == "inclinat":
+            u, c, s = o["axa"] == "x", math.cos(math.radians(o["unghi"])), math.sin(math.radians(o["unghi"]))
+            w = p.y if u else p.x                # axa care se ridica; unghi > 0 = spre + pe axa cotei
+            p.o = p.o + w * o["loc"]
+            w = w * c + p.axa[1] * s
+            p.x, p.y = (p.x, w) if u else (w, p.y)
+            p.n = np.cross(p.x, p.y)
+            p.axe = (p.axe[0], p.axe[1] + "'") if u else (p.axe[0] + "'", p.axe[1])
+            p.axa = ("N", p.n)
+        return p
+
+    @property
+    def cheie(self):
+        return tuple(np.round(np.concatenate([self.o, self.x, self.y]), 12).tolist())
+
+    def cu(self, cota=0.0, dx=0.0, dy=0.0):
+        """Acelasi plan, cu cota si cu originea desenului mutate."""
+        p = copy.copy(self)
+        p.o = self.o + self.axa[1] * cota + self.x * dx + self.y * dy
+        return p
+
+    def paralel(self, alt):
+        """Aceeasi directie a axelor?"""
+        return bool(self.x @ alt.x > 1 - 1e-9 and self.y @ alt.y > 1 - 1e-9)
+
+    def coplanar(self, alt):
+        return bool(abs(self.n @ alt.n) > 1 - 1e-9 and abs((alt.o - self.o) @ self.n) < 1e-6)
 
     def mutat(self, d):
         """Acelasi plan, deplasat cu d dupa normala."""
-        p = Plan(self.nume)
+        p = copy.copy(self)
         p.o = self.o + self.n * d
         return p
 
@@ -420,3 +457,63 @@ def citeste_step_volum(cale):
         raise EroareSolid("Fisierul STEP nu poate fi citit:\n" + cale)
     r.TransferRoots()
     return volum(r.OneShape())
+
+
+# ------------------------------------------------------------ proiectia pe un plan
+def proiectie(forma, plan):
+    """Muchiile corpului si contururile suprafetelor curbe, proiectate perpendicular pe plan -> elemente 2D."""
+    from OCP.BRepLib import BRepLib
+    from OCP.HLRAlgo import HLRAlgo_Projector
+    from OCP.HLRBRep import HLRBRep_Algo, HLRBRep_HLRToShape
+    out = _elemente_2d(forma, lambda P: np.array([plan.p2(q) for q in P]), plan.n)
+    a = HLRBRep_Algo()                           # numai pentru contururile aparente (cilindri vazuti din lateral)
+    a.Add(forma)
+    a.Projector(HLRAlgo_Projector(gp_Ax2(gp_Pnt(*map(float, plan.o)), _dir(plan.n), _dir(plan.x))))
+    a.Update()
+    a.Hide()
+    s = HLRBRep_HLRToShape(a)
+    for c in (s.OutLineVCompound(), s.OutLineHCompound()):
+        if c is not None and not c.IsNull():
+            BRepLib.BuildCurves3d_s(c)
+            out += _elemente_2d(c, lambda P: P[:, :2], np.array([0.0, 0, 1]))
+    return out
+
+
+def _elemente_2d(forma, f, n):
+    """Muchiile unei forme ca elemente de desen; f = punctele 3D -> 2D, n = directia de privire."""
+    out, ex = [], TopExp_Explorer(forma, TopAbs_ShapeEnum.TopAbs_EDGE)
+    while ex.More():
+        ed = TopoDS.Edge(ex.Current())
+        ex.Next()
+        if BRep_Tool.Degenerated_s(ed):
+            continue
+        c = BRepAdaptor_Curve(ed)
+        u0, u1 = c.FirstParameter(), c.LastParameter()
+        pt = lambda U: f(np.array([(q.X(), q.Y(), q.Z()) for q in (c.Value(float(u)) for u in U)]))
+        t = c.GetType()
+        if t == GeomAbs_CurveType.GeomAbs_Line:
+            a, b = pt([u0, u1])
+            if np.hypot(*(b - a)) > 1e-4:
+                out.append({"t": "L", "a": a.tolist(), "b": b.tolist()})
+            continue
+        if t == GeomAbs_CurveType.GeomAbs_Circle:
+            k = c.Circle()
+            d = k.Axis().Direction()
+            if abs(d.X() * n[0] + d.Y() * n[1] + d.Z() * n[2]) > 1 - 1e-9:
+                p = k.Location()
+                o = f(np.array([(p.X(), p.Y(), p.Z())]))[0].tolist()
+                if u1 - u0 > 2 * math.pi - 1e-6:
+                    out.append({"t": "C", "c": o, "r": k.Radius()})
+                else:
+                    a, m, b = pt([u0, (u0 + u1) / 2, u1])
+                    ccw = (m[0] - a[0]) * (b[1] - a[1]) - (m[1] - a[1]) * (b[0] - a[0]) > 0
+                    out.append({"t": "A", "a": a.tolist(), "b": b.tolist(), "m": m.tolist(), "c": o, "r": k.Radius(),
+                                "ccw": bool(ccw)})
+                continue
+        P = pt(np.linspace(u0, u1, 49))
+        P = P[np.concatenate([[True], np.hypot(*np.diff(P, axis=0).T) > 1e-4])]
+        if len(P) > 2 and np.ptp(P @ np.linalg.svd(P - P.mean(axis=0))[2][1]) < 1e-4:       # curba vazuta din muchie
+            s = P @ np.linalg.svd(P - P.mean(axis=0))[2][0]
+            P = P[[int(s.argmin()), int(s.argmax())]]
+        out += [{"t": "L", "a": a.tolist(), "b": b.tolist()} for a, b in zip(P[:-1], P[1:])]
+    return out

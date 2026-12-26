@@ -117,8 +117,8 @@ def _scale(el, k):
     return el
 
 
-def citeste(path):
-    """-> (elemente, info). info: {"unitati": text, "ignorate": {tip: numar}}."""
+def citeste(path, fara=()):
+    """fara = straturile care nu se citesc. -> (elemente, info). info: {"unitati": text, "ignorate": {tip: numar}}."""
     try:
         doc = ezdxf.readfile(path)
     except ezdxf.DXFStructureError:
@@ -133,6 +133,8 @@ def citeste(path):
     ltype = {ly.dxf.name.upper(): str(ly.dxf.get("linetype", "")).upper() for ly in doc.layers}
     for e in _expand(doc.modelspace()):
         strat = str(e.dxf.get("layer", "0"))
+        if strat.upper() in fara:
+            continue
         if strat.upper() in off:
             ign["pe straturi oprite"] += 1
             continue

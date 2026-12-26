@@ -3,7 +3,7 @@ import numpy as np
 
 from . import solid
 from .profile import nr
-from .solid import EroareSolid, Plan
+from .solid import EroareSolid
 
 ROSU = "#d6453d"
 
@@ -244,14 +244,14 @@ class Copiere:
             p.b_centru.setText(str(e))
             return ()
         p.b_centru.setText(q.text + ("" if p.pct["pct"] == "axe" else f"  ({self.doc.nume(p.pct['op'])})"))
-        p.pune_plan(q.plan)
+        p.pune_plan(self.doc.plan_ref(q.plan))
         din = self.doc.op(c["ce"]["sid"]) if c["ce"] and c["fel"] == "2d" else None
         for w, v in zip(p.c, q.p if c["fel"] == "3d" else self.doc.plan(din).p2(q.p) if din else ()):
             if w.text() != nr(v):
                 w.pune(v)
         if p.mod.currentData() not in ("oglinda", "simetric"):
             return ()
-        ax = self.v.capete_axe(q.p, Plan(q.plan))
+        ax = self.v.capete_axe(q.p, self.doc.plan_ref(q.plan))
         return {"x": ax[:1], "y": ax[1:], "xy": ax}[p.pe.currentData()]
 
     def _cop_verifica(self, sursa, n, d):
@@ -385,6 +385,7 @@ class Copiere:
                 pl = self.doc.punct(o["pct"], self.doc.stare(o["id"])["st"]).plan
             except EroareSolid:
                 pl = ax.get("plan", "XY")
+            pl = self.doc.plan_ref(pl).axe
             t = {"x": f"axa paralela cu {pl[0]}", "y": f"axa paralela cu {pl[1]}", "xy": "amandoua axele"}[o["pe"]]
             return f"{'in oglinda' if o['mod'] == 'oglinda' else 'simetric, neintors'}, fata de {t} ({ax['nume']})"
         if o["mod"] == "liniar":

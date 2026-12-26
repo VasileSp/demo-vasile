@@ -1,6 +1,6 @@
 """Punctele importante (centre, mijlocuri, capete) puse in evidenta cu mouse-ul si comanda Axe. Parte din Fereastra."""
 from .profile import nr
-from .solid import EroareSolid, Plan
+from .solid import EroareSolid
 
 MULTE = 800                                       # peste atatea puncte se arata numai cele de sub cursor
 
@@ -162,5 +162,5 @@ class Puncte:
 
     def _arata_axe(self):
         st = self.doc.stare()["st"]
-        self.v.pune_axe({o["id"]: (st[o["id"]]["p0"], Plan(o["plan"])) for o in self.doc.ops
+        self.v.pune_axe({o["id"]: (st[o["id"]]["p0"], self.doc.plan_ref(o["plan"])) for o in self.doc.ops
                          if o["tip"] == "axe" and o["vizibil"] and o["id"] in st})

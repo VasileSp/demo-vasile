@@ -45,12 +45,25 @@ Pornire: `Modelare3D.bat`.
    - **Simetric, fara oglindire** - copia vine in locul simetric, dar nu este intoarsa.
    Golul copiat taie toate corpurile pe care le intalneste in locul nou.
 
+Butoanele de mai sus sunt in tabul **Piesa**. Celelalte taburi:
+
+- **Planuri** - planul in care se deseneaza si se importa (scris jos, in dreapta): XY, XZ, YZ, **Plan paralel** (la o
+  distanta) sau **Plan inclinat** (la un unghi, in jurul unei axe). Clic pe un punct: planul trece prin el. **Alege planul**
+  da lista planurilor facute, iar **Vedere pe plan** priveste drept planul ales.
+- **Figuri 2D** - **Linie**, **Dreptunghi**, **Cerc**: clic in desen sau valorile scrise si Enter. Mouse-ul se agata de
+  puncte si de linii. La Linie, Esc termina linia inceputa, inca un Esc termina comanda. **Trim**: clic pe bucata de linie
+  care trebuie sa dispara (se vede cu rosu). **Desenare complexa** deschide DXF Manager cu proiectia corpurilor pe planul de
+  lucru (liniile albastre sunt numai repere). Se deseneaza acolo, apoi **Salveaza**: desenul apare in 3D, bun pentru
+  Extrude sau Gol. Se modifica din arbore: clic dreapta, **Modifica in DXF Manager**.
+- **Masura** - **Orizontala**, **Verticala**, **Aliniata**: clic pe doua puncte sau pe o linie intreaga, apoi unde sa stea
+  cota. **Unghiulara**: clic pe doua linii sau muchii drepte. Fara bifa "Cota ramane pe piesa", masura numai se arata.
+
 Cu mouse-ul pe o forma sau pe o muchie se vad punctele ei importante: cerc cu cruce = centru, triunghi = mijloc,
 patrat = capat. Aproape de un punct apar numele si coordonatele lui.
 
 In arbore: bifa arata / ascunde, dublu-clic modifica, clic dreapta redenumeste sau sterge.
 Mouse: stanga tras = roteste, dreapta sau mijloc tras = muta, rotita = mareste la cursor.
-Taste: E Extrude, G Gol, A Axe, Del sterge, F incadreaza, Esc renunta, Ctrl+Z / Ctrl+Y anuleaza / refa, Ctrl+1..4 vederile.
+Taste: E Extrude, G Gol, A Axe, L Linie, D Dreptunghi, C Cerc, T Trim, Del sterge, F incadreaza, Esc renunta, Ctrl+Z / Ctrl+Y anuleaza / refa, Ctrl+1..4 vederile, Ctrl+5 vedere pe plan.
 
 Piesa se salveaza in fisier `.m3d` (contine si desenele). Corpurile vizibile se exporta STEP din meniul Fisier.
 Desenele si piesele NU se sincronizeaza prin Git, fiindca depozitul este public.

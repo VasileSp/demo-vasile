@@ -23,6 +23,7 @@ C_LINIE, C_AUX, C_DESCHIS = "#12406e", "#a06a2c", "#8a939c"
 C_CORP, C_CORP_SEL, C_MUCHIE = "#b9c4cf", "#1c7ed6", "#26313c"
 C_SUB, C_SEL, C_PREV = "#2f9e44", "#e8590c", "#f7a34b"
 C_PUNCT, C_AXE = "#9c36b5", "#c2255c"
+C_COTA, C_PLAN = "#0b7285", "#3b8ea5"
 PRAG_PX = 7                                       # cat de aproape de o linie trebuie sa fie clicul [pixeli]
 
 
@@ -142,19 +143,10 @@ class Vedere(QtInteractor):
         self._ev, self._sub, self._prev, self._org, self._baza, self._el = [], [], [], [], [], []
         self._cheie_sub = None
         self.axe, self._semne, self._loc_semne, self._cheie_p, self._ales_axa = {}, [], [], None, []
-        t = self._text = vtk.vtkTextActor()       # numele punctului de sub cursor
-        t.GetPositionCoordinate().SetCoordinateSystemToDisplay()
-        p = t.GetTextProperty()
-        p.SetFontSize(round(13 * self.devicePixelRatioF()))
-        p.SetFontFamilyToArial()
-        p.SetColor(pv.Color("#10202f").float_rgb)
-        p.SetBackgroundColor(1, 1, 1)
-        p.SetBackgroundOpacity(0.9)
-        p.SetFrame(True)
-        p.SetFrameColor(pv.Color(C_SUB).float_rgb)
-        t.SetVisibility(False)
-        self.sus.AddViewProp(t)
-        self.renderer.AddObserver("StartEvent", lambda *_: self._aseaza_semne())
+        self._text = self._scrie(C_SUB)           # numele punctului de sub cursor
+        self._text.SetVisibility(False)
+        self.cote, self._cota_p, self.planuri = {}, [], {}
+        self.renderer.AddObserver("StartEvent", lambda *_: (self._aseaza_semne(), self._aseaza_cote()))
         self._picker = vtk.vtkCellPicker()
         self._picker.SetTolerance(0.0005)
         self._picker.PickFromListOn()
@@ -182,6 +174,25 @@ class Vedere(QtInteractor):
             p.LightingOff()
         (ren or self.renderer).AddActor(a)
         return a
+
+    def _scrie(self, culoare, text="", centrat=False):
+        """Un text pe ecran, cu chenar; locul lui se pune in pixeli."""
+        t = vtk.vtkTextActor()
+        t.GetPositionCoordinate().SetCoordinateSystemToDisplay()
+        t.SetInput(text)
+        p = t.GetTextProperty()
+        p.SetFontSize(round(13 * self.devicePixelRatioF()))
+        p.SetFontFamilyToArial()
+        p.SetColor(pv.Color("#10202f").float_rgb)
+        p.SetBackgroundColor(1, 1, 1)
+        p.SetBackgroundOpacity(0.9)
+        p.SetFrame(True)
+        p.SetFrameColor(pv.Color(culoare).float_rgb)
+        if centrat:
+            p.SetJustificationToCentered()
+            p.SetVerticalJustificationToCentered()
+        self.sus.AddViewProp(t)
+        return t
 
     def _scoate(self, lista):
         for a in lista:
@@ -448,6 +459,105 @@ class Vedere(QtInteractor):
             self._ales_axa.append(self._actor(linii([np.array(c) for c in capete]), C_SEL, self.sus, gros=2.6))
             self._ales_axa[0].UseBoundsOff()
 
+    # ---- cotele si planurile
+    def _cota(self, g, culoare):
+        """Actorii unei cote; sagetile si textul au marime fixa pe ecran (`_aseaza_cote`)."""
+        m = linii([np.array(x) for x in g["ajut"]] + [g["linie"]])
+        s = pv.PolyData(np.zeros((6, 3)), np.array([3, 0, 1, 2, 3, 3, 4, 5]))
+        act = [self._actor(m, culoare, gros=1.6), self._actor(m, culoare, self.sus, gros=1.6), self._actor(s, culoare, self.sus),
+               self._scrie(culoare, f" {g['text']} ", True)]
+        act[2].UseBoundsOff()
+        return dict(actori=act, g=g, sageti=s)
+
+    def pune_cote(self, cote):
+        """Toate cotele vizibile: {id: geometria din cote.py}."""
+        for c in self.cote.values():
+            self._scoate(c["actori"])
+        self.cote = {k: self._cota(g, C_COTA) for k, g in cote.items()}
+
+    def cota_proba(self, g=None):
+        """Cota in lucru."""
+        for c in self._cota_p:
+            self._scoate(c["actori"])
+        self._cota_p = [self._cota(g, C_SEL)] if g else []
+
+    def alege_cota(self, oid=None):
+        for k, c in self.cote.items():
+            for a in c["actori"][:3]:
+                a.GetProperty().SetColor(pv.Color(C_SEL if k == oid else C_COTA).float_rgb)
+            c["actori"][3].GetTextProperty().SetFrameColor(pv.Color(C_SEL if k == oid else C_COTA).float_rgb)
+
+    def _aseaza_cote(self):
+        """Inainte de fiecare desenare: sagetile si textele cotelor, numele planurilor."""
+        for p in self.planuri.values():
+            x, y = self._pixeli(p["colt"][None, :])[0]
+            p["actori"][-1].SetPosition(x, y)
+        toate = [*self.cote.values(), *self._cota_p]
+        if not toate:
+            return
+        px, r = self._pas_pixel(), self.devicePixelRatioF()
+        n = np.array(self.renderer.GetActiveCamera().GetDirectionOfProjection())
+        for c in toate:
+            g = c["g"]
+            L = self._pixeli(g["linie"]) / r
+            lung = float(np.hypot(*np.diff(L, axis=0).T).sum())
+            lat = 8 * len(g["text"]) + 14        # latimea textului, aproximativ [pixeli]
+            afara = lung < lat + 26              # nu incap intre sageti: sagetile vin din afara
+            P = np.zeros((6, 3))
+            for k, (v, d) in enumerate(g["sageti"]):
+                s = np.cross(n, d)
+                if np.linalg.norm(s) < 1e-6:
+                    P[3 * k:3 * k + 3] = v
+                    continue
+                s = s / np.linalg.norm(s) * 3.6 * px
+                b = v + d * (11 * px if afara else -11 * px)
+                P[3 * k:3 * k + 3] = v, b + s, b - s
+            c["sageti"].points = P
+            q = self._pixeli(g["mij"][None, :])[0]
+            if afara:                            # textul, langa a doua sageata
+                q = self._pixeli((g["sageti"][1][0] + g["sageti"][1][1] * px)[None, :])[0]
+                d = q - self._pixeli(g["sageti"][1][0][None, :])[0]
+                d = d / (np.hypot(*d) or 1.0)
+                q = q + d * r * (16 + (lat / 2 if abs(d[0]) > 0.4 else 10))
+            c["actori"][3].SetPosition(*q)
+
+    def cota_la(self, x, y):
+        """Cota de sub cursor (linia sau textul ei) -> id sau None."""
+        q, r = np.array([x, y], float), self.devicePixelRatioF()
+        for k, c in self.cote.items():
+            t = np.array(c["actori"][3].GetPosition())
+            if abs(q[0] - t[0]) < (4 * len(c["g"]["text"]) + 6) * r and abs(q[1] - t[1]) < 9 * r:
+                return k
+            P = self._pixeli(c["g"]["linie"])
+            a, d = P[:-1], np.diff(P, axis=0)
+            f = np.clip(((q - a) * d).sum(1) / np.maximum((d * d).sum(1), 1e-12), 0, 1)
+            if np.hypot(*(a + d * f[:, None] - q).T).min() < 5 * r:
+                return k
+        return None
+
+    def pune_planuri(self, planuri):
+        """{id: (Plan, este cel de lucru?)}: dreptunghiuri vazute prin corpuri, cat sa treaca de piesa."""
+        for p in self.planuri.values():
+            self._scoate(p["actori"])
+        self.planuri = {}
+        if not planuri:
+            return
+        lim = self.limite()
+        a, b = lim if lim is not None else (np.array([-50.0, -50, 0]), np.array([50.0, 50, 0]))
+        C = np.array([[x, y, z] for x in (a[0], b[0]) for y in (a[1], b[1]) for z in (a[2], b[2])])
+        m = max(0.08 * float(np.linalg.norm(b - a)), 5.0)
+        for k, (pl, lucru) in planuri.items():
+            Q = np.array([pl.p2(q) for q in C])
+            (x0, y0), (x1, y1) = Q.min(axis=0) - m, Q.max(axis=0) + m
+            P = pl.p3([(x0, y0), (x1, y0), (x1, y1), (x0, y1)])
+            cul = C_SEL if lucru else C_PLAN
+            act = [self._actor(pv.PolyData(P, np.array([4, 0, 1, 2, 3])), cul, self.sus, opac=0.09 if lucru else 0.05),
+                   self._actor(linii([np.vstack([P, P[:1]])]), cul, self.sus, gros=1.8 if lucru else 1.0),
+                   self._scrie(cul, f" {pl.nume} ")]
+            for x in act[:2]:
+                x.UseBoundsOff()
+            self.planuri[k] = dict(actori=act, colt=P[0], plan=pl)
+
     def _pas_pixel(self):
         """Marimea unui pixel, in mm."""
         return 2 * self.renderer.GetActiveCamera().GetParallelScale() / max(self.render_window.GetSize()[1], 1) \
@@ -464,7 +574,7 @@ class Vedere(QtInteractor):
         if m is not None:
             self._el.append(self._actor(m, culoare, self.sus, gros=3.2))
 
-    def sub_linii(self, parti=()):
+    def sub_linii(self, parti=(), culoare=C_SUB):
         """Liniile de sub cursor."""
         k = ("linii", len(parti), tuple(parti[0][0]), tuple(parti[-1][-1])) if len(parti) else None
         if k != self._cheie_sub:
@@ -472,7 +582,7 @@ class Vedere(QtInteractor):
             self._scoate(self._sub)
             m = linii(parti)
             if m is not None:
-                self._sub.append(self._actor(m, C_SUB, self.sus, gros=4.0))
+                self._sub.append(self._actor(m, culoare, self.sus, gros=4.0))
             self.render()
 
     def unealta(self, forme=()):
@@ -500,7 +610,8 @@ class Vedere(QtInteractor):
         return B[:, [0, 2, 4]].min(axis=0), B[:, [1, 3, 5]].max(axis=0)
 
     def priveste(self, cum, incadreaza=True):
-        d, u = {"sus": ((0, 0, 1), (0, 1, 0)), "jos": ((0, 0, -1), (0, -1, 0)), "fata": ((0, -1, 0), (0, 0, 1)),
+        """cum = numele vederii sau un Plan (privit drept)."""
+        d, u = (cum.n, cum.y) if isinstance(cum, solid.Plan) else {"sus": ((0, 0, 1), (0, 1, 0)), "jos": ((0, 0, -1), (0, -1, 0)), "fata": ((0, -1, 0), (0, 0, 1)),
                 "dreapta": ((1, 0, 0), (0, 0, 1)), "izo": ((1, -1, 1), (0, 0, 1))}[cum]
         cam = self.renderer.GetActiveCamera()
         f = np.array(cam.GetFocalPoint())
@@ -515,6 +626,7 @@ class Vedere(QtInteractor):
         """Tot ce se vede, plus punctele `si`."""
         lim = self.limite()
         a, b = lim if lim is not None else (np.array([-50.0, -50, 0]), np.array([150.0, 100, 0]))
+        si = [*si, *(q for c in self.cote.values() for q in (*c["g"]["linie"],))]
         a, b = np.min([a, *si], axis=0), np.max([b, *si], axis=0)
         cam = self.renderer.GetActiveCamera()
         c = (a + b) / 2

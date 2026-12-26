@@ -2,6 +2,35 @@
 
 Cele mai noi sus. La fiecare sesiune: ce a cerut utilizatorul, ce s-a facut, ce s-a hotarat, unde s-a ramas.
 
+## 26.12.2026 - v0.8 (taburi: Planuri, Figuri 2D, Masura; Desenare complexa in DXF Manager)
+
+**Cerinta:** un tab de masura orizontala, verticala, aliniata, unghiulara; un tab cu figuri uzuale: cerc, dreptunghi,
+linie si trim; desenele se fac in XY sau in planul ales prin butoane; un tab cu alegerea planurilor, paralele cu cele
+standard sau la un unghi fata de ele. Un buton "Desenare complexa" care porneste DXF Manager cu planul XY si proiectia
+corpurilor pe el; desenul facut acolo apare in planul din 3D si se foloseste la extrudare sau gol.
+
+**Facut:**
+- Butoanele sunt in patru taburi: Piesa (cele de pana acum), Planuri, Figuri 2D, Masura.
+- Planuri: XY / XZ / YZ, plan paralel la o distanta, plan inclinat la un unghi in jurul unei axe; clic pe un punct = planul
+  trece prin el. Planul ales este planul de lucru (scris jos in dreapta): in el se deseneaza si se importa. Planurile sunt in
+  arbore; daca se modifica, desenele si corpurile din ele se muta.
+- Figuri: clic sau valori scrise si Enter; se agata de puncte importante, de linii si de coordonate rotunde. Figurile din
+  acelasi plan intra in acelasi desen. Trim scoate bucata de linie dintre doua intersectii; se vede cu rosu inainte.
+- Masura: doua puncte, o linie intreaga sau punct - linie; unghi intre doua linii ori muchii. Cota ramane pe piesa (se
+  poate debifa) si se schimba odata cu ea.
+- Desenare complexa: DXF Manager se deschide cu proiectia corpurilor si cu celelalte desene din plan, ca repere albastre.
+  La fiecare Salveaza desenul apare in planul de lucru, fara repere. Clic dreapta pe desen: Modifica in DXF Manager (se
+  redeschide cu cotele lui; extrudarile din contururile neschimbate raman).
+
+**Hotarat (de confirmat de utilizator):** DXF Manager nu s-a modificat: `m3d/legatura_dxfm.py` il porneste si schimba numai ce
+face Salveaza in fereastra aceea. Se foloseste copia de pe Desktop, altfel cea de langa modelare3d, altfel programul
+intreaba unde este. La trim, extrudarile facute din linia taiata raman cum erau. O coarda intr-un cerc nu il imparte in
+doua profile pana nu se taie cercul cu Trim (liniile fara capat comun nu se despart, ca la import).
+
+**Verificat:** autotest in unsprezece parti, inclusiv drumul complet prin DXF Manager adevarat.
+
+**Unde s-a ramas:** utilizatorul incearca v0.8.
+
 ## 26.12.2026 - v0.7 (golul copiat taie orice corp, meniul Gauri)
 
 **Cerinta:** de ce nu se copiaza si un gol, daca intalneste corpuri solide? (pe ecran: corpul copiat in cerc de 3 ori,

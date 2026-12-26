@@ -1,0 +1,180 @@
+"""Panourile comenzilor Planuri, Figuri 2D, Trim si Masura (celelalte sunt in panouri.py)."""
+from PySide6 import QtCore, QtWidgets
+
+from .panouri import Numar, _Panou
+from .profile import nr
+from .solid import Plan
+
+W = QtWidgets
+
+
+class PanouPlan(_Panou):
+    """Un plan paralel cu unul standard sau inclinat fata de el."""
+
+    def __init__(self):
+        super().__init__("Plan paralel")
+        self.fel = "paralel"
+        self.baza, self.axa = W.QComboBox(), W.QComboBox()
+        self.baza.addItems(list(Plan.AXE))
+        for k in "xy":
+            self.axa.addItem("", k)
+        self.cota, self.loc, self.unghi = Numar(20.0), Numar(0.0), Numar(30.0)
+        self.e_cota, self.e_loc = W.QLabel(), W.QLabel()
+        self.form.addRow("Fata de planul", self.baza)
+        self.form.addRow("Se inclina in jurul", self.axa)
+        self.form.addRow("Unghiul [°]", self.unghi)
+        self.form.addRow(self.e_loc, self.loc)
+        self.form.addRow(self.e_cota, self.cota)
+        for c in (self.baza, self.axa):
+            c.activated.connect(self._randuri)
+            c.activated.connect(lambda _i: self.schimbat.emit())
+        for n in (self.cota, self.loc, self.unghi):
+            n.schimbat.connect(self.schimbat)
+            n.returnPressed.connect(self.gata)
+
+    def pune(self, fel, o, baza="XY"):
+        self.fel = o["fel"] if o else fel
+        self.blockSignals(True)
+        self.titlu.setText("Modifica " + o["nume"] if o else "Plan paralel" if fel == "paralel" else "Plan inclinat")
+        self.baza.setCurrentText(o["baza"] if o else baza)
+        self.axa.setCurrentIndex(self.axa.findData(o.get("axa", "x")) if o else 0)
+        self.cota.pune(o["cota"] if o else 20.0 if fel == "paralel" else 0.0)
+        self.loc.pune(o.get("loc", 0.0) if o else 0.0)
+        self.unghi.pune(o.get("unghi", 30.0) if o else 30.0)
+        self.blockSignals(False)
+        self._randuri()
+
+    def _randuri(self, *_):
+        p, inc = Plan(self.baza.currentText()), self.fel == "inclinat"
+        for k, t in enumerate(p.axe):
+            self.axa.setItemText(k, f"axei paralele cu {t}")
+        for w in (self.axa, self.unghi, self.loc):
+            self.form.setRowVisible(w, inc)
+        self.e_loc.setText(f"Axa este la {p.axe[1 - self.axa.currentIndex()]} [mm]")
+        self.e_cota.setText(f"Axa este la {p.axa[0]} [mm]" if inc else f"Distanta pe {p.axa[0]} [mm]")
+
+    def din_punct(self, q):
+        """Planul trece prin punctul 3D q."""
+        p = Plan(self.baza.currentText())
+        self.cota.pune(float(q @ p.axa[1]))
+        if self.fel == "inclinat":
+            self.loc.pune(float(q @ (p.y if self.axa.currentData() == "x" else p.x)))
+
+    def valori(self):
+        d = dict(fel=self.fel, baza=self.baza.currentText(), cota=self.cota.valoare())
+        if self.fel == "inclinat":
+            d.update(axa=self.axa.currentData(), unghi=self.unghi.valoare(), loc=self.loc.valoare())
+        return None if None in d.values() else d
+
+
+class PanouFigura(_Panou):
+    """Cerc, dreptunghi, linie: primul punct, apoi marimile. Casutele urmaresc mouse-ul pana se scrie in ele."""
+    TITLU = {"linie": "Linie", "dreptunghi": "Dreptunghi", "cerc": "Cerc"}
+    MARIMI = {"linie": ("Lungimea [mm]", "Unghiul [°]"), "dreptunghi": ("Latimea [mm]", "Inaltimea [mm]"),
+              "cerc": ("Diametrul [mm]", None)}
+    enter = QtCore.Signal()
+
+    def __init__(self):
+        super().__init__("Linie")
+        self.in_ = W.QComboBox()
+        self.in_.setToolTip("Figurile din acelasi desen pot inchide impreuna un profil")
+        self.p = [Numar(0.0), Numar(0.0)]
+        self.m = [Numar(0.0), Numar(0.0)]
+        self.e_p, self.e_m = [W.QLabel(), W.QLabel()], [W.QLabel(), W.QLabel()]
+        self.scris = set()                       # casutele in care s-a scris: "p0", "p1", "m0", "m1"
+        self.form.addRow("In desenul", self.in_)
+        for k in range(2):
+            self.form.addRow(self.e_p[k], self.p[k])
+        for k in range(2):
+            self.form.addRow(self.e_m[k], self.m[k])
+        for f, ls in (("p", self.p), ("m", self.m)):
+            for k, w in enumerate(ls):
+                w.textEdited.connect(lambda _t, c=f"{f}{k}": (self.scris.add(c), self.schimbat.emit()))
+                w.returnPressed.connect(self.enter)
+        self.b_ok.setText("Pune")
+        self.b_nu.setText("Gata")
+        self.b_ok.clicked.disconnect()
+        self.b_ok.clicked.connect(self.enter)
+
+    def pune(self, fel, plan):
+        self.titlu.setText(self.TITLU[fel])
+        ce = {"cerc": "Centrul", "dreptunghi": "Coltul", "linie": "Inceputul"}[fel]
+        for k in range(2):
+            self.e_p[k].setText(f"{ce} {plan.axe[k]} [mm]")
+            t = self.MARIMI[fel][k]
+            self.form.setRowVisible(self.m[k], t is not None)
+            if t:
+                self.e_m[k].setText(t)
+
+    def pune_desene(self, desene, ales):
+        """desene = [(numele, id)]; None = desen nou."""
+        self.in_.blockSignals(True)
+        self.in_.clear()
+        for t, k in [*desene, ("Desen nou", None)]:
+            self.in_.addItem(t, k)
+        self.in_.setCurrentIndex(max(self.in_.findData(ales), 0) if ales is not None else self.in_.count() - 1)
+        self.in_.blockSignals(False)
+
+    def pas(self, k):
+        """0 = se alege primul punct, 1 = marimile."""
+        for w in self.p:
+            w.setEnabled(k == 0)
+        for w in self.m:
+            w.setEnabled(k == 1)
+        self.scris -= {"m0", "m1"} if k == 0 else {"p0", "p1"}
+        w = (self.p if k == 0 else self.m)[0]
+        w.setFocus()
+        w.selectAll()
+
+    def arata(self, f, valori):
+        """Valorile dupa mouse, numai in casutele in care nu s-a scris."""
+        for k, (w, v) in enumerate(zip(self.p if f == "p" else self.m, valori)):
+            if f"{f}{k}" not in self.scris and v is not None and w.text() != nr(v):
+                w.setText(nr(v))
+                w.setStyleSheet("")
+                if w.hasFocus():
+                    w.selectAll()
+
+    def fixat(self, k):
+        """Marimea scrisa de mana sau None."""
+        return self.m[k].valoare() if f"m{k}" in self.scris else None
+
+    def gresit(self):
+        w = self.p if self.p[0].isEnabled() else self.m
+        return any(not x.isHidden() and x.valoare() is None for x in w)
+
+
+class PanouTrim(_Panou):
+    def __init__(self):
+        super().__init__("Trim")
+        self.b_ok.setText("Gata")
+        self.b_nu.hide()                         # se taie la fiecare clic; inapoi cu Anuleaza
+
+
+class PanouMasura(_Panou):
+    def __init__(self):
+        super().__init__("Masura")
+        self.plan = W.QComboBox()
+        self.a, self.b = W.QLabel(), W.QLabel()
+        self.rez = W.QLabel()
+        self.rez.setWordWrap(True)
+        self.rez.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
+        self.ramane = W.QCheckBox("Cota ramane pe piesa")
+        self.ramane.setChecked(True)
+        self.ramane.setToolTip("Fara bifa, masura se vede numai pana la urmatoarea")
+        self.form.addRow("In planul", self.plan)
+        self.form.addRow("De la", self.a)
+        self.form.addRow("Pana la", self.b)
+        self.form.addRow(self.ramane)
+        self.form.addRow(self.rez)
+        self.plan.activated.connect(lambda _i: self.schimbat.emit())
+        self.b_ok.setText("Gata")
+        self.b_nu.hide()
+
+    def pune_planuri(self, planuri):
+        """[(numele, ref, Plan)]"""
+        ales = self.plan.currentData()
+        self.plan.clear()
+        for t, k in [("Dupa vedere", None)] + [(t, k) for t, k, _p in planuri]:
+            self.plan.addItem(t, k)
+        self.plan.setCurrentIndex(max(self.plan.findData(ales), 0))

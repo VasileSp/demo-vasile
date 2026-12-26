@@ -108,17 +108,17 @@ class PanouExtrude(_Panou):
         self.dist.schimbat.connect(self.schimbat)
         self.sens.currentIndexChanged.connect(self.schimbat)
         self.dist.returnPressed.connect(self.gata)
-        self.pune_plan("XY")
+        self.pune_plan(Plan("XY"))
 
     def pune_plan(self, plan):
         """Directiile se numesc dupa axa piesei: XY -> Z+ / Z-."""
         ales = self.sens.currentData() or "+"
-        axa = Plan.AXA_COTA[plan][0]
-        plus = sum(Plan.AXE[plan][2]) > 0
+        axa = plan.axa[0]
+        plus = plan.n @ plan.axa[1] > 0
         self.sens.blockSignals(True)
         self.sens.clear()
         for cod, sus in (("+", plus), ("-", not plus)):
-            extra = {"Z+": " (in sus)", "Z-": " (in jos)"}.get(axa + ("+" if sus else "-"), "")
+            extra = {"Z+": " (in sus)", "Z-": " (in jos)", "N+": " (perpendicular)"}.get(axa + ("+" if sus else "-"), "")
             self.sens.addItem(f"{axa}{'+' if sus else '-'}{extra}", cod)
         self.sens.addItem("Simetric", "=")
         self.sens.setCurrentIndex(self.sens.findData(ales))
@@ -146,7 +146,7 @@ class PanouImport(_Panou):
         self.info.setWordWrap(True)
         self.info.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
         self.plan = W.QComboBox()
-        self.plan.addItems(list(Plan.AXE))
+        self.pune_planuri([(k, k, Plan(k)) for k in Plan.AXE])
         self.cota, self.dx, self.dy = Numar(), Numar(), Numar()
         self.e_cota, self.e_dx, self.e_dy = W.QLabel(), W.QLabel(), W.QLabel()
         self.b_inapoi = W.QPushButton("Adu inapoi ce s-a sters")
@@ -156,18 +156,28 @@ class PanouImport(_Panou):
         self.form.addRow(self.e_cota, self.cota)
         self.form.addRow(self.e_dx, self.dx)
         self.form.addRow(self.e_dy, self.dy)
-        self.plan.currentTextChanged.connect(self._etichete)
+        self.plan.currentIndexChanged.connect(self._etichete)
         for n in (self.cota, self.dx, self.dy):
             n.returnPressed.connect(self.gata)
         self._etichete()
         self.b_ok.setText("Aplica")
         self.b_nu.setText("Inchide")
 
+    def pune_planuri(self, planuri):
+        """Planurile in care se poate aseza desenul: [(numele, ref, Plan)]."""
+        self.planuri = {ref: pl for _t, ref, pl in planuri}
+        self.plan.blockSignals(True)
+        self.plan.clear()
+        for t, ref, _pl in planuri:
+            self.plan.addItem(t, ref)
+        self.plan.blockSignals(False)
+
     def _etichete(self, *_):
-        p = self.plan.currentText()
-        self.e_cota.setText(f"{Plan.AXA_COTA[p][0]} al planului [mm]")
-        self.e_dx.setText(f"Mutare pe {p[0]} [mm]")
-        self.e_dy.setText(f"Mutare pe {p[1]} [mm]")
+        p = self.planuri.get(self.plan.currentData())
+        if p:
+            self.e_cota.setText(f"{p.axa[0]} al planului [mm]" if isinstance(p.ref, str) else f"Mutare pe {p.axa[0]} [mm]")
+            self.e_dx.setText(f"Mutare pe {p.axe[0]} [mm]")
+            self.e_dy.setText(f"Mutare pe {p.axe[1]} [mm]")
 
     def arata(self, o, s):
         """o = importul, s = desenul lui fara elementele sterse."""
@@ -180,18 +190,19 @@ class PanouImport(_Panou):
             t.append(f"Axe / linii ajutatoare: {aux}")
         if s.info["ignorate"]:
             t.append("Neimportate: " + ", ".join(f"{k} {n}" for k, n in s.info["ignorate"].items()))
-        if s.sterse:
-            t.append(f"Linii sterse din desen: {len(s.sterse)}")
+        if o.get("sterse"):
+            t.append(f"Linii sterse din desen: {len(o['sterse'])}")
         self.info.setText("<br>".join(t))
-        self.form.setRowVisible(self.b_inapoi, bool(s.sterse))
-        self.plan.setCurrentText(o["plan"])
+        self.form.setRowVisible(self.b_inapoi, bool(o.get("sterse")))
+        self.titlu.setText("Desen importat" if o["tip"] == "import" else "Desen")
+        self.plan.setCurrentIndex(self.plan.findData(o["plan"]))
         self._etichete()
         for c, k in ((self.cota, "cota"), (self.dx, "dx"), (self.dy, "dy")):
             c.pune(o[k])
         self.spune("")
 
     def valori(self):
-        v = dict(plan=self.plan.currentText(), cota=self.cota.valoare(), dx=self.dx.valoare(), dy=self.dy.valoare())
+        v = dict(plan=self.plan.currentData(), cota=self.cota.valoare(), dx=self.dx.valoare(), dy=self.dy.valoare())
         return None if None in v.values() else v
 
 
@@ -634,7 +645,7 @@ class PanouCopiere(_Panou):
         self.pe = W.QComboBox()
         for k in ("x", "y", "xy"):
             self.pe.addItem("", k)
-        self.pune_plan("XY")
+        self.pune_plan(Plan("XY"))
         self.interior = W.QCheckBox("Si tot ce se afla in ea")
         self.mod = W.QComboBox()
         for k, t in self.MODURI.items():
@@ -691,7 +702,7 @@ class PanouCopiere(_Panou):
 
     def pune_plan(self, plan):
         """Axele se numesc dupa planul lor."""
-        x, y = plan
+        x, y = plan.axe
         for k, t in enumerate((f"paralela cu {x}", f"paralela cu {y}", "amandoua (3 copii)")):
             self.pe.setItemText(k, t)
 
