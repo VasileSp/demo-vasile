@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+erori.log
+capturi/
+raport*.txt
+# desene si piese: depozitul este PUBLIC, raman numai exemplele generice
+*.dxf
+*.m3d
+*.step
+*.stp
+!exemple/*.dxf

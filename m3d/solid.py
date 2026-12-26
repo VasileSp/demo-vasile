@@ -1,0 +1,211 @@
+"""Corpuri solide exacte (OpenCASCADE prin OCP): extrudare, volum, triangulare pentru afisare, export STEP."""
+import numpy as np
+from OCP.BRep import BRep_Tool
+from OCP.BRepAdaptor import BRepAdaptor_Curve
+from OCP.BRepBuilderAPI import (BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeVertex,
+                                BRepBuilderAPI_MakeWire)
+from OCP.BRepCheck import BRepCheck_Analyzer
+from OCP.BRepGProp import BRepGProp
+from OCP.BRepMesh import BRepMesh_IncrementalMesh
+from OCP.BRepPrimAPI import BRepPrimAPI_MakePrism
+from OCP.collections import Array1_double, Array1_gp_Pnt, Array1_int
+from OCP.GC import GC_MakeArcOfCircle
+from OCP.GCPnts import GCPnts_TangentialDeflection
+from OCP.Geom import Geom_BSplineCurve
+from OCP.gp import gp_Ax2, gp_Ax3, gp_Circ, gp_Dir, gp_Pln, gp_Pnt, gp_Vec
+from OCP.GProp import GProp_GProps
+from OCP.IFSelect import IFSelect_ReturnStatus
+from OCP.Interface import Interface_Static
+from OCP.STEPControl import STEPControl_StepModelType, STEPControl_Writer
+from OCP.TopAbs import TopAbs_Orientation, TopAbs_ShapeEnum
+from OCP.TopExp import TopExp_Explorer
+from OCP.TopLoc import TopLoc_Location
+from OCP.TopoDS import TopoDS
+
+
+class EroareSolid(Exception):
+    """Mesaj pentru utilizator."""
+
+
+# ------------------------------------------------------------ planul desenului
+class Plan:
+    """Plan de lucru: origine, axele X si Y ale desenului si normala, in coordonatele piesei."""
+    AXE = {"XY": ((1, 0, 0), (0, 1, 0), (0, 0, 1)),
+           "XZ": ((1, 0, 0), (0, 0, 1), (0, -1, 0)),
+           "YZ": ((0, 1, 0), (0, 0, 1), (1, 0, 0))}
+    AXA_COTA = {"XY": ("Z", (0, 0, 1)), "XZ": ("Y", (0, 1, 0)), "YZ": ("X", (1, 0, 0))}
+
+    def __init__(self, nume="XY", cota=0.0, dx=0.0, dy=0.0):
+        self.nume = nume
+        self.x, self.y, self.n = (np.array(v, float) for v in self.AXE[nume])
+        self.o = np.array(self.AXA_COTA[nume][1], float) * cota + self.x * dx + self.y * dy
+
+    def p3(self, P):
+        """Puncte 2D (N x 2) -> 3D (N x 3)."""
+        P = np.asarray(P, float).reshape(-1, 2)
+        return self.o + P[:, :1] * self.x + P[:, 1:2] * self.y
+
+    def p2(self, q):
+        d = np.asarray(q, float) - self.o
+        return float(d @ self.x), float(d @ self.y)
+
+
+def _pnt(plan, p):
+    return gp_Pnt(*(float(v) for v in plan.p3([p])[0]))
+
+
+def _dir(v):
+    return gp_Dir(float(v[0]), float(v[1]), float(v[2]))
+
+
+# ------------------------------------------------------------ profil -> fata
+def _muchie(plan, el, va, vb):
+    t = el["t"]
+    if t == "C":
+        ax = gp_Ax2(_pnt(plan, el["c"]), _dir(plan.n), _dir(plan.x))
+        return BRepBuilderAPI_MakeEdge(gp_Circ(ax, el["r"])).Edge()
+    if t == "L":
+        return BRepBuilderAPI_MakeEdge(va, vb).Edge()
+    if t == "A":
+        n = plan.n if el["ccw"] else -plan.n
+        c = gp_Circ(gp_Ax2(_pnt(plan, el["c"]), _dir(n), _dir(plan.x)), el["r"])
+        crv = GC_MakeArcOfCircle(c, _pnt(plan, el["a"]), _pnt(plan, el["b"]), True).Value()
+    else:
+        crv = _bspline(plan, el)
+    if va is None:
+        return BRepBuilderAPI_MakeEdge(crv).Edge()
+    mk = BRepBuilderAPI_MakeEdge(crv, va, vb)
+    if not mk.IsDone():
+        raise EroareSolid("Un element al profilului nu poate fi transformat in muchie.")
+    return mk.Edge()
+
+
+def _bspline(plan, el):
+    P = plan.p3(el["P"])
+    pol = Array1_gp_Pnt(1, len(P))
+    for i, p in enumerate(P, 1):
+        pol.SetValue(i, gp_Pnt(*(float(v) for v in p)))
+    un, mu = [], []
+    for u in el["U"]:
+        if un and abs(u - un[-1]) <= 1e-9 * max(1.0, abs(u)):
+            mu[-1] += 1
+        else:
+            un.append(u)
+            mu.append(1)
+    kn, ml = Array1_double(1, len(un)), Array1_int(1, len(un))
+    for i, (u, m) in enumerate(zip(un, mu), 1):
+        kn.SetValue(i, float(u))
+        ml.SetValue(i, int(m))
+    if el["W"]:
+        w = Array1_double(1, len(el["W"]))
+        for i, v in enumerate(el["W"], 1):
+            w.SetValue(i, float(v))
+        return Geom_BSplineCurve(pol, w, kn, ml, el["deg"], False)
+    return Geom_BSplineCurve(pol, kn, ml, el["deg"], False)
+
+
+def fata(profil, plan):
+    if not profil.valid:
+        raise EroareSolid("Conturul profilului se intersecteaza singur si nu poate fi extrudat.")
+    lant = profil.lant
+    wb = BRepBuilderAPI_MakeWire()
+    if len(lant) == 1:
+        wb.Add(_muchie(plan, lant[0], None, None))
+    else:
+        cap = [(e["P"][0] if e["t"] == "S" else e["a"]) for e in lant]
+        vs = []
+        for p in cap:
+            v = BRepBuilderAPI_MakeVertex(_pnt(plan, p)).Vertex()
+            vs.append(v)
+        for i, e in enumerate(lant):
+            wb.Add(_muchie(plan, e, vs[i], vs[(i + 1) % len(vs)]))
+    if not wb.IsDone() or not wb.Wire().Closed():
+        raise EroareSolid("Profilul nu formeaza un contur inchis.")
+    pln = gp_Pln(gp_Ax3(gp_Pnt(*(float(v) for v in plan.o)), _dir(plan.n), _dir(plan.x)))
+    mf = BRepBuilderAPI_MakeFace(pln, wb.Wire(), True)
+    if not mf.IsDone():
+        raise EroareSolid("Profilul nu poate fi transformat in suprafata.")
+    return mf.Face()
+
+
+def extrude(profil, plan, dist, sens="+"):
+    """Prisma din profil. sens: "+" = dupa normala planului, "-" = invers, "=" = simetric fata de plan."""
+    if not dist > 0:
+        raise EroareSolid("Distanta trebuie sa fie mai mare decat 0.")
+    f = fata(profil, plan)
+    v = plan.n * (dist if sens != "-" else -dist)
+    if sens == "=":
+        from OCP.gp import gp_Trsf
+        t = gp_Trsf()
+        t.SetTranslation(gp_Vec(*(float(x) for x in -v / 2)))
+        f = f.Moved(TopLoc_Location(t))
+    s = BRepPrimAPI_MakePrism(f, gp_Vec(*(float(x) for x in v))).Shape()
+    if not BRepCheck_Analyzer(s).IsValid():
+        raise EroareSolid("Corpul rezultat nu este valid.")
+    return s
+
+
+# ------------------------------------------------------------ masuri
+def volum(s):
+    g = GProp_GProps()
+    BRepGProp.VolumeProperties_s(s, g)
+    return abs(g.Mass())
+
+
+# ------------------------------------------------------------ afisare
+def _exploreaza(s, tip):
+    ex = TopExp_Explorer(s, tip)
+    while ex.More():
+        yield ex.Current()
+        ex.Next()
+
+
+def plasa(s, diag, defl=None, unghi=0.15):
+    """-> (puncte, triunghiuri, muchii): triunghiurile fiecarei fete au punctele lor; muchii = lista de linii frante."""
+    defl = defl or min(max(diag * 5e-4, 0.005), 0.5)
+    BRepMesh_IncrementalMesh(s, defl, False, unghi, True)
+    V, T, n0 = [], [], 0
+    for f in _exploreaza(s, TopAbs_ShapeEnum.TopAbs_FACE):
+        f = TopoDS.Face(f)
+        loc = TopLoc_Location()
+        tr = BRep_Tool.Triangulation_s(f, loc)
+        if tr is None:
+            continue
+        m = loc.Transformation()
+        for i in range(1, tr.NbNodes() + 1):
+            p = tr.Node(i).Transformed(m)
+            V.append((p.X(), p.Y(), p.Z()))
+        rev = f.Orientation() == TopAbs_Orientation.TopAbs_REVERSED
+        for i in range(1, tr.NbTriangles() + 1):
+            a, b, c = tr.Triangle(i).Get()
+            T.append((n0 + a - 1, n0 + c - 1, n0 + b - 1) if rev else (n0 + a - 1, n0 + b - 1, n0 + c - 1))
+        n0 += tr.NbNodes()
+    M, vazut = [], []
+    for e in _exploreaza(s, TopAbs_ShapeEnum.TopAbs_EDGE):
+        if any(e.IsSame(x) for x in vazut) if len(vazut) < 200 else False:
+            continue
+        vazut.append(e)
+        c = BRepAdaptor_Curve(TopoDS.Edge(e))
+        d = GCPnts_TangentialDeflection(c, 0.1, defl)
+        M.append(np.array([(p.X(), p.Y(), p.Z()) for p in (d.Value(i) for i in range(1, d.NbPoints() + 1))]))
+    return np.array(V, float), np.array(T, int), M
+
+
+# ------------------------------------------------------------ STEP
+def scrie_step(corpuri, cale):
+    Interface_Static.SetCVal_s("write.step.unit", "MM")
+    w = STEPControl_Writer()
+    for s in corpuri:
+        w.Transfer(s, STEPControl_StepModelType.STEPControl_AsIs)
+    if w.Write(cale) != IFSelect_ReturnStatus.IFSelect_RetDone:
+        raise EroareSolid("Fisierul STEP nu a putut fi scris:\n" + cale)
+
+
+def citeste_step_volum(cale):
+    """Volumul total dintr-un fisier STEP (pentru verificare)."""
+    from OCP.STEPControl import STEPControl_Reader
+    r = STEPControl_Reader()
+    if r.ReadFile(cale) != IFSelect_ReturnStatus.IFSelect_RetDone:
+        raise EroareSolid("Fisierul STEP nu poate fi citit:\n" + cale)
+    r.TransferRoots()
+    return volum(r.OneShape())

@@ -1,0 +1,93 @@
+"""Iconitele butoanelor, desenate din cod (se vad curat la orice marime)."""
+from PySide6 import QtCore, QtGui
+
+P = QtCore.QPointF
+ALB, ALBASTRU, PORT, VERDE, GRI = "#f4f8fc", "#2c6fb0", "#e8590c", "#2f9e44", "#5b6670"
+
+
+def _pen(c, w=2.0):
+    p = QtGui.QPen(QtGui.QColor(c), w)
+    p.setCapStyle(QtCore.Qt.RoundCap)
+    p.setJoinStyle(QtCore.Qt.RoundJoin)
+    return p
+
+
+def _sageata(q, a, b, c, w=3.0, cap=5.5):
+    q.setPen(_pen(c, w))
+    q.drawLine(a, b)
+    d = b - a
+    L = (d.x() ** 2 + d.y() ** 2) ** 0.5
+    u = d / L
+    n = P(-u.y(), u.x())
+    q.setBrush(QtGui.QColor(c))
+    q.setPen(QtCore.Qt.NoPen)
+    q.drawPolygon([b + u * cap * 0.7, b - u * cap * 0.7 + n * cap, b - u * cap * 0.7 - n * cap])
+
+
+def _cub(q, fata=None):
+    """Cub izometric; `fata` = fata colorata."""
+    t, st, dr = ([P(20, 5), P(34, 12), P(20, 19), P(6, 12)], [P(6, 12), P(20, 19), P(20, 35), P(6, 28)],
+                 [P(34, 12), P(20, 19), P(20, 35), P(34, 28)])
+    q.setPen(_pen(GRI, 1.6))
+    for nume, pg in (("sus", t), ("fata", st), ("dreapta", dr)):
+        izo = {"sus": "#8fc1ee", "fata": "#4f8fca", "dreapta": ALBASTRU}[nume]
+        q.setBrush(QtGui.QColor(izo if fata == "izo" else ALBASTRU if nume == fata else ALB))
+        q.drawPolygon(pg)
+
+
+def _deseneaza(q, nume):
+    if nume == "import":
+        q.setPen(_pen(GRI, 1.8))
+        q.setBrush(QtGui.QColor(ALB))
+        q.drawPolygon([P(7, 3), P(24, 3), P(32, 11), P(32, 37), P(7, 37)])
+        q.drawPolyline([P(24, 3), P(24, 11), P(32, 11)])
+        f = QtGui.QFont("Segoe UI")
+        f.setPixelSize(10)
+        f.setBold(True)
+        q.setFont(f)
+        q.setPen(QtGui.QColor(ALBASTRU))
+        q.drawText(QtCore.QRectF(7, 9, 25, 12), QtCore.Qt.AlignCenter, "DXF")
+        _sageata(q, P(19.5, 22), P(19.5, 31), VERDE)
+    elif nume == "extrude":
+        q.setPen(_pen(GRI, 1.6))
+        for pg, c in (([P(5, 20), P(17, 26), P(17, 37), P(5, 31)], "#9fc3e6"),
+                      ([P(29, 20), P(17, 26), P(17, 37), P(29, 31)], "#7aa9d6"),
+                      ([P(17, 14), P(29, 20), P(17, 26), P(5, 20)], ALBASTRU)):
+            q.setBrush(QtGui.QColor(c))
+            q.drawPolygon(pg)
+        _sageata(q, P(34, 30), P(34, 9), PORT)
+    elif nume in ("undo", "redo"):
+        if nume == "redo":
+            q.translate(40, 0)
+            q.scale(-1, 1)
+        q.setPen(_pen(ALBASTRU, 3.4))
+        q.setBrush(QtCore.Qt.NoBrush)
+        c = QtGui.QPainterPath(P(11, 15))
+        c.cubicTo(P(24, 8), P(36, 16), P(32, 32))
+        q.drawPath(c)
+        q.setPen(QtCore.Qt.NoPen)
+        q.setBrush(QtGui.QColor(ALBASTRU))
+        q.drawPolygon([P(3, 18), P(14, 6), P(17, 21)])
+    elif nume == "incadreaza":
+        q.setPen(_pen(GRI, 2.6))
+        for x, y, sx, sy in ((5, 5, 1, 1), (35, 5, -1, 1), (5, 35, 1, -1), (35, 35, -1, -1)):
+            q.drawPolyline([P(x + 9 * sx, y), P(x, y), P(x, y + 9 * sy)])
+        q.setBrush(QtGui.QColor(ALBASTRU))
+        q.setPen(QtCore.Qt.NoPen)
+        q.drawRect(QtCore.QRectF(13, 14, 14, 12))
+    else:
+        _cub(q, nume)
+
+
+def iconita(nume):
+    ic = QtGui.QIcon()
+    for m in (32, 48, 64, 96):
+        pm = QtGui.QPixmap(m, m)
+        pm.fill(QtCore.Qt.transparent)
+        q = QtGui.QPainter(pm)
+        q.setRenderHint(QtGui.QPainter.Antialiasing)
+        q.scale(m / 40, m / 40)
+        _deseneaza(q, nume)
+        q.end()
+        ic.addPixmap(pm)
+    return ic
