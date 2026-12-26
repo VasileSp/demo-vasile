@@ -2,6 +2,31 @@
 
 Cele mai noi sus. La fiecare sesiune: ce a cerut utilizatorul, ce s-a facut, ce s-a hotarat, unde s-a ramas.
 
+## 27.12.2026 - v0.12 (Desen tehnic: tabul Cote, originea, tabelul de gauri)
+
+**Cerinta:** la desenul tehnic, un tab de cote, un buton pentru plasarea semnului de origine si posibilitatea generarii unui
+tabel de gauri.
+
+**Facut:** fereastra Desen tehnic are taburile Plansa si Cote.
+- Cote puse de mana: Orizontala, Verticala, Aliniata, Unghiulara, Diametru, Raza. Se agata de capete, mijlocuri si centre;
+  un clic pe o linie o ia intreaga. Se vad inainte de a fi puse, se muta prin tragere.
+- Origine: semnul se pune intr-un punct ales; cotele automate in coordonate si tabelul se masoara de acolo.
+- Tabel gauri: numere langa gauri si tabelul Nr., X, Y, diametru, observatii (M8 x 15 adanc, stift, lamaj, stanta). Optional grupat
+  dupa diametru. Se poate muta cu mouse-ul.
+- Sterge: orice cota sau nota, si cele puse de program (se pot aduce inapoi). Anuleaza / Refa in fereastra desenului.
+- Ce s-a pus si optiunile ferestrei (vederi, format, scara) raman in fisierul .m3d. Cotele merg dupa piesa cand se modifica; cele
+  ramase fara puncte nu se mai deseneaza si se spune cate sunt.
+
+**Hotarat (de confirmat de utilizator):** cu tabel, notele si coordonatele gaurilor rotunde nu se mai scriu in vederi (ar fi de doua
+ori). Fara origine aleasa, tabelul se masoara de la coltul din stanga jos, la piesele rotunde din centru, si semnul apare acolo.
+Numerotarea: de sus in jos, de la stanga la dreapta (ca in DXF Manager). La gaura cu lamaj, diametrul din tabel este al gaurii de
+trecere. Contururile necirculare raman cotate in vedere, nu intra in tabel.
+
+**Verificat:** autotest in saptesprezece parti (747 de verificari). Pe placa cu 39 de gauri: tabelul ~0,7 s, originea ~0,5 s, o cota
+in lucru ~0,01 s.
+
+**Unde s-a ramas:** utilizatorul incearca v0.12.
+
 ## 27.12.2026 - v0.11 (Revolve; desenul tehnic facut singur)
 
 **Cerinta:** un buton de generare automata a desenului tehnic din piesa 3D si un buton Revolve, in jurul unei axe alese

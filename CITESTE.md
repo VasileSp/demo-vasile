@@ -56,6 +56,11 @@ Pornire: `Modelare3D.bat`.
    Formatul si scara se aleg singure. In stanga se pot schimba: corpul (sau toate), formatul, scara, vederile, sectiunea, liniile
    ascunse, cotele si datele din indicator; masa se socoteste din material. Rotita mareste, tras = muta, dublu-clic = toata foaia.
    **Salveaza DXF** (piesa 1:1, cotele raman cote si se pot muta in DXF Manager sau alt CAD) si **Salveaza PDF**.
+   Tabul **Cote**: **Orizontala**, **Verticala**, **Aliniata** (doua puncte sau o linie), **Unghiulara** (doua linii), **Diametru**, **Raza**
+   (un cerc), apoi clic unde sa stea cota. **Origine**: clic pe punctul de la care se masoara; cotele in coordonate si tabelul se refac de
+   acolo. **Tabel gauri**: numeroteaza gaurile rotunde si le scrie in tabel cu X, Y, diametru si observatii (din sageata butonului:
+   grupate dupa diametru). Cotele puse de mana si tabelul se muta prin tragere. **Sterge** scoate orice cota sau nota, si pe cele puse de
+   program; din sageata lui se aduc inapoi. Esc renunta, Del sterge cota aleasa, Ctrl+Z anuleaza. Toate raman in fisierul piesei.
    Desenul nu se schimba singur dupa ce a fost salvat: dupa o modificare a piesei se apasa din nou butonul.
    Tolerantele, rugozitatile si tratamentele nu se pot ghici din corp: se adauga pe DXF.
 

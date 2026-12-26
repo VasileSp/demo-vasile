@@ -11,6 +11,7 @@ in vederea in care forma se vede in marime adevarata.
 """
 import math
 from collections import Counter, OrderedDict
+from functools import lru_cache
 from types import SimpleNamespace as NS
 
 import ezdxf
@@ -32,7 +33,8 @@ from OCP.HLRBRep import HLRBRep_Algo, HLRBRep_HLRToShape
 from OCP.TopAbs import TopAbs_Orientation, TopAbs_ShapeEnum
 from OCP.TopoDS import TopoDS
 
-from . import profile, solid
+from . import adaosuri, profile, solid
+from .adaosuri import Adaosuri
 from .profile import nr
 
 R2, R3 = math.sqrt(2), math.sqrt(3)
@@ -50,6 +52,7 @@ MATERIALE = OrderedDict((("S235JR (OL37)", 7.85), ("C45", 7.85), ("42CrMo4", 7.8
 INDICATOR = (180, 40)
 FONT = "arial.ttf"
 H = 2.5                                          # inaltimea cotelor pe hartie [mm]
+PIERDUTE = "%d cote puse de mana nu se arata: punctele lor nu mai sunt pe desen (piesa sau vederile s-au schimbat)."
 PAS = 7.0                                        # distanta dintre liniile de cota
 FAC = 1e-3                                       # sub atat, doua valori sunt aceeasi cota
 EPS = 1e-6
@@ -59,6 +62,7 @@ def text_scara(s):
     return f"{nr(s)}:1" if s >= 1 else f"1:{nr(1 / s)}"
 
 
+@lru_cache(4096)
 def latime(text, h=H):
     return fonts.make_font(FONT, h).text_width(text)
 
@@ -461,8 +465,9 @@ class Desen:
             g.setdefault((t, f.cerc or f.profil.descriere()), []).append(f)
         return [(t, x) for (t, _c), x in g.items()]
 
-    def cotele(self, vederi):
-        """Cotele fiecarei vederi, fiecare o singura data -> {vederea: NS(x, y = {valoarea: punctul}, diam, note, cruci, axe)}."""
+    def cotele(self, vederi, tabel=False):
+        """Cotele fiecarei vederi, fiecare o singura data -> {vederea: NS(x, y = {valoarea: punctul}, diam, note, cruci, axe)}.
+        tabel = gaurile rotunde sunt in tabelul de gauri: nici locul, nici felul lor nu se mai scriu in vederi."""
         out = {k: NS(x={}, y={}, diam=[], note=[], cruci=[], axe=[], cercuri=[], filete=[], zero=[None, None]) for k in vederi if k != "izo"}
         luate = set()
 
@@ -529,6 +534,8 @@ class Desen:
                 self._gabarit(k, i, out, pune)
             # gaurile: felul lor si locul centrelor
             for t, g in self._grupe(k):
+                if tabel and g[0].cerc:
+                    continue
                 r = self._pe_cerc(g, k) if g[0].cerc else None
                 if r:
                     o.cercuri.append((o.zero[0], o.zero[1], r))
@@ -631,42 +638,55 @@ class Desen:
                 o.axe.append((np.column_stack([P @ v.x, P @ v.y]), f))
 
     # ======================================================== plansa
-    def fa(self, vederi=None, sectiune=None, ascunse=None, cote=True, format=None, scara=None, date=None):
-        """-> (documentul ezdxf, NS(scara, format, w, h, note)); format / scara None = alese singure."""
+    def fa(self, vederi=None, sectiune=None, ascunse=None, cote=True, format=None, scara=None, date=None,
+           adaos=None, mana=True):
+        """-> (documentul ezdxf, NS(scara, format, w, h, note, incape, plansa)); format / scara None = alese singure.
+        adaos = ce a pus utilizatorul (vezi `adaosuri`); mana = False: fara cotele lui (`_Plansa.strat` le da separat)."""
         im = self.implicite()
         vederi = [k for k in VEDERI if k in (im["vederi"] if vederi is None else vederi)] or [self.V]
         sectiune = (im["sectiune"] if sectiune is None else sectiune) and self.V in vederi and self.drum() is not None
         ascunse = im["ascunse"] if ascunse is None else ascunse
-        k = "cote", *vederi
+        ad = adaos or {}
+        tab = ad.get("tabel") is not None and any(f.fel == "gol" and f.cerc for f in self.f)
+        k = "cote", tab, *vederi
         if k not in self._gata:
-            self._gata[k] = self.cotele(vederi)
+            self._gata[k] = self.cotele(vederi, tab)
         c = self._gata[k] if cote else {k: NS(**{**vars(x), "x": {}, "y": {}, "diam": [], "note": []}) for k, x in self._gata[k].items()}
+        zero, rau = adaosuri.zerouri(self, vederi, c, ad.get("origine") or {})
+        rand = adaosuri.randuri(self, vederi, zero, bool(ad["tabel"].get("grup"))) if tab else []
+        lipsa = sum(f.fel == "gol" and f.cerc for f in self.f) - sum(r.cate for r in rand)
+        if tab and lipsa:
+            rau.append("O gaura rotunda nu este in tabel: axa ei nu este dreapta pe nicio vedere bifata." if lipsa == 1 else
+                       f"{lipsa} gauri rotunde nu sunt in tabel: axele lor nu sunt drepte pe nicio vedere bifata.")
+        ad = NS(date=ad, zero=zero, rand=rand, tabel=adaosuri.tabel(rand), cotat=cote, scoase={tuple(x) for x in ad.get("scoase") or []},
+                cote=(ad.get("cote") or []) if mana else [], rau=rau)
         bune = []
         for f in [format] if format else FORMATE:
             for s in [scara] if scara else SCARI:
-                p = _Plansa(self, vederi, c, sectiune, ascunse, f, s, date or {})
+                p = _Plansa(self, vederi, c, sectiune, ascunse, f, s, date or {}, ad)
                 if p.incape or scara:
                     bune.append(p)
                     break
             if bune and (format or scara and bune[-1].incape or not scara and bune[-1].s >= MINIM[f] - 1e-9):
                 break
         if not bune:                             # nici la cea mai mica scara
-            bune = [_Plansa(self, vederi, c, sectiune, ascunse, format or "A0", scara or SCARI[-1], date or {})]
+            bune = [_Plansa(self, vederi, c, sectiune, ascunse, format or "A0", scara or SCARI[-1], date or {}, ad)]
         p = bune[-1]
-        return p.deseneaza(), NS(scara=p.s, format=p.f, w=p.W, h=p.HH, note=p.avertismente, incape=p.incape)
+        return p.deseneaza(), NS(scara=p.s, format=p.f, w=p.W, h=p.HH, note=p.avertismente, incape=p.incape, plansa=p)
 
 
-class _Plansa:
+class _Plansa(Adaosuri):
     """O asezare a vederilor pe hartie, la un format si o scara date. Tot ce este aici in mm este pe hartie; k = 1 / scara duce
     in unitatile desenului."""
 
-    def __init__(self, d, vederi, cote, sectiune, ascunse, f, s, date):
+    def __init__(self, d, vederi, cote, sectiune, ascunse, f, s, date, ad):
         self.d, self.vederi, self.cote, self.sect, self.asc = d, vederi, cote, sectiune, ascunse
         self.f, self.s, self.k, self.date = f, s, 1 / s, date
         self.W, self.HH = FORMATE[f]
         self.cadru = (20, 10, self.W - 10, self.HH - 10)
         self.ind = (self.W - 10 - INDICATOR[0], 10, self.W - 10, 10 + INDICATOR[1])
         self.avertismente = []
+        self.ad, self.ob, self.tab, self.m, self.dwg2 = ad, [], None, None, None
         self.v = {k: self._masoara(k) for k in vederi if k != "izo"}
         self.incape = self._aseaza()
 
@@ -690,8 +710,12 @@ class _Plansa:
         a = np.array([min(d.lim[0] @ u, d.lim[1] @ u) for u in (v.x, v.y)])
         b = np.array([max(d.lim[0] @ u, d.lim[1] @ u) for u in (v.x, v.y)])
         r = NS(nume=k, a=a, b=b, w=(b[0] - a[0]) * self.s, h=(b[1] - a[1]) * self.s, st=3.0, dr=3.0, jos=3.0, sus=3.0)
-        r.x = self._sir(c.x, a[0] if c.zero[0] is None else c.zero[0], r.w * self.k, True)
-        r.y = self._sir(c.y, a[1] if c.zero[1] is None else c.zero[1], r.h * self.k, False)
+        z = self.ad.zero[k]
+        for i, camp, lung in ((0, "x", r.w), (1, "y", r.h)):
+            val = getattr(c, camp)
+            if z.centru[i] and self.ad.cotat:        # centrul piesei rotunde, fata de originea aleasa
+                val = {**val, round(float(c.zero[i]), 3): (*((c.zero[0], a[1]) if i == 0 else (a[0], c.zero[1])), False)}
+            setattr(r, camp, self._sir(val, float(z.p[i]), lung * self.k, i == 0))
         r.taie = None
         if self.sect and k == d.T and d.T in self.vederi:                  # urma planului de sectiune
             r.taie = [np.array([(VEDERI[d.V].x * u + VEDERI[d.V].n * w) @ m for m in (v.x, v.y)]) for a1, b1, w in d.drum()
@@ -762,6 +786,10 @@ class _Plansa:
                     ok = False
         ok = ok and all(o[0] >= x0 - 0.01 and o[1] >= y0 - 0.01 and o[2] <= x1 + 0.01 and o[3] <= y1 + 0.01 for o in ocup)
         self.izo = None
+        if self.ad.tabel:
+            ok = self._aseaza_tabel(ocup) and ok
+            t = self.tab
+            ocup.append((t.x - 2, t.y - t.h - 2, t.x + t.w + 2, t.y + 2))
         if "izo" in self.vederi:
             self._aseaza_izo(ocup)
         return ok
@@ -770,41 +798,39 @@ class _Plansa:
         """Vederea izometrica, in cel mai mare loc ramas liber; se micsoreaza daca nu incape."""
         a, b = _capete(self.d.linii("izo")[0])
         w, h = b - a
-        x0, y0, x1, y1 = self.cadru
-        X, Y = sorted({x0, x1, *(q for o in ocup for q in (o[0], o[2]))}), sorted({y0, y1, *(q for o in ocup for q in (o[1], o[3]))})
-        best = (0.0, None)
-        for i, a0 in enumerate(X):
-            for a1 in X[i + 1:]:
-                for j, b0 in enumerate(Y):
-                    for b1 in Y[j + 1:]:
-                        if a0 < x0 or a1 > x1 or b0 < y0 or b1 > y1 or any(
-                                a0 < o[2] - 0.01 and o[0] < a1 - 0.01 and b0 < o[3] - 0.01 and o[1] < b1 - 0.01 for o in ocup):
-                            continue
-                        s = min((a1 - a0 - 12) / w, (b1 - b0 - 12) / h, self.s)
-                        if s > best[0] + 1e-9 or abs(s - best[0]) < 1e-9 and best[1] and (a1 - a0) * (b1 - b0) < best[2]:
-                            best = (s, ((a0 + a1) / 2 - w * s / 2, (b0 + b1) / 2 - h * s / 2), (a1 - a0) * (b1 - b0))
+        best = (0.0, None, 0.0)
+        for a0, b0, a1, b1 in adaosuri.spatii(self.cadru, ocup):
+            s = min((a1 - a0 - 12) / w, (b1 - b0 - 12) / h, self.s)
+            if s > best[0] + 1e-9 or abs(s - best[0]) < 1e-9 and best[1] and (a1 - a0) * (b1 - b0) < best[2]:
+                best = (s, ((a0 + a1) / 2 - w * s / 2, (b0 + b1) / 2 - h * s / 2), (a1 - a0) * (b1 - b0))
         if best[1] and max(w, h) * best[0] >= 22:
             self.izo = NS(s=best[0], loc=best[1], a=a)
         else:
             self.avertismente.append("Vederea izometrica nu a incaput: alegeti un format mai mare.")
 
     # ======================================================== desenarea
-    def deseneaza(self):
+    def _document(self):
+        """Un DXF gol, cu straturile, liniile si stilurile plansei."""
         k = self.k
-        d = self.dwg = ezdxf.new("R2010")
+        d = ezdxf.new("R2010")
         d.units = 4
         d.header["$LTSCALE"], d.header["$DIMSCALE"], d.header["$LWDISPLAY"] = k, k, 1
         d.linetypes.add("AXA_CENTER", [12.0, 8.0, -1.5, 1.0, -1.5], description="Axa ____ _ ____")
         d.linetypes.add("ASCUNS_HIDDEN", [4.0, 2.8, -1.2], description="Linie ascunsa _ _ _")
         for n, c, g, lt in (("CONTUR", 7, 50, "CONTINUOUS"), ("AXE", 1, 18, "AXA_CENTER"), ("CONSTRUCTIE", 8, 25, "CONTINUOUS"),
                             ("COTE", 5, 18, "CONTINUOUS"), ("FILET", 3, 18, "CONTINUOUS"), ("SECTIUNE", 6, 18, "CONTINUOUS"),
-                            ("TABEL", 7, 25, "CONTINUOUS")):
+                            ("TABEL", 7, 25, "CONTINUOUS"), ("TABEL_GAURI", 7, 18, "CONTINUOUS")):
             d.layers.add(n, color=c, linetype=lt, lineweight=g)
         d.styles.add("SCRIS", font=FONT)
         st = d.dimstyles.duplicate_entry("Standard", "COTE")
         for n, x in dict(dimscale=k, dimtxt=H, dimasz=2.5, dimexe=1.2, dimexo=0.8, dimgap=0.7, dimtad=1, dimdec=3, dimzin=8, dimdsep=44,
                          dimtih=0, dimtoh=0, dimtxsty="SCRIS", dimlfac=1.0, dimblk="", dimtix=0, dimtofl=1).items():
             st.dxf.set(n, x)
+        return d
+
+    def deseneaza(self):
+        k = self.k
+        d = self.dwg = self._document()
         self.m = d.modelspace()
         for v in self.v:
             self._vedere(v)
@@ -813,6 +839,16 @@ class _Plansa:
             f = i.s / self.s                     # la alta scara, se micsoreaza desenul insusi
             for e in self.d.linii("izo")[0]:
                 self._linie(e, "CONSTRUCTIE", lambda q: (np.asarray(q) - i.a) * f + np.array(i.loc) * k, f)
+        if self.tab:
+            self._tabelul()
+        for v in self.v:
+            if self.ad.zero[v].pus or self.tab and any(r.k == v for r in self.ad.rand):
+                self._semnul(v)
+        for v in self.ad.rau:
+            self.avertismente.append(f"Originea aleasa in vederea \"{VEDERI[v].text}\" nu mai este pe piesa: alegeti alta." if v in VEDERI else v)
+        n = self.cote_mana(self.ad.cote)
+        if n:
+            self.avertismente.append(PIERDUTE % n)
         self._chenar()
         from ezdxf import zoom
         zoom.window(self.m, (0, 0), (self.W * k, self.HH * k))
@@ -942,38 +978,51 @@ class _Plansa:
             if s.coord:
                 if not any(abs(x - s.zero) < FAC for x, _p in v):
                     v.append((s.zero, (s.zero, r.a[1], True) if oriz else (r.a[0], s.zero, True)))
-                self._coordonate(s, sorted(v), oriz, marg, f)
+                self._coordonate(s, sorted(v), oriz, marg, f, r.nume)
                 continue
             for j, (x, p) in enumerate(sorted(v, key=lambda t: abs(t[0] - s.zero))):
+                cheie = "x" if oriz else "y", r.nume, round(x, 3)
+                if self._scos(*cheie):
+                    continue
                 q = marg - (j + 0.5) * PAS * k
                 a, b = [s.zero, r.a[1]] if oriz else [r.a[0], s.zero], list(p[:2])
                 b[i] = x
-                self._cota(f(a), f(b), f((x, q) if oriz else (q, x)), oriz)
+                self._cota(f(a), f(b), f((x, q) if oriz else (q, x)), oriz, cheie=cheie)
         ns = [0, 0]
         for x, y, raza, oriz in r.diam:          # oriz = axa este orizontala, cota este verticala
             j = 0 if oriz else 1
             q = r.b[j] + ((r.dr0 if oriz else r.sus0) + (ns[j] + 0.5) * PAS) * k
             ns[j] += 1
+            cheie = "d", r.nume, round(2 * raza, 3)
+            if self._scos(*cheie):
+                continue
             a, b = ((x, y - raza), (x, y + raza)) if oriz else ((x - raza, y), (x + raza, y))
-            self._cota(f(a), f(b), f((q, y) if oriz else (x, q)), not oriz, "Ø<>")
+            self._cota(f(a), f(b), f((q, y) if oriz else (x, q)), not oriz, "Ø<>", cheie)
         self._note(r, c, f)
 
-    def _cota(self, a, b, loc, oriz, text="<>"):
+    def _cota(self, a, b, loc, oriz, text="<>", cheie=None):
         d = self.m.add_linear_dim(base=tuple(loc), p1=tuple(a), p2=tuple(b), angle=0 if oriz else 90, text=text, dimstyle="COTE",
                                   dxfattribs={"layer": "COTE"})
         i, k = (0 if oriz else 1), self.k
         w = latime(text.replace("<>", nr(abs(b[i] - a[i])))) * k
+        q = np.array(loc, float)
+        q[i] = (a[i] + b[i]) / 2
         if abs(b[i] - a[i]) < w + 1.5 * k:       # numarul nu incape intre sageti: langa ele, spre capatul de la zero
-            q = np.array(loc, float)
             q[i], q[1 - i] = min(a[i], b[i]) - 6 * k - w / 2, loc[1 - i] + (1 if oriz else -1) * (H / 2 + 0.7) * k
             d.set_location(tuple(q))
         d.render()
+        A, B, u = np.array(loc, float), np.array(loc, float), np.eye(2)[i] * w / 2
+        A[i], B[i] = a[i], b[i]
+        self._ob(cheie, (A * self.s, B * self.s, 1.2), ((q - u) * self.s, (q + u) * self.s, H))
 
-    def _coordonate(self, s, v, oriz, marg, f):
+    def _coordonate(self, s, v, oriz, marg, f, nume):
         """Cotare in coordonate: fiecare valoare, de la zero; numerele apropiate se departeaza intre ele."""
         k, pas = self.k, H * 1.6 * self.k
         t = _departeaza([x for x, _p in v], pas)
         for (x, p), y in zip(v, t):
+            cheie = "x" if oriz else "y", nume, round(x, 3)
+            if self._scos(*cheie):
+                continue
             m = marg + 3 * k
             a = (x, p[1]) if oriz else (p[0], x)
             P = [a, (x, m), (y, m - 3 * k), (y, m - 4 * k)] if oriz else [a, (m, x), (m - 3 * k, y), (m - 4 * k, y)]
@@ -982,6 +1031,9 @@ class _Plansa:
             self.m.add_lwpolyline([f(q) for q in P], dxfattribs={"layer": "COTE"})
             z = f((y, m - 4.6 * k) if oriz else (m - 4.6 * k, y)) * self.s
             self._text(nr(x - s.zero), z, unghi=90 if oriz else 0, la="MIDDLE_RIGHT")
+            L = np.array([0, latime(nr(x - s.zero))] if oriz else [latime(nr(x - s.zero)), 0])
+            P = [f(q) * self.s for q in P]
+            self._ob(cheie, *((a, b, 0.8) for a, b in zip(P, P[1:])), (z, z - L, H * 0.7))
 
     def _note(self, r, c, f):
         """Notele gaurilor si razelor, in dreapta vederii, cu linie de indicatie."""
@@ -1004,6 +1056,9 @@ class _Plansa:
                         loc[i], loc[j], schimbat = loc[j], loc[i], True
         for i, (Q, g, t) in enumerate(note):
             q, y = g[drum[i, loc[i]][1]], ys[loc[i]]
+            cheie = "n", r.nume, t
+            if self._scos(*cheie):
+                continue
             c0, u = np.array(q[:2]), np.array([x, y]) - np.array(q[:2])
             u = u / np.hypot(*u)
             if t.split(" x ")[-1][0] == "R" and len(q) > 4 and not q[3]:             # arcul: sageata in mijlocul lui
@@ -1017,6 +1072,8 @@ class _Plansa:
             L = latime(t)
             self.m.add_line(f((x, y)), f((x + (6 + L) * k, y)), dxfattribs={"layer": "COTE"})
             self._text(t, f((x + 4 * k, y + 0.8 * k)) * self.s)
+            z = f((x, y)) * self.s
+            self._ob(cheie, (z, f(a) * self.s, 0.8), (z, z + (6 + L, 0), H))
 
     def _pe_unde(self, Q, p, r, c):
         """Care dintre gaurile Q se arata cu linia de indicatie din p: aproape, fara a trece prin alte gauri sau prin litera A.

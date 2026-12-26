@@ -271,7 +271,16 @@ def _deseneaza(q, nume):
     elif nume.startswith("cota"):
         fel = nume[5:]
         q.setBrush(QtCore.Qt.NoBrush)
-        if fel == "unghi":
+        if fel in ("diam", "raza"):
+            q.setPen(_pen(ALBASTRU, 2.6))
+            q.drawEllipse(P(20, 20), 14.5, 14.5)
+            if fel == "diam":
+                _sageata(q, P(20, 20), P(11, 29), PORT, 2, 4)
+            _sageata(q, P(20, 20), P(29, 11), PORT, 2, 4)
+            if fel == "raza":
+                q.setBrush(QtGui.QColor(PORT))
+                q.drawEllipse(P(20, 20), 2, 2)
+        elif fel == "unghi":
             q.setPen(_pen(ALBASTRU, 2.6))
             q.drawLine(P(5, 34), P(36, 34))
             q.drawLine(P(5, 34), P(28, 6))
@@ -289,6 +298,42 @@ def _deseneaza(q, nume):
             _sageata(q, P(0, -6), P(-13, -6), PORT, 2, 4)
             _sageata(q, P(0, -6), P(13, -6), PORT, 2, 4)
             q.restore()
+    elif nume == "origine":                      # cercul cu doua sferturi pline
+        q.setPen(_pen(GRI, 1.8))
+        q.drawLine(P(3, 20), P(37, 20))
+        q.drawLine(P(20, 3), P(20, 37))
+        q.setBrush(QtGui.QColor(ALB))
+        q.setPen(_pen("#1f2a35", 2))
+        q.drawEllipse(P(20, 20), 10, 10)
+        q.setBrush(QtGui.QColor("#1f2a35"))
+        for a in (0, 180):
+            q.drawPie(QtCore.QRectF(10, 10, 20, 20), a * 16, 90 * 16)
+    elif nume == "tabel":
+        q.setPen(_pen(GRI, 1.6))
+        q.setBrush(QtGui.QColor(ALB))
+        q.drawRect(4, 6, 32, 28)
+        q.setBrush(QtGui.QColor("#cfe2f5"))
+        q.drawRect(4, 6, 32, 7)
+        for y in (20, 27):
+            q.drawLine(P(4, y), P(36, y))
+        for x in (13, 24):
+            q.drawLine(P(x, 6), P(x, 34))
+        q.setPen(QtGui.QPen(QtGui.QColor(PORT), 1.8))
+        q.setBrush(QtCore.Qt.NoBrush)
+        for y in (16.5, 23.5, 30.5):
+            q.drawEllipse(P(8.5, y), 1.8, 1.8)
+    elif nume.startswith("fisier"):              # foaia cu numele formatului si sageata
+        q.setPen(_pen(GRI, 1.8))
+        q.setBrush(QtGui.QColor(ALB))
+        q.drawPolygon([P(7, 3), P(24, 3), P(32, 11), P(32, 37), P(7, 37)])
+        q.drawPolyline([P(24, 3), P(24, 11), P(32, 11)])
+        f = QtGui.QFont("Segoe UI")
+        f.setPixelSize(11)
+        f.setBold(True)
+        q.setFont(f)
+        q.setPen(QtGui.QColor(ALBASTRU if nume.endswith("DXF") else "#b3261e"))
+        q.drawText(QtCore.QRectF(7, 12, 25, 12), QtCore.Qt.AlignCenter, nume[7:])
+        _sageata(q, P(14, 30), P(26, 30), VERDE)
     elif nume == "incadreaza":
         q.setPen(_pen(GRI, 2.6))
         for x, y, sx, sy in ((5, 5, 1, 1), (35, 5, -1, 1), (5, 35, 1, -1), (35, 35, -1, -1)):

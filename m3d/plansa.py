@@ -10,6 +10,9 @@ from ezdxf.addons.drawing.pyqt import to_qpainter_path
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from . import desen_tehnic as dt
+from .adaosuri import FELURI
+from .cotare import Cotare, Vizor
+from .iconite import iconita
 from .panouri import Numar
 from .profile import nr
 from .solid import EroareSolid
@@ -116,93 +119,14 @@ class Foaie:
         q.end()
 
 
-class Vizor(W.QWidget):
-    """Plansa pe ecran: rotita mareste spre cursor, tragerea muta, dublu-clic arata toata foaia."""
-
-    def __init__(self):
-        super().__init__()
-        self.foaie, self.z, self.o, self._tras, self._im = None, None, P(0, 0), None, None
-        self.setMinimumSize(420, 320)
-        self.setCursor(Qt.OpenHandCursor)
-
-    def arata(self, foaie):
-        alta = self.foaie is None or (foaie.w, foaie.h) != (self.foaie.w, self.foaie.h)
-        self.foaie = foaie
-        self.potriveste() if alta or self.z is None else self._nou()
-
-    def _nou(self):
-        self._im = None
-        self.update()
-
-    def potriveste(self):
-        if self.foaie:
-            m = 14
-            self.z = min((self.width() - 2 * m) / self.foaie.w, (self.height() - 2 * m) / self.foaie.h)
-            self.o = P((self.width() - self.foaie.w * self.z) / 2, (self.height() - self.foaie.h * self.z) / 2)
-            self._toata = True
-            self._nou()
-
-    def resizeEvent(self, e):
-        if self.foaie and (self.z is None or self._toata):
-            self.potriveste()
-        self._nou()
-
-    def wheelEvent(self, e):
-        if not self.foaie:
-            return
-        f = 1.2 ** (e.angleDelta().y() / 120)
-        z = min(max(self.z * f, 0.3), 80.0)
-        q = e.position()
-        self.o = q - (q - self.o) * (z / self.z)
-        self.z, self._toata = z, False
-        self._nou()
-
-    def mousePressEvent(self, e):
-        self._tras = (e.position(), P(self.o))
-        self.setCursor(Qt.ClosedHandCursor)
-
-    def mouseMoveEvent(self, e):
-        if self._tras:
-            self.o = self._tras[1] + e.position() - self._tras[0]
-            self._toata = False
-            self.update()                        # imaginea gata facuta se muta; marginile se refac la eliberare
-
-    def mouseReleaseEvent(self, e):
-        self._tras = None
-        self.setCursor(Qt.OpenHandCursor)
-        self._nou()
-
-    def mouseDoubleClickEvent(self, e):
-        self.potriveste()
-
-    def paintEvent(self, e):
-        q = QtGui.QPainter(self)
-        q.fillRect(self.rect(), QtGui.QColor("#8d99a5"))
-        if not self.foaie:
-            return
-        if self._im is None:
-            r = self.devicePixelRatioF()
-            im = QtGui.QPixmap(self.size() * r)
-            im.setDevicePixelRatio(r)
-            im.fill(Qt.transparent)
-            p = QtGui.QPainter(im)
-            p.setRenderHint(QtGui.QPainter.Antialiasing)
-            foaia = QtCore.QRectF(self.o.x(), self.o.y(), self.foaie.w * self.z, self.foaie.h * self.z)
-            p.fillRect(foaia, Qt.white)
-            self.foaie.deseneaza(p, self.z, self.o.x(), self.o.y())
-            p.end()
-            self._im = (im, P(self.o))
-        q.drawPixmap(self.o - self._im[1], self._im[0])
-
-
-class FereastraDesen(W.QDialog):
-    """Optiunile in stanga, plansa in dreapta; orice schimbare se vede imediat."""
+class FereastraDesen(Cotare, W.QDialog):
+    """Taburile cu butoane sus, optiunile in stanga, plansa in dreapta; orice schimbare se vede imediat."""
 
     def __init__(self, parinte, doc, setari, corp=None, nume="Piesa"):
         super().__init__(parinte, Qt.Window)
         self.doc, self.setari, self.nume_piesa = doc, setari, nume
         self.desen, self.foaie, self.dwg, self.info = None, None, None, None
-        self._gata, self._umplu = {}, False
+        self._gata, self._umplu, self.pierdute = {}, False, 0
         self.setWindowTitle("Desen tehnic")
         self.setModal(True)
         corpuri = [doc.op(c["id"]) for c in doc.evalueaza()[0] if doc.op(c["id"])["vizibil"]]
@@ -262,24 +186,29 @@ class FereastraDesen(W.QDialog):
              ("Densitatea", self.dens), ("Masa", self.masa), ("Desenat", self.desenat), ("Data", self.data))
         l.addWidget(self.mesaj)
         l.addStretch(1)
-        self.b_dxf, self.b_pdf, b = W.QPushButton("Salveaza DXF"), W.QPushButton("Salveaza PDF"), W.QPushButton("Inchide")
-        for x, f in ((self.b_dxf, self.salveaza_dxf), (self.b_pdf, self.salveaza_pdf), (b, self.accept)):
-            x.setAutoDefault(False)
-            x.clicked.connect(lambda _=0, f=f: f())
-        for x in (self.b_dxf, self.b_pdf):
-            x.setObjectName("ok")
-        r = W.QHBoxLayout()
-        r.addWidget(self.b_dxf)
-        r.addWidget(self.b_pdf)
-        l.addLayout(r)
+        b = W.QPushButton("Inchide")
+        b.setAutoDefault(False)
+        b.clicked.connect(lambda _=0: self.accept())
         l.addWidget(b)
         self.vizor = Vizor()
-        m = W.QHBoxLayout(self)
+        self.ajutor = W.QLabel()
+        self.ajutor.setObjectName("cap")
+        self._cotare()
+        self._butoane()
+        dr = W.QVBoxLayout()
+        dr.setSpacing(0)
+        dr.addWidget(self.vizor, 1)
+        dr.addWidget(self.ajutor)
+        jos = W.QHBoxLayout()
+        jos.setSpacing(0)
+        jos.addWidget(st)
+        jos.addLayout(dr, 1)
+        m = W.QVBoxLayout(self)
         m.setContentsMargins(0, 0, 0, 0)
         m.setSpacing(0)
-        m.addWidget(st)
-        m.addWidget(self.vizor, 1)
-        self.resize(1240, 800)
+        m.addWidget(self.taburi)
+        m.addLayout(jos, 1)
+        self.resize(1280, 860)
 
         self.ceas = QtCore.QTimer(self)
         self.ceas.setSingleShot(True)
@@ -295,6 +224,66 @@ class FereastraDesen(W.QDialog):
         for c in (self.denumire, self.numar, self.desenat, self.data):
             c.textEdited.connect(self._text)
         self._alt_corp()
+
+    def _butoane(self):
+        """Taburile Plansa si Cote."""
+        def A(text, f, ic, ajutor, sc=None, bifa=False):
+            a = QtGui.QAction(iconita(ic) if ic else QtGui.QIcon(), text, self)
+            a.setToolTip(ajutor + (f"  ({sc})" if sc else ""))
+            if sc:
+                a.setShortcut(sc)
+            a.setCheckable(bifa)
+            a.triggered.connect(lambda *_: f())
+            return a
+        self.a_dxf = A("Salveaza DXF", self.salveaza_dxf, "fisier_DXF", "Plansa ca DXF, cu piesa 1:1 si cote adevarate")
+        self.a_pdf = A("Salveaza PDF", self.salveaza_pdf, "fisier_PDF", "Plansa ca PDF, la marimea formatului")
+        self.a_toata = A("Toata foaia", self.vizor.potriveste, "incadreaza", "Toata foaia in fereastra (si cu dublu-clic)")
+        aj = {"oriz": "Distanta orizontala intre doua puncte sau pe o linie", "vert": "Distanta verticala intre doua puncte sau pe o linie",
+              "alin": "Distanta in linie dreapta", "unghi": "Unghiul dintre doua linii drepte", "diam": "Diametrul unui cerc sau arc",
+              "raza": "Raza unui cerc sau arc"}
+        self.a_unelte = {k: A(t, lambda k=k: self.unealta(k), "cota_" + k, aj[k], bifa=True) for k, t in FELURI.items()}
+        self.a_unelte["origine"] = A("Origine", lambda: self.unealta("origine"), "origine",
+                                     "Pune semnul de origine intr-un punct ales: de acolo se masoara cotele automate si tabelul de gauri", bifa=True)
+        self.a_tabel = A("Tabel gauri", self.tabel_gauri, "tabel", "Numeroteaza gaurile rotunde si le scrie intr-un tabel (X, Y, diametru), "
+                         "in locul notelor", bifa=True)
+        self.a_grup = A("Grupeaza dupa diametru", self.grupeaza, None, "Numerotarea incepe cu gaurile cele mai mari", bifa=True)
+        self.a_tloc = A("Locul ales de program", self.loc_automat, None, "Tabelul se intoarce unde l-ar pune programul")
+        self.a_unelte["sterge"] = A("Sterge", lambda: self.unealta("sterge"), "sterge2d", "Sterge cote si note, si pe cele puse de program", bifa=True)
+        self.a_mana = A("Sterge toate cotele puse de mana", lambda: self._pune(cote=None), None, "")
+        self.a_inapoi = A("Adu inapoi cotele programului", lambda: self._pune(scoase=None), None, "")
+        self.a_undo = A("Anuleaza", self.anuleaza, "undo", "Anuleaza", "Ctrl+Z")
+        self.a_redo = A("Refa", self.refa, "redo", "Refa", "Ctrl+Y")
+        d = A("", self.sterge_ales, None, "", "Del")
+        self.addActions([self.a_undo, self.a_redo, d])
+        self.taburi = W.QTabWidget()
+        self.taburi.setSizePolicy(W.QSizePolicy.Preferred, W.QSizePolicy.Fixed)
+        for nume, ac in (("Plansa", (self.a_dxf, self.a_pdf, None, self.a_toata)),
+                         ("Cote", (*(self.a_unelte[k] for k in FELURI), None, self.a_unelte["origine"], self.a_tabel, None,
+                                   self.a_unelte["sterge"], self.a_undo, self.a_redo, None, self.a_toata, None, self.a_dxf, self.a_pdf))):
+            tb = W.QToolBar(nume)
+            tb.setMovable(False)
+            tb.setIconSize(QtCore.QSize(34, 34))
+            tb.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
+            for a in ac:
+                tb.addAction(a) if a else tb.addSeparator()
+            for a, m in ((self.a_tabel, (self.a_grup, self.a_tloc)), (self.a_unelte["sterge"], (self.a_mana, self.a_inapoi))):
+                b = tb.widgetForAction(a)
+                if b:
+                    meniu = W.QMenu(b)
+                    meniu.addActions(m)
+                    b.setMenu(meniu)
+                    b.setPopupMode(W.QToolButton.MenuButtonPopup)
+            self.taburi.addTab(tb, nume)
+        self.taburi.currentChanged.connect(lambda i: self._stari() if i else self.unealta(None))
+
+    def keyPressEvent(self, e):
+        if e.key() == Qt.Key_Escape and (self.un or self.ales):      # Esc renunta intai la cota inceputa, apoi la unealta
+            if self.un and (self.un["p"] or self.un["m"]):
+                self.unealta(self.un["fel"], True)
+            else:
+                self.unealta(None)
+            return
+        super().keyPressEvent(e)
 
     # ---- schimbarile
     def _alt_corp(self, *_):
@@ -313,12 +302,16 @@ class FereastraDesen(W.QDialog):
             return
         finally:
             W.QApplication.restoreOverrideCursor()
-        self._umplu = True
+        self._umplu, self.un, self.ales = True, None, None
+        f = self.fisa()
+        o = {**im, "cote": True, "format": None, "scara": None, **(f.get("optiuni") or {})}      # cele propuse sau cele alese data trecuta
         for k, b in self.ved.items():
-            b.setChecked(k in im["vederi"])
-        self.sect.setChecked(im["sectiune"])
-        self.asc.setChecked(im["ascunse"])
-        f = self.doc.fise.get(str(c or 0), {})
+            b.setChecked(k in o["vederi"])
+        self.sect.setChecked(bool(o["sectiune"]) and self.desen.drum() is not None)
+        self.asc.setChecked(bool(o["ascunse"]))
+        self.cote.setChecked(bool(o["cote"]))
+        self.format.setCurrentIndex(max(self.format.findData(o["format"]), 0))
+        self.scara.setCurrentIndex(max(self.scara.findData(o["scara"]), 0))
         self.denumire.setText(f.get("denumire", self.nume_piesa if self.desen.ansamblu or self.corp.count() == 1 else self.desen.nume()))
         self.numar.setText(f.get("numar", ""))
         self.material.setCurrentText(f.get("material", ""))
@@ -337,57 +330,74 @@ class FereastraDesen(W.QDialog):
             self.ceas.start()
 
     def _schimbat(self, *_):
-        if not self._umplu:
-            self.reface()
+        if self._umplu:
+            return
+        o = dict(vederi=[k for k, b in self.ved.items() if b.isChecked()], sectiune=self.sect.isChecked(), ascunse=self.asc.isChecked(),
+                 cote=self.cote.isChecked(), format=self.format.currentData(), scara=self.scara.currentData())
+        self.doc.fise.setdefault(self._cheie(), {})["optiuni"] = o
+        self.doc.modificat = True
+        self.reface()
 
     def _pastreaza(self):
         """Datele din indicator raman in piesa (se salveaza odata cu ea); numele celui care deseneaza, pe calculator."""
         f = {"denumire": self.denumire.text(), "numar": self.numar.text(), "material": self.material.currentText()}
         if self.dens.valoare():
             f["densitate"] = self.dens.valoare()
-        k = str(self.corp.currentData() or 0)
-        if self.doc.fise.get(k) != f:
-            self.doc.fise[k] = f
+        f = {**self.fisa(), **f}
+        if self.fisa() != f:
+            self.doc.fise[self._cheie()] = f
             self.doc.modificat = True
         self.setari.setValue("desenat", self.desenat.text())
 
     def _eroare(self, e):
         self.mesaj.setText(f"<span style='color:#b3261e'>Desenul nu a putut fi facut: {e}</span>")
-        self.b_dxf.setEnabled(False)
-        self.b_pdf.setEnabled(False)
+        self.a_dxf.setEnabled(False)
+        self.a_pdf.setEnabled(False)
+
+    def _fa(self, mana):
+        d = self.dens.valoare()
+        masa = self.volum / 1e6 * d if d else None
+        self.masa.setText(f"{nr(masa, 3)} kg" if masa else "-")
+        dwg, info = self.desen.fa(
+            vederi=[k for k, b in self.ved.items() if b.isChecked()], sectiune=self.sect.isChecked(), ascunse=self.asc.isChecked(),
+            cote=self.cote.isChecked(), format=self.format.currentData(), scara=self.scara.currentData(), adaos=self._adaos(), mana=mana,
+            date=dict(denumire=self.denumire.text(), numar=self.numar.text(), material=self.material.currentText(), masa=masa,
+                      desenat=self.desenat.text(), data=self.data.text()))
+        return dwg, info, Foaie(dwg, info)
 
     def reface(self):
         self.ceas.stop()
         if self.desen is None:
             return
-        d = self.dens.valoare()
-        masa = self.volum / 1e6 * d if d else None
-        self.masa.setText(f"{nr(masa, 3)} kg" if masa else "-")
         W.QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
-            self.dwg, self.info = self.desen.fa(
-                vederi=[k for k, b in self.ved.items() if b.isChecked()], sectiune=self.sect.isChecked(), ascunse=self.asc.isChecked(),
-                cote=self.cote.isChecked(), format=self.format.currentData(), scara=self.scara.currentData(),
-                date=dict(denumire=self.denumire.text(), numar=self.numar.text(), material=self.material.currentText(), masa=masa,
-                          desenat=self.desenat.text(), data=self.data.text()))
-            self.foaie = Foaie(self.dwg, self.info)
+            self.dwg, self.info, self.foaie = self._fa(False)
         except (EroareSolid, RuntimeError) as e:
             self._eroare(e)
             return
         finally:
             W.QApplication.restoreOverrideCursor()
+        if self.un:                              # vederile s-au putut schimba: unealta ramane, cota inceputa nu
+            self.un.update(v=None, p=[], m=None, ln=[], semn=[])
         self.vizor.arata(self.foaie)
+        self._straturi()
         are = [k for k, b in self.ved.items() if b.isChecked() and k != "izo"]
         self.sect.setEnabled(self.desen.V in are and self.desen.drum() is not None)
         self.sect.setToolTip("" if self.sect.isEnabled() else "Sectiunea se face numai prin gauri sau alezaje, in vederea \"%s\"" %
                              dt.VEDERI[self.desen.V].text)
-        self.b_dxf.setEnabled(True)
-        self.b_pdf.setEnabled(True)
+        self.a_dxf.setEnabled(True)
+        self.a_pdf.setEnabled(True)
+        self._scrie_mesaj()
+
+    def _scrie_mesaj(self):
         t = f"Format {self.info.format}, scara {dt.text_scara(self.info.scara)}."
         rau = list(dict.fromkeys(self.info.note))
         if not self.info.incape:
             rau.insert(0, "Vederile nu incap: alegeti alt format sau alta scara.")
+        if self.pierdute:
+            rau.append(dt.PIERDUTE % self.pierdute)
         self.mesaj.setText(t + "".join(f"<br><span style='color:#b35900'>{x}</span>" for x in rau))
+        self._stari()
 
     # ---- fisierele
     def _cale(self, ext, filtru):
@@ -401,7 +411,7 @@ class FereastraDesen(W.QDialog):
         if self.ceas.isActive():                 # ultimele litere scrise in indicator
             self.reface()
         try:
-            f(cale)
+            f(cale, *self._fa(True))             # plansa intreaga, cu cotele puse de mana
         except OSError as e:
             W.QMessageBox.critical(self, "Desen tehnic", f"Desenul nu a putut fi salvat:\n{cale}\n\n{e}")
             return
@@ -411,9 +421,9 @@ class FereastraDesen(W.QDialog):
     def salveaza_dxf(self, cale=None):
         cale = cale or self._cale("dxf", "Desen DXF (*.dxf)")
         if cale:
-            self._scrie(cale, lambda c: self.dwg.saveas(c))
+            self._scrie(cale, lambda c, dwg, _i, _f: dwg.saveas(c))
 
     def salveaza_pdf(self, cale=None):
         cale = cale or self._cale("pdf", "PDF (*.pdf)")
         if cale:
-            self._scrie(cale, lambda c: self.foaie.pdf(c))
+            self._scrie(cale, lambda c, _d, _i, foaie: foaie.pdf(c))

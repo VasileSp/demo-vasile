@@ -1,4 +1,5 @@
 """Verificarea butonului Desen tehnic: vederile, sectiunea, cotele si notele, plansa DXF / PDF, fereastra."""
+import copy
 import math
 import os
 
@@ -7,12 +8,13 @@ import numpy as np
 import shapely
 from ezdxf import bbox
 
+from . import adaosuri
 from . import desen_tehnic as dteh
 from . import profile, solid
 from .autotest import Robot, aprox, ok
 from .autotest_multe import _grila
 from .autotest_rotire import _doc, _drept, _rev, arbore_trepte
-from .document import Document
+from .document import Document, Schita
 
 
 def _cerc(x, y, r):
@@ -67,6 +69,8 @@ def _toate(dwg, tip, strat=None):
 
 
 def calcul(dt):
+    adaos.dt = dt
+    adaos()
     d = placa()
     ok("piesa de proba", not d.evalueaza()[1], str(d.evalueaza()[1]))
     D = dteh.Desen(d)
@@ -232,6 +236,260 @@ def calcul(dt):
         ok(f"gaura in lateralul cilindrului, la {profile.nr(dy)} de ax", n == 4, str(n))
 
 
+def _cota(D, info, v, fel, pts, loc, **k):
+    """O cota pusa de mana, ca din fereastra: punctele si locul in coordonatele vederii."""
+    return info.plansa.aseaza_cota(dict(v=v, fel=fel, p=[adaosuri.punct(D, v, q) for q in pts], **k), loc)
+
+
+def _masurat(dwg):
+    """Ce scrie pe cote, din blocurile lor."""
+    return sorted(e.plain_text() if e.dxftype() == "MTEXT" else e.dxf.text for d in dwg.modelspace().query("DIMENSION")
+                  for e in dwg.blocks.get(d.dxf.geometry).query("TEXT MTEXT"))
+
+
+def _tabel(info):
+    return [r.text for r in info.plansa.ad.rand]
+
+
+def adaos():
+    """Originea, tabelul de gauri, cotele puse de mana, stergerea celor automate."""
+    d = placa()
+    D = dteh.Desen(d)
+    simplu, info = D.fa()
+    # ---- tabelul
+    dwg, i = D.fa(adaos={"tabel": {}})
+    t = _tabel(i)
+    ok("tabelul de gauri: de la coltul din stanga jos, de sus in jos", t == [
+        ("1", "20", "80", "10", "stift"), ("2", "180", "80", "6,8", "M8 x 15 adanc"), ("3", "20", "20", "6,8", "M8 x 15 adanc"),
+        ("4", "180", "20", "9", "lamaj Ø14 x 8,6 (M8)")], str(t))
+    x = {e.dxf.text for e in _toate(dwg, "TEXT", "TABEL_GAURI")}
+    ok("  scris in plansa, cu numerele langa gauri", {"TABEL GAURI", "Nr.", "X", "Y", "Ø", "Observatii", "stift", "X0,Y0"} <= x, str(x))
+    ok("  notele gaurilor nu se mai repeta, a conturului ramane", len(_toate(simplu, "TEXT", "COTE")) > len(_toate(dwg, "TEXT", "COTE")) and
+       any("5 drept" in e.dxf.text for e in _toate(dwg, "TEXT", "COTE")))
+    t = _tabel(D.fa(adaos={"tabel": {"grup": True}})[1])
+    ok("  grupat dupa diametru", [q[3] for q in t] == ["10", "9", "6,8", "6,8"] and [q[0] for q in t] == ["1", "2", "3", "4"], str(t))
+    p = i.plansa
+    c = (p.tab.x, p.tab.y - p.tab.h, p.tab.x + p.tab.w, p.tab.y)
+    vz = [(*p.loc[k], p.loc[k][0] + p.v[k].w, p.loc[k][1] + p.v[k].h) for k in p.v]
+    ok("  nu acopera vederile si ramane in chenar", i.incape and all(c[2] < v[0] or v[2] < c[0] or c[3] < v[1] or v[3] < c[1] for v in vz) and
+       c[0] >= p.cadru[0] and c[3] <= p.cadru[3], f"{c} {vz}")
+    i = D.fa(adaos={"tabel": {"loc": [200.0, 100.0], "f": i.format, "nb": 2}}, format=i.format)[1]
+    ok("  mutat de mana, sta unde a fost pus", (i.plansa.tab.x, i.plansa.tab.y, i.plansa.tab.nb) == (200.0, 100.0, 2), str(i.plansa.tab))
+    # ---- originea
+    o = {"sus": adaosuri.punct(D, "sus", (30, 25))}
+    ok("originea se leaga de centrul gaurii", o["sus"].get("ref", {}).get("pct") == "centru", str(o))
+    dwg, i = D.fa(adaos={"tabel": {}, "origine": o})
+    ok("  tabelul se masoara de la ea", [q[1:3] for q in _tabel(i)] == [("0", "60"), ("160", "60"), ("0", "0"), ("160", "0")], str(_tabel(i)))
+    x = {e.dxf.text for e in _toate(dwg, "TEXT", "COTE")}
+    ok("  si cotele automate", {"-20", "0", "180", "-20", "80"} <= x, str(x))
+    q = _toate(dwg, "CIRCLE", "TABEL_GAURI")
+    ok("  semnul este in centrul gaurii", len(q) == 1 and np.allclose((q[0].dxf.center.x, q[0].dxf.center.y),
+       i.plansa.pe_hartie("sus", (30, 25)) * i.plansa.k, atol=1e-6), str(q and q[0].dxf.center))
+    # ---- cotele puse de mana
+    m = [_cota(D, info, "sus", "oriz", [(30, 85), (190, 25)], (110, 115)), _cota(D, info, "sus", "vert", [(30, 85), (190, 25)], (220, 50)),
+         _cota(D, info, "sus", "alin", [(30, 85), (90, 65)], (60, 90)), _cota(D, info, "sus", "unghi", [(10, 5), (210, 5), (10, 5), (10, 105)], (30, 25)),
+         _cota(D, info, "sus", "diam", [(30, 85)], (45, 95), r=5.0), _cota(D, info, "sus", "raza", [(190, 25)], (180, 15), r=7.0),
+         _cota(D, info, "fata", "oriz", [(183, 20), (197, 20)], (190, 28))]
+    dwg, i = D.fa(cote=False, adaos={"cote": m})
+    v = _masurat(dwg)
+    ok("cotele puse de mana: valorile", v == sorted(["160", "60", "63,246", "90°", "Ø10", "R7", "Ø14"]), str(v))
+    ok("  nimic de semnalat", not i.note and len([q for q in i.plansa.ob if q.cheie[0] == "m"]) == 7, str(i.note))
+    dwg, i = D.fa(cote=False, scara=0.2, adaos={"cote": m})
+    ok("  aceleasi la alta scara", _masurat(dwg) == v, str(_masurat(dwg)))
+    dwg.saveas(os.path.join(adaos.dt, "cote.dxf"))
+    ok("  si din fisierul DXF", _masurat(ezdxf.readfile(os.path.join(adaos.dt, "cote.dxf"))) == v)
+    s, r = i.plansa.strat(m)
+    s2, r2 = i.plansa.strat(m[:2])
+    ok("  stratul de pe ecran", len(r.ob) == 7 and r.pierdute == 0 and _masurat(s2) == ["160", "60"], str(_masurat(s2)))
+    # ---- cotele automate sterse
+    cheie = next(q.cheie for q in info.plansa.ob if q.cheie[:2] == ("n", "sus") and "stift" in q.cheie[2] or q.cheie[0] == "n" and "Ø10" in q.cheie[2])
+    dwg, i = D.fa(adaos={"scoase": [list(cheie)]})
+    ok("o nota automata stearsa", cheie[2] not in {e.dxf.text for e in _toate(dwg, "TEXT")} and cheie[2] in {e.dxf.text for e in _toate(simplu, "TEXT")},
+       str(cheie))
+    ok("  restul raman la locul lor", i.scara == info.scara and len(i.plansa.ob) == len(info.plansa.ob) - 1)
+    # ---- piesa se modifica
+    ad = {"cote": m, "origine": o, "tabel": {}}
+    s = d.op(d.op(4)["schita_id"])
+
+    def centru(x):
+        e = copy.deepcopy(s["schita"].elemente)
+        e[3]["c"] = [x, 85.0]
+        s["schita"] = Schita(e, s["schita"].info)
+    centru(40.0)
+    dwg, i = dteh.Desen(d).fa(cote=False, adaos=ad)
+    v = _masurat(dwg)
+    ok("gaura mutata cu 10: cotele merg dupa ea", "150" in v and "53,852" in v and "160" not in v and not i.note, f"{v} {i.note}")
+    ok("  si tabelul", _tabel(i)[0][1:3] == ("10", "60"), str(_tabel(i)))
+    centru(30.0)
+    d.sterge(next(q["id"] for q in d.ops if q["tip"] == "gol" and q["fel"] == "stift"))
+    dwg, i = dteh.Desen(d).fa(cote=False, adaos=ad)
+    ok("gaura stearsa: cotele ei nu se mai arata si se spune", _masurat(dwg) == sorted(["90°", "R7", "Ø14"]) and any("4 cote" in q for q in i.note),
+       f"{_masurat(dwg)} {i.note}")
+    d.sterge(next(q["id"] for q in d.ops if q["tip"] == "gol" and q["surub"] == "tarod"))
+    i = dteh.Desen(d).fa(cote=False, adaos=ad)[1]
+    ok("originea ramasa fara gaura: se spune, se masoara de la colt", any("Originea" in q for q in i.note) and _tabel(i)[0][1:3] == ("180", "80"),
+       f"{i.note} {_tabel(i)}")
+    # ---- piesa rotunda si gauri din lateral
+    D = dteh.Desen(flansa())
+    i = D.fa(adaos={"tabel": {}})[1]
+    ok("flansa: tabelul de la centru", [q[1:4] for q in _tabel(i)][2:4] == [("-42", "0", "9"), ("42", "0", "9")], str(_tabel(i)))
+    dwg, i = D.fa(adaos={"tabel": {}, "origine": {"fata": adaosuri.punct(D, "fata", (-60, 0))}})
+    ok("  originea din vederea din fata este valabila si de sus", [q[1:3] for q in _tabel(i)][2:4] == [("18", "0"), ("102", "0")], str(_tabel(i)))
+    ok("  iar centrul se coteaza de la ea, o data", _masurat(dwg).count("60") == 1, str(_masurat(dwg)))
+    d = Document()
+    a = d.extrude(d.adauga_figura(_drept(0, 0, 100, 60))["id"], (0, 1, 2, 3), 20, "+")["id"]
+    _gol(d, d.adauga_figura([_cerc(20, 30, 5)]), (0,), a, fel="simplu")
+    _gol(d, d.adauga_figura([_cerc(30, 10, 3)], "XZ"), (0,), a, fel="simplu")
+    D = dteh.Desen(d)
+    i = D.fa(vederi=["fata", "sus"], adaos={"tabel": {}})[1]
+    ok("gauri pe doua fete: numerotate mai departe, cu numele vederii", [q[:4] for q in _tabel(i)] == [("1", "20", "30", "10"), ("2", "30", "10", "6")] and
+       "De sus" in i.plansa.ad.tabel.linii and "Din fata" in i.plansa.ad.tabel.linii and not i.note, f"{_tabel(i)} {i.plansa.ad.tabel.linii} {i.note}")
+    i = D.fa(vederi=["sus"], adaos={"tabel": {}})[1]
+    ok("  fara vederea din fata, se spune ca lipseste una", len(_tabel(i)) == 1 and any("nu este in tabel" in q for q in i.note), str(i.note))
+    ok("fara gauri rotunde nu se face tabel", _fara_gauri())
+
+
+def _fara_gauri():
+    d, s = _doc(_drept(0, 0, 50, 30))
+    d.extrude(s["id"], (0, 1, 2, 3), 20, "+")
+    return dteh.Desen(d).fa(adaos={"tabel": {}})[1].plansa.tab is None
+
+
+def cotare(r, w, cap):
+    """Tabul Cote, cu mouse-ul."""
+    from PySide6 import QtCore, QtGui
+    from PySide6.QtTest import QTest
+    Qt = QtCore.Qt
+    w.a_desen.trigger()
+    f = w.f_desen
+    f.move(-6000, 0)
+    QTest.qWait(50)
+    v = f.vizor
+
+    def ec(k, q):
+        return v.pe_ecran(f.info.plansa.pe_hartie(k, q)).toPoint()
+
+    def muta(p, b=Qt.NoButton):
+        r.app.sendEvent(v, QtGui.QMouseEvent(QtCore.QEvent.MouseMove, QtCore.QPointF(p), QtCore.QPointF(v.mapToGlobal(p)), Qt.NoButton, b,
+                                             Qt.NoModifier))
+
+    def clic(k, q):
+        p = ec(k, q)
+        muta(p)
+        QTest.mouseClick(v, Qt.LeftButton, Qt.NoModifier, p)
+
+    def trage(p, q):
+        muta(p)
+        QTest.mousePress(v, Qt.LeftButton, Qt.NoModifier, p)
+        muta((p + q) / 2, Qt.LeftButton)
+        muta(q, Qt.LeftButton)
+        QTest.mouseRelease(v, Qt.LeftButton, Qt.NoModifier, q)
+
+    def poza(n):
+        if cap:
+            f.grab().save(os.path.join(cap, n + ".png"))
+    U, fisa = f.a_unelte, f.fisa
+    ok("tabul Cote, cu cele sase feluri de cote", [f.taburi.tabText(i) for i in range(2)] == ["Plansa", "Cote"] and
+       [U[k].text() for k in adaosuri.FELURI] == ["Orizontala", "Verticala", "Aliniata", "Unghiulara", "Diametru", "Raza"])
+    U["oriz"].trigger()
+    ok("  unealta deschide tabul si spune ce urmeaza", f.taburi.currentIndex() == 1 and U["oriz"].isChecked() and "primul punct" in f.ajutor.text(),
+       f.ajutor.text())
+    muta(ec("sus", (30, 85)))
+    ok("  punctul de sub mouse, cu coordonatele", v.eticheta.startswith("centru") and "X 20,000" in v.eticheta, v.eticheta)
+    clic("sus", (30, 85))
+    clic("sus", (190, 25))
+    muta(ec("sus", (110, 95)))
+    ok("  cota se vede inainte de a fi pusa", _masurat(f.vizor_dwg()) == ["160"] and not fisa().get("cote"), str(fisa().get("cote")))
+    poza("72_cota_in_lucru")
+    clic("sus", (110, 95))
+    ok("cota orizontala pusa", len(fisa()["cote"]) == 1 and fisa()["cote"][0]["fel"] == "oriz" and U["oriz"].isChecked(), str(fisa()))
+    clic("sus", (60, 5))
+    ok("  linie intreaga dintr-un clic", f.un["m"] is not None and "Clic unde" in f.ajutor.text(), f.ajutor.text())
+    QTest.keyClick(f, Qt.Key_Escape)
+    ok("  Esc renunta la cota, unealta ramane", f.un and not f.un["m"] and f.isVisible())
+    QTest.keyClick(f, Qt.Key_Escape)
+    ok("  inca un Esc renunta la unealta, fereastra ramane", f.un is None and f.isVisible() and not U["oriz"].isChecked())
+    U["oriz"].trigger()
+    clic("sus", (10, 40))
+    ok("distanta zero: se spune", "este 0" in f.ajutor.text() and f.un["m"] is None, f.ajutor.text())
+    U["unghi"].trigger()
+    clic("sus", (60, 5))
+    clic("sus", (10, 40))
+    clic("sus", (30, 20))
+    U["diam"].trigger()
+    clic("sus", (35, 85))
+    clic("sus", (50, 92))
+    U["raza"].trigger()
+    clic("sus", (190, 32))
+    clic("sus", (175, 38))
+    U["vert"].trigger()
+    clic("sus", (190, 25))
+    clic("sus", (190, 85))
+    clic("sus", (165, 55))
+    U["alin"].trigger()
+    clic("sus", (30, 25))
+    clic("sus", (90, 45))
+    clic("sus", (55, 45))
+    t = _masurat(f.vizor_dwg())
+    ok("toate felurile, cu mouse-ul", t == sorted(["160", "90°", "Ø10", "R7", "60", "63,246"]), str(t))
+    U["alin"].trigger()
+    ok("  acelasi buton opreste unealta", f.un is None and not U["alin"].isChecked())
+    inainte = copy.deepcopy(fisa()["cote"])
+    trage(ec("sus", (110, 95)), ec("sus", (110, 100)))
+    ok("cota mutata prin tragere", abs(fisa()["cote"][0]["loc"][1] - 100) < 0.6 and fisa()["cote"][1:] == inainte[1:], str(fisa()["cote"][0]))
+    f.a_undo.trigger()
+    ok("  Anuleaza", fisa()["cote"] == inainte)
+    f.a_redo.trigger()
+    ok("  Refa", fisa()["cote"] != inainte and not f.a_redo.isEnabled())
+    f.a_undo.trigger()
+    clic("sus", (110, 95))
+    ok("clic pe o cota o alege", f.ales == ("m", 0), str(f.ales))
+    f.sterge_ales()
+    ok("  Del o sterge", len(fisa()["cote"]) == 5)
+    f.a_undo.trigger()
+    # ---- tabelul, originea
+    f.a_tabel.trigger()
+    ok("tabelul de gauri din buton", f.a_tabel.isChecked() and f.info.plansa.tab is not None and len(f.info.plansa.ad.rand) == 4)
+    U["origine"].trigger()
+    clic("sus", (30, 25))
+    ok("originea pusa cu un clic", list(fisa()["origine"]) == ["sus"] and f.un is None and _tabel(f.info)[2][1:3] == ("0", "0"), str(fisa().get("origine")))
+    poza("73_origine_tabel")
+    t = f.info.plansa.tab
+    p = v.pe_ecran((t.x + 10, t.y - 8)).toPoint()
+    trage(p, p + QtCore.QPoint(-60, 40))
+    q = f.info.plansa.tab
+    ok("tabelul mutat prin tragere", abs(q.x - (t.x - 60 / v.z)) < 0.05 and abs(q.y - (t.y - 40 / v.z)) < 0.05 and f.a_tloc.isEnabled(), f"{t} {q}")
+    f.a_grup.trigger()
+    ok("  grupat, ramane unde a fost dus", [x[3] for x in _tabel(f.info)] == ["10", "9", "6,8", "6,8"] and abs(f.info.plansa.tab.x - q.x) < 1e-6)
+    f.a_tloc.trigger()
+    ok("  inapoi la locul ales de program", abs(f.info.plansa.tab.x - t.x) < 0.01 and f.a_grup.isChecked())
+    # ---- stergerea celor automate
+    U["sterge"].trigger()
+    o = next(x for x in f.info.plansa.ob if x.cheie[0] == "n")
+    a, b, _r = o.caps[-1]
+    p = v.pe_ecran((a + b) / 2).toPoint()
+    muta(p)
+    QTest.mouseClick(v, Qt.LeftButton, Qt.NoModifier, p)
+    ok("nota automata stearsa cu un clic", fisa()["scoase"] == [list(o.cheie)] and not any(x.cheie == o.cheie for x in f.info.plansa.ob), str(fisa().get("scoase")))
+    ok("  si se poate aduce inapoi", f.a_inapoi.isEnabled() and (f.a_inapoi.trigger() or any(x.cheie == o.cheie for x in f.info.plansa.ob)))
+    f.unealta(None)
+    # ---- salvarea
+    cx = os.path.join(adaos.dt, "cu_cote.dxf")
+    f.salveaza_dxf(cx)
+    x = ezdxf.readfile(cx)
+    ok("DXF-ul salvat are si cotele puse de mana, tabelul si originea", {"R7", "90°", "63,246"} <= set(_masurat(x)) and
+       {"TABEL GAURI", "X0,Y0"} <= {e.dxf.text for e in _toate(x, "TEXT", "TABEL_GAURI")}, str(_masurat(x)))
+    n = copy.deepcopy(fisa())
+    f.asc.click()
+    f.accept()
+    w.a_desen.trigger()
+    f = w.f_desen
+    f.move(-6000, 0)
+    ok("la redeschidere, totul este la loc", f.fisa()["cote"] == n["cote"] and f.a_tabel.isChecked() and f.asc.isChecked() and len(f.ob_mana) == 6 and
+       f.numar.text() == n.get("numar", ""), f.mesaj.text())
+    f.accept()
+
+
 def fereastra(dt, cap):
     from PySide6 import QtCore, QtGui
     from PySide6.QtTest import QTest
@@ -320,6 +578,8 @@ def fereastra(dt, cap):
         w.f_desen.move(-6000, 0)
         ok("la redeschidere, datele sunt cele scrise", w.f_desen.numar.text() == "MT-42" and w.f_desen.material.currentText() == "Cupru")
         w.f_desen.accept()
+        adaos.dt = dt
+        cotare(r, w, cap)
         for o in w.doc.ops:
             if o["tip"] == "extrude":
                 o["vizibil"] = False

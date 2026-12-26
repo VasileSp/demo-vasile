@@ -38,7 +38,7 @@ Git: ramura `modelare3d` din repo-ul PUBLIC VasileSp/demo-vasile. Nu se pun dese
   ales), Masura (orizontala, verticala, aliniata, unghiulara).
 - Desenare complexa: porneste DXF Manager cu proiectia corpurilor pe plan; desenul de acolo vine in planul din 3D.
 - Revolve: profilul importat sau desenat se roteste in jurul unei axe alese oricum in planul lui.
-- Desen tehnic: un buton face singur desenul tehnic din piesa 3D.
+- Desen tehnic: un buton face singur desenul tehnic din piesa 3D. In fereastra lui: tab de cote, semnul de origine, tabel de gauri.
 - Butoanele in partea de sus a ecranului; in stanga, arborele cu operatiile.
 - Interfata si documentele fara diacritice (ca in celelalte programe); numerele cu virgula.
 - Doua incercari 3D mai vechi in DXF Manager nu i-au placut: functiile noi se fac dupa cerintele lui, pe rand,
@@ -100,6 +100,11 @@ Git: ramura `modelare3d` din repo-ul PUBLIC VasileSp/demo-vasile. Nu se pun dese
   acolo sunt cele stiute ca "nu contur" de DXF Manager si de import. Ce costa este HLR (~0,5 s pe vedere la 40 de gauri): se tine
   minte in `Desen._gata`. `Document.fise` = datele din indicator, in `.m3d`; numele celui care deseneaza, numai in setari.
   `plansa.py` se importa abia la prima apasare (0,4 s).
+- Ce pune utilizatorul pe desenul tehnic: `adaosuri.py` (fara Qt, parte din `_Plansa`): `agatari` = punctele / liniile / cercurile unei vederi,
+  `zerouri` = originea, `randuri` / `tabel`, `cota_mana`; `self.ob` = ce se poate alege pe foaie, cu `cheie` ("m", i) cota de mana,
+  ("x" / "y" / "d" / "n", ...) automate, ("t",), ("o", vedere). `cotare.py` = tabul Cote (mouse, anulare, mutare). Datele: `Document.fise[corp]`
+  ("origine", "tabel", "cote", "scoase", "optiuni"); fisa se completeaza, nu se inlocuieste. Cotele de mana sunt pe ecran un strat separat
+  (`_Plansa.strat`), cea in lucru inca unul: plansa nu se reface la mouse; la salvare `fa(mana=True)` le pune in DXF.
 - Cutia de incadrare OpenCASCADE poate fi mai mare decat corpul (0,2 mm la spline): se folosesc `solid.puncte`.
 - Stilul mouse-ului se pune cu `iren.style`: pus direct in VTK, pyvista il inlocuieste la dublu-clic.
 - `m3d/montaj.py` - regulile si rezolvarea lor (Gauss-Newton pe miscarea rigida, 24 de pozitii de pornire);
