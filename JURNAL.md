@@ -16,6 +16,8 @@ ingropat) este din tabelul Misumi dupa JIS B 1176 - DIN 974-1 are la unele surub
 
 **Verificat:** autotest in patru parti, volumele fata de valori exacte.
 
+**Confirmat de utilizator:** lamajul ramane dupa tabelul JIS; cotele se schimba de mana la fiecare gaura.
+
 **Unde s-a ramas:** utilizatorul incearca v0.5.
 
 ## 26.12.2026 - v0.4 (Gol, stergere 2D, copiere)
