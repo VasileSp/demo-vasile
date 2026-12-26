@@ -56,6 +56,18 @@ def _deseneaza(q, nume):
             q.setBrush(QtGui.QColor(c))
             q.drawPolygon(pg)
         _sageata(q, P(34, 30), P(34, 9), PORT)
+    elif nume == "culoare":
+        q.setPen(_pen(GRI, 1.8))
+        q.setBrush(QtGui.QColor(ALB))
+        c = QtGui.QPainterPath(P(20, 5))
+        c.cubicTo(P(38, 5), P(40, 24), P(29, 24))
+        c.cubicTo(P(21, 24), P(30, 35), P(20, 35))
+        c.cubicTo(P(-1, 35), P(-1, 5), P(20, 5))
+        q.drawPath(c)
+        q.setPen(QtCore.Qt.NoPen)
+        for x, y, cul in ((11, 16, "#d6453d"), (18, 11, "#f2b705"), (27, 14, VERDE), (10, 25, ALBASTRU)):
+            q.setBrush(QtGui.QColor(cul))
+            q.drawEllipse(P(x, y), 3, 3)
     elif nume in ("undo", "redo"):
         if nume == "redo":
             q.translate(40, 0)
@@ -77,6 +89,19 @@ def _deseneaza(q, nume):
         q.drawRect(QtCore.QRectF(13, 14, 14, 12))
     else:
         _cub(q, nume)
+
+
+def mostra(culoare):
+    """Patratel colorat pentru meniul de culori."""
+    pm = QtGui.QPixmap(32, 32)
+    pm.fill(QtCore.Qt.transparent)
+    q = QtGui.QPainter(pm)
+    q.setRenderHint(QtGui.QPainter.Antialiasing)
+    q.setPen(_pen(GRI, 1.5))
+    q.setBrush(QtGui.QColor(culoare))
+    q.drawRoundedRect(QtCore.QRectF(2, 2, 28, 28), 5, 5)
+    q.end()
+    return QtGui.QIcon(pm)
 
 
 def iconita(nume):

@@ -20,7 +20,7 @@ vtk.vtkMapper.SetResolveCoincidentTopologyToPolygonOffset()
 
 FUNDAL, FUNDAL_SUS = "#eef2f6", "#cfdae6"
 C_LINIE, C_AUX, C_DESCHIS = "#12406e", "#a06a2c", "#8a939c"
-C_CORP, C_CORP_SEL, C_MUCHIE = "#b9c4cf", "#8fc1ee", "#26313c"
+C_CORP, C_CORP_SEL, C_MUCHIE = "#b9c4cf", "#1c7ed6", "#26313c"
 C_SUB, C_SEL, C_PREV = "#2f9e44", "#e8590c", "#f7a34b"
 PRAG_PX = 7                                       # cat de aproape de o linie trebuie sa fie clicul [pixeli]
 
@@ -118,7 +118,7 @@ class Vedere(QtInteractor):
         self.iren.interactor.SetInteractorStyle(self.stil)
         self.add_axes(xlabel="X", ylabel="Y", zlabel="Z", line_width=3)
         self.schite, self.corpuri = {}, {}        # id -> dict(...)
-        self._ev, self._sub, self._prev, self._org = [], [], [], []
+        self._ev, self._sub, self._prev, self._org, self._baza = [], [], [], [], []
         self._cheie_sub = None
         self._picker = vtk.vtkCellPicker()
         self._picker.SetTolerance(0.0005)
@@ -190,25 +190,23 @@ class Vedere(QtInteractor):
 
     @staticmethod
     def _mesh(forma):
-        from OCP.Bnd import Bnd_Box
-        from OCP.BRepBndLib import BRepBndLib
-        b = Bnd_Box()
-        BRepBndLib.Add_s(forma, b)
-        diag = b.CornerMin().Distance(b.CornerMax())
-        V, T, M = solid.plasa(forma, diag)
+        """-> (suprafata cu normale, muchiile, plasa bruta, fata fiecarui triunghi)."""
+        V, T, M, F = solid.plasa(forma, solid.diagonala(forma))
         m = pv.PolyData(V, np.column_stack([np.full(len(T), 3), T]).ravel())
         n = vtk.vtkPolyDataNormals()              # punctele nu sunt comune intre fete: muchiile raman vii
         n.SetInputData(m)
         n.SplittingOff()
         n.ConsistencyOff()
         n.Update()
-        return n.GetOutput(), linii(M)
+        return n.GetOutput(), linii(M), (V, T), F
 
-    def pune_corp(self, oid, forma):
+    def pune_corp(self, oid, corp, culoare=None):
+        """corp = {"id", "forma", "membri"} din Document.evalueaza."""
         self.scoate_corp(oid)
-        m, e = self._mesh(forma)
-        a = self._actor(m, C_CORP, lumina=True)
-        self.corpuri[oid] = dict(actori=[a, self._actor(e, C_MUCHIE, gros=1.4)], forma=forma)
+        m, e, vt, F = self._mesh(corp["forma"])
+        a = self._actor(m, culoare or C_CORP, lumina=True)
+        self.corpuri[oid] = dict(actori=[a, self._actor(e, C_MUCHIE, gros=1.4)], corp=corp, forma=corp["forma"],
+                                 plasa=vt, tri_fata=F, fete=solid.fete(corp["forma"]))
         self._picker.AddPickList(a)
 
     def scoate_corp(self, oid):
@@ -217,9 +215,15 @@ class Vedere(QtInteractor):
             self._picker.DeletePickList(c["actori"][0])
             self._scoate(c["actori"])
 
+    def coloreaza(self, oid, culoare=None):
+        self.corpuri[oid]["actori"][0].GetProperty().SetColor(pv.Color(culoare or C_CORP).float_rgb)
+
     def alege_corp(self, oid):
+        """Corpul ales are muchiile groase, albastre; culoarea lui ramane cea adevarata."""
         for k, c in self.corpuri.items():
-            c["actori"][0].GetProperty().SetColor(pv.Color(C_CORP_SEL if k == oid else C_CORP).float_rgb)
+            p = c["actori"][1].GetProperty()
+            p.SetColor(pv.Color(C_CORP_SEL if k == oid else C_MUCHIE).float_rgb)
+            p.SetLineWidth((3.2 if k == oid else 1.4) * self.devicePixelRatioF())
 
     def _evid(self, lista, sid, profil, culoare, gros, opac):
         self._scoate(lista)
@@ -243,10 +247,33 @@ class Vedere(QtInteractor):
         self._evid(self._sub, sid, profil, C_SUB, 3.0, 0.12)
         self.render()
 
+    def _evid_fata(self, lista, fata, culoare, opac):
+        """Evidentiaza o fata: (corpul, indicele fetei) sau None."""
+        self._scoate(lista)
+        if fata is None or fata[0] not in self.corpuri:
+            return
+        c = self.corpuri[fata[0]]
+        V, T = c["plasa"]
+        t = T[c["tri_fata"] == fata[1]]
+        m = pv.PolyData(V, np.column_stack([np.full(len(t), 3), t]).ravel())
+        lista.append(self._actor(m, culoare, self.sus, opac=opac))
+
+    def sub_fata(self, fata=None):
+        """Suprafata de sub cursor, cand se alege baza."""
+        k = ("fata", fata) if fata else None
+        if k != self._cheie_sub:
+            self._cheie_sub = k
+            self._evid_fata(self._sub, fata, C_SUB, 0.45)
+            self.render()
+
+    def baza(self, fata=None):
+        """Suprafata aleasa ca baza."""
+        self._evid_fata(self._baza, fata, C_CORP_SEL, 0.35)
+
     def previzualizeaza(self, forma=None):
         self._scoate(self._prev)
         if forma is not None:
-            m, e = self._mesh(forma)
+            m, e, _vt, _f = self._mesh(forma)
             self._prev += [self._actor(m, C_PREV, lumina=True, opac=0.55), self._actor(e, "#b3541e", gros=1.6)]
 
     # -------------------------------------------------- camera
@@ -381,10 +408,13 @@ class Vedere(QtInteractor):
                 best = (sid, p, "interior")
         return best
 
-    def corp_la(self, x, y):
-        if self.corpuri and self._picker.Pick(x, y, 0, self.renderer):
+    def fata_la(self, x, y):
+        """Suprafata de corp de sub cursor -> (corpul, indicele fetei, punctul 3D) sau None."""
+        if self.corpuri and self._picker.Pick(x, y, 0, self.renderer) and self._picker.GetCellId() >= 0:
             a = self._picker.GetActor()
-            return next((k for k, c in self.corpuri.items() if c["actori"][0] is a), None)
+            for k, c in self.corpuri.items():
+                if c["actori"][0] is a:
+                    return k, int(c["tri_fata"][self._picker.GetCellId()]), np.array(self._picker.GetPickPosition())
         return None
 
     # -------------------------------------------------- imagine

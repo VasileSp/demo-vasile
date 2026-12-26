@@ -1,7 +1,10 @@
 """Corpuri solide exacte (OpenCASCADE prin OCP): extrudare, volum, triangulare pentru afisare, export STEP."""
 import numpy as np
+from OCP.Bnd import Bnd_Box
 from OCP.BRep import BRep_Tool
-from OCP.BRepAdaptor import BRepAdaptor_Curve
+from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
+from OCP.BRepAlgoAPI import BRepAlgoAPI_Fuse
+from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepBuilderAPI import (BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeVertex,
                                 BRepBuilderAPI_MakeWire)
 from OCP.BRepCheck import BRepCheck_Analyzer
@@ -12,10 +15,12 @@ from OCP.collections import Array1_double, Array1_gp_Pnt, Array1_int
 from OCP.GC import GC_MakeArcOfCircle
 from OCP.GCPnts import GCPnts_TangentialDeflection
 from OCP.Geom import Geom_BSplineCurve
+from OCP.GeomAbs import GeomAbs_SurfaceType
 from OCP.gp import gp_Ax2, gp_Ax3, gp_Circ, gp_Dir, gp_Pln, gp_Pnt, gp_Vec
 from OCP.GProp import GProp_GProps
 from OCP.IFSelect import IFSelect_ReturnStatus
 from OCP.Interface import Interface_Static
+from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
 from OCP.STEPControl import STEPControl_StepModelType, STEPControl_Writer
 from OCP.TopAbs import TopAbs_Orientation, TopAbs_ShapeEnum
 from OCP.TopExp import TopExp_Explorer
@@ -39,6 +44,12 @@ class Plan:
         self.nume = nume
         self.x, self.y, self.n = (np.array(v, float) for v in self.AXE[nume])
         self.o = np.array(self.AXA_COTA[nume][1], float) * cota + self.x * dx + self.y * dy
+
+    def mutat(self, d):
+        """Acelasi plan, deplasat cu d dupa normala."""
+        p = Plan(self.nume)
+        p.o = self.o + self.n * d
+        return p
 
     def p3(self, P):
         """Puncte 2D (N x 2) -> 3D (N x 3)."""
@@ -145,7 +156,68 @@ def extrude(profil, plan, dist, sens="+"):
     return s
 
 
+# ------------------------------------------------------------ unire
+def _cutie(s):
+    b = Bnd_Box()
+    BRepBndLib.Add_s(s, b)
+    return b
+
+
+def diagonala(s):
+    b = _cutie(s)
+    return b.CornerMin().Distance(b.CornerMax())
+
+
+def uneste(a, b):
+    """Corpul unic format din a si b, sau None daca nu se ating pe o suprafata (o muchie sau un punct comun nu ajung)."""
+    if _cutie(a).IsOut(_cutie(b)):
+        return None
+    f = BRepAlgoAPI_Fuse(a, b)
+    if not f.IsDone():
+        raise EroareSolid("Corpurile nu au putut fi unite.")
+    s = list(_exploreaza(f.Shape(), TopAbs_ShapeEnum.TopAbs_SOLID))
+    if len(s) != 1:
+        return None
+    s = s[0]
+    try:                                        # fetele aflate in acelasi plan devin una singura
+        u = ShapeUpgrade_UnifySameDomain(s, True, True, False)
+        u.Build()
+        n = list(_exploreaza(u.Shape(), TopAbs_ShapeEnum.TopAbs_SOLID))
+        if len(n) == 1 and BRepCheck_Analyzer(n[0]).IsValid() and abs(volum(n[0]) - volum(s)) <= 1e-6 * volum(s):
+            return n[0]
+    except Exception:                           # OCC arunca erori proprii; corpul nesimplificat este bun
+        pass
+    if not BRepCheck_Analyzer(s).IsValid():
+        raise EroareSolid("Corpul rezultat din unire nu este valid.")
+    return s
+
+
+def fete(s):
+    """Pentru fiecare fata, in ordinea din `plasa`: (punct, normala spre exterior) la fetele plane, altfel None."""
+    out = []
+    for f in _exploreaza(s, TopAbs_ShapeEnum.TopAbs_FACE):
+        f = TopoDS.Face(f)
+        a = BRepAdaptor_Surface(f)
+        if a.GetType() != GeomAbs_SurfaceType.GeomAbs_Plane:
+            out.append(None)
+            continue
+        ax = a.Plane().Position()
+        x, y, p = ax.XDirection(), ax.YDirection(), ax.Location()
+        n = np.cross((x.X(), x.Y(), x.Z()), (y.X(), y.Y(), y.Z()))
+        if f.Orientation() == TopAbs_Orientation.TopAbs_REVERSED:
+            n = -n
+        out.append((np.array([p.X(), p.Y(), p.Z()]), n))
+    return out
+
+
 # ------------------------------------------------------------ masuri
+def volum_plasa(s, defl=0.0005, unghi=0.01):
+    """Volumul din triunghiuri fine (pentru curbele rationale, unde integrarea OCC greseste ~0,3%)."""
+    V, T, _m, _f = plasa(s, 0, defl, unghi)
+    a, b, c = V[T[:, 0]], V[T[:, 1]], V[T[:, 2]]
+    return float(np.einsum("ij,ij->i", a, np.cross(b, c)).sum() / 6)
+
+
 def volum(s):
     g = GProp_GProps()
     BRepGProp.VolumeProperties_s(s, g)
@@ -161,11 +233,11 @@ def _exploreaza(s, tip):
 
 
 def plasa(s, diag, defl=None, unghi=0.15):
-    """-> (puncte, triunghiuri, muchii): triunghiurile fiecarei fete au punctele lor; muchii = lista de linii frante."""
+    """-> (puncte, triunghiuri, muchii, fata fiecarui triunghi). Fetele nu au puncte comune; muchii = linii frante."""
     defl = defl or min(max(diag * 5e-4, 0.005), 0.5)
     BRepMesh_IncrementalMesh(s, defl, False, unghi, True)
-    V, T, n0 = [], [], 0
-    for f in _exploreaza(s, TopAbs_ShapeEnum.TopAbs_FACE):
+    V, T, F, n0 = [], [], [], 0
+    for k, f in enumerate(_exploreaza(s, TopAbs_ShapeEnum.TopAbs_FACE)):
         f = TopoDS.Face(f)
         loc = TopLoc_Location()
         tr = BRep_Tool.Triangulation_s(f, loc)
@@ -179,6 +251,7 @@ def plasa(s, diag, defl=None, unghi=0.15):
         for i in range(1, tr.NbTriangles() + 1):
             a, b, c = tr.Triangle(i).Get()
             T.append((n0 + a - 1, n0 + c - 1, n0 + b - 1) if rev else (n0 + a - 1, n0 + b - 1, n0 + c - 1))
+            F.append(k)
         n0 += tr.NbNodes()
     M, vazut = [], []
     for e in _exploreaza(s, TopAbs_ShapeEnum.TopAbs_EDGE):
@@ -188,7 +261,7 @@ def plasa(s, diag, defl=None, unghi=0.15):
         c = BRepAdaptor_Curve(TopoDS.Edge(e))
         d = GCPnts_TangentialDeflection(c, 0.1, defl)
         M.append(np.array([(p.X(), p.Y(), p.Z()) for p in (d.Value(i) for i in range(1, d.NbPoints() + 1))]))
-    return np.array(V, float), np.array(T, int), M
+    return np.array(V, float), np.array(T, int), M, np.array(F, int)
 
 
 # ------------------------------------------------------------ STEP

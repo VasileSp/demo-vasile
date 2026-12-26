@@ -69,15 +69,40 @@ class _Panou(W.QWidget):
 
 
 class PanouExtrude(_Panou):
+    cere = QtCore.Signal(object)                 # "profil" sau felul bazei ales de utilizator
+
     def __init__(self):
         super().__init__("Extrude")
-        self.profil = W.QLabel()
-        self.profil.setWordWrap(True)
+        self.profil = W.QPushButton()            # apasat = clicurile din vedere aleg profilul
+        self.profil.setObjectName("camp")
+        self.profil.setCheckable(True)
+        self.profil.setToolTip("Apasati ca sa alegeti alt profil")
+        self.profil.clicked.connect(lambda: self.cere.emit("profil"))
+        self.baza = W.QComboBox()
+        self.baza.setToolTip("De unde porneste extrudarea")
+        for text, cod in (("alegeti baza...", None), ("", "schita"), ("Suprafata unui corp", "fata"),
+                          ("Plan la o cota", "plan")):
+            self.baza.addItem(text, cod)
+        self.baza.model().item(0).setEnabled(False)
+        self.baza.activated.connect(lambda _i: self.cere.emit(self.baza.currentData()))
+        self.e_cota, self.cota = W.QLabel(), Numar(0.0)
         self.dist = Numar(20.0, pozitiv=True)
         self.sens = W.QComboBox()
+        self.contact = W.QLabel()
+        self.contact.setWordWrap(True)
+        self.unit, self.separat = W.QRadioButton("Se uneste cu ele"), W.QRadioButton("Ramane corp separat")
+        self.unit.setChecked(True)
         self.form.addRow("Profil", self.profil)
+        self.form.addRow("Baza", self.baza)
+        self.form.addRow(self.e_cota, self.cota)
         self.form.addRow("Distanta [mm]", self.dist)
         self.form.addRow("Directia", self.sens)
+        self.form.addRow(self.contact)
+        self.form.addRow(self.unit)
+        self.form.addRow(self.separat)
+        self.atinge([])
+        self.cota.schimbat.connect(self.schimbat)
+        self.cota.returnPressed.connect(self.gata)
         self.dist.schimbat.connect(self.schimbat)
         self.sens.currentIndexChanged.connect(self.schimbat)
         self.dist.returnPressed.connect(self.gata)
@@ -96,6 +121,20 @@ class PanouExtrude(_Panou):
         self.sens.addItem("Simetric", "=")
         self.sens.setCurrentIndex(self.sens.findData(ales))
         self.sens.blockSignals(False)
+        self.e_cota.setText(f"Cota {axa} [mm]")
+
+    def pune_baza(self, cod, text_schita="", text_fata=None):
+        self.baza.setItemText(1, text_schita)
+        self.baza.setItemText(2, text_fata or "Suprafata unui corp")
+        self.baza.setCurrentIndex(self.baza.findData(cod) if cod else 0)
+        self.form.setRowVisible(self.cota, cod == "plan")
+        self.baza.setStyleSheet("" if cod else "QComboBox { border:2px solid #e8590c; }")
+
+    def atinge(self, nume):
+        """Corpurile atinse: abia atunci are rost intrebarea daca se unesc."""
+        self.contact.setText("<b>Atinge:</b> " + ", ".join(nume) if nume else "")
+        for w in (self.contact, self.unit, self.separat):
+            self.form.setRowVisible(w, bool(nume))
 
 
 class PanouImport(_Panou):

@@ -5,13 +5,16 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from . import DATA_VERSIUNE, VERSIUNE, solid
 from .document import Document
-from .iconite import iconita
+from .iconite import iconita, mostra
 from .panouri import PanouExtrude, PanouImport
 from .profile import nr
 from .solid import EroareSolid
-from .vedere import Vedere
+from .vedere import C_CORP, Vedere
 
 Qt, W = QtCore.Qt, QtWidgets
+CULORI = (("Otel", "#b9c4cf"), ("Gri inchis", "#6b7682"), ("Albastru", "#4f8fd0"), ("Verde", "#57a773"),
+          ("Galben", "#f2c230"), ("Portocaliu", "#ee8a3a"), ("Rosu", "#d6554d"), ("Violet", "#9270c2"),
+          ("Bronz", "#c08a4e"), ("Alb", "#f4f4f1"))
 FILTRU = "Piesa modelare3d (*.m3d)"
 STIL = """
 QToolBar { background:#f7f9fb; border:0; border-bottom:1px solid #c9d2db; spacing:2px; padding:3px; }
@@ -26,6 +29,8 @@ QTreeWidget::item:selected { background:#cfe2f5; color:#10202f; }
 QLabel#titlu { font-weight:600; font-size:11pt; color:#1d4f80; }
 QLabel#cap { font-weight:600; padding:7px 10px; background:#e9eef3; color:#33414e; }
 QPushButton { padding:5px 14px; }
+QPushButton#camp { text-align:left; padding:5px 8px; background:white; border:1px solid #b5c0ca; border-radius:3px; }
+QPushButton#camp:checked { border:2px solid #e8590c; background:#fff4ec; }
 QPushButton#ok { background:#2c6fb0; color:white; border:0; border-radius:4px; font-weight:600; }
 QPushButton#ok:hover { background:#24609a; }
 QPushButton#ok:disabled { background:#b8c4d0; }
@@ -71,6 +76,7 @@ class Fereastra(W.QMainWindow):
         self.p_ext.gata.connect(self._extrude_gata)
         self.p_ext.renunta.connect(self.opreste)
         self.p_ext.schimbat.connect(lambda: self._t_prev.start())
+        self.p_ext.cere.connect(self._cere)
         self.p_imp.gata.connect(self._import_aplica)
         self.p_imp.renunta.connect(lambda: self.arbore.setCurrentItem(None))
         self.panou = W.QStackedWidget()
@@ -81,7 +87,7 @@ class Fereastra(W.QMainWindow):
         st = W.QSplitter(Qt.Vertical)
         st.addWidget(self.arbore)
         st.addWidget(self.panou)
-        st.setSizes([430, 330])
+        st.setSizes([330, 430])
         st.setCollapsible(0, False)
         stanga = W.QWidget()
         lay = W.QVBoxLayout(stanga)
@@ -120,6 +126,7 @@ class Fereastra(W.QMainWindow):
                           "Importa unul sau mai multe desene DXF in planul XY")
         self.a_ext = A("Extrude", self.extrude, "extrude", "E", "Extrudeaza profilul ales, si numai pe el")
         self.a_ext.setCheckable(True)
+        self.a_cul = A("Culoare", lambda: None, "culoare", ajutor="Culoarea corpului ales")
         self.a_undo = A("Anuleaza", lambda: self._istoric(self.doc.anuleaza), "undo", "Ctrl+Z")
         self.a_redo = A("Refa", lambda: self._istoric(self.doc.reface), "redo", "Ctrl+Y")
         ved = [A(t, lambda c=c: self.v.priveste(c), c, sc, "Vedere: " + t) for t, c, sc in
@@ -141,6 +148,10 @@ class Fereastra(W.QMainWindow):
         b.setMenu(m)
         b.setPopupMode(W.QToolButton.MenuButtonPopup)
         tb.addAction(self.a_ext)
+        tb.addAction(self.a_cul)
+        b = tb.widgetForAction(self.a_cul)
+        b.setMenu(self._meniu_culori(W.QMenu(b)))
+        b.setPopupMode(W.QToolButton.InstantPopup)
         tb.addSeparator()
         tb.addActions([self.a_undo, self.a_redo])
         tb.addSeparator()
@@ -173,12 +184,10 @@ class Fereastra(W.QMainWindow):
     # ================================================== afisare
     def reface_tot(self):
         """Arborele si vederea dupa documentul curent."""
-        for d in (self.v.schite, self.v.corpuri):
-            for k in list(d):
-                o = self.doc.op(k)
-                if o is None or not o["vizibil"]:
-                    (self.v.scoate_schita if d is self.v.schite else self.v.scoate_corp)(k)
-        rele = {}
+        for k in list(self.v.schite):
+            o = self.doc.op(k)
+            if o is None or not o["vizibil"]:
+                self.v.scoate_schita(k)
         for o in self.doc.ops:
             if o["tip"] == "import":
                 if o["vizibil"]:
@@ -187,21 +196,27 @@ class Fereastra(W.QMainWindow):
                     if not s or s.get("k") != k or s["schita"] is not o["schita"]:
                         self.v.pune_schita(o["id"], o["schita"], self.doc.plan(o))
                         self.v.schite[o["id"]]["k"] = k
-            else:
-                try:
-                    forma = self.doc.calculeaza(o)
-                except EroareSolid as e:
-                    rele[o["id"]] = str(e)
-                    self.v.scoate_corp(o["id"])
-                    continue
-                c = self.v.corpuri.get(o["id"])
-                if o["vizibil"] and (not c or c["forma"] is not forma):
-                    self.v.pune_corp(o["id"], forma)
-        self._arbore(rele)
+        self._arata_corpuri()
+        _c, rele, uniri = self.doc.evalueaza()
+        self._arbore(rele, uniri)
         self._stare()
         self.v.randeaza()
 
-    def _arbore(self, rele):
+    def _arata_corpuri(self, pana=None):
+        """Corpurile vizibile; cu `pana`, asa cum erau inaintea acelei operatii."""
+        viz = {c["id"]: c for c in self.doc.evalueaza(pana)[0] if self.doc.op(c["id"])["vizibil"]}
+        for k in list(self.v.corpuri):
+            if k not in viz:
+                self.v.scoate_corp(k)
+        for k, c in viz.items():
+            a, cul = self.v.corpuri.get(k), self.doc.op(k).get("culoare")
+            if a and a["forma"] is c["forma"]:
+                a["corp"] = c
+                self.v.coloreaza(k, cul)
+            else:
+                self.v.pune_corp(k, c, cul)
+
+    def _arbore(self, rele, uniri):
         ales = self._oid()
         self.arbore.blockSignals(True)
         self.arbore.clear()
@@ -217,7 +232,10 @@ class Fereastra(W.QMainWindow):
                 sf = "Desen 2D importat in planul " + o["plan"]
             else:
                 t = f"{o['nume']}   {nr(o['dist'])} mm"
-                sf = "Din " + self.doc.op(o["schita_id"])["nume"]
+                sf = f"Din {self.doc.op(o['schita_id'])['nume']}, baza: {self._text_baza(o)}"
+                if o["id"] in uniri:
+                    cu = ", ".join(self.doc.op(k)["nume"] for k in uniri[o["id"]])
+                    t += f"   (unit cu {cu})"
             it = W.QTreeWidgetItem(rad, [t])
             it.setIcon(0, iconita(o["tip"]))
             it.setData(0, Qt.UserRole, o["id"])
@@ -231,6 +249,20 @@ class Fereastra(W.QMainWindow):
                 self.arbore.setCurrentItem(it)
         rad.setExpanded(True)
         self.arbore.blockSignals(False)
+
+    def _text_baza(self, o):
+        """Baza extrudarii, in cuvinte."""
+        b = o["baza"]
+        try:
+            pl = self.doc.plan(self.doc.op(o["schita_id"]))
+            axa, a = solid.Plan.AXA_COTA[pl.nume]
+            c = pl.mutat(self.doc.baza_dist(o)).o
+            cota = f"{axa} {nr(sum(x * y for x, y in zip(c, a)))}"
+        except EroareSolid as e:
+            return str(e)
+        if b["tip"] == "fata":
+            return f"{self.doc.op(b['op'])['nume']}, {cota}"
+        return f"{'Planul desenului' if b['tip'] == 'schita' else 'Plan'}, {cota}"
 
     def _nume_piesa(self):
         return os.path.splitext(os.path.basename(self.doc.cale))[0] if self.doc.cale else "Piesa noua"
@@ -246,11 +278,14 @@ class Fereastra(W.QMainWindow):
         are = self._oid() is not None and not self.cmd
         self.a_modif.setEnabled(are)
         self.a_sterge.setEnabled(are)
+        self.a_cul.setEnabled(are and d.corp_al(self._oid()) is not None)
 
     def _indica(self, text=None):
         if text is None:
             if self.cmd:
                 text = ("Extrude: alegeti un profil (clic pe linia lui sau in interior)." if not self.sel else
+                        "Extrude: alegeti baza - clic pe o suprafata a unui corp sau planul, din lista Baza."
+                        if self.cmd["baza"] is None else
                         "Extrude: scrieti distanta, apoi Enter sau OK. Esc = renunta.")
             elif not self.doc.ops:
                 text = "Importati unul sau mai multe desene DXF (butonul Import DXF sau trageti fisierele aici)."
@@ -275,7 +310,8 @@ class Fereastra(W.QMainWindow):
         if self.cmd:
             return
         o = self.doc.op(self._oid())
-        self.v.alege_corp(o["id"] if o else None)
+        corp = self.doc.corp_al(o["id"]) if o and o["tip"] == "extrude" else None
+        self.v.alege_corp(corp and corp["id"])
         if o and self.sel:
             self._alege(None)
         if o and o["tip"] == "import":
@@ -283,10 +319,13 @@ class Fereastra(W.QMainWindow):
             self.panou.setCurrentWidget(self.p_imp)
         else:
             self.panou.setCurrentIndex(0)
-        if o and o["tip"] == "extrude":
-            v = self.doc.volum(o)
-            self._indica(f"{o['nume']}: {self.doc.profil(o)[1].descriere()}, {nr(o['dist'])} mm, volum "
-                         f"{nr(v / 1000, 3)} cm³. Dublu-clic in arbore = modifica.")
+        if corp:
+            n = len(corp["membri"])
+            self._indica(f"{o['nume']}: {self.doc.profil(o)[1].descriere()}, {nr(o['dist'])} mm.   "
+                         f"Corpul{f' (unit din {n} extrudari)' if n > 1 else ''}: "
+                         f"{nr(self.doc.volum_corp(corp) / 1000, 3)} cm³.   Dublu-clic in arbore = modifica.")
+        elif o and o["tip"] == "extrude":
+            self._indica(f"{o['nume']}: {self.doc.evalueaza()[1].get(o['id'], '')} Dublu-clic in arbore = modifica.")
         else:
             self._indica()
         self._stare()
@@ -309,8 +348,43 @@ class Fereastra(W.QMainWindow):
         m = W.QMenu(self)
         m.addAction("Modifica", lambda: self.modifica(oid))
         m.addAction("Redenumeste...", lambda: self.redenumeste(oid))
+        if self.doc.corp_al(oid):
+            self._meniu_culori(m.addMenu(iconita("culoare"), "Culoarea corpului"))
         m.addAction("Sterge", lambda: self.sterge(oid))
         m.exec(self.arbore.viewport().mapToGlobal(p))
+
+    def _meniu_culori(self, m):
+        for nume, c in CULORI:
+            m.addAction(mostra(c), nume, lambda c=c: self.culoare(None if c == C_CORP else c))
+        m.addSeparator()
+        m.addAction("Alta culoare...", self.alta_culoare)
+        return m
+
+    def culoare(self, c):
+        """Coloreaza corpul ales in arbore (None = culoarea obisnuita)."""
+        oid = self._oid()
+        if self.cmd is None and oid is not None and self.doc.corp_al(oid):
+            self.doc.coloreaza(oid, c)
+            self.reface_tot()
+
+    def alta_culoare(self):
+        corp = self.doc.corp_al(self._oid())
+        if self.cmd is not None or not corp:
+            return
+        k = corp["id"]
+        veche = self.doc.op(k).get("culoare")
+        d = W.QColorDialog(QtGui.QColor(veche or C_CORP), self)
+        d.setWindowTitle("Culoarea corpului")
+
+        def arata(c):                            # se vede pe corp in timp ce se alege
+            if k in self.v.corpuri:
+                self.v.coloreaza(k, c)
+                self.v.render()
+        d.currentColorChanged.connect(lambda c: arata(c.name()))
+        if d.exec() == W.QDialog.Accepted:
+            self.culoare(d.currentColor().name())
+        else:
+            arata(veche)
 
     def redenumeste(self, oid):
         o = self.doc.op(oid)
@@ -335,6 +409,10 @@ class Fereastra(W.QMainWindow):
         self.p_ext.pune_plan(s["plan"])
         self.p_ext.sens.setCurrentIndex(self.p_ext.sens.findData(o["sens"]))
         self.p_ext.dist.pune(o["dist"])
+        self.cmd["baza"] = dict(o["baza"])
+        if o["baza"]["tip"] == "plan":
+            self.p_ext.cota.pune(o["baza"]["cota"])
+        (self.p_ext.separat if not o["uneste"] and self._atingea(o) else self.p_ext.unit).setChecked(True)
         self._alege((s["id"], s["schita"].profil(o["profil"])))
 
     def sterge(self, oid):
@@ -362,6 +440,7 @@ class Fereastra(W.QMainWindow):
             self.panou.setCurrentIndex(0)
         if self.cmd is not None:
             if self.sel:
+                self.cmd["pas"] = "baza" if self.v.corpuri else "profil"
                 pl = self.doc.op(self.sel[0])
                 self.p_ext.pune_plan(pl["plan"])
                 if self.v.drept_pe(self.doc.plan(pl)):       # privit drept, inaltimea nu s-ar vedea
@@ -374,9 +453,12 @@ class Fereastra(W.QMainWindow):
         self.v.render()
 
     def _clic(self, x, y):
+        if self.cmd is not None and self.cmd["pas"] == "baza" and self._clic_baza(x, y):
+            return
         r = self.v.profil_la(x, y)
         if self.cmd is None and (r is None or r[2] == "interior"):
-            corp = self.v.corp_la(x, y)
+            f = self.v.fata_la(x, y)
+            corp = self.doc.op_la(self.v.corpuri[f[0]]["corp"], f[2]) if f else None
             folosit = r and any(o["schita_id"] == r[0] and tuple(o["profil"]) == r[1].cheie
                                 for o in self.doc.ops if o["tip"] == "extrude")
             if corp is not None and (r is None or folosit):
@@ -397,10 +479,15 @@ class Fereastra(W.QMainWindow):
             self.v.sub_cursor()
             self.st_coord.setText("")
             return
-        r = self.v.profil_la(x, y)
-        self.v.sub_cursor(*(r[:2] if r and r[1] else (None, None)))
         q = self.v.pe_plan(x, y, solid.Plan("XY"))
         self.st_coord.setText(f"X {q[0]:.2f}   Y {q[1]:.2f}   " if q else "")
+        if self.cmd is not None and self.cmd["pas"] == "baza":
+            f = self.v.fata_la(x, y)
+            if f:
+                self.v.sub_fata(f[:2] if self._fata_buna(f)[0] else None)
+                return
+        r = self.v.profil_la(x, y)
+        self.v.sub_cursor(*(r[:2] if r and r[1] else (None, None)))
 
     # ================================================== Extrude
     def extrude(self):
@@ -412,42 +499,132 @@ class Fereastra(W.QMainWindow):
         self._alege(sel)
 
     def _incepe(self, oid):
-        self.cmd = {"oid": oid}
+        self._arata_corpuri(oid)                 # la modificare: corpurile dinaintea operatiei
+        # daca exista deja corpuri, baza trebuie aleasa; altfel este planul desenului
+        self.cmd = {"oid": oid, "pas": "profil", "baza": None if self.v.corpuri else {"tip": "schita"}, "atinse": []}
+        self.p_ext.unit.setChecked(True)
         if oid is None:
             self.p_ext.dist.pune(float(self.setari.value("dist", 20.0)))
         self.p_ext.titlu.setText("Extrude" if oid is None else "Modifica " + self.doc.op(oid)["nume"])
         self.panou.setCurrentWidget(self.p_ext)
-        c = self.v.corpuri.get(oid)
-        if c:                                    # corpul vechi se ascunde cat timp se modifica
-            for a in c["actori"]:
-                a.VisibilityOff()
+
+    def _atingea(self, o):
+        try:
+            return bool(self.doc.atinse(self.doc.calculeaza(o), o["id"]))
+        except EroareSolid:
+            return False
+
+    # ---- baza
+    def _fata_buna(self, f):
+        """Suprafata f (corp, indice, punct) poate fi baza? -> (normala sau None, motivul)."""
+        fp = self.v.corpuri[f[0]]["fete"][f[1]]
+        if fp is None:
+            return None, "Suprafata aleasa nu este plana."
+        if self.sel and abs(fp[1] @ self.doc.plan(self.doc.op(self.sel[0])).n) < 1 - 1e-9:
+            return None, "Suprafata aleasa nu este paralela cu planul desenului."
+        return fp, ""
+
+    def _clic_baza(self, x, y):
+        f = self.v.fata_la(x, y)
+        if not f or not self.sel:
+            return False
+        fp, rau = self._fata_buna(f)
+        b = self.doc.refera(self.v.corpuri[f[0]]["corp"], *self._pe_fata(f[2], fp)) if fp else None
+        if b is None:
+            self._indica(rau or "Suprafata aceasta nu poate fi folosita ca baza.")
+            return True
+        self.cmd["baza"] = b
+        self.v.sub_fata()
+        self.v.baza(f[:2])
+        # directia porneste din corp in afara
+        n = self.doc.plan(self.doc.op(self.sel[0])).n
+        s = self.p_ext.sens
+        if s.currentData() != "=":
+            s.setCurrentIndex(s.findData("+" if fp[1] @ n > 0 else "-"))
+        self._dupa_baza(self.p_ext.dist)
+        return True
+
+    @staticmethod
+    def _pe_fata(q, fp):
+        """Punctul de sub cursor, adus exact pe planul fetei; normala ei."""
+        p, n = fp
+        return q - n * float((q - p) @ n), n
+
+    def _cere(self, ce):
+        """Utilizatorul a apasat pe Profil sau a ales felul bazei din lista."""
+        if self.cmd is None:
+            return
+        if ce == "profil":
+            self.cmd["pas"] = "profil"
+            self._previzualizare()
+            return
+        self.v.baza()
+        self.cmd["pas"] = "baza" if self.v.corpuri else "profil"
+        if ce == "fata":
+            self.cmd["baza"] = None              # urmeaza clicul pe suprafata
+            self._dupa_baza(None)
+        elif ce == "plan":
+            self.cmd["baza"] = {"tip": "plan", "cota": self.p_ext.cota.valoare() or 0.0}
+            self._dupa_baza(self.p_ext.cota)
+        else:
+            self.cmd["baza"] = {"tip": "schita"}
+            self._dupa_baza(self.p_ext.dist)
+
+    def _dupa_baza(self, camp):
+        self._previzualizare()
+        self._indica()
+        if camp:
+            camp.setFocus()
+            camp.selectAll()
 
     def _previzualizare(self):
         if self.cmd is None:
             return
         self._t_prev.stop()
-        p, forma, rau = self.p_ext, None, ""
-        if not self.sel:
-            p.profil.setText("<i>alegeti-l in desen</i>")
-        else:
-            sid, pr = self.sel
-            p.profil.setText(f"{pr.descriere()}<br><span style='color:#5b6670'>{self.doc.op(sid)['nume']}</span>")
-            d = p.dist.valoare()
-            if d is None:
+        p, c, forma, rau, spus = self.p_ext, self.cmd, None, "", ""
+        c["atinse"] = []
+        p.profil.setChecked(c["pas"] == "profil")
+        p.profil.setText(f"{self.sel[1].descriere()}  ({self.doc.op(self.sel[0])['nume']})" if self.sel
+                         else "alegeti-l in desen")
+        if c["baza"] and c["baza"]["tip"] == "plan" and p.cota.valoare() is not None:
+            c["baza"]["cota"] = p.cota.valoare()
+        self._arata_baza()
+        if self.sel:
+            if c["baza"] is None:
+                spus = "Alegeti baza: clic pe o suprafata a unui corp sau planul, din lista."
+            elif p.dist.valoare() is None:
                 rau = "Distanta trebuie sa fie un numar mai mare decat 0."
+            elif c["baza"]["tip"] == "plan" and p.cota.valoare() is None:
+                rau = "Cota planului nu este un numar."
             else:
                 try:
                     forma = self.doc.calculeaza(self._date())
+                    c["atinse"] = self.doc.atinse(forma, c["oid"])
                 except EroareSolid as e:
-                    rau = str(e)
+                    forma, rau = None, str(e)
+        p.atinge([" + ".join(self.doc.op(k)["nume"] for k in a["membri"]) for a in c["atinse"]])
         self.v.previzualizeaza(forma)
         p.b_ok.setEnabled(forma is not None)
-        p.spune(rau or (f"Volum: {nr(self.doc.volum(self._date()) / 1000, 3)} cm³" if forma else ""), bool(rau))
+        p.spune(rau or (f"Volum: {nr(self.doc.volum(self._date()) / 1000, 3)} cm³" if forma else spus), bool(rau))
         self.v.randeaza()
 
+    def _arata_baza(self):
+        """Lista Baza dupa starea comenzii."""
+        p, b = self.p_ext, self.cmd["baza"]
+        plan_d, fata = "Planul desenului", None
+        if self.sel:
+            o = {"schita_id": self.sel[0]}
+            plan_d = self._text_baza(dict(o, baza={"tip": "schita"}))
+            if b and b["tip"] == "fata":
+                fata = self._text_baza(dict(o, baza=b))
+        p.pune_baza(b and b["tip"], plan_d, fata)
+        p.baza.setEnabled(self.sel is not None)
+
     def _date(self):
-        return dict(schita_id=self.sel[0], profil=list(self.sel[1].cheie), dist=self.p_ext.dist.valoare(),
-                    sens=self.p_ext.sens.currentData())
+        d = dict(schita_id=self.sel[0], profil=list(self.sel[1].cheie), dist=self.p_ext.dist.valoare(),
+                 sens=self.p_ext.sens.currentData(), baza=dict(self.cmd["baza"]),
+                 uneste=bool(self.cmd["atinse"]) and self.p_ext.unit.isChecked())
+        return d if self.cmd["oid"] is None else dict(d, id=self.cmd["oid"])
 
     def _extrude_gata(self):
         if self.cmd is None:
@@ -457,7 +634,8 @@ class Fereastra(W.QMainWindow):
             return
         d, oid = self._date(), self.cmd["oid"]
         if oid is None:
-            self.doc.extrude(d["schita_id"], d["profil"], d["dist"], d["sens"])
+            o = self.doc.extrude(**{("cheie" if k == "profil" else k): v for k, v in d.items()})
+            self.doc.vizibil(o["id"], True)      # si corpul cu care s-a unit, daca era ascuns
             self.setari.setValue("dist", d["dist"])
         else:
             self.doc.modifica(oid, **d)
@@ -465,13 +643,10 @@ class Fereastra(W.QMainWindow):
 
     def opreste(self):
         """Inchide comanda in lucru."""
-        c = self.v.corpuri.get(self.cmd and self.cmd["oid"])
-        if c:
-            for a in c["actori"]:
-                a.VisibilityOn()
         self.cmd = None
         self._t_prev.stop()
         self.v.previzualizeaza()
+        self.v.baza()
         self.v.sub_cursor()
         self.panou.setCurrentIndex(0)
         self.reface_tot()

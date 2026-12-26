@@ -20,6 +20,8 @@ Git: ramura `modelare3d` din repo-ul PUBLIC VasileSp/demo-vasile. Nu se pun dese
 - Programul incepe cu importul unuia sau mai multor DXF. Importul este in planul XY daca nu e specificat alt plan.
 - Primul buton dupa Import este Extrude: se alege profilul si se extrudeaza NUMAI acel profil. Desenele din interiorul
   sau din afara lui nu se scad si nu se extrudeaza: raman forme 2D in XY, la Z0, ca la import.
+- Daca exista deja corpuri, Extrude cere baza (suprafata sau plan) si intreaba daca noul corp se uneste cu cele atinse.
+- Culoarea se alege pe corp.
 - Butoanele in partea de sus a ecranului; in stanga, arborele cu operatiile.
 - Interfata si documentele fara diacritice (ca in celelalte programe); numerele cu virgula.
 - Doua incercari 3D mai vechi in DXF Manager nu i-au placut: functiile noi se fac dupa cerintele lui, pe rand,
@@ -35,6 +37,9 @@ Git: ramura `modelare3d` din repo-ul PUBLIC VasileSp/demo-vasile. Nu se pun dese
 - `m3d/solid.py` - OpenCASCADE prin OCP 8 (`OCP.collections` in loc de TColgp): `Plan`, extrudare, triangulare, STEP.
   Integrarea volumului greseste ~0,3% la curbele rationale (elipse), corpul e corect: volumul afisat vine din arie.
 - `m3d/document.py` - lista de operatii (parametrica), anuleaza / refa, fisierul `.m3d` (JSON, contine desenele).
+  `evalueaza(pana)` = corpurile dupa operatii; un corp are id-ul primei lui extrudari si `membri`. Suprafetele se tin
+  minte parametric (`baza`: extrudarea + "start" / "sfarsit" / linia din profil), nu prin fetele OpenCASCADE, care se
+  schimba la fiecare unire. Orice operatie noua care face suprafete trebuie sa le dea in `fete_op`.
 - `m3d/vedere.py` - VTK / pyvistaqt: stratul de sus arata desenele prin corpuri; alegerea profilului cu mouse-ul.
 - `m3d/fereastra.py`, `panouri.py`, `iconite.py` - fereastra. `m3d/autotest.py`, `exemple.py` - verificarea.
 
