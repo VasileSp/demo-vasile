@@ -1,6 +1,13 @@
 DXF Manager - istoricul modificarilor
 ======================================
-Versiunea curenta: 4.99 (26.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 5.00 (26.12.2026). Cele mai noi modificari sunt primele.
+
+v5.00  -  26.12.2026
+    Previzualizare la Deschide si la Importa: fereastra noua de alegere (lista cu data si marime,
+    cautare, folderele recente) cu desenul fisierului in dreapta. Importa: cercurile si arcele
+    venite ca polilinii (din segmente drepte sau din doua semicercuri) devin cercuri si arce
+    adevarate, cu centru. Curatare DXF: verificare noua, Cercuri / arce desenate din segmente
+    drepte.
 
 v4.99  -  26.12.2026
     Buton nou Importa (bara Fisier): unul sau mai multe fisiere DXF / PLD (Kovoprog) aduse pe
