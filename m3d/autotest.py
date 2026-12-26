@@ -1,5 +1,5 @@
 """Verificare automata: python modelare3d.py --autotest raport.txt   (--capturi in plus: imaginile ferestrei).
---calcul / --fereastra ruleaza numai o parte (se pot porni amandoua deodata, cu rapoarte diferite).
+--calcul / --fereastra / --goluri / --fereastra2 ruleaza numai o parte (se pot porni deodata, cu rapoarte diferite).
 Calculul se verifica fata de valori exacte; fereastra se conduce cu clicuri si taste reale (in afara ecranului)."""
 import json
 import math
@@ -421,49 +421,77 @@ def captura(w, cale):
     pm.save(cale)
 
 
+class Robot:
+    """Conduce o fereastra adevarata, in afara ecranului, cu evenimente Qt de mouse si taste."""
+
+    def __init__(self, dt, cap=None):
+        from PySide6 import QtCore, QtGui, QtWidgets
+        from PySide6.QtTest import QTest
+        from .fereastra import Fereastra
+        self.C, self.G, self.Qt, self.T, self.cap = QtCore, QtGui, QtCore.Qt, QTest, cap
+        self.app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv[:1])
+        self.app.setStyle("Fusion")
+        self.w = Fereastra(QtCore.QSettings(os.path.join(dt, "setari.ini"), QtCore.QSettings.IniFormat))
+        self.w.setAttribute(self.Qt.WA_ShowWithoutActivating)
+        self.w.move(-6000, 0)
+        self.w.show()
+        QTest.qWait(300)
+        self.app.setActiveWindow(self.w)         # scurtaturile merg numai in fereastra activa (doar in Qt)
+
+    def poza(self, nume):
+        if self.cap:
+            captura(self.w, os.path.join(self.cap, nume + ".png"))
+
+    def pixel(self, p):                          # punct 3D -> punct Qt in vedere
+        v = self.w.v
+        x, y = v._pixeli(np.array([p], float))[0]
+        r = v.devicePixelRatioF()
+        return self.C.QPoint(round(x / r), round((v.render_window.GetSize()[1] - 1 - y) / r))
+
+    def misca(self, q, but=None):                # QTest.mouseMove ar muta cursorul adevarat al utilizatorului
+        Qt = self.Qt
+        g = self.C.QPointF(self.w.v.mapToGlobal(q))
+        self.app.sendEvent(self.w.v, self.G.QMouseEvent(self.C.QEvent.MouseMove, self.C.QPointF(q), g, Qt.NoButton,
+                                                        but or Qt.NoButton, Qt.NoModifier))
+
+    def rotita(self, q, sus=True):
+        Qt = self.Qt
+        g = self.C.QPointF(self.w.v.mapToGlobal(q))
+        self.app.sendEvent(self.w.v, self.G.QWheelEvent(
+            self.C.QPointF(q), g, self.C.QPoint(), self.C.QPoint(0, 120 if sus else -120), Qt.NoButton,
+            Qt.NoModifier, Qt.NoScrollPhase, False))
+
+    def clic(self, p):
+        q = self.pixel(p)
+        self.misca(q)
+        self.T.mouseClick(self.w.v, self.Qt.LeftButton, self.Qt.NoModifier, q)
+        self.T.qWait(60)
+
+    def but(self, a):
+        self.T.mouseClick(self.w.toolbar.widgetForAction(a), self.Qt.LeftButton)
+        self.T.qWait(60)
+
+    def bifa(self, b):                           # butoanele rotunde si casutele: clicul trebuie sa cada pe ele
+        self.T.mouseClick(b, self.Qt.LeftButton, self.Qt.NoModifier, self.C.QPoint(8, b.height() // 2))
+        self.T.qWait(40)
+
+    def scrie(self, camp, text):
+        camp.selectAll()
+        self.T.keyClicks(camp, text)
+        self.T.qWait(200)                        # previzualizarea porneste dupa 120 ms
+
+    def lista(self, combo, cod):
+        k = combo.findData(cod)
+        combo.setCurrentIndex(k)
+        combo.activated.emit(k)
+        self.T.qWait(200)
+
+
 def fereastra(dt, cap=None):
+    R = Robot(dt, cap)
     from PySide6 import QtCore, QtGui, QtWidgets
-    from PySide6.QtTest import QTest
-    from .fereastra import Fereastra
-    Qt = QtCore.Qt
-    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv[:1])
-    app.setStyle("Fusion")
-    w = Fereastra(QtCore.QSettings(os.path.join(dt, "setari.ini"), QtCore.QSettings.IniFormat))
-    w.setAttribute(Qt.WA_ShowWithoutActivating)
-    w.move(-6000, 0)
-    w.show()
-    QTest.qWait(300)
-    app.setActiveWindow(w)                       # scurtaturile merg numai in fereastra activa (doar in Qt)
-
-    def poza(nume):
-        if cap:
-            captura(w, os.path.join(cap, nume + ".png"))
-
-    def pixel(p):                                # punct 3D -> punct Qt in vedere
-        x, y = w.v._pixeli(np.array([p], float))[0]
-        r = w.v.devicePixelRatioF()
-        return QtCore.QPoint(round(x / r), round((w.v.render_window.GetSize()[1] - 1 - y) / r))
-
-    def misca(q, but=Qt.NoButton):               # QTest.mouseMove ar muta cursorul adevarat al utilizatorului
-        g = QtCore.QPointF(w.v.mapToGlobal(q))
-        app.sendEvent(w.v, QtGui.QMouseEvent(QtCore.QEvent.MouseMove, QtCore.QPointF(q), g, Qt.NoButton, but,
-                                             Qt.NoModifier))
-
-    def rotita(q, sus=True):
-        g = QtCore.QPointF(w.v.mapToGlobal(q))
-        app.sendEvent(w.v, QtGui.QWheelEvent(QtCore.QPointF(q), g, QtCore.QPoint(), QtCore.QPoint(0, 120 if sus else -120),
-                                             Qt.NoButton, Qt.NoModifier, Qt.NoScrollPhase, False))
-
-    def clic(p):
-        q = pixel(p)
-        misca(q)
-        QTest.mouseClick(w.v, Qt.LeftButton, Qt.NoModifier, q)
-        QTest.qWait(60)
-
-    def but(a):
-        QTest.mouseClick(w.toolbar.widgetForAction(a), Qt.LeftButton)
-        QTest.qWait(60)
-
+    w, app, Qt, QTest = R.w, R.app, R.Qt, R.T
+    poza, pixel, misca, rotita, clic, but = R.poza, R.pixel, R.misca, R.rotita, R.clic, R.but
     try:
         ok("butoanele: intai Import DXF, apoi Extrude", w.toolbar.actions()[:2] == [w.a_import, w.a_ext])
         ok("Extrude inactiv fara desen", not w.a_ext.isEnabled())
@@ -478,6 +506,8 @@ def fereastra(dt, cap=None):
         clic((92, 43, 0))
         ok("clic in interior: cel mai mic profil (Ø20)", w.sel and w.sel[1].descriere() == "Cerc Ø20")
         clic((60, 0, 0))
+        clic((60, 0, 0))                         # doua clicuri iuti in acelasi loc
+        ok("dupa dublu-clic in vedere mouse-ul alege mai departe", w.v.iren.interactor.GetInteractorStyle() is w.v.stil)
         poza("2_profil")
         but(w.a_ext)
         ok("Extrude deschide panoul, cu vederea izometrica", w.cmd and w.panou.currentWidget() is w.p_ext
@@ -679,8 +709,10 @@ def ruleaza(raport):
         sys.excepthook = lambda t, v, tb: erori.append("".join(traceback.format_exception(t, v, tb)))
         exemple.placa(os.path.join(dt, "placa.dxf"))
         exemple.capac(os.path.join(dt, "capac.dxf"))
-        parti = [f for a, f in (("--calcul", lambda: calcul(dt)), ("--fereastra", lambda: fereastra(dt, cap)))
-                 if a in sys.argv] or [lambda: calcul(dt), lambda: fereastra(dt, cap)]
+        from . import autotest_goluri as g
+        toate = {"--calcul": lambda: calcul(dt), "--fereastra": lambda: fereastra(dt, cap),
+                 "--goluri": lambda: g.calcul(dt), "--fereastra2": lambda: g.fereastra(dt, cap)}
+        parti = [f for a, f in toate.items() if a in sys.argv] or list(toate.values())
         for f in parti:
             try:
                 f()

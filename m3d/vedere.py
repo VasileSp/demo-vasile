@@ -115,7 +115,7 @@ class Vedere(QtInteractor):
         rw.SetNumberOfLayers(max(2, rw.GetNumberOfLayers()))
         rw.AddRenderer(self.sus)
         self.stil = _Stil(self)
-        self.iren.interactor.SetInteractorStyle(self.stil)
+        self.iren.style = self.stil               # prin pyvista: altfel, la dublu-clic, isi pune la loc stilul ei
         self.add_axes(xlabel="X", ylabel="Y", zlabel="Z", line_width=3)
         self.schite, self.corpuri = {}, {}        # id -> dict(...)
         self._ev, self._sub, self._prev, self._org, self._baza, self._el = [], [], [], [], [], []
@@ -164,13 +164,15 @@ class Vedere(QtInteractor):
     # -------------------------------------------------- continut
     def pune_schita(self, oid, schita, plan):
         self.scoate_schita(oid)
-        norm, aux, desch, seg, idx = [], [], [], [], []
+        norm, aux, desch, seg, idx, ax = [], [], [], [], [], []
         for i, (e, P) in enumerate(zip(schita.elemente, schita.puncte)):
+            if i in schita.sterse:
+                continue
             Q = plan.p3(P)
             (aux if e.get("aux") else norm if i in schita.in_profile else desch).append(Q)
-            if not e.get("aux"):
-                seg.append(np.hstack([Q[:-1], Q[1:]]))
-                idx.append(np.full(len(Q) - 1, schita.copii.get(i, i)))
+            seg.append(np.hstack([Q[:-1], Q[1:]]))
+            idx.append(np.full(len(Q) - 1, schita.copii.get(i, i)))
+            ax.append(np.full(len(Q) - 1, bool(e.get("aux"))))
         act = []
         for parti, c, g in ((norm, C_LINIE, 1.8), (desch, C_DESCHIS, 1.8), (aux, C_AUX, 1.0)):
             m = linii(parti)
@@ -178,7 +180,8 @@ class Vedere(QtInteractor):
                 act.append(self._actor(m, c, gros=g))
                 act.append(self._actor(m, c, self.sus, gros=g, opac=0.45 if c != C_AUX else 0.2))
         self.schite[oid] = dict(actori=act, schita=schita, plan=plan, seg=np.vstack(seg) if seg else np.zeros((0, 6)),
-                                idx=np.concatenate(idx) if idx else np.zeros(0, int))
+                                idx=np.concatenate(idx) if idx else np.zeros(0, int),
+                                aux=np.concatenate(ax) if ax else np.zeros(0, bool))
         lim = self.limite()
         if lim is not None:
             self._origine(max(0.12 * float(np.linalg.norm(lim[1] - lim[0])), 5.0))
@@ -317,9 +320,40 @@ class Vedere(QtInteractor):
         return 2 * self.renderer.GetActiveCamera().GetParallelScale() / max(self.render_window.GetSize()[1], 1) \
             * self.devicePixelRatioF()
 
-    def previzualizeaza(self, forma=None):
+    def contur(self, P, culoare):
+        """O singura linie franta, evidentiata (muchia din care porneste un gol)."""
+        self.contururi([P], culoare)
+
+    def contururi(self, parti=(), culoare=C_PREV):
+        """Linii evidentiate: copiile unei forme, formele de sters."""
+        self._scoate(self._el)
+        m = linii(parti)
+        if m is not None:
+            self._el.append(self._actor(m, culoare, self.sus, gros=3.2))
+
+    def sub_linii(self, parti=()):
+        """Liniile de sub cursor."""
+        k = ("linii", len(parti), tuple(parti[0][0]), tuple(parti[-1][-1])) if len(parti) else None
+        if k != self._cheie_sub:
+            self._cheie_sub = k
+            self._scoate(self._sub)
+            m = linii(parti)
+            if m is not None:
+                self._sub.append(self._actor(m, C_SUB, self.sus, gros=4.0))
+            self.render()
+
+    def unealta(self, forme=()):
+        """Golul: volumul scos, vazut prin corp."""
         self._scoate(self._prev)
-        if forma is not None:
+        for f in forme:
+            m, e, _vt, _f = self._mesh(f)
+            self._prev += [self._actor(m, C_SEL, self.sus, opac=0.16), self._actor(e, C_SEL, self.sus, gros=1.8)]
+
+    def previzualizeaza(self, *forme):
+        self._scoate(self._prev)
+        for forma in forme:
+            if forma is None:
+                continue
             m, e, _vt, _f = self._mesh(forma)
             self._prev += [self._actor(m, C_PREV, lumina=True, opac=0.55), self._actor(e, "#b3541e", gros=1.6)]
 
@@ -416,8 +450,8 @@ class Vedere(QtInteractor):
         Q = np.column_stack([P, np.ones(len(P))]) @ M.T
         return np.column_stack([(Q[:, 0] / Q[:, 3] + 1) * L / 2, (Q[:, 1] / Q[:, 3] + 1) * H / 2])
 
-    def linie_la(self, x, y):
-        """Cea mai apropiata linie de desen -> (sid, indicele elementului) sau None."""
+    def linie_la(self, x, y, aux=False):
+        """Cea mai apropiata linie de desen -> (sid, indicele elementului) sau None; aux = si axele."""
         best = (PRAG_PX * self.devicePixelRatioF(), None)
         q = np.array([x, y], float)
         for sid, s in self.schite.items():
@@ -427,6 +461,8 @@ class Vedere(QtInteractor):
             D = B - A
             t = np.clip(((q - A) * D).sum(1) / np.maximum((D * D).sum(1), 1e-12), 0, 1)
             d = np.hypot(*(A + D * t[:, None] - q).T)
+            if not aux:
+                d[s["aux"]] = np.inf
             k = int(d.argmin())
             if d[k] < best[0]:
                 best = (float(d[k]), (sid, int(s["idx"][k])))

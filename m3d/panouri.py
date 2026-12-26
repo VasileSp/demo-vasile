@@ -1,8 +1,9 @@
-"""Panourile din stanga, sub arbore: Extrude (nou / modificare) si datele unui desen importat."""
+"""Panourile din stanga, sub arbore: cate unul pentru fiecare comanda si unul pentru datele unui desen importat."""
 import math
 
 from PySide6 import QtCore, QtWidgets
 
+from .gauri import FILETE, NUMAI_CERC, filet_apropiat
 from .montaj import FELURI
 from .profile import nr
 from .solid import Plan
@@ -148,7 +149,9 @@ class PanouImport(_Panou):
         self.plan.addItems(list(Plan.AXE))
         self.cota, self.dx, self.dy = Numar(), Numar(), Numar()
         self.e_cota, self.e_dx, self.e_dy = W.QLabel(), W.QLabel(), W.QLabel()
+        self.b_inapoi = W.QPushButton("Adu inapoi ce s-a sters")
         self.form.addRow(self.info)
+        self.form.addRow(self.b_inapoi)
         self.form.addRow("Planul", self.plan)
         self.form.addRow(self.e_cota, self.cota)
         self.form.addRow(self.e_dx, self.dx)
@@ -166,18 +169,21 @@ class PanouImport(_Panou):
         self.e_dx.setText(f"Mutare pe {p[0]} [mm]")
         self.e_dy.setText(f"Mutare pe {p[1]} [mm]")
 
-    def arata(self, o):
-        s = o["schita"]
+    def arata(self, o, s):
+        """o = importul, s = desenul lui fara elementele sterse."""
         t = [f"<b>{o['nume']}</b>", f"Unitati in fisier: {s.info['unitati']}",
              f"Profile inchise: {len(s.profile)}"]
         if s.deschise():
             t.append(f"Linii care nu inchid un profil: {s.deschise()} (gri in desen)")
-        aux = sum(1 for e in s.elemente if e.get("aux"))
+        aux = sum(1 for i, e in enumerate(s.elemente) if e.get("aux") and i not in s.sterse)
         if aux:
             t.append(f"Axe / linii ajutatoare: {aux}")
         if s.info["ignorate"]:
             t.append("Neimportate: " + ", ".join(f"{k} {n}" for k, n in s.info["ignorate"].items()))
+        if s.sterse:
+            t.append(f"Linii sterse din desen: {len(s.sterse)}")
         self.info.setText("<br>".join(t))
+        self.form.setRowVisible(self.b_inapoi, bool(s.sterse))
         self.plan.setCurrentText(o["plan"])
         self._etichete()
         for c, k in ((self.cota, "cota"), (self.dx, "dx"), (self.dy, "dy")):
@@ -257,3 +263,239 @@ class PanouMontaj(_Panou):
             self.dist.pune(r["dist"])
         self.dist.blockSignals(False)
         self.mod.setCurrentIndex(max(self.mod.findData(r.get("mod")), 0))
+
+
+class PanouGol(_Panou):
+    """Gol: forma, felul golului (intrebat de fiecare data) si datele lui."""
+    actiune = QtCore.Signal(str)                 # "forma", "intoarce"
+
+    def __init__(self):
+        super().__init__("Gol")
+        self.forma = W.QPushButton()
+        self.forma.setObjectName("camp")
+        self.forma.setCheckable(True)
+        self.forma.setToolTip("Apasati ca sa alegeti alta forma")
+        self.forma.clicked.connect(lambda: self.actiune.emit("forma"))
+        self.intrebare = W.QLabel("<b>Ce fel de gol este?</b>")
+        self.fel = {k: W.QRadioButton(t) for k, t in (
+            ("stanta", "Gaura de stanta"), ("stift", "Gaura de stift"), ("surub", "Gaura de surub (filet)"),
+            ("simplu", "Alt gol, drept sau conic"))}
+        self.grup = W.QButtonGroup(self)
+        for r in self.fel.values():
+            self.grup.addButton(r)
+        self.drept, self.unghi = Numar(5.0, pozitiv=True), Numar(1.0, pozitiv=True)
+        self.pereti = W.QComboBox()
+        for t, k in (("Drepti", 0), ("Conici, se largeste", 1), ("Conici, se ingusteaza", -1)):
+            self.pereti.addItem(t, k)
+        self.filet = W.QComboBox()
+        for m, (pas, burghiu) in FILETE.items():
+            self.filet.addItem(f"M{m} x {nr(pas)}   (burghiu Ø{nr(burghiu)})", m)
+        self.strapuns = W.QComboBox()
+        self.strapuns.addItem("Strapuns", True)
+        self.strapuns.addItem("Pana la adancimea", False)
+        self.dist = Numar(10.0, pozitiv=True)
+        self.loc = W.QLabel()
+        self.loc.setWordWrap(True)
+        self.b_int = W.QPushButton("Din partea cealalta")
+        self.b_int.setToolTip("Golul porneste de pe partea opusa a corpului")
+        self.b_int.clicked.connect(lambda: self.actiune.emit("intoarce"))
+        self.form.addRow("Forma", self.forma)
+        self.form.addRow(self.intrebare)
+        for r in self.fel.values():
+            self.form.addRow(r)
+        self.form.addRow("Filet", self.filet)
+        self.form.addRow("Portiune dreapta [mm]", self.drept)
+        self.form.addRow("Peretii", self.pereti)
+        self.form.addRow("Unghi pe perete [°]", self.unghi)
+        self.form.addRow("Adancimea", self.strapuns)
+        self.form.addRow("Adancimea [mm]", self.dist)
+        self.form.addRow("Porneste de la", self.loc)
+        self.form.addRow(self.b_int)
+        for n in (self.drept, self.unghi, self.dist):
+            n.schimbat.connect(self.schimbat)
+            n.returnPressed.connect(self.gata)
+        for c in (self.pereti, self.filet, self.strapuns):
+            c.activated.connect(self._fel)
+        self.grup.buttonClicked.connect(self._fel)
+
+    def fel_ales(self):
+        return next((k for k, r in self.fel.items() if r.isChecked()), None)
+
+    def _fara_fel(self):
+        self.grup.setExclusive(False)
+        for r in self.fel.values():
+            r.setChecked(False)
+        self.grup.setExclusive(True)
+
+    def pune(self, o, drept, unghi):
+        """Datele golului o, sau cele de pornire: felul nu este ales, ca sa fie intrebat."""
+        self._fara_fel()
+        self.drept.pune(drept)
+        self.unghi.pune(unghi)
+        self.pereti.setCurrentIndex(0)
+        self.strapuns.setCurrentIndex(0)
+        if o:
+            self.fel[o["fel"]].setChecked(True)
+            if o["fel"] == "stanta":
+                self.drept.pune(o["drept"])
+            if o["unghi"]:
+                self.unghi.pune(abs(o["unghi"]))
+                self.pereti.setCurrentIndex(self.pereti.findData(1 if o["unghi"] > 0 else -1))
+            if o["dist"] is not None:
+                self.strapuns.setCurrentIndex(1)
+                self.dist.pune(o["dist"])
+            if o.get("filet"):
+                self.filet.setCurrentIndex(self.filet.findData(o["filet"]))
+        self._randuri()
+
+    def forma_noua(self, diametru):
+        """S-a ales alta forma; diametru = al cercului sau None."""
+        if diametru:
+            self.filet.setCurrentIndex(self.filet.findData(filet_apropiat(diametru)))
+        elif self.fel_ales() in NUMAI_CERC:
+            self._fara_fel()
+
+    def cerc(self, da, forma):
+        """Stiftul si surubul se intreaba numai la cercuri."""
+        self.form.setRowVisible(self.intrebare, forma)
+        for k, r in self.fel.items():
+            self.form.setRowVisible(r, forma and (da or k not in NUMAI_CERC))
+        self._randuri()
+
+    def _fel(self, *_):
+        self._randuri()
+        self.schimbat.emit()
+
+    def _randuri(self):
+        f, vis = self.fel_ales(), self.form.setRowVisible
+        vis(self.filet, f == "surub")
+        vis(self.drept, f == "stanta")
+        vis(self.pereti, f == "simplu")
+        vis(self.unghi, f == "stanta" or (f == "simplu" and self.pereti.currentData() != 0))
+        vis(self.strapuns, f in ("simplu", "surub"))
+        vis(self.dist, f in ("simplu", "surub") and not self.strapuns.currentData())
+
+    def pune_loc(self, text, are):
+        self.loc.setText(text)
+        self.form.setRowVisible(self.loc, are)
+        self.form.setRowVisible(self.b_int, are)
+
+    def valori(self):
+        """Datele golului sau None daca lipseste ori este gresita una."""
+        f = self.fel_ales()
+        d = dict(fel=f, dist=None, unghi=0.0, drept=0.0, filet=None)
+        if f is None:
+            return None
+        if f == "stanta":
+            d.update(drept=self.drept.valoare(), unghi=self.unghi.valoare())
+        if f == "simplu" and self.pereti.currentData():
+            u = self.unghi.valoare()
+            d["unghi"] = u and u * self.pereti.currentData()
+        if f == "surub":
+            d["filet"] = self.filet.currentData()
+        if f in ("simplu", "surub") and not self.strapuns.currentData():
+            d["dist"] = self.dist.valoare()
+            if d["dist"] is None:
+                return None
+        return None if d["drept"] is None or d["unghi"] is None or abs(d["unghi"]) > 80 else d
+
+
+class PanouSterge(_Panou):
+    def __init__(self):
+        super().__init__("Sterge forme 2D")
+        self.ce = W.QComboBox()
+        for t, k in (("Forma aleasa", "forma"), ("Forma cu tot ce e in ea", "tot"), ("O singura linie", "linie")):
+            self.ce.addItem(t, k)
+        self.ce.activated.connect(lambda _i: self.schimbat.emit())
+        self.form.addRow("Se sterge", self.ce)
+        self.b_ok.setText("Sterge")
+
+    def fel(self):
+        return self.ce.currentData()
+
+
+class PanouCopiere(_Panou):
+    actiune = QtCore.Signal(str)                 # "ce", "centru"
+
+    def __init__(self):
+        super().__init__("Copiaza")
+        self.ce, self.b_centru = W.QPushButton(), W.QPushButton("Ia centrul unui cerc din desen")
+        for cod, b in (("ce", self.ce), ("centru", self.b_centru)):
+            b.setCheckable(True)
+            b.clicked.connect(lambda _c, cod=cod: self.actiune.emit(cod))
+        self.ce.setObjectName("camp")
+        self.interior = W.QCheckBox("Si tot ce se afla in ea")
+        self.mod = W.QComboBox()
+        self.mod.addItem("In linie", "liniar")
+        self.mod.addItem("In cerc", "circular")
+        self.n = W.QSpinBox()
+        self.n.setRange(1, 200)
+        self.d = [Numar(0.0) for _ in "XYZ"]
+        self.c = [Numar(0.0) for _ in "XYZ"]
+        self.axa = W.QComboBox()
+        self.axa.addItems(list("XYZ"))
+        self.unghi = Numar(90.0)
+        self.uneste = W.QCheckBox("Se uneste cu corpurile pe care le atinge")
+        self.form.addRow("Ce se copiaza", self.ce)
+        self.form.addRow(self.interior)
+        self.form.addRow("Asezare", self.mod)
+        self.form.addRow("Numar de copii", self.n)
+        for x, w in zip("XYZ", self.d):
+            self.form.addRow(f"Pas pe {x} [mm]", w)
+        self.form.addRow("Axa paralela cu", self.axa)
+        for x, w in zip("XYZ", self.c):
+            self.form.addRow(f"Centrul {x} [mm]", w)
+        self.form.addRow(self.b_centru)
+        self.form.addRow("Unghi intre copii [°]", self.unghi)
+        self.form.addRow(self.uneste)
+        for w in (*self.d, *self.c, self.unghi):
+            w.schimbat.connect(self.schimbat)
+            w.returnPressed.connect(self.gata)
+        self.n.valueChanged.connect(self.schimbat)
+        self.interior.toggled.connect(self.schimbat)
+        self.uneste.toggled.connect(self.schimbat)
+        for w in (self.mod, self.axa):
+            w.activated.connect(self._schimbat)
+
+    def pune(self, fel, o):
+        self.tip = fel
+        self.blockSignals(True)
+        self.n.setValue(o.get("n", 1) if o else 1)
+        self.n.setEnabled(not o or fel == "2d")
+        self.interior.setChecked(False)
+        self.uneste.setChecked(bool(o and o.get("uneste")))
+        self.mod.setCurrentIndex(self.mod.findData(o["mod"]) if o else 0)
+        self.axa.setCurrentText(o.get("axa", "Z") if o else "Z")
+        for w, k in ((self.d, "d"), (self.c, "c")):
+            for x, v in zip(w, [*(o[k] if o else ()), 0.0, 0.0, 0.0]):
+                x.pune(v)
+        self.unghi.pune(o["unghi"] if o else 90.0)
+        self.blockSignals(False)
+        self._randuri()
+
+    def _schimbat(self, *_):
+        self._randuri()
+        self.schimbat.emit()
+
+    def _randuri(self):
+        vis, linie, tri = self.form.setRowVisible, self.mod.currentData() == "liniar", self.tip == "3d"
+        for k, (a, b) in enumerate(zip(self.d, self.c)):
+            vis(a, linie and (tri or k < 2))
+            vis(b, not linie and "XYZ"[k] != (self.axa.currentText() if tri else "Z"))
+        vis(self.axa, not linie and tri)
+        vis(self.b_centru, not linie)
+        vis(self.unghi, not linie)
+
+    def pune_centru(self, p):
+        for w, v in zip(self.c, p):
+            w.pune(round(float(v), 6))
+
+    def valori(self):
+        k = 3 if self.tip == "3d" else 2
+        d = dict(mod=self.mod.currentData(), n=self.n.value(), d=[w.valoare() for w in self.d[:k]],
+                 c=[w.valoare() for w in self.c[:k]], unghi=self.unghi.valoare())
+        if None in d["d"] or None in d["c"] or d["unghi"] is None:
+            return None
+        if k == 3:
+            d.update(axa=self.axa.currentText(), uneste=self.uneste.isChecked())
+        return d

@@ -81,6 +81,38 @@ def _deseneaza(q, nume):
         for x, y, cul in ((11, 16, "#d6453d"), (18, 11, "#f2b705"), (27, 14, VERDE), (10, 25, ALBASTRU)):
             q.setBrush(QtGui.QColor(cul))
             q.drawEllipse(P(x, y), 3, 3)
+    elif nume == "gol":                          # placa cu o gaura
+        q.setPen(_pen(GRI, 1.6))
+        for pg, c in (([P(3, 18), P(20, 27), P(20, 36), P(3, 27)], "#9fc3e6"),
+                      ([P(37, 18), P(20, 27), P(20, 36), P(37, 27)], "#7aa9d6"),
+                      ([P(20, 9), P(37, 18), P(20, 27), P(3, 18)], ALBASTRU)):
+            q.setBrush(QtGui.QColor(c))
+            q.drawPolygon(pg)
+        q.setPen(_pen(PORT, 2.4))
+        q.setBrush(QtGui.QColor("#22303d"))
+        q.drawEllipse(P(20, 18), 8, 4)
+    elif nume == "sterge2d":
+        q.setPen(_pen(ALBASTRU, 2.2))
+        q.setBrush(QtCore.Qt.NoBrush)
+        q.drawRect(QtCore.QRectF(4, 6, 24, 18))
+        q.drawEllipse(P(16, 15), 5, 5)
+        q.setPen(_pen("#d6453d", 4))
+        q.drawLine(P(22, 22), P(35, 35))
+        q.drawLine(P(35, 22), P(22, 35))
+    elif nume in ("copiere", "copie2d"):
+        q.setBrush(QtGui.QColor(ALB))
+        q.setPen(_pen(GRI, 2))
+        q.drawRect(QtCore.QRectF(5, 5, 20, 20))
+        q.setPen(_pen(ALBASTRU, 2.4))
+        q.drawRect(QtCore.QRectF(14, 14, 20, 20))
+        q.drawEllipse(P(24, 24), 4.5, 4.5)
+    elif nume == "copie3d":
+        q.save()
+        q.scale(0.68, 0.68)
+        _cub(q)
+        q.translate(19, 17)
+        _cub(q, "izo")
+        q.restore()
     elif nume in ("undo", "redo"):
         if nume == "redo":
             q.translate(40, 0)

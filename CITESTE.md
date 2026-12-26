@@ -18,14 +18,25 @@ Pornire: `Modelare3D.bat`.
    Daca exista deja corpuri, programul cere **baza**: clic pe o suprafata plana a unui corp (paralela cu desenul) sau,
    din lista Baza, planul desenului ori un plan la o cota. Daca noul corp atinge altele, alegeti daca **se uneste** cu
    ele sau ramane separat.
-4. **Ansamblu** - monteaza un corp pe altul. Clic pe un element al piesei (cerc, muchie, varf, suprafata), apoi pe locul
+4. **Gol** - scoate dintr-un corp o forma: un contur din desen sau marginea altui gol. Programul intreaba ce fel de gol este:
+   - **Gaura de stanta** (orice forma): portiune dreapta, apoi aceeasi forma largita pe unghi pana jos;
+   - **Gaura de stift** (cerc): cilindru de sus pana jos;
+   - **Gaura de surub** (cerc): filet M3 - M22 din tabel; gaura se face la diametrul burghiului pentru tarod;
+   - **Alt gol**: drept sau conic (se largeste ori se ingusteaza), strapuns sau pana la o adancime.
+   Unghiul se masoara pe un perete. Golul porneste de pe fata de sus; clic pe alta suprafata sau butonul **Din partea
+   cealalta** schimba asta.
+5. **Ansamblu** - monteaza un corp pe altul. Clic pe un element al piesei (cerc, muchie, varf, suprafata), apoi pe locul
    unde vine, pe alt corp sau in desenul 2D. Piesa se muta acolo; se adauga reguli pana este fixata, apoi OK.
    Exemplu: centrul unui cerc pe centrul altui cerc, apoi o muchie pe o muchie. Corpurile trebuie sa fie separate.
-5. **Culoare** - clic pe un corp, apoi butonul Culoare (sau clic dreapta in arbore).
+6. **Culoare** - clic pe un corp, apoi butonul Culoare (sau clic dreapta in arbore).
+
+7. **Sterge 2D** - clic pe formele de sters din desen, apoi Sterge. Corpurile facute din ele raman. Formele se aduc inapoi
+   din panoul desenului (clic pe desen in arbore).
+8. **Copiere** - o forma 2D, un corp sau un gol, in linie sau in cerc. Centrul cercului se poate lua din desen.
 
 In arbore: bifa arata / ascunde, dublu-clic modifica, clic dreapta redenumeste sau sterge.
 Mouse: stanga tras = roteste, dreapta sau mijloc tras = muta, rotita = mareste la cursor.
-Taste: E Extrude, F incadreaza, Esc renunta, Ctrl+Z / Ctrl+Y anuleaza / refa, Ctrl+1..4 vederile.
+Taste: E Extrude, G Gol, Del sterge, F incadreaza, Esc renunta, Ctrl+Z / Ctrl+Y anuleaza / refa, Ctrl+1..4 vederile.
 
 Piesa se salveaza in fisier `.m3d` (contine si desenele). Corpurile vizibile se exporta STEP din meniul Fisier.
 Desenele si piesele NU se sincronizeaza prin Git, fiindca depozitul este public.

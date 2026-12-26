@@ -2,6 +2,30 @@
 
 Cele mai noi sus. La fiecare sesiune: ce a cerut utilizatorul, ce s-a facut, ce s-a hotarat, unde s-a ramas.
 
+## 26.12.2026 - v0.4 (Gol, stergere 2D, copiere)
+
+**Cerinta:** un buton prin care o forma se transforma in gol, drept sau conic la un unghi; forma se alege din cele
+importate sau din muchiile rezultate de la alt gol. La gaura de stanta sa intrebe pentru orice forma: gol drept urmat de
+aceeasi forma golita pe unghi. La cercuri sa intrebe si de stift (cilindric de sus pana jos) si de surub (tabel de
+filete metrice normale M3 - M22). Butoane pentru stergerea unei forme 2D. Meniu pentru copierea formelor 2D si 3D.
+
+**Facut:**
+- Gol: dupa alegerea formei intreaba ce fel de gol este; se vede corpul gaurit si volumul scos. Porneste de pe fata de
+  sus a corpului; "Din partea cealalta" sau clic pe alta suprafata schimba asta. Merge si dupa ce piesa a fost montata.
+- Stanta: inaltimea portiunii drepte si unghiul (se tin minte ultimele valori). Surub: gaura la diametrul burghiului.
+- Sterge 2D: forma, forma cu tot ce e in ea sau o singura linie; mai multe odata. "Adu inapoi" in panoul desenului.
+- Copiere: forme 2D, corpuri, goluri; in linie sau in cerc, mai multe odata.
+- Reparat: dupa un dublu-clic in vedere, mouse-ul nu mai alegea nimic (greseala din v0.1).
+
+**Hotarat (de confirmat de utilizator):** "de sus" = dupa normala desenului (Z+ la XY). Unghiul este pe un perete, nu
+cel total. La surub se face gaura pentru tarod, nu gaura de trecere si nici lamaj; filetul nu se modeleaza. Corpurile
+si golurile facute dintr-o forma raman cand forma se sterge din desen. Copiile urmeaza originalul cand el se modifica.
+
+**Verificat:** autotest in patru parti; gauri de stanta in 333 de forme din desene reale: 329 bune, cu volumul verificat.
+Cele 4 refuzate sunt litere de 1 - 3 mm facute din linii.
+
+**Unde s-a ramas:** utilizatorul incearca v0.4.
+
 ## 26.12.2026 - v0.3 (Ansamblu)
 
 **Cerinta:** un meniu numit Ansamblu, unde corpurile extrudate se imbina dupa reguli: de exemplu coincidenta intre doua

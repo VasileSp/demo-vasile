@@ -1,17 +1,20 @@
 """Corpuri solide exacte (OpenCASCADE prin OCP): extrudare, volum, triangulare pentru afisare, export STEP."""
+import math
+
 import numpy as np
 from OCP.Bnd import Bnd_Box
 from OCP.BRep import BRep_Tool
 from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
-from OCP.BRepAlgoAPI import BRepAlgoAPI_Fuse
+from OCP.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
 from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepBuilderAPI import (BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeVertex,
                                 BRepBuilderAPI_MakeWire)
 from OCP.BRepCheck import BRepCheck_Analyzer
 from OCP.BRepGProp import BRepGProp
 from OCP.BRepMesh import BRepMesh_IncrementalMesh
-from OCP.BRepPrimAPI import BRepPrimAPI_MakePrism
-from OCP.collections import Array1_double, Array1_gp_Pnt, Array1_int
+from OCP.BRepOffsetAPI import BRepOffsetAPI_DraftAngle, BRepOffsetAPI_ThruSections
+from OCP.BRepPrimAPI import BRepPrimAPI_MakeCone, BRepPrimAPI_MakePrism
+from OCP.collections import Array1_double, Array1_gp_Pnt, Array1_int, List_TopoDS_Shape
 from OCP.GC import GC_MakeArcOfCircle
 from OCP.GCPnts import GCPnts_TangentialDeflection
 from OCP.Geom import Geom_BSplineCurve
@@ -115,7 +118,7 @@ def _bspline(plan, el):
     return Geom_BSplineCurve(pol, kn, ml, el["deg"], False)
 
 
-def fata(profil, plan):
+def _contur(profil, plan):
     if not profil.valid:
         raise EroareSolid("Conturul profilului se intersecteaza singur si nu poate fi extrudat.")
     lant = profil.lant
@@ -132,8 +135,12 @@ def fata(profil, plan):
             wb.Add(_muchie(plan, e, vs[i], vs[(i + 1) % len(vs)]))
     if not wb.IsDone() or not wb.Wire().Closed():
         raise EroareSolid("Profilul nu formeaza un contur inchis.")
+    return wb.Wire()
+
+
+def fata(profil, plan):
     pln = gp_Pln(gp_Ax3(gp_Pnt(*(float(v) for v in plan.o)), _dir(plan.n), _dir(plan.x)))
-    mf = BRepBuilderAPI_MakeFace(pln, wb.Wire(), True)
+    mf = BRepBuilderAPI_MakeFace(pln, _contur(profil, plan), True)
     if not mf.IsDone():
         raise EroareSolid("Profilul nu poate fi transformat in suprafata.")
     return mf.Face()
@@ -153,6 +160,126 @@ def extrude(profil, plan, dist, sens="+"):
     if not BRepCheck_Analyzer(s).IsValid():
         raise EroareSolid("Corpul rezultat nu este valid.")
     return s
+
+
+def con(p0, p1, plan, h, sens, unghi):
+    """Corpul cu pereti inclinati dintre profilul p0 (in plan) si p1 (acelasi profil largit, la distanta h).
+    unghi [grade] > 0 = se largeste. Fetele sunt plane si conuri exacte."""
+    v = plan.n * (1 if sens == "+" else -1)
+    if p0.lant[0]["t"] == "C":
+        ax = gp_Ax2(_pnt(plan, p0.lant[0]["c"]), _dir(v), _dir(plan.x))
+        return BRepPrimAPI_MakeCone(ax, p0.lant[0]["r"], p1.lant[0]["r"], h).Shape()
+    from .profile import largit                 # verificare: volumul exact, din ariile sectiunilor
+    m = largit(p0, h / 2 * math.tan(math.radians(unghi)))
+    ref = h / 6 * (p0.arie + 4 * m.arie + p1.arie)
+    for f in (_con_inclinat, _con_riglat):      # a doua cale: racordari aproape tangente, unde prima nu reuseste
+        try:
+            s = f(p0, p1, plan, h, sens, unghi)
+        except Exception:                       # OCC arunca erori proprii
+            continue
+        if s is not None and BRepCheck_Analyzer(s).IsValid() and abs(volum(s) - ref) <= 1e-4 * ref + 1e-6:
+            return s
+    raise EroareSolid("Peretii golului nu pot fi inclinati cu acest unghi la forma aceasta.")
+
+
+def _con_inclinat(p0, _p1, plan, h, sens, unghi):
+    s = extrude(p0, plan, h, sens)
+    pl = gp_Pln(gp_Pnt(*(float(x) for x in plan.o)), _dir(plan.n))
+    d = BRepOffsetAPI_DraftAngle(s)
+    for f, k in zip(list(_exploreaza(s, TopAbs_ShapeEnum.TopAbs_FACE)), fete(s)):
+        if k is None or abs(k[1] @ plan.n) < 0.5:
+            d.Add(TopoDS.Face(f), _dir(plan.n * (1 if sens == "+" else -1)), math.radians(-unghi), pl, True)
+            if not d.AddDone():
+                return None
+    d.Build()
+    return d.Shape() if d.IsDone() else None
+
+
+def _con_riglat(p0, p1, plan, h, sens, _unghi):
+    t = BRepOffsetAPI_ThruSections(True, True, 1e-7)
+    t.CheckCompatibility(False)
+    for p, pl in ((p0, plan), (p1, plan.mutat(h if sens == "+" else -h))):
+        t.AddWire(_contur(p, pl))
+    t.Build()
+    s = t.Shape() if t.IsDone() else None
+    return s.Reversed() if s is not None and volum(s) < 0 else s
+
+
+def _curata(s, mesaj):
+    """Uneste fetele aflate pe aceeasi suprafata; pastreaza corpul nesimplificat daca nu se poate."""
+    try:
+        u = ShapeUpgrade_UnifySameDomain(s, True, True, False)
+        u.Build()
+        n = list(_exploreaza(u.Shape(), TopAbs_ShapeEnum.TopAbs_SOLID))
+        if len(n) == 1 and BRepCheck_Analyzer(n[0]).IsValid() and abs(volum(n[0]) - volum(s)) <= 1e-6 * volum(s):
+            return n[0]
+    except Exception:                           # OCC arunca erori proprii; corpul nesimplificat este bun
+        pass
+    if not BRepCheck_Analyzer(s).IsValid():
+        raise EroareSolid(mesaj)
+    return s
+
+
+def scade(corp, unelte):
+    """Corpul fara uneltele date (golurile)."""
+    v0, rau = volum(corp), None
+    # treptele unui gol conic se intalnesc cu abateri foarte mici: daca taierea exacta nu da un corp valid, cu toleranta
+    for tol in (0.0, 2e-4, 1e-4, 1e-5, 1e-3) if len(unelte) > 1 else (0.0,):
+        c = BRepAlgoAPI_Cut()
+        for f, forme in ((c.SetArguments, [corp]), (c.SetTools, unelte)):
+            ls = List_TopoDS_Shape()
+            for x in forme:
+                ls.Append(x)
+            f(ls)
+        if tol:
+            c.SetFuzzyValue(tol)
+        c.Build()
+        if not c.IsDone():
+            rau = rau or EroareSolid("Golul nu a putut fi facut.")
+            continue
+        b = list(_exploreaza(c.Shape(), TopAbs_ShapeEnum.TopAbs_SOLID))
+        if not b:
+            raise EroareSolid("Golul ar sterge tot corpul.")
+        if len(b) > 1:
+            raise EroareSolid(f"Golul ar taia corpul in {len(b)} bucati.")
+        if v0 - volum(b[0]) <= 1e-9 * v0:
+            raise EroareSolid("Golul nu intalneste corpul in directia aleasa.")
+        try:
+            return _curata(b[0], "Corpul rezultat dupa gol nu este valid.")
+        except EroareSolid as e:
+            rau = rau or e
+    raise rau
+
+
+def adancime(corp, T, plan, sens):
+    """Cat se intinde corpul de la plan in directia golului; T = pozitia planului (montaj)."""
+    P = puncte(corp)                            # cutia de incadrare OCC poate fi mai mare decat corpul
+    v = T[:3, :3] @ plan.n * (1 if sens == "+" else -1)
+    return float(((P - (T[:3, :3] @ plan.o + T[:3, 3])) @ v).max())
+
+
+def puncte(s):
+    """Puncte aflate pe corp: varfuri, muchii si plasa fina a fetelor."""
+    V, _T, M, _F = plasa(s, 0.0, 0.02)
+    return np.vstack([V, *M])
+
+
+def comun(a, b):
+    """Partea comuna a doua corpuri sau None."""
+    c = BRepAlgoAPI_Common(a, b)
+    s = c.Shape() if c.IsDone() else None
+    return s if s is not None and any(True for _ in _exploreaza(s, TopAbs_ShapeEnum.TopAbs_SOLID)) else None
+
+
+def muchii(s, defl=0.01):
+    """Muchiile corpului ca segmente: (inceputuri N x 3, sfarsituri N x 3)."""
+    A, B = [], []
+    for e in _exploreaza(s, TopAbs_ShapeEnum.TopAbs_EDGE):
+        d = GCPnts_TangentialDeflection(BRepAdaptor_Curve(TopoDS.Edge(e)), 0.1, defl)
+        P = np.array([(p.X(), p.Y(), p.Z()) for p in (d.Value(i) for i in range(1, d.NbPoints() + 1))])
+        A.append(P[:-1])
+        B.append(P[1:])
+    return np.vstack(A), np.vstack(B)
 
 
 # ------------------------------------------------------------ unire
@@ -177,18 +304,7 @@ def uneste(a, b):
     s = list(_exploreaza(f.Shape(), TopAbs_ShapeEnum.TopAbs_SOLID))
     if len(s) != 1:
         return None
-    s = s[0]
-    try:                                        # fetele aflate in acelasi plan devin una singura
-        u = ShapeUpgrade_UnifySameDomain(s, True, True, False)
-        u.Build()
-        n = list(_exploreaza(u.Shape(), TopAbs_ShapeEnum.TopAbs_SOLID))
-        if len(n) == 1 and BRepCheck_Analyzer(n[0]).IsValid() and abs(volum(n[0]) - volum(s)) <= 1e-6 * volum(s):
-            return n[0]
-    except Exception:                           # OCC arunca erori proprii; corpul nesimplificat este bun
-        pass
-    if not BRepCheck_Analyzer(s).IsValid():
-        raise EroareSolid("Corpul rezultat din unire nu este valid.")
-    return s
+    return _curata(s[0], "Corpul rezultat din unire nu este valid.")
 
 
 def mutat(s, M):

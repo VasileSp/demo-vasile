@@ -15,33 +15,60 @@ Operatii:
     "la": "start" | "sfarsit" | "varf" (muchia dintre baze care pleaca din inceputul elementului)} sau o suprafata
     scrisa ca la `baza`. Locul de montaj poate fi si un cerc, o linie sau un capat din desenul 2D ("op" = importul).
     Se tin minte extrudarile, nu pozitiile: montajul se reface cand ele se modifica.
+  gol    : {"id", "tip": "gol", "nume", "vizibil", "schita_id", "profil", "baza", "sens": "+" | "-", "corp": o operatie
+            a corpului gaurit, "fel": vezi gauri.py, "dist": adancimea sau None = strapuns, "unghi": inclinarea peretelui
+            [grade], > 0 se largeste, "drept": portiunea dreapta la gaura de stanta, "filet": M}
+            "cu": extrudarea cu care merge desenul, daca piesa a fost montata inainte de gol (altfel lipseste)
+    in loc de schita_id / profil / baza: "sursa": {"op": alt gol, "la": "start" | "mijloc" | "sfarsit"} = muchia lui
+  copie2d: ca un import, dar cu "din": desenul copiat (planul lui) si datele copierii {"profil", "interior", "mod", "n"...}
+  copie3d: {"id", "tip": "copie3d", "nume", "vizibil", "sursa": extrudare / gol / copie, "k": a cata copie, "mod":
+            "liniar" | "circular", "d": [dx, dy, dz], "axa", "c": centrul, "unghi", "uneste", "grup"}
+    elementele unei copii se numesc "id copie:id original" (de ex. "7:3"); op("7:3") este operatia 3
+  Import si copie2d pot avea "sterse": elementele sterse din desen. Corpurile facute din ele raman.
 Fisierul .m3d este JSON si contine elementele desenelor, deci nu mai are nevoie de fisierele DXF.
 """
 import json
+import math
 import os
 from types import SimpleNamespace
 
 import numpy as np
 import shapely
 
-from . import VERSIUNE, dxf, montaj, profile, solid
+from . import VERSIUNE, dxf, gauri, montaj, profile, solid
 
-FORMAT = 3
+FORMAT = 4
 
 
 class Schita:
-    """Desenul importat: elementele, profilele si liniile de afisat. Nu se modifica dupa import."""
+    """Desenul importat: elementele, profilele si liniile de afisat. Nu se modifica dupa import; stergerea unor
+    elemente da alta schita (`fara`), cu aceiasi indici."""
 
-    def __init__(self, elemente, info):
-        self.elemente, self.info = elemente, info
-        self.puncte = [profile.puncte(e) for e in elemente]
-        self.profile, self.copii = profile.gaseste(elemente)      # copii: linii desenate de doua ori
+    def __init__(self, elemente, info, sterse=frozenset(), puncte=None):
+        self.elemente, self.info, self.sterse = elemente, info, frozenset(sterse)
+        self.puncte = puncte or [profile.puncte(e) for e in elemente]
+        self.profile, self.copii = profile.gaseste(elemente, fara=self.sterse)      # copii: linii desenate de doua ori
+        self._fara = {}
         self._dupa_cheie = {p.cheie: p for p in self.profile}
         self.in_profile = {i for p in self.profile for i in p.cheie}
         self.in_profile |= {i for i, j in self.copii.items() if j in self.in_profile}
 
     def profil(self, cheie):
-        return self._dupa_cheie.get(tuple(sorted(cheie)))
+        """Profilul format de elementele date, chiar daca nu mai este intre cele de ales."""
+        k = tuple(sorted(cheie))
+        if k not in self._dupa_cheie and k and k[-1] < len(self.elemente):
+            self._dupa_cheie[k] = next((p for p in profile.gaseste(
+                self.elemente, fara=set(range(len(self.elemente))) - set(k))[0] if p.cheie == k), None)
+        return self._dupa_cheie.get(k)
+
+    def fara(self, sterse):
+        """Schita fara elementele sterse (si fara dublurile lor)."""
+        k = frozenset(sterse or ())
+        if not k:
+            return self
+        if k not in self._fara:
+            self._fara = {k: Schita(self.elemente, self.info, k, self.puncte)}
+        return self._fara[k]
 
     def limite(self):
         P = np.vstack(self.puncte)
@@ -49,21 +76,30 @@ class Schita:
 
     def deschise(self):
         """Numarul elementelor de contur care nu fac parte din niciun profil inchis."""
-        return sum(1 for i, e in enumerate(self.elemente) if not e.get("aux") and i not in self.in_profile)
+        return sum(1 for i, e in enumerate(self.elemente) if not e.get("aux") and i not in self.in_profile
+                   and i not in self.sterse)
 
 
 class Document:
     def __init__(self):
         self.ops, self.cale, self.modificat = [], None, False
         self._undo, self._redo, self._solide, self._uniri, self._montaje = [], [], {}, {}, {}
+        self._unelte, self._taieri, self._muchii = {}, {}, {}
 
     # -------------------------------------------------- operatii
     def op(self, oid):
+        """Operatia; pentru un element de copie ("7:3") operatia originala (3)."""
+        if isinstance(oid, str):
+            oid = int(oid.split(":")[-1])
         return next((o for o in self.ops if o["id"] == oid), None)
 
     def _id(self):
         ids = [o["id"] for st in (*self._undo, *self._redo, self.ops) for o in st]
         return max(ids, default=0) + 1
+
+    def nume(self, oid):
+        """Numele pentru utilizator; "Copie 2 / Extrude 1" la elementele copiilor."""
+        return " / ".join(self.op(int(k))["nume"] for k in str(oid).split(":")) if self.op(oid) else "?"
 
     def _nume(self, baza):
         n, are = 1, {o["nume"] for o in self.ops}
@@ -110,15 +146,18 @@ class Document:
         if all(o.get(k) == v for k, v in val.items()):
             return
         nou = dict(o, **val)
-        if o["tip"] == "extrude" and set(val) - {"nume", "vizibil"}:
-            self.calculeaza(nou)
+        if set(val) - {"nume", "vizibil", "culoare", "sterse"}:
+            if o["tip"] == "extrude":
+                self.calculeaza(nou)
+            elif o["tip"] == "gol":
+                self._verifica(nou, oid)
         self._inainte()
         self.op(oid).update(val)
 
     def vizibil(self, oid, da):
         """Se aplica intregului corp. Afisarea nu este o modificare a piesei: nu intra in Anuleaza."""
         c = self.corp_al(oid)
-        for k in (c["membri"] if c else [oid]):
+        for k in (self._ops_corp(c) if c else [oid]):
             o = self.op(k)
             if o["vizibil"] != da:
                 o["vizibil"] = da
@@ -126,7 +165,7 @@ class Document:
 
     def coloreaza(self, oid, culoare):
         """Culoarea intregului corp ("#rrggbb" sau None = cea obisnuita)."""
-        m = self.corp_al(oid)["membri"]
+        m = self._ops_corp(self.corp_al(oid))
         if all(self.op(k).get("culoare") == culoare for k in m):
             return
         self._inainte()
@@ -137,8 +176,11 @@ class Document:
         """Operatiile care nu pot exista fara oid: folosesc desenul lui sau stau pe o suprafata a lui."""
         jos = {oid}
         for o in self.ops:                      # o operatie depinde numai de cele de deasupra ei
-            r = {g[k]["op"] for g in o.get("reguli", ()) for k in "ab"} | {o.get("corp")}
-            if o.get("schita_id") in jos or o.get("baza", {}).get("op") in jos or r & jos:
+            s = o.get("sursa")
+            r = [g[k]["op"] for g in o.get("reguli", ()) for k in "ab"]
+            r += [o.get("corp"), o.get("cu"), o.get("schita_id"), o.get("din"), (o.get("baza") or {}).get("op"),
+                  s["op"] if isinstance(s, dict) else s]
+            if {int(k) for x in r if x is not None for k in str(x).split(":")} & jos:
                 jos.add(o["id"])
         return [o for o in self.ops if o["id"] in jos and o["id"] != oid]
 
@@ -173,11 +215,23 @@ class Document:
         return bool(self._redo)
 
     # -------------------------------------------------- geometrie
-    @staticmethod
-    def plan(o):
+    def plan(self, o):
+        if "din" in o:                          # copia 2D sta in planul desenului ei
+            return self.plan(self.op(o["din"]))
         return solid.Plan(o["plan"], o["cota"], o["dx"], o["dy"])
 
-    def profil(self, o):
+    def schita(self, o):
+        """Desenul unui import / al unei copii 2D, fara elementele sterse."""
+        return o["schita"].fara(o.get("sterse"))
+
+    def profil(self, o, st=None):
+        """-> (operatia desenului, profilul). La golurile pornite din muchia altui gol, profilul acelei muchii."""
+        if o.get("sursa"):
+            st = st or self.stare(o.get("id"))["st"]
+            g = st.get(o["sursa"]["op"])
+            if not g or o["sursa"]["la"] not in g["p"]:
+                raise solid.EroareSolid("Muchia golului folosit nu mai exista.")
+            return g["s"], g["p"][o["sursa"]["la"]]
         s = self.op(o["schita_id"])
         p = s and s["schita"].profil(o["profil"])
         if not p:
@@ -188,11 +242,12 @@ class Document:
         """Corpul unei operatii Extrude, inainte de montaje (pastrat pana se schimba datele lui)."""
         s, p = self.profil(o)
         d = self.baza_dist(o, st)
-        k = (s["schita"], p.cheie, s["plan"], s["cota"], s["dx"], s["dy"], d, o["dist"], o["sens"])
+        pl = self.plan(s)
+        k = (s["schita"], p.cheie, pl.nume, tuple(pl.o), d, o["dist"], o["sens"])
         if k not in self._solide:
             if len(self._solide) > 300:
                 self._solide.clear()
-            self._solide[k] = solid.extrude(p, self.plan(s).mutat(d), o["dist"], o["sens"])
+            self._solide[k] = solid.extrude(p, pl.mutat(d), o["dist"], o["sens"])
         return self._solide[k]
 
     def volum(self, o):
@@ -201,10 +256,10 @@ class Document:
 
     def volum_corp(self, c):
         """Volumul unui corp din `evalueaza` (unit sau nu)."""
-        m = [self.op(k) for k in c["membri"]]
-        if len(m) == 1:
-            return self.volum(m[0])
-        rational = any(e.get("W") for o in m for e in self.profil(o)[1].lant)
+        if len(c["membri"]) == 1:
+            return self.volum(self.op(c["id"]))
+        rational = any(e.get("W") for k in c["membri"] for e in (c["st"][k]["p"] or {"start": SimpleNamespace(lant=[])})
+                       ["start"].lant)
         return solid.volum_plasa(c["forma"]) if rational else solid.volum(c["forma"])
 
     # ---- baza extrudarii
@@ -222,6 +277,9 @@ class Document:
             st = self.stare(o.get("id"))["st"]
         if b["op"] not in st:
             raise solid.EroareSolid("Suprafata de baza nu mai exista.")
+        if o.get("cu"):                         # desenul merge cu piesa montata: totul se socoteste la locul din desen
+            inv = np.linalg.inv(self._cu(o, st))
+            st = {**st, b["op"]: dict(st[b["op"]], T=inv @ st[b["op"]]["T"])}
         f = next((f for f in self.fete_op(b["op"], st) if f[0] == b["fata"]), None)
         if f is None:
             raise solid.EroareSolid("Suprafata de baza nu mai exista.")
@@ -230,60 +288,93 @@ class Document:
         return round(float((f[1] - pl.o) @ pl.n), 9)
 
     @staticmethod
+    def _cu(o, st):
+        """Unde a dus montajul piesa cu care merge golul."""
+        if not o.get("cu"):
+            return np.eye(4)
+        if o["cu"] not in st:
+            raise solid.EroareSolid("Piesa in care se face golul nu mai exista.")
+        return st[o["cu"]]["T"]
+
+    @staticmethod
     def _inaltimi(o, d):
         """Capetele extrudarii fata de planul desenului: (start, sfarsit)."""
         h = o["dist"]
         return {"+": (d, d + h), "-": (d, d - h), "=": (d - h / 2, d + h / 2)}[o["sens"]]
 
+    @staticmethod
+    def _ops_corp(corp):
+        """Operatiile din arbore ale unui corp."""
+        return [k for k in corp["membri"] if isinstance(k, int)]
+
+    @staticmethod
+    def _cu_geometrie(corp):
+        """Membrii cu geometrie proprie, fara operatia de proba (nu te poti sprijini pe ce tocmai faci)."""
+        return [k for k in corp["membri"] if corp["st"][k]["p"] and k != corp.get("proba")]
+
     def _geo(self, oid, st):
-        """Geometria unei extrudari in pozitia ei din starea st."""
-        o = self.op(oid)
-        if o["tip"] == "import":                 # cercurile si liniile desenului 2D pot fi loc de montaj
-            els = o["schita"].elemente
-            i = [k for k, e in enumerate(els) if not e.get("aux")]
-            s, p, a, b = o, SimpleNamespace(idx=i, lant=[els[k] for k in i]), 0.0, 0.0
+        """Geometria unei extrudari, a unui gol sau a unui desen, in pozitia din starea st."""
+        g = st[oid]
+        s, T = g["s"], g["T"]
+        if g["op"]["tip"] in ("import", "copie2d"):   # cercurile si liniile desenului 2D pot fi loc de montaj
+            sc = self.schita(s)
+            i = [k for k, e in enumerate(sc.elemente) if not e.get("aux") and k not in sc.sterse]
+            p = {"start": SimpleNamespace(idx=i, lant=[sc.elemente[k] for k in i])}
         else:
-            s, p = self.profil(o)
-            a, b = self._inaltimi(o, st[oid]["d"])
-        pl, T = self.plan(s), st[oid]["T"]
-        return SimpleNamespace(oid=oid, p=p, pl=pl, T=T, h={"start": a, "sfarsit": b}, el=dict(zip(p.idx, p.lant)),
-                               pct=lambda P, h: (pl.p3(P) + pl.n * h) @ T[:3, :3].T + T[:3, 3],
-                               dir=lambda v: T[:3, :3] @ v)
+            p = g["p"]
+        pl = self.plan(s)
+        gol = g["op"]["tip"] == "gol"
+        h, hc, k = g["h"], g.get("hc", 0.0), g.get("k", 0.0)
+        return SimpleNamespace(
+            oid=oid, p=p["start"], pl=pl, T=T, h=h, gol=gol, k=k,
+            el={la: dict(zip(q.idx, q.lant)) for la, q in p.items()},
+            infundat=not gol or not g["strapuns"],
+            largire=lambda x: k * max(abs(x - h["start"]) - hc, 0.0),      # cat s-a departat peretele la inaltimea x
+            pct=lambda P, h: (pl.p3(P) + pl.n * h) @ T[:3, :3].T + T[:3, 3],
+            dir=lambda v: T[:3, :3] @ v)
 
     def fete_op(self, oid, st):
-        """Suprafetele plane ale unei extrudari: [(numele din `baza`, un punct, normala spre exterior)]."""
+        """Suprafetele plane: [(numele din `baza`, un punct, normala spre exteriorul materialului)]."""
+        if not st[oid]["p"]:
+            return []
         g = self._geo(oid, st)
         a, b = g.h["start"], g.h["sfarsit"]
-        n = g.dir(g.pl.n) * (1 if b > a else -1)
+        sg = -1 if g.gol else 1                  # peretii golului privesc spre interiorul lui
+        n = g.dir(g.pl.n) * (1 if b > a else -1) * sg
         o0 = [[0.0, 0.0]]
-        out = [("start", g.pct(o0, a)[0], -n), ("sfarsit", g.pct(o0, b)[0], n)]
-        for i, e in g.el.items():
-            if e["t"] == "L":
+        out = [] if g.gol else [("start", g.pct(o0, a)[0], -n)]
+        if g.infundat:
+            out.append(("sfarsit", g.pct(o0, b)[0], n))
+        for i, e in g.el["start"].items():
+            if e["t"] == "L" and not g.k:
                 t = profile.tangenta(e)
-                out.append((i, g.pct([e["a"]], (a + b) / 2)[0], g.dir(g.pl.x * t[1] - g.pl.y * t[0])))
+                out.append((i, g.pct([e["a"]], (a + b) / 2)[0], g.dir(g.pl.x * t[1] - g.pl.y * t[0]) * sg))
         return out
 
     def _departare(self, oid, q, st):
-        """Cat de departe este punctul 3D q de suprafata extrudarii."""
+        """Cat de departe este punctul 3D q de suprafata extrudarii sau a golului."""
         g = self._geo(oid, st)
         q = g.T[:3, :3].T @ (np.asarray(q) - g.T[:3, 3])
         h = float((q - g.pl.o) @ g.pl.n)
-        a, b = sorted(g.h.values())
+        a, b = sorted((g.h["start"], g.h["sfarsit"]))
         pt = shapely.Point(g.pl.p2(q))
         dl = float(g.p.poligon.exterior.distance(pt))
-        afara = max(a - h, h - b, 0.0)
-        lat = float(np.hypot(dl, afara))
-        cap = float(np.hypot(min(abs(h - a), abs(h - b)), 0.0 if g.p.poligon.contains(pt) else dl))
-        return min(lat, cap)
+        inn = g.p.poligon.contains(pt)
+        perete = abs((-dl if inn else dl) - g.largire(min(max(h, a), b)))
+        lat = float(np.hypot(perete, max(a - h, h - b, 0.0)))
+        capete = ([] if g.gol else [g.h["start"]]) + ([g.h["sfarsit"]] if g.infundat else [])
+        if not capete:
+            return lat
+        return min(lat, float(np.hypot(min(abs(h - c) for c in capete), 0.0 if inn else dl)))
 
     def op_la(self, corp, q):
         """Extrudarea din corp careia ii apartine punctul q de pe suprafata."""
-        return min(corp["membri"], key=lambda k: self._departare(k, q, corp["st"]))
+        return min(self._cu_geometrie(corp), key=lambda k: self._departare(k, q, corp["st"]))
 
     def refera(self, corp, q, n):
         """Suprafata plana aleasa in vedere (punctul q, normala n) -> `baza` parametrica sau None."""
         gasit = []
-        for k in corp["membri"]:
+        for k in self._cu_geometrie(corp):
             for nume, p, m in self.fete_op(k, corp["st"]):
                 if abs(m @ n) > 1 - 1e-9 and abs((p - q) @ n) < 1e-3:
                     # intai fetele care privesc in aceeasi parte, apoi cea mai apropiata extrudare
@@ -296,7 +387,8 @@ class Document:
     # ---- elementele pentru montaj
     def _element(self, g, tip, i, la):
         """Un cerc, o muchie, un varf sau o axa: {"ref", "tip", "p", "d", "linie", "text"}."""
-        e, ref = g.el[i], {"op": g.oid, "tip": tip, "el": i, "la": la}
+        e = (g.el.get(la) or g.el["start"])[i]
+        ref = {"op": g.oid, "tip": tip, "el": i, "la": la}
         n = g.dir(g.pl.n)
         cap = e["c"] if e["t"] == "C" else e["P"][0] if e["t"] == "S" else e["a"]
         if tip in ("cerc", "axa"):
@@ -309,7 +401,9 @@ class Document:
         if tip == "punct":
             return dict(ref=ref, tip=tip, p=g.pct([cap], g.h[la])[0], d=None, linie=None, text="varf")
         if la == "varf":
-            ln, d = np.vstack([g.pct([cap], g.h[k]) for k in ("start", "sfarsit")]), n
+            f = g.el["sfarsit"][i]
+            ln = np.vstack([g.pct([cap], g.h["start"]), g.pct([f["a"] if f["t"] != "S" else f["P"][0]], g.h["sfarsit"])])
+            d = (ln[1] - ln[0]) / np.linalg.norm(ln[1] - ln[0]) if g.k else n
         else:
             t = profile.tangenta(e)
             ln, d = g.pct([e["a"], e["b"]], g.h[la]), g.dir(g.pl.x * t[0] + g.pl.y * t[1])
@@ -327,35 +421,73 @@ class Document:
                 return dict(ref=ref, tip="fata", p=f[1], d=f[2], linie=None, text="suprafata")
         else:
             g = self._geo(ref["op"], st)
-            e = g.el.get(ref["el"])
+            e = g.el["start"].get(ref["el"]) if ref["la"] in (*g.h, "varf", "") else None
+            if ref["el"] not in (g.el.get(ref["la"]) or g.el["sfarsit"]):
+                e = None
             if e and (ref["tip"] not in ("cerc", "axa") or e["t"] in "CA") and \
                     (ref["tip"] != "muchie" or ref["la"] == "varf" or e["t"] == "L"):
                 return self._element(g, ref["tip"], ref["el"], ref["la"])
         raise solid.EroareSolid("Un element folosit la montaj nu mai exista in profil.")
 
     def elemente(self, corp):
-        """Cercurile, muchiile si varfurile unui corp, de ales pentru montaj."""
+        """Cercurile, muchiile si varfurile care exista pe corp, de ales pentru montaj."""
         out = []
-        for k in corp["membri"]:
+        for k in self._cu_geometrie(corp):
             g = self._geo(k, corp["st"])
             for j, (i, e) in enumerate(zip(g.p.idx, g.p.lant)):
                 colt = len(g.p.lant) > 1 and \
                     float(profile.tangenta(e) @ profile.tangenta(g.p.lant[j - 1], True)) < 0.9998
-                for la in ("start", "sfarsit"):
+                for la in g.h:
+                    if i not in g.el[la]:        # latura mica stinsa de peretele inclinat
+                        continue
                     if e["t"] in "CA":
                         out.append(self._element(g, "cerc", i, la))
                     elif e["t"] == "L":
                         out.append(self._element(g, "muchie", i, la))
                     if colt:                     # racordarile tangente nu au colt adevarat
                         out.append(self._element(g, "punct", i, la))
-                if colt:
+                if colt and i in g.el["sfarsit"]:
                     out.append(self._element(g, "muchie", i, "varf"))
+        da = self._pe_corp(corp["forma"], [e["p"][None, :] if e["linie"] is None else e["linie"] for e in out])
+        return [e for e, d in zip(out, da) if d]
+
+    def contururi_gol(self, corp):
+        """Muchiile inchise ale golurilor din corp, din care poate porni alt gol: elemente cu tip "contur"."""
+        out = []
+        for k in self._cu_geometrie(corp):
+            g = self._geo(k, corp["st"])
+            if g.gol:
+                for la, p in corp["st"][k]["p"].items():
+                    out.append(dict(ref={"op": k, "la": la}, tip="contur", p=None, d=None, profil=p,
+                                    linie=g.pct(p.pts, g.h[la]), text=p.descriere()))
+        return [e for e, d in zip(out, self._pe_corp(corp["forma"], [e["linie"] for e in out])) if d]
+
+    def _pe_corp(self, forma, lin):
+        """Care dintre liniile date se afla (macar in parte) pe muchiile corpului: unirile si golurile sterg din ele."""
+        if id(forma) not in self._muchii:
+            if len(self._muchii) > 60:
+                self._muchii.clear()
+            self._muchii[id(forma)] = (solid.muchii(forma), forma)
+        (A, B), _tine = self._muchii[id(forma)]
+        D = B - A
+        L2 = np.maximum((D * D).sum(1), 1e-18)
+        out = []
+        for P in lin:
+            m = len(P)
+            probe = P if m == 1 else [(P[i] + P[i + 1]) / 2 for i in sorted({(m - 1) // 2, (m - 1) // 5, m - 2})] \
+                if m > 2 else [P[0] + (P[1] - P[0]) * f for f in (0.5, 0.13, 0.87)]
+            out.append(False)
+            for q in probe:
+                t = np.clip(((q - A) * D).sum(1) / L2, 0, 1)
+                if np.sqrt(((A + D * t[:, None] - q) ** 2).sum(1).min()) < 0.05:
+                    out[-1] = True
+                    break
         return out
 
     def elemente_schita(self, oid, st):
         """Cercurile, liniile si capetele lor dintr-un desen 2D, ca loc de montaj."""
         g, out = self._geo(oid, st), []
-        for i, e in g.el.items():
+        for i, e in g.el["start"].items():
             if e["t"] in "CA":
                 out.append(self._element(g, "cerc", i, "start"))
             elif e["t"] == "L":
@@ -365,13 +497,15 @@ class Document:
     def axa_la(self, corp, q):
         """Suprafata cilindrica pe care se afla punctul q -> elementul "axa" sau None."""
         best = (0.6, None)                       # punctul vine de pe triunghiurile afisate, nu de pe cilindrul exact
-        for k in corp["membri"]:
+        for k in self._cu_geometrie(corp):
             g = self._geo(k, corp["st"])
-            for i, e in g.el.items():
+            for i, e in g.el["start"].items():
                 if e["t"] in "CA":
                     x = self._element(g, "axa", i, "")
                     v = q - x["p"]
-                    d = abs(float(np.linalg.norm(v - x["d"] * (v @ x["d"]))) - e["r"])
+                    h = float((g.T[:3, :3].T @ (q - g.T[:3, 3]) - g.pl.o) @ g.pl.n)
+                    r = e["r"] + g.largire(h) * (1 if e["t"] == "C" or e["ccw"] else -1)
+                    d = abs(float(np.linalg.norm(v - x["d"] * (v @ x["d"]))) - r)
                     d += max(0.0, self._departare(k, q, corp["st"]) - 0.6)
                     if d < best[0]:
                         best = (d, x)
@@ -454,21 +588,324 @@ class Document:
             try:
                 if o["tip"] == "montaj":
                     libere[o["id"]] = self._monteaza(o, corpuri, st)
-                elif o["tip"] == "import":
-                    st[o["id"]] = {"d": 0.0, "T": np.eye(4)}
+                    continue
+                if o["tip"] in ("import", "copie2d"):
+                    st[o["id"]] = dict(op=o, s=o, p=None, h={"start": 0.0}, T=np.eye(4))
+                    continue
+                if o["tip"] == "gol":
+                    self._goleste(o, corpuri, st)
+                    continue
+                if o["tip"] == "copie3d":
+                    nou = self._copie(o, corpuri, st)
+                    if nou is None:              # copia unui gol: a intrat in corpul lui
+                        continue
                 else:
                     nou = {"id": o["id"], "forma": self.calculeaza(o, st), "membri": [o["id"]], "st": st}
-                    st[o["id"]] = {"d": self.baza_dist(o, st), "T": np.eye(4)}
-                    if o.get("uneste"):
-                        lista, cu = self._adauga(corpuri, nou)
-                        if cu:
-                            uniri[o["id"]] = cu
-                        corpuri = lista
-                    else:
-                        corpuri.append(nou)
+                    s, p = self.profil(o)
+                    a, b = self._inaltimi(o, self.baza_dist(o, st))
+                    st[o["id"]] = dict(op=o, s=s, p={"start": p, "sfarsit": p}, h={"start": a, "sfarsit": b},
+                                       T=np.eye(4))
+                if o.get("uneste"):
+                    corpuri, cu = self._adauga(corpuri, nou)
+                    if cu:
+                        uniri[o["id"]] = cu
+                else:
+                    corpuri.append(nou)
             except solid.EroareSolid as e:
                 rele[o["id"]] = str(e)
+        if proba:
+            for c in corpuri:
+                c["proba"] = proba["id"]
         return dict(corpuri=corpuri, rele=rele, uniri=uniri, st=st, libere=libere)
+
+    # ---- golurile
+    def _largit(self, p, d):
+        k = (id(p), round(d, 10))
+        if k not in self._unelte:
+            if len(self._unelte) > 600:
+                self._unelte.clear()
+            try:
+                self._unelte[k] = (profile.largit(p, d), p)
+            except ValueError as e:
+                raise solid.EroareSolid(str(e)) from None
+        return self._unelte[k][0]
+
+    def _trepte(self, p, d):
+        k = (id(p), "trepte", round(d, 10))
+        if k not in self._unelte:
+            try:
+                self._unelte[k] = (profile.trepte(p, d), p)
+            except ValueError as e:
+                raise solid.EroareSolid(str(e)) from None
+        return self._unelte[k][0]
+
+    def _in_arce(self, p):
+        k = (id(p), "arce")
+        if k not in self._unelte:
+            try:
+                self._unelte[k] = (profile.numai_arce(p), p)
+            except ValueError as e:
+                raise solid.EroareSolid(str(e)) from None
+        return self._unelte[k][0]
+
+    def _cu_raza(self, p, r):
+        k = (id(p), "r", r)
+        if k not in self._unelte:
+            self._unelte[k] = (profile.Profil(p.idx, [dict(p.lant[0], r=r)]), p)
+        return self._unelte[k][0]
+
+    def _goleste(self, o, corpuri, st):
+        """Scade golul din corpul lui si il trece in starea st."""
+        corp = next((c for c in corpuri if o["corp"] in c["membri"]), None)
+        if corp is None:
+            raise solid.EroareSolid("Corpul in care se face golul nu mai exista.")
+        s, p = self.profil(o, st)
+        T, d = np.eye(4), None
+        if o.get("sursa"):                       # porneste din muchia altui gol, oriunde l-a dus montajul
+            g = st[o["sursa"]["op"]]
+            T, d = g["T"], g["h"][o["sursa"]["la"]]
+        else:
+            d, T = self.baza_dist(o, st), self._cu(o, st)
+        fel, unghi = o["fel"], o.get("unghi") or 0.0
+        if fel in gauri.NUMAI_CERC and p.lant[0]["t"] != "C":
+            raise solid.EroareSolid("Gaura de stift sau de surub se face numai dintr-un cerc.")
+        if fel == "surub":
+            p = self._cu_raza(p, gauri.FILETE[o["filet"]][1] / 2)
+        if fel in gauri.NUMAI_CERC:
+            unghi = 0.0
+        if unghi:
+            p = self._in_arce(p)
+        pl = self.plan(s).mutat(d)
+        strapuns = fel in ("stanta", "stift") or o["dist"] is None
+        sg = 1 if o["sens"] == "+" else -1
+        h = solid.adancime(corp["forma"], T, pl, o["sens"]) if strapuns else o["dist"]
+        if h < 1e-6:
+            raise solid.EroareSolid("Golul nu intalneste corpul in directia aleasa.")
+        hc = 0.0
+        if fel == "stanta":
+            hc = o["drept"]
+            if hc >= h - 1e-6:
+                raise solid.EroareSolid(f"Portiunea dreapta trebuie sa fie mai mica decat grosimea ({profile.nr(h)} mm).")
+        peste = 0.05 if strapuns else 0.0        # unealta iese putin din corp, ca sa nu ramana pelicula
+        k = math.tan(math.radians(unghi))
+        tr = self._trepte(p, k * (h - hc + peste)) if unghi else []
+        pc = p                                   # forma la capatul golului
+        if unghi:
+            d0, _d1, p0, _p1 = next(t for t in tr if abs(t[1]) >= abs(k * (h - hc)) - 1e-9)
+            pc = self._largit(p0, k * (h - hc) - d0)
+        cheie = (id(p), pl.nume, tuple(pl.o), o["sens"], h, hc, unghi)
+        if cheie not in self._unelte:
+            u = []
+            if hc or not unghi:
+                u.append(solid.extrude(p, pl, hc if unghi else h + peste, o["sens"]))
+            if unghi:
+                u += [solid.con(p0, p1, pl.mutat(sg * (hc + d0 / k)), (d1 - d0) / k, o["sens"], unghi)
+                      for d0, d1, p0, p1 in tr]
+            self._unelte[cheie] = (u, p)
+        unelte = self._unelte[cheie][0]
+        self._scade(corp, unelte, T)
+        ph = {"start": (p, d), "sfarsit": (pc, d + sg * h)}
+        if hc:
+            ph["mijloc"] = (p, d + sg * hc)
+        st[o["id"]] = dict(op=o, s=s, p={a: x[0] for a, x in ph.items()}, h={a: x[1] for a, x in ph.items()}, T=T,
+                           unelte=unelte, strapuns=strapuns, hc=hc, k=k)
+        corp["membri"] = corp["membri"] + [o["id"]]
+
+    def _scade(self, corp, unelte, T):
+        k = (id(corp["forma"]), id(unelte), T.tobytes())
+        if k not in self._taieri:
+            if len(self._taieri) > 300:
+                self._taieri.clear()
+            loc = unelte if np.array_equal(T, np.eye(4)) else [solid.mutat(u, T) for u in unelte]
+            self._taieri[k] = (solid.scade(corp["forma"], loc), corp["forma"], unelte)
+        corp["forma"] = self._taieri[k][0]
+
+    def _verifica(self, o, pana=None):
+        """Ridica EroareSolid daca operatia nu se poate face dupa cele dinaintea ei."""
+        o = dict(o, id=o.get("id", -1))
+        r = self.stare(pana, o)["rele"].get(o["id"])
+        if r:
+            raise solid.EroareSolid(r)
+
+    def _pune(self, *ops):
+        """Trece operatiile noi in arbore, ca un singur pas de anulat."""
+        self._inainte()
+        for o in ops:
+            o["id"] = self._id()
+            self.ops.append(o)
+        return ops[0]
+
+    def gol(self, **d):
+        d.pop("id", None)
+        baza = {"stift": "Stift", "surub": "Filet", "stanta": "Stanta"}.get(d["fel"], "Gol")
+        o = dict(dict(tip="gol", nume=self._nume(baza), vizibil=True, dist=None, unghi=0.0, drept=0.0), **d)
+        self._verifica(o)
+        return self._pune(o)
+
+    def loc_gol(self, forma, pana, corpuri, sens=None):
+        """De unde porneste un gol din forma data: {"corp", "sens", "baza"} sau None daca nu e in dreptul unui corp.
+        Obisnuit porneste de pe fata cea mai de sus a corpului si coboara; sens = directia ceruta."""
+        s = self.stare(pana)
+        st = s["st"]
+        if forma.get("sursa"):
+            k, la = forma["sursa"]["op"], forma["sursa"]["la"]
+            g = st[k]
+            jos = la == "sfarsit" and g["strapuns"]          # de la capatul unei gauri strapunse se poate numai inapoi
+            d = 1 if g["h"]["sfarsit"] > g["h"]["start"] else -1
+            return dict(corp=k, sens=sens or ("+" if (d > 0) != jos else "-"))
+        sc, p = self.profil(forma)
+        pl, best = self.plan(sc), None
+        sens = sens or "-"
+        for c in s["corpuri"]:
+            if c["id"] not in corpuri and not set(corpuri) & set(c["membri"]):
+                continue
+            # locul din desen si, la piesele montate facute din acelasi desen, locul unde le-a dus montajul
+            ale = [k for k in self._ops_corp(c) if st[k]["s"] is sc and st[k]["op"]["tip"] == "extrude"]
+            pe_loc = any(np.allclose(st[k]["T"], np.eye(4)) for k in ale)
+            for cu in [None] + [k for k in ale if not np.allclose(st[k]["T"], np.eye(4))]:
+                T = st[cu]["T"] if cu else np.eye(4)
+                hi, lo = solid.adancime(c["forma"], T, pl, "+"), -solid.adancime(c["forma"], T, pl, "-")
+                x = solid.comun(solid.mutat(solid.extrude(p, pl.mutat(lo - 1), hi - lo + 2, "+"), T), c["forma"])
+                if x is None:
+                    continue
+                n = pl.n * (1 if sens == "-" else -1)
+                v, o0 = T[:3, :3] @ n, T[:3, :3] @ pl.o + T[:3, 3]
+                h = max(float((q - o0) @ v) for q in solid.puncte(x))
+                rang = (bool(cu) or pe_loc, h)          # intai corpurile facute din desenul formei, apoi cel mai de sus
+                if best is None or rang > best[0]:
+                    best = (rang, h, c, x, n, v, o0, cu)
+        if best is None:
+            return None
+        _r, h, c, x, n, v, o0, cu = best
+        cu = {"cu": cu} if cu else {}
+        for f in solid.fete(x):
+            if f and f[1] @ v > 1 - 1e-9 and abs((f[0] - o0) @ v - h) < 1e-5:
+                b = self.refera(c, f[0], f[1])
+                if b:
+                    return dict(corp=b["op"], sens=sens, baza=b, **cu)
+        a = np.array(solid.Plan.AXA_COTA[pl.nume][1], float)
+        return dict(corp=c["id"], sens=sens, baza={"tip": "plan", "cota": round(float((pl.o + n * h) @ a), 6)}, **cu)
+
+    @staticmethod
+    def unelte(g):
+        """Corpurile scazute de un gol, in pozitia lui."""
+        return [solid.mutat(u, g["T"]) for u in g["unelte"]]
+
+    # ---- copiile
+    @staticmethod
+    def matrice(o, k):
+        """Miscarea copiei k (1, 2, ...) fata de original."""
+        M = np.eye(4)
+        if o["mod"] == "liniar":
+            M[:3, 3] = np.array(o["d"], float) * k
+            return M
+        a, c = np.zeros(3), np.array(o["c"], float)
+        a["XYZ".index(o["axa"])] = 1.0
+        u = math.radians(o["unghi"] * k)
+        K = np.array([[0, -a[2], a[1]], [a[2], 0, -a[0]], [-a[1], a[0], 0]])
+        M[:3, :3] = np.eye(3) + math.sin(u) * K + (1 - math.cos(u)) * K @ K
+        M[:3, 3] = c - M[:3, :3] @ c
+        return M
+
+    def _copie(self, o, corpuri, st):
+        """Corpul nou, sau None daca s-a copiat un gol (in corpul lui)."""
+        src, oid = o["sursa"], o["id"]
+        if src not in st:
+            raise solid.EroareSolid("Forma copiata nu mai exista.")
+        corp = next((c for c in corpuri if src in c["membri"]), None)
+        if corp is None:
+            raise solid.EroareSolid("Corpul copiat nu mai exista.")
+        M = self.matrice(o, o["k"])
+        g = st[src].get("gol", src if "unelte" in st[src] else None)
+        if g is not None:
+            T = M @ st[g]["T"]
+            self._scade(corp, st[g]["unelte"], T)
+            k = f"{oid}:{g}"
+            st[k] = dict(st[g], T=T)
+            st[oid] = dict(op=o, s=None, p=None, h={}, T=np.eye(4), gol=k)
+            corp["membri"] = corp["membri"] + [oid, k]
+            return None
+        kf = (id(corp["forma"]), "c", M.tobytes())
+        if kf not in self._taieri:
+            self._taieri[kf] = (solid.mutat(corp["forma"], M), corp["forma"], None)
+        st[oid] = dict(op=o, s=None, p=None, h={}, T=np.eye(4))
+        m = [oid]
+        for k in corp["membri"]:
+            if st[k]["p"]:
+                st[f"{oid}:{k}"] = dict(st[k], T=M @ st[k]["T"])
+                m.append(f"{oid}:{k}")
+        return {"id": oid, "forma": self._taieri[kf][0], "membri": m, "st": st}
+
+    def copiaza_corp(self, sursa, n, **d):
+        """n copii ale unui corp sau ale unui gol, fiecare o operatie; un singur pas de anulat."""
+        ops, proba = [], self.op(sursa).get("culoare")
+        grup = self._id()
+        for k in range(1, n + 1):
+            o = dict(dict(tip="copie3d", vizibil=True, sursa=sursa, k=k, grup=grup, culoare=proba, uneste=False), **d)
+            self._verifica(o)
+            ops.append(o)
+        self._inainte()
+        for o in ops:
+            o["nume"] = self._nume("Copie")
+            o["id"] = self._id()
+            self.ops.append(o)
+        return ops
+
+    def modifica_copii(self, oid, **d):
+        """Aceleasi date la toate copiile facute odata cu oid."""
+        g = [o for o in self.ops if o["tip"] == "copie3d" and o["grup"] == self.op(oid)["grup"]]
+        for o in g:
+            self._verifica(dict(o, **d), o["id"])
+        self._inainte()
+        for o in g:
+            self.op(o["id"]).update(d)
+
+    # ---- desenele 2D
+    def elemente_forma(self, sid, cheie, interior=False):
+        """Indicii elementelor unei forme; cu `interior`, si tot ce se afla in ea."""
+        sc = self.schita(self.op(sid))
+        out = set(cheie)
+        if interior:
+            zona = sc.profil(cheie).poligon.buffer(1e-3)
+            out |= {i for i, P in enumerate(sc.puncte) if i not in sc.sterse and
+                    zona.contains(shapely.LineString(P))}
+        return sorted(out)
+
+    def sterge_2d(self, elemente):
+        """Scoate elemente din desene ({desen: elementele}). Corpurile si golurile facute din ele raman."""
+        nou = {}
+        for sid, e in elemente.items():
+            o, e = self.op(sid), set(e)
+            for i, j in o["schita"].copii.items():      # si liniile desenate de doua ori
+                if j in e:
+                    e.add(i)
+            nou[sid] = sorted(set(o.get("sterse") or ()) | e)
+        self._inainte()
+        for sid, e in nou.items():
+            self.op(sid)["sterse"] = e
+
+    def schita_copie(self, d):
+        """Desenul format din copiile unei forme."""
+        sc = self.op(d["din"])["schita"]
+        src = [sc.elemente[i] for i in d["elemente_sursa"]]
+        els = []
+        for k in range(1, d["n"] + 1):
+            M = self.matrice(dict(d, axa="Z", d=[*d.get("d", (0, 0))[:2], 0.0], c=[*d.get("c", (0, 0))[:2], 0.0]), k)
+            f = lambda q, M=M: (M[:2, :2] @ np.asarray(q, float) + M[:2, 3]).tolist()
+            for e in src:
+                e = dict(e)
+                for key in ("a", "b", "m", "c"):
+                    if key in e:
+                        e[key] = f(e[key])
+                if "P" in e:
+                    e["P"] = [f(q) for q in e["P"]]
+                els.append(e)
+        return Schita(els, {"unitati": "copie", "ignorate": {}})
+
+    def copiaza_2d(self, **d):
+        """d: din, elemente_sursa, mod, n, d / c + unghi."""
+        return self._pune(dict(dict(tip="copie2d", nume=self._nume("Copie 2D"), vizibil=True,
+                                    schita=self.schita_copie(d)), **d))
 
     def evalueaza(self, pana=None):
         s = self.stare(pana)
@@ -529,7 +966,7 @@ class Document:
             raise ValueError(f"Piesa este facuta cu o versiune mai noua ({d.get('versiune')}). Actualizati programul.")
         doc = cls()
         for o in d["operatii"]:
-            if o["tip"] == "import":
+            if "elemente" in o:
                 o["schita"] = Schita(o.pop("elemente"), o.pop("info"))
             elif o["tip"] == "extrude":
                 o.setdefault("baza", {"tip": "schita"})

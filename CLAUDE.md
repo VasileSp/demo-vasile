@@ -7,10 +7,9 @@ sesiuni, pe doua calculatoare (acasa si la fabrica).
 1. `git pull` la inceput. Se citesc acest fisier si `JURNAL.md` (cerintele utilizatorului, deciziile, unde s-a ramas).
 2. Dupa fiecare schimbare terminata si verificata: nota in `JURNAL.md`, commit si `git push`, fara sa mai intrebi
    (sincronizarea cu fabrica este ceruta de utilizator).
-3. Verificarea (obligatoriu `TOTAL OK` la amandoua; se pot rula deodata):
-   `python modelare3d.py --autotest r1.txt --calcul` (~6 s) si `python modelare3d.py --autotest r2.txt --fereastra`
-   (~13 s, fereastra in afara ecranului; `--capturi` scrie imaginile in `capturi/` langa raport - de privit la orice
-   schimbare de aspect).
+3. Verificarea (obligatoriu `TOTAL OK` la toate patru; se ruleaza deodata, cu rapoarte diferite, ~30 s):
+   `python modelare3d.py --autotest r1.txt --calcul`, la fel `--fereastra`, `--goluri`, `--fereastra2` (ferestrele sunt
+   in afara ecranului; `--capturi` scrie imaginile in `capturi/` langa raport - de privit la orice schimbare de aspect).
 4. Versiunea: `VERSIUNE` / `DATA_VERSIUNE` in `m3d/__init__.py`.
 
 Git: ramura `modelare3d` din repo-ul PUBLIC VasileSp/demo-vasile. Nu se pun desene, piese sau date ale firmei
@@ -22,6 +21,10 @@ Git: ramura `modelare3d` din repo-ul PUBLIC VasileSp/demo-vasile. Nu se pun dese
   sau din afara lui nu se scad si nu se extrudeaza: raman forme 2D in XY, la Z0, ca la import.
 - Daca exista deja corpuri, Extrude cere baza (suprafata sau plan) si intreaba daca noul corp se uneste cu cele atinse.
 - Culoarea se alege pe corp.
+- Gol: forma din desen sau din muchia altui gol, drept sau conic. Programul INTREABA ce fel de gol este: la ORICE forma
+  gaura de stanta (portiune dreapta, apoi aceeasi forma golita pe unghi); la cercuri si stift (cilindru de sus pana
+  jos) sau surub (tabel de filete metrice normale M3 - M22).
+- Butoane pentru stergerea formelor 2D; meniu de copiere pentru forme 2D si 3D.
 - Meniul Ansamblu: corpurile se monteaza dupa reguli (centre de cerc, muchii...); piesa pleaca din locul ei din plansa.
 - Butoanele in partea de sus a ecranului; in stanga, arborele cu operatiile.
 - Interfata si documentele fara diacritice (ca in celelalte programe); numerele cu virgula.
@@ -43,10 +46,21 @@ Git: ramura `modelare3d` din repo-ul PUBLIC VasileSp/demo-vasile. Nu se pun dese
   schimba la fiecare unire. Orice operatie noua care face suprafete trebuie sa le dea in `fete_op`.
   `stare(pana, proba)` da si `st`: unde a dus montajul fiecare extrudare (`T`); operatiile de dupa montaj lucreaza pe
   pozitia noua. Orice loc care foloseste geometria unei extrudari trece prin `_geo(oid, st)`.
+- Golurile (`_goleste`): unealta = corp drept + con; `st[gol]` are contururile (`p`) si inaltimile (`h`) la "start",
+  "mijloc", "sfarsit", din care poate porni alt gol (`sursa`). `gauri.py` = felurile si tabelul filetelor. Peretele
+  inclinat: `profile.trepte` / `largit` (fiecare latura mutata; laturile mici care se sting impart conul in trepte),
+  `solid.con` (DraftAngle, apoi suprafete riglate daca nu merge), verificat cu volumul din ariile sectiunilor. Elipsele
+  si curbele spline trec intai in arce tangente (`in_arce`, abatere < 0,002). `cu` = golul merge cu piesa montata.
+- Copiile 3D (`copie3d`, cate o operatie de fiecare copie) dau in `st` elemente numite "copie:original"; `op()` si
+  `nume()` le inteleg. Copia 2D (`copie2d`) este un desen nou, asezat cu desenul din care provine.
+- Stergerea 2D: lista `sterse` la import; schita ramane intreaga, `schita(o)` da desenul fara ele, cu aceiasi indici.
+- Cutia de incadrare OpenCASCADE poate fi mai mare decat corpul (0,2 mm la spline): se folosesc `solid.puncte`.
+- Stilul mouse-ului se pune cu `iren.style`: pus direct in VTK, pyvista il inlocuieste la dublu-clic.
 - `m3d/montaj.py` - regulile si rezolvarea lor (Gauss-Newton pe miscarea rigida, 24 de pozitii de pornire);
   `m3d/ansamblu.py` - comanda din fereastra. O regula noua: `FELURI`, `ELEMENTE`, `PERECHI`, `variante`, `_ecuatii`.
 - `m3d/vedere.py` - VTK / pyvistaqt: stratul de sus arata desenele prin corpuri; alegerea profilului cu mouse-ul.
-- `m3d/fereastra.py`, `panouri.py`, `iconite.py` - fereastra. `m3d/autotest.py`, `exemple.py` - verificarea.
+- `m3d/goluri.py` (comanda Gol), `m3d/copiere.py` (Sterge 2D, Copiere): parti din `Fereastra`, ca `ansamblu.py`.
+- `m3d/fereastra.py`, `panouri.py`, `iconite.py` - fereastra. `m3d/autotest.py`, `autotest_goluri.py`, `exemple.py` - verificarea.
 
 O operatie noua: tipul ei in `document.py` (calcul + fisier), panoul in `panouri.py`, butonul in `fereastra.py`,
 teste in `autotest.py`.

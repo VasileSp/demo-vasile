@@ -235,10 +235,222 @@ def _unghi_plecare(P, d):
     return math.atan2(P[-1][1] - P[0][1], P[-1][0] - P[0][0])
 
 
-def gaseste(elemente, tol=TOL):
-    """-> (toate profilele inchise ale desenului, {indicele unei dubluri: indicele liniei pastrate})."""
+def _curba(el):
+    """Dreapta sau cercul pe care se afla elementul."""
+    return ("L", np.array(el["a"], float), tangenta(el)) if el["t"] == "L" else \
+        ("C", np.array(el["c"], float), el["r"])
+
+
+def _taie(g1, g2, langa):
+    """Intersectia a doua drepte / cercuri, cea mai apropiata de punctul `langa`, sau None."""
+    if g1[0] == "C" and g2[0] == "L":
+        g1, g2 = g2, g1
+    if g2[0] == "L":
+        (_t, p, u), (_t, q, v) = g1, g2
+        d = u[0] * v[1] - u[1] * v[0]
+        if abs(d) < 1e-12:
+            return None
+        w = q - p
+        return p + u * ((w[0] * v[1] - w[1] * v[0]) / d)
+    if g1[0] == "L":
+        (_t, p, u), (_t, c, r) = g1, g2
+        m = p + u * float((c - p) @ u)
+        h = r * r - float((m - c) @ (m - c))
+        if h < -1e-9 * r * r:
+            return None
+        s = [m + u * math.sqrt(max(h, 0.0)), m - u * math.sqrt(max(h, 0.0))]
+    else:
+        (_t, c, r), (_t, k, q) = g1, g2
+        d = math.dist(c, k)
+        if d < 1e-12:
+            return None
+        a = (r * r - q * q + d * d) / (2 * d)
+        h = r * r - a * a
+        if h < -1e-9 * r * r:
+            return None
+        u = (k - c) / d
+        v = np.array([-u[1], u[0]]) * math.sqrt(max(h, 0.0))
+        s = [c + u * a + v, c + u * a - v]
+    return min(s, key=lambda x: math.dist(x, langa))
+
+
+def _arc_tangent(p, t, q):
+    """Arcul (sau linia) care pleaca din p dupa directia t si ajunge in q."""
+    w = q - p
+    s, L2 = float(t[0] * w[1] - t[1] * w[0]), float(w @ w)
+    if abs(s) * 2e5 < L2:
+        return {"t": "L", "a": p.tolist(), "b": q.tolist()}
+    r = L2 / (2 * s)                                 # cu semn: > 0 = la stanga
+    c = p + np.array([-t[1], t[0]]) * r
+    e = {"t": "A", "a": p.tolist(), "b": q.tolist(), "c": c.tolist(), "r": abs(r), "ccw": r > 0}
+    u = math.atan2(p[1] - c[1], p[0] - c[0]) + (1 if r > 0 else -1) * dxf.arc_unghi(e) / 2
+    e["m"] = [float(c[0] + abs(r) * math.cos(u)), float(c[1] + abs(r) * math.sin(u))]
+    return e
+
+
+def in_arce(el, tol=0.002):
+    """Curba spline sau elipsa ca lant de arce tangente intre ele, cu abaterea sub `tol` [mm]."""
+    bs = bspline(el)
+    noduri = sorted({round(float(u), 12) for u in el["U"][el["deg"]:len(el["U"]) - el["deg"]]})
+    eps = (noduri[-1] - noduri[0]) * 1e-9
+
+    def punct(u):
+        q = bs.point(u)
+        return np.array([q.x, q.y])
+
+    def directia(u):
+        d = bs.derivative(u, 1)[1]
+        v = np.array([d.x, d.y])
+        return v / np.linalg.norm(v)
+
+    def bucata(u0, u1, adanc):
+        p, q, t0, t1 = punct(u0), punct(u1), directia(u0 + eps), directia(u1 - eps)
+        v, t, a = q - p, t0 + t1, 2 * (1 - float(t0 @ t1))
+        vt, vv = float(v @ t), float(v @ v)
+        d = vv / (2 * vt) if a < 1e-9 and vt > 0 else (math.sqrt(vt * vt + a * vv) - vt) / a if a >= 1e-9 else 0.0
+        if d > 0 and float(t0 @ t1) > 0.5:
+            m = (p + q + (t0 - t1) * d) / 2
+            e = [_arc_tangent(p, t0, m), _arc_tangent(m, t1 if a < 1e-12 else _tang_la(p, t0, m), q)]
+            ln = shapely.LineString(np.vstack([puncte_fine(x) for x in e]))
+            if all(ln.distance(shapely.Point(punct(u0 + (u1 - u0) * k / 10))) < tol for k in range(1, 10)):
+                return e
+        if adanc > 12:
+            raise ValueError("Curba are colturi sau bucle: golul conic nu se poate face din ea.")
+        um = (u0 + u1) / 2
+        return bucata(u0, um, adanc + 1) + bucata(um, u1, adanc + 1)
+    out = [e for u0, u1 in zip(noduri, noduri[1:]) for e in bucata(u0, u1, 0)]
+    for x, y in zip(out, out[1:]):
+        y["a"] = x["b"]
+    out[0]["a"], out[-1]["b"] = list(el["P"][0]), list(el["P"][-1])
+    return out
+
+
+def _tang_la(p, t, q):
+    """Directia in q a arcului care pleaca din p dupa t."""
+    w = (q - p) / np.linalg.norm(q - p)
+    return 2 * float(t @ w) * w - t
+
+
+def puncte_fine(el):
+    """Ca `puncte`, dar des, pentru masurarea abaterii."""
+    if el["t"] == "L":
+        return puncte(el)
+    a0, th = math.atan2(el["a"][1] - el["c"][1], el["a"][0] - el["c"][0]), dxf.arc_unghi(el)
+    u = a0 + np.linspace(0, th if el["ccw"] else -th, max(3, math.ceil(th / 0.01)))
+    return np.column_stack([el["c"][0] + el["r"] * np.cos(u), el["c"][1] + el["r"] * np.sin(u)])
+
+
+def numai_arce(p):
+    """Profilul cu elipsele si curbele spline trecute in arce; bucatile curbei i se numesc i + k/1000."""
+    if not any(e["t"] == "S" for e in p.lant):
+        return p
+    idx, lant = [], []
+    for i, e in zip(p.idx, p.lant):
+        b = in_arce(e) if e["t"] == "S" else [e]
+        idx += [round(i + k / 1000, 3) for k in range(len(b))] if len(b) > 1 else [i]
+        lant += b
+    return Profil(idx, lant)
+
+
+def largit(p, d):
+    """Profilul cu toate laturile mutate cu d spre exterior (d < 0: spre interior); aceleasi elemente, in aceeasi
+    ordine. Ridica ValueError daca o latura ar disparea."""
+    if abs(d) < 1e-12:
+        return p
+    if any(e["t"] == "S" for e in p.lant):
+        raise ValueError("Forma are curbe spline sau elipse: golul conic se poate face numai din linii si arce.")
+    prea = ValueError("Unghiul sau adancimea sunt prea mari: o latura a formei ar disparea.")
+    nou = []
+    for e in p.lant:
+        e = dict(e)
+        if e["t"] == "L":
+            t = tangenta(e)
+            v = np.array([t[1], -t[0]]) * d          # exteriorul este in dreapta sensului de parcurgere
+            e["a"], e["b"] = (np.array(e["a"]) + v).tolist(), (np.array(e["b"]) + v).tolist()
+        else:
+            r = e["r"] + (d if e["t"] == "C" or e["ccw"] else -d)
+            if r < 1e-5:
+                raise prea
+            if e["t"] == "A":
+                f = lambda q, c=e["c"], k=r / e["r"]: [c[0] + (q[0] - c[0]) * k, c[1] + (q[1] - c[1]) * k]
+                e["a"], e["b"], e["m"] = f(e["a"]), f(e["b"]), f(e["m"])
+            e["r"] = r
+        nou.append(e)
+    if nou[0]["t"] != "C":
+        capat = []
+        for i, e in enumerate(nou):                  # punctul de inceput al fiecarui element
+            q = nou[i - 1]
+            if math.dist(q["b"], e["a"]) < 1e-7 * max(1.0, abs(d)):
+                capat.append(e["a"])
+                continue
+            x = _taie(_curba(q), _curba(e), p.lant[i]["a"])
+            if x is None:
+                raise prea
+            capat.append([float(x[0]), float(x[1])])
+        for i, e in enumerate(nou):
+            u0 = dxf.arc_unghi(e) if e["t"] == "A" else 0.0
+            t0 = tangenta(e)
+            e["a"], e["b"] = capat[i], capat[(i + 1) % len(nou)]
+            if e["t"] == "L":
+                if float(np.subtract(e["b"], e["a"]) @ t0) < 1e-6:
+                    raise prea
+            else:
+                u = dxf.arc_unghi(e)
+                if abs(u - u0) > math.pi / 2 or u > 2 * math.pi - 1e-6:
+                    raise prea
+                a0 = math.atan2(e["a"][1] - e["c"][1], e["a"][0] - e["c"][0]) + (u if e["ccw"] else -u) / 2
+                e["m"] = [e["c"][0] + e["r"] * math.cos(a0), e["c"][1] + e["r"] * math.sin(a0)]
+    out = Profil(p.idx, nou)
+    if not out.valid:
+        raise prea
+    return out
+
+
+def trepte(p, d):
+    """Largirea cu d, pe trepte: cand o latura sau o raza mica ajunge la zero, vecinele ei se intalnesc direct.
+    -> [(d0, d1, profilul la d0, profilul la d1)]."""
+    out, d0, sg = [], 0.0, 1 if d > 0 else -1
+    while len(out) < 40:
+        rest = abs(d) - abs(d0)
+        try:
+            return out + [(d0, d, p, largit(p, d - d0))]
+        except ValueError as e:
+            eroare = e
+        bun, rau = 0.0, rest
+        for _ in range(45):
+            m = (bun + rau) / 2
+            try:
+                largit(p, sg * m)
+                bun = m
+            except ValueError:
+                rau = m
+        q = largit(p, sg * bun)
+        if bun > 1e-6:
+            out.append((d0, d0 + sg * bun, p, q))
+            d0 += sg * bun
+        lung = [math.dist(e["a"], e["b"]) if e["t"] == "L" else e["r"] * (
+            2 * math.pi if e["t"] == "C" else dxf.arc_unghi(e)) for e in q.lant]
+        k = [i for i, x in enumerate(lung) if x > 1e-4]
+        if len(k) == len(lung) or len(k) < 2:        # nu s-a stins o latura: forma s-ar rupe in bucati
+            raise eroare
+        lant = [dict(q.lant[i]) for i in k]
+        for i, e in enumerate(lant):
+            u = lant[i - 1]
+            if math.dist(u["b"], e["a"]) > 1e-9:
+                x = _taie(_curba(u), _curba(e), e["a"])
+                if x is None or math.dist(x, e["a"]) > 1e-2:
+                    raise eroare
+                u["b"] = e["a"] = [float(x[0]), float(x[1])]
+        p = Profil([q.idx[i] for i in k], lant)
+        if not p.valid:
+            raise eroare
+    raise eroare
+
+
+def gaseste(elemente, tol=TOL, fara=()):
+    """Profilele elementelor care nu sunt in `fara`. -> (toate profilele inchise ale desenului, {indicele unei dubluri: indicele liniei pastrate})."""
     prof, muchii, vazut_c, copii = [], [], [], {}
-    idx = [i for i, e in enumerate(elemente) if not e.get("aux")]
+    idx = [i for i, e in enumerate(elemente) if not e.get("aux") and i not in fara]
     cap, cine = [], []
     for i in idx:
         el = elemente[i]
