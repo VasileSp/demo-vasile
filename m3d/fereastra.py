@@ -3,10 +3,11 @@ import os
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from . import DATA_VERSIUNE, VERSIUNE, solid
+from . import DATA_VERSIUNE, VERSIUNE, montaj, solid
+from .ansamblu import Ansamblu
 from .document import Document
 from .iconite import iconita, mostra
-from .panouri import PanouExtrude, PanouImport
+from .panouri import PanouExtrude, PanouImport, PanouMontaj
 from .profile import nr
 from .solid import EroareSolid
 from .vedere import C_CORP, Vedere
@@ -37,13 +38,13 @@ QPushButton#ok:disabled { background:#b8c4d0; }
 """
 
 
-class Fereastra(W.QMainWindow):
+class Fereastra(Ansamblu, W.QMainWindow):
     def __init__(self, setari=None):
         super().__init__()
         self.setari = setari or QtCore.QSettings("modelare3d", "modelare3d")
         self.doc = Document()
         self.sel = None                         # (sid, profil) ales in vedere
-        self.cmd = None                         # comanda Extrude in lucru: {"oid": None sau id}
+        self.cmd = None                         # comanda in lucru: {"tip": "extrude" | "montaj", "oid": None sau id...}
         self.setWindowIcon(iconita("extrude"))
         self.setStyleSheet(STIL)
         self.setAcceptDrops(True)
@@ -71,7 +72,7 @@ class Fereastra(W.QMainWindow):
         self.arbore.currentItemChanged.connect(self._ales_in_arbore)
         self.arbore.itemChanged.connect(self._schimbat_in_arbore)
         self.arbore.itemDoubleClicked.connect(lambda it, _c: self.modifica(self._oid(it)))
-        self.p_ext, self.p_imp, gol = PanouExtrude(), PanouImport(), W.QWidget()
+        self.p_ext, self.p_imp, self.p_mon, gol = PanouExtrude(), PanouImport(), PanouMontaj(), W.QWidget()
         self.p_ext.dist.pune(float(self.setari.value("dist", 20.0)))
         self.p_ext.gata.connect(self._extrude_gata)
         self.p_ext.renunta.connect(self.opreste)
@@ -80,7 +81,13 @@ class Fereastra(W.QMainWindow):
         self.p_imp.gata.connect(self._import_aplica)
         self.p_imp.renunta.connect(lambda: self.arbore.setCurrentItem(None))
         self.panou = W.QStackedWidget()
-        for p in (gol, self.p_ext, self.p_imp):
+        self.p_mon.gata.connect(self._mon_gata)
+        self.p_mon.renunta.connect(self.opreste)
+        self.p_mon.cere.connect(self._mon_cere)
+        self.p_mon.filtru.connect(lambda: self.cmd and self._mon_arata())
+        self.p_mon.regula.connect(self._mon_ales)
+        self.p_mon.actiune.connect(self._mon_actiune)
+        for p in (gol, self.p_ext, self.p_imp, self.p_mon):
             self.panou.addWidget(p)
         cap = W.QLabel("Operatii")
         cap.setObjectName("cap")
@@ -126,6 +133,13 @@ class Fereastra(W.QMainWindow):
                           "Importa unul sau mai multe desene DXF in planul XY")
         self.a_ext = A("Extrude", self.extrude, "extrude", "E", "Extrudeaza profilul ales, si numai pe el")
         self.a_ext.setCheckable(True)
+        self.a_ans = A("Ansamblu", self.monteaza, "ansamblu", ajutor="Monteaza o piesa pe alta, dupa reguli")
+        m_ans = W.QMenu("&Ansamblu", self)
+        m_ans.addAction(iconita("ansamblu"), "Monteaza o piesa...", lambda: self.monteaza())
+        m_ans.addSeparator()
+        for cod, text in montaj.FELURI.items():
+            m_ans.addAction(text, lambda c=cod: self.monteaza(c))
+        self.m_ans = m_ans
         self.a_cul = A("Culoare", lambda: None, "culoare", ajutor="Culoarea corpului ales")
         self.a_undo = A("Anuleaza", lambda: self._istoric(self.doc.anuleaza), "undo", "Ctrl+Z")
         self.a_redo = A("Refa", lambda: self._istoric(self.doc.reface), "redo", "Ctrl+Y")
@@ -148,6 +162,10 @@ class Fereastra(W.QMainWindow):
         b.setMenu(m)
         b.setPopupMode(W.QToolButton.MenuButtonPopup)
         tb.addAction(self.a_ext)
+        tb.addAction(self.a_ans)
+        b = tb.widgetForAction(self.a_ans)
+        b.setMenu(m_ans)
+        b.setPopupMode(W.QToolButton.InstantPopup)
         tb.addAction(self.a_cul)
         b = tb.widgetForAction(self.a_cul)
         b.setMenu(self._meniu_culori(W.QMenu(b)))
@@ -173,6 +191,7 @@ class Fereastra(W.QMainWindow):
         self.a_modif = A("Modifica operatia", lambda: self.modifica(self._oid()), sc="F2")
         self.a_sterge = A("Sterge operatia", lambda: self.sterge(self._oid()), sc="Del")
         e.addActions([self.a_modif, self.a_sterge])
+        self.menuBar().addMenu(m_ans)
         v = self.menuBar().addMenu("&Vedere")
         v.addActions(ved + [inc])
         a = self.menuBar().addMenu("&Ajutor")
@@ -202,9 +221,12 @@ class Fereastra(W.QMainWindow):
         self._stare()
         self.v.randeaza()
 
-    def _arata_corpuri(self, pana=None):
-        """Corpurile vizibile; cu `pana`, asa cum erau inaintea acelei operatii."""
-        viz = {c["id"]: c for c in self.doc.evalueaza(pana)[0] if self.doc.op(c["id"])["vizibil"]}
+    def _arata_corpuri(self):
+        """Corpurile vizibile; in timpul unei comenzi, asa cum erau inaintea operatiei care se modifica."""
+        c = self.cmd or {"oid": None}
+        proba = c.get("op")
+        s = self.doc.stare(c["oid"], proba if proba and proba["reguli"] else None)
+        viz = {c["id"]: c for c in s["corpuri"] if self.doc.op(c["id"])["vizibil"]}
         for k in list(self.v.corpuri):
             if k not in viz:
                 self.v.scoate_corp(k)
@@ -230,6 +252,10 @@ class Fereastra(W.QMainWindow):
             if o["tip"] == "import":
                 t = f"{o['nume']}   [{o['plan']}]"
                 sf = "Desen 2D importat in planul " + o["plan"]
+            elif o["tip"] == "montaj":
+                pe = dict.fromkeys(self.doc.op(r["b"]["op"])["nume"] for r in o["reguli"])
+                t = f"{o['nume']}   {self.doc.op(o['corp'])['nume']} pe {', '.join(pe)}"
+                sf = "Reguli: " + ", ".join(montaj.FELURI[r["fel"]].lower() for r in o["reguli"])
             else:
                 t = f"{o['nume']}   {nr(o['dist'])} mm"
                 sf = f"Din {self.doc.op(o['schita_id'])['nume']}, baza: {self._text_baza(o)}"
@@ -240,7 +266,8 @@ class Fereastra(W.QMainWindow):
             it.setIcon(0, iconita(o["tip"]))
             it.setData(0, Qt.UserRole, o["id"])
             it.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable | Qt.ItemIsUserCheckable)
-            it.setCheckState(0, Qt.Checked if o["vizibil"] else Qt.Unchecked)
+            viz = self.doc.op(o["corp"])["vizibil"] if o["tip"] == "montaj" else o["vizibil"]
+            it.setCheckState(0, Qt.Checked if viz else Qt.Unchecked)
             if o["id"] in rele:
                 it.setForeground(0, QtGui.QColor("#b3261e"))
                 sf = rele[o["id"]]
@@ -273,7 +300,10 @@ class Fereastra(W.QMainWindow):
         self.a_undo.setEnabled(d.poate_anula and not self.cmd)
         self.a_redo.setEnabled(d.poate_reface and not self.cmd)
         self.a_ext.setEnabled(any(o["tip"] == "import" for o in d.ops))
-        self.a_ext.setChecked(self.cmd is not None)
+        self.a_ext.setChecked(self.cmd is not None and self.cmd["tip"] == "extrude")
+        ans = self.cmd is None and len(self.v.corpuri) > 0
+        self.a_ans.setEnabled(ans)
+        self.m_ans.setEnabled(ans)
         self.a_step.setEnabled(any(o["tip"] == "extrude" for o in d.ops))
         are = self._oid() is not None and not self.cmd
         self.a_modif.setEnabled(are)
@@ -282,7 +312,9 @@ class Fereastra(W.QMainWindow):
 
     def _indica(self, text=None):
         if text is None:
-            if self.cmd:
+            if self.cmd and self.cmd["tip"] == "montaj":
+                text = self._mon_indica()
+            elif self.cmd:
                 text = ("Extrude: alegeti un profil (clic pe linia lui sau in interior)." if not self.sel else
                         "Extrude: alegeti baza - clic pe o suprafata a unui corp sau planul, din lista Baza."
                         if self.cmd["baza"] is None else
@@ -310,7 +342,7 @@ class Fereastra(W.QMainWindow):
         if self.cmd:
             return
         o = self.doc.op(self._oid())
-        corp = self.doc.corp_al(o["id"]) if o and o["tip"] == "extrude" else None
+        corp = self.doc.corp_al(o["id"]) if o and o["tip"] != "import" else None
         self.v.alege_corp(corp and corp["id"])
         if o and self.sel:
             self._alege(None)
@@ -320,11 +352,15 @@ class Fereastra(W.QMainWindow):
         else:
             self.panou.setCurrentIndex(0)
         if corp:
-            n = len(corp["membri"])
-            self._indica(f"{o['nume']}: {self.doc.profil(o)[1].descriere()}, {nr(o['dist'])} mm.   "
+            n, s = len(corp["membri"]), self.doc.stare()
+            ce = s["rele"].get(o["id"]) or (
+                f"{self.doc.profil(o)[1].descriere()}, {nr(o['dist'])} mm." if o["tip"] == "extrude" else
+                "piesa fixata complet." if not s["libere"].get(o["id"]) else
+                f"piesa mai are {self._mon_libere(s['libere'][o['id']])}.")
+            self._indica(f"{o['nume']}: {ce}   "
                          f"Corpul{f' (unit din {n} extrudari)' if n > 1 else ''}: "
                          f"{nr(self.doc.volum_corp(corp) / 1000, 3)} cm³.   Dublu-clic in arbore = modifica.")
-        elif o and o["tip"] == "extrude":
+        elif o and o["tip"] != "import":
             self._indica(f"{o['nume']}: {self.doc.evalueaza()[1].get(o['id'], '')} Dublu-clic in arbore = modifica.")
         else:
             self._indica()
@@ -401,6 +437,9 @@ class Fereastra(W.QMainWindow):
             self._pune_ales(oid)
             self.p_imp.cota.setFocus()
             return
+        if o["tip"] == "montaj":
+            self.monteaza(oid=oid)
+            return
         s = self.doc.op(o["schita_id"])
         if not s["vizibil"]:
             self.doc.vizibil(s["id"], True)
@@ -453,6 +492,9 @@ class Fereastra(W.QMainWindow):
         self.v.render()
 
     def _clic(self, x, y):
+        if self.cmd is not None and self.cmd["tip"] == "montaj":
+            self._mon_clic(x, y)
+            return
         if self.cmd is not None and self.cmd["pas"] == "baza" and self._clic_baza(x, y):
             return
         r = self.v.profil_la(x, y)
@@ -475,6 +517,9 @@ class Fereastra(W.QMainWindow):
         self._alege(r and r[:2])
 
     def _peste(self, x, y):
+        if self.cmd is not None and self.cmd["tip"] == "montaj":
+            self._mon_peste(x, y)
+            return
         if x < 0:
             self.v.sub_cursor()
             self.st_coord.setText("")
@@ -492,16 +537,19 @@ class Fereastra(W.QMainWindow):
     # ================================================== Extrude
     def extrude(self):
         if self.cmd is not None:
+            alta = self.cmd["tip"] != "extrude"
             self.opreste()
-            return
+            if not alta:
+                return
         sel = self.sel
         self._incepe(None)
         self._alege(sel)
 
     def _incepe(self, oid):
-        self._arata_corpuri(oid)                 # la modificare: corpurile dinaintea operatiei
+        self.cmd = {"tip": "extrude", "oid": oid}
+        self._arata_corpuri()                    # la modificare: corpurile dinaintea operatiei
         # daca exista deja corpuri, baza trebuie aleasa; altfel este planul desenului
-        self.cmd = {"oid": oid, "pas": "profil", "baza": None if self.v.corpuri else {"tip": "schita"}, "atinse": []}
+        self.cmd.update(pas="profil", baza=None if self.v.corpuri else {"tip": "schita"}, atinse=[])
         self.p_ext.unit.setChecked(True)
         if oid is None:
             self.p_ext.dist.pune(float(self.setari.value("dist", 20.0)))
@@ -578,7 +626,7 @@ class Fereastra(W.QMainWindow):
             camp.selectAll()
 
     def _previzualizare(self):
-        if self.cmd is None:
+        if self.cmd is None or self.cmd["tip"] != "extrude":
             return
         self._t_prev.stop()
         p, c, forma, rau, spus = self.p_ext, self.cmd, None, "", ""
@@ -647,6 +695,7 @@ class Fereastra(W.QMainWindow):
         self._t_prev.stop()
         self.v.previzualizeaza()
         self.v.baza()
+        self.v.arata_elemente()
         self.v.sub_cursor()
         self.panou.setCurrentIndex(0)
         self.reface_tot()
@@ -662,7 +711,7 @@ class Fereastra(W.QMainWindow):
 
     def _enter(self):
         if self.cmd is not None:
-            self._extrude_gata()
+            (self._mon_gata if self.cmd["tip"] == "montaj" else self._extrude_gata)()
         elif self.p_imp.isAncestorOf(W.QApplication.focusWidget() or self):
             self._import_aplica()
 

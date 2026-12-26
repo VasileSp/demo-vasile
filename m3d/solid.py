@@ -16,7 +16,7 @@ from OCP.GC import GC_MakeArcOfCircle
 from OCP.GCPnts import GCPnts_TangentialDeflection
 from OCP.Geom import Geom_BSplineCurve
 from OCP.GeomAbs import GeomAbs_SurfaceType
-from OCP.gp import gp_Ax2, gp_Ax3, gp_Circ, gp_Dir, gp_Pln, gp_Pnt, gp_Vec
+from OCP.gp import gp_Ax2, gp_Ax3, gp_Circ, gp_Dir, gp_Pln, gp_Pnt, gp_Trsf, gp_Vec
 from OCP.GProp import GProp_GProps
 from OCP.IFSelect import IFSelect_ReturnStatus
 from OCP.Interface import Interface_Static
@@ -146,7 +146,6 @@ def extrude(profil, plan, dist, sens="+"):
     f = fata(profil, plan)
     v = plan.n * (dist if sens != "-" else -dist)
     if sens == "=":
-        from OCP.gp import gp_Trsf
         t = gp_Trsf()
         t.SetTranslation(gp_Vec(*(float(x) for x in -v / 2)))
         f = f.Moved(TopLoc_Location(t))
@@ -190,6 +189,19 @@ def uneste(a, b):
     if not BRepCheck_Analyzer(s).IsValid():
         raise EroareSolid("Corpul rezultat din unire nu este valid.")
     return s
+
+
+def mutat(s, M):
+    """Corpul mutat cu matricea rigida M (4 x 4)."""
+    t = gp_Trsf()
+    t.SetValues(*(float(v) for v in M[:3, :].ravel()))
+    return s.Moved(TopLoc_Location(t))
+
+
+def cutie(s):
+    """-> (coltul mic, coltul mare)."""
+    a, b = _cutie(s).CornerMin(), _cutie(s).CornerMax()
+    return np.array([a.X(), a.Y(), a.Z()]), np.array([b.X(), b.Y(), b.Z()])
 
 
 def fete(s):

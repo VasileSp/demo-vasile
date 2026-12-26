@@ -3,6 +3,7 @@ import math
 
 from PySide6 import QtCore, QtWidgets
 
+from .montaj import FELURI
 from .profile import nr
 from .solid import Plan
 
@@ -186,3 +187,73 @@ class PanouImport(_Panou):
     def valori(self):
         v = dict(plan=self.plan.currentText(), cota=self.cota.valoare(), dx=self.dx.valoare(), dy=self.dy.valoare())
         return None if None in v.values() else v
+
+
+class PanouMontaj(_Panou):
+    """Ansamblu: elementul de pe piesa, locul unde vine, lista regulilor si datele regulii alese."""
+    cere = QtCore.Signal(str)                    # "a" sau "b": ce se alege cu urmatorul clic
+    filtru = QtCore.Signal()
+    regula = QtCore.Signal(int)                  # alta regula aleasa in lista
+    actiune = QtCore.Signal(str)                 # "intoarce", "sterge", "date"
+
+    def __init__(self):
+        super().__init__("Monteaza piesa")
+        self.fel = W.QComboBox()
+        self.fel.addItem("Automat, dupa ce alegeti", None)
+        for cod, text in FELURI.items():
+            self.fel.addItem(text, cod)
+        self.fel.currentIndexChanged.connect(self.filtru)
+        self.a, self.b = W.QPushButton(), W.QPushButton()
+        for cod, x in (("a", self.a), ("b", self.b)):
+            x.setObjectName("camp")
+            x.setCheckable(True)
+            x.clicked.connect(lambda _c, cod=cod: self.cere.emit(cod))
+        self.lista = W.QListWidget()
+        self.lista.setMaximumHeight(92)
+        self.lista.setWordWrap(True)
+        self.lista.currentRowChanged.connect(self.regula)
+        self.dist = Numar(0.0)
+        self.dist.schimbat.connect(lambda: self.actiune.emit("date"))
+        self.dist.returnPressed.connect(self.gata)
+        self.mod = W.QComboBox()
+        self.mod.addItem("Suprapuse", "coincid")
+        self.mod.addItem("Numai paralele", "paralele")
+        self.mod.activated.connect(lambda _i: self.actiune.emit("date"))
+        self.b_int, self.b_st = W.QPushButton("Intoarce"), W.QPushButton("Sterge regula")
+        self.b_int.setToolTip("Intoarce piesa cu 180 de grade la aceasta regula")
+        self.b_int.clicked.connect(lambda: self.actiune.emit("intoarce"))
+        self.b_st.clicked.connect(lambda: self.actiune.emit("sterge"))
+        bt = W.QWidget()
+        h = W.QHBoxLayout(bt)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.addWidget(self.b_int)
+        h.addWidget(self.b_st)
+        self.butoane = bt
+        for t, x in (("Regula", self.fel), ("De pe piesa", self.a), ("Vine pe", self.b)):
+            self.form.addRow(t, x)
+        self.form.addRow(self.lista)
+        self.form.addRow("Departare [mm]", self.dist)
+        self.form.addRow("Muchiile", self.mod)
+        self.form.addRow(bt)
+
+    def pune_reguli(self, texte, ales):
+        self.lista.blockSignals(True)
+        self.lista.clear()
+        self.lista.addItems(texte)
+        self.lista.setCurrentRow(ales)
+        self.lista.blockSignals(False)
+        self.form.setRowVisible(self.lista, bool(texte))
+
+    def pune_regula(self, r):
+        """Datele regulii alese (None = niciuna)."""
+        self.form.setRowVisible(self.butoane, r is not None)
+        self.form.setRowVisible(self.dist, r is not None and r["fel"] in ("centre", "suprafete"))
+        self.form.setRowVisible(self.mod, r is not None and r["fel"] == "muchii")
+        if r is None:
+            return
+        self.b_int.setEnabled(r["fel"] != "puncte")
+        self.dist.blockSignals(True)
+        if self.dist.valoare() != r["dist"]:
+            self.dist.pune(r["dist"])
+        self.dist.blockSignals(False)
+        self.mod.setCurrentIndex(max(self.mod.findData(r.get("mod")), 0))

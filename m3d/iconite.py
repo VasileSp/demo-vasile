@@ -56,6 +56,19 @@ def _deseneaza(q, nume):
             q.setBrush(QtGui.QColor(c))
             q.drawPolygon(pg)
         _sageata(q, P(34, 30), P(34, 9), PORT)
+    elif nume in ("ansamblu", "montaj"):         # un bolt care coboara intr-o gaura
+        q.setPen(_pen(GRI, 1.6))
+        for pg, c in (([P(4, 27), P(20, 34), P(20, 39), P(4, 32)], "#9fc3e6"),
+                      ([P(36, 27), P(20, 34), P(20, 39), P(36, 32)], "#7aa9d6"),
+                      ([P(20, 20), P(36, 27), P(20, 34), P(4, 27)], ALBASTRU)):
+            q.setBrush(QtGui.QColor(c))
+            q.drawPolygon(pg)
+        q.setBrush(QtGui.QColor(ALB))
+        q.drawEllipse(P(20, 27), 6, 2.8)
+        q.setBrush(QtGui.QColor("#f7a34b"))
+        q.drawRect(QtCore.QRectF(15, 4, 10, 11))
+        q.drawEllipse(P(20, 4), 5, 2)
+        _sageata(q, P(20, 15), P(20, 23), PORT, 2.4, 4)
     elif nume == "culoare":
         q.setPen(_pen(GRI, 1.8))
         q.setBrush(QtGui.QColor(ALB))

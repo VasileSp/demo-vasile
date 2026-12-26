@@ -148,15 +148,17 @@ def _noduri(pts, tol):
 
 # ------------------------------------------------------------ profilul
 class Profil:
-    """Contur inchis: `lant` = elemente legate cap la cap (sens trigonometric), `cheie` = indicii lor in desen."""
+    """Contur inchis: `lant` = elemente legate cap la cap (sens trigonometric), `idx` = indicii lor in desen, in
+    aceeasi ordine, `cheie` = indicii ordonati (numele profilului)."""
 
-    def __init__(self, cheie, lant):
+    def __init__(self, idx, lant):
         P = _lipeste([puncte(e) for e in lant])
         if _arie(P) < 0:
             lant = [invers(e) for e in reversed(lant)]
             P = P[::-1]
-        self.cheie = tuple(sorted(cheie))
-        self.lant = lant
+            idx = list(reversed(idx))
+        self.cheie = tuple(sorted(idx))
+        self.idx, self.lant = list(idx), lant
         self.pts = P
         self.poligon = Polygon(P)
         self.valid = self.poligon.is_valid
@@ -172,6 +174,19 @@ class Profil:
         if self.lant[0]["t"] == "C":
             return "Cerc Ø" + nr(2 * self.lant[0]["r"])
         return f"Contur {nr(self.xmax - self.xmin)} x {nr(self.ymax - self.ymin)}"
+
+
+def tangenta(el, la_capat=False):
+    """Directia (unitara) in care pleaca elementul, sau in care ajunge la capat."""
+    if el["t"] == "S":
+        a, b = (el["P"][-2], el["P"][-1]) if la_capat else (el["P"][0], el["P"][1])
+        d = np.subtract(b, a)
+    elif el["t"] == "L":
+        d = np.subtract(el["b"], el["a"])
+    else:
+        r = np.subtract(el["b"] if la_capat else el["a"], el["c"])
+        d = np.array([-r[1], r[0]]) * (1 if el["ccw"] else -1)
+    return d / (np.hypot(*d) or 1.0)
 
 
 def nr(v, z=3):
@@ -310,7 +325,7 @@ def _regiuni(muchii):
             if cheie in vazut:
                 continue
             vazut.add(cheie)
-            p = Profil(cheie, [muchii[k][1] if f else invers(muchii[k][1]) for k, f in ciclu])
+            p = Profil([muchii[k][0] for k, _f in ciclu], [muchii[k][1] if f else invers(muchii[k][1]) for k, f in ciclu])
             if p.arie > 1e-6:
                 out.append(p)
     return out

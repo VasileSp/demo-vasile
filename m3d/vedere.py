@@ -118,7 +118,7 @@ class Vedere(QtInteractor):
         self.iren.interactor.SetInteractorStyle(self.stil)
         self.add_axes(xlabel="X", ylabel="Y", zlabel="Z", line_width=3)
         self.schite, self.corpuri = {}, {}        # id -> dict(...)
-        self._ev, self._sub, self._prev, self._org, self._baza = [], [], [], [], []
+        self._ev, self._sub, self._prev, self._org, self._baza, self._el = [], [], [], [], [], []
         self._cheie_sub = None
         self._picker = vtk.vtkCellPicker()
         self._picker.SetTolerance(0.0005)
@@ -270,6 +270,53 @@ class Vedere(QtInteractor):
         """Suprafata aleasa ca baza."""
         self._evid_fata(self._baza, fata, C_CORP_SEL, 0.35)
 
+    # ---- elementele de montaj (cercuri, muchii, varfuri, axe, suprafete)
+    def _evid_el(self, lista, el, culoare):
+        ren, px = self.sus, self._pas_pixel()
+        if el["tip"] == "fata":
+            for k, c in self.corpuri.items():
+                for i, f in enumerate(c["fete"]):
+                    if f and f[1] @ el["d"] > 1 - 1e-9 and abs((f[0] - el["p"]) @ el["d"]) < 1e-3 and \
+                            el["ref"]["op"] in c["corp"]["membri"] and el.get("fata", i) == i:
+                        parte = []
+                        self._evid_fata(parte, (k, i), culoare, 0.5)
+                        lista += parte
+            return
+        if el["linie"] is not None:
+            lista.append(self._actor(linii([el["linie"]]), culoare, ren, gros=5.0))
+        if el["tip"] == "cerc":                   # centrul: o cruce, plus axa
+            u = np.cross(el["d"], (1, 0, 0) if abs(el["d"][0]) < 0.9 else (0, 1, 0))
+            u /= np.linalg.norm(u)
+            v, p, L = np.cross(el["d"], u), el["p"], 9 * px
+            lista.append(self._actor(linii([[p - u * L, p + u * L], [p - v * L, p + v * L],
+                                            [p - el["d"] * 3 * L, p + el["d"] * 3 * L]]), culoare, ren, gros=2.0))
+        elif el["tip"] == "punct":
+            a = self._actor(pv.PolyData(el["p"][None, :]), culoare, ren)
+            a.GetProperty().SetPointSize(13 * self.devicePixelRatioF())
+            a.GetProperty().RenderPointsAsSpheresOn()
+            lista.append(a)
+
+    def sub_element(self, el=None):
+        """Elementul de sub cursor, cand se alege pentru montaj."""
+        k = ("el", tuple(el["ref"].values()), el.get("fata")) if el else None
+        if k != self._cheie_sub:
+            self._scoate(self._sub)
+            self._cheie_sub = k
+            if el:
+                self._evid_el(self._sub, el, C_SUB)
+            self.render()
+
+    def arata_elemente(self, perechi=()):
+        """Elementele alese: [(element, culoare)]."""
+        self._scoate(self._el)
+        for el, c in perechi:
+            self._evid_el(self._el, el, c)
+
+    def _pas_pixel(self):
+        """Marimea unui pixel, in mm."""
+        return 2 * self.renderer.GetActiveCamera().GetParallelScale() / max(self.render_window.GetSize()[1], 1) \
+            * self.devicePixelRatioF()
+
     def previzualizeaza(self, forma=None):
         self._scoate(self._prev)
         if forma is not None:
@@ -415,6 +462,44 @@ class Vedere(QtInteractor):
             for k, c in self.corpuri.items():
                 if c["actori"][0] is a:
                     return k, int(c["tri_fata"][self._picker.GetCellId()]), np.array(self._picker.GetPickPosition())
+        return None
+
+    def _se_vede(self, P):
+        """Punctul 3D de pe o muchie nu este acoperit de un corp?"""
+        x, y = self._pixeli(P[None, :])[0]
+        f = self.fata_la(int(round(x)), int(round(y)))
+        n = np.array(self.renderer.GetActiveCamera().GetDirectionOfProjection())
+        return f is None or float((P - f[2]) @ n) < 4 * self._pas_pixel()
+
+    def element_la(self, x, y, tipuri, corpuri, prin=False):
+        """Elementul de montaj de sub cursor, dintre cele de felurile date: intai varfurile, apoi cercurile si
+        muchiile (numai cele care se vad; `prin` = si cele acoperite). `corpuri` = {id: elementele corpului}."""
+        q, prag = np.array([x, y], float), PRAG_PX * self.devicePixelRatioF()
+        els = [e for ls in corpuri.values() for e in ls if e["tip"] in tipuri]
+        pct = [e for e in els if e["tip"] == "punct"]
+        if pct:
+            d = np.hypot(*(self._pixeli(np.array([e["p"] for e in pct])) - q).T)
+            for k in np.argsort(d)[:4]:
+                if d[k] < prag and (prin or self._se_vede(pct[k]["p"])):
+                    return pct[k]
+        lin = [e for e in els if e["linie"] is not None]
+        if not lin:
+            return None
+        A = np.vstack([e["linie"][:-1] for e in lin])
+        B = np.vstack([e["linie"][1:] for e in lin])
+        idx = np.concatenate([np.full(len(e["linie"]) - 1, i) for i, e in enumerate(lin)])
+        a, b = self._pixeli(A), self._pixeli(B)
+        D = b - a
+        t = np.clip(((q - a) * D).sum(1) / np.maximum((D * D).sum(1), 1e-12), 0, 1)
+        d = np.hypot(*(a + D * t[:, None] - q).T)
+        incercate = set()
+        for k in np.argsort(d):
+            if d[k] >= prag or len(incercate) >= 6:
+                break
+            if idx[k] not in incercate:
+                incercate.add(idx[k])
+                if prin or self._se_vede(A[k] + (B[k] - A[k]) * t[k]):
+                    return lin[idx[k]]
         return None
 
     # -------------------------------------------------- imagine

@@ -22,6 +22,7 @@ Git: ramura `modelare3d` din repo-ul PUBLIC VasileSp/demo-vasile. Nu se pun dese
   sau din afara lui nu se scad si nu se extrudeaza: raman forme 2D in XY, la Z0, ca la import.
 - Daca exista deja corpuri, Extrude cere baza (suprafata sau plan) si intreaba daca noul corp se uneste cu cele atinse.
 - Culoarea se alege pe corp.
+- Meniul Ansamblu: corpurile se monteaza dupa reguli (centre de cerc, muchii...); piesa pleaca din locul ei din plansa.
 - Butoanele in partea de sus a ecranului; in stanga, arborele cu operatiile.
 - Interfata si documentele fara diacritice (ca in celelalte programe); numerele cu virgula.
 - Doua incercari 3D mai vechi in DXF Manager nu i-au placut: functiile noi se fac dupa cerintele lui, pe rand,
@@ -40,6 +41,10 @@ Git: ramura `modelare3d` din repo-ul PUBLIC VasileSp/demo-vasile. Nu se pun dese
   `evalueaza(pana)` = corpurile dupa operatii; un corp are id-ul primei lui extrudari si `membri`. Suprafetele se tin
   minte parametric (`baza`: extrudarea + "start" / "sfarsit" / linia din profil), nu prin fetele OpenCASCADE, care se
   schimba la fiecare unire. Orice operatie noua care face suprafete trebuie sa le dea in `fete_op`.
+  `stare(pana, proba)` da si `st`: unde a dus montajul fiecare extrudare (`T`); operatiile de dupa montaj lucreaza pe
+  pozitia noua. Orice loc care foloseste geometria unei extrudari trece prin `_geo(oid, st)`.
+- `m3d/montaj.py` - regulile si rezolvarea lor (Gauss-Newton pe miscarea rigida, 24 de pozitii de pornire);
+  `m3d/ansamblu.py` - comanda din fereastra. O regula noua: `FELURI`, `ELEMENTE`, `PERECHI`, `variante`, `_ecuatii`.
 - `m3d/vedere.py` - VTK / pyvistaqt: stratul de sus arata desenele prin corpuri; alegerea profilului cu mouse-ul.
 - `m3d/fereastra.py`, `panouri.py`, `iconite.py` - fereastra. `m3d/autotest.py`, `exemple.py` - verificarea.
 

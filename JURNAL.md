@@ -2,6 +2,30 @@
 
 Cele mai noi sus. La fiecare sesiune: ce a cerut utilizatorul, ce s-a facut, ce s-a hotarat, unde s-a ramas.
 
+## 26.12.2026 - v0.3 (Ansamblu)
+
+**Cerinta:** un meniu numit Ansamblu, unde corpurile extrudate se imbina dupa reguli: de exemplu coincidenta intre doua
+centre de cerc + o muchie, si alte asemenea constrangeri. Piesa se sterge din pozitia ei din plansa si se monteaza in
+locul desemnat.
+
+**Facut:**
+- Meniul Ansamblu (sus, si ca buton). Se alege un element de pe piesa, apoi locul unde vine; piesa se muta imediat.
+  Regulile se aduna: centre de cerc, axe, muchii (suprapuse sau paralele), suprafete (lipite / in acelasi plan), varfuri.
+  Felul regulii se ghiceste din elementele alese sau se fixeaza din meniu.
+- La fiecare regula: departare (centre, suprafete), Intoarce (180 de grade), Sterge regula. Panoul spune cate miscari
+  libere mai are piesa si daca regulile se contrazic.
+- Locul de montaj poate fi si un cerc, o linie sau un capat din desenul 2D (gaurile sunt deocamdata numai desenate).
+- Montajul este o operatie in arbore: se modifica, se sterge (piesa revine la locul ei) si se reface singur cand se
+  modifica extrudarile.
+
+**Hotarat:** piesa care se muta este cea aleasa intai. Muchiile care nu se pot suprapune (dupa doua centre) devin
+paralele. Regulile pot diferi cu 0,01 mm fara sa se contrazica. Desenul 2D al piesei ramane in plansa, la Z0.
+
+**Verificat:** autotest (81 + 51); rezolvarea pe 300 de pozitii intamplatoare, toate gasite.
+
+**Unde s-a ramas:** utilizatorul incearca v0.3. Nu se verifica daca piesele montate intra una in alta; nu exista inca
+gauri / buzunare (scadere).
+
 ## 26.12.2026 - v0.2 (baza extrudarii, unirea, culori)
 
 **Cerinta:** "Butonul functioneaza bine" (Extrude). De adaugat: daca exista deja corpuri, sa ceara suprafata sau planul

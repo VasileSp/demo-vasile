@@ -11,7 +11,7 @@ import traceback
 import ezdxf
 import numpy as np
 
-from . import exemple, profile, solid
+from . import exemple, montaj, profile, solid
 from .document import Document
 
 REZ = []
@@ -112,6 +112,7 @@ def calcul(dt):
     ok("refa stergerea", len(doc.ops) == 1)
 
     baza_si_unire(dt)
+    ansamblu(dt)
 
     # ---- desene "murdare"
     def goluri(d, m):                            # capete care nu se ating (0,005), o linie dublata, un capat liber
@@ -287,6 +288,124 @@ def baza_si_unire(dt):
     with open(cale, "w", encoding="utf-8") as fh:
         json.dump(j, fh)
     ok("piesele v0.1 se deschid", len(Document.deschide(cale).evalueaza()[0]) == 5)
+
+
+def ansamblu(dt):
+    """Montaje: centre de cerc + muchie, suprafete, axe, puncte, contradictii, refacere la modificare."""
+    def talpa(d, m):                             # placa cu bosaj si piesa cu doua cercuri, rotita la 30 de grade
+        m.add_lwpolyline([(0, 0), (100, 0), (100, 60), (0, 60)], close=True)
+        m.add_circle((30, 30), 10)
+        m.add_circle((70, 30), 10)
+        c, s = math.cos(math.radians(30)), math.sin(math.radians(30))
+        P = lambda x, y: (200 + c * x - s * y, 50 + s * x + c * y)
+        m.add_lwpolyline([P(0, 0), P(60, 0), P(60, 20), P(0, 20)], close=True)
+        m.add_circle(P(10, 10), 5)
+        m.add_circle(P(50, 10), 5)
+    doc, o, p = _prof(_dxf(dt, "talpa.dxf", talpa))
+    sid, cere = o["id"], lambda x, y: next(q for q in p if q.contine(x, y))
+    c30, s30 = math.cos(math.radians(30)), math.sin(math.radians(30))
+    P = lambda x, y: (200 + c30 * x - s30 * y, 50 + s30 * x + c30 * y)
+    placa = doc.extrude(sid, cere(5, 5).cheie, 10, "+")["id"]
+    sus = {"tip": "fata", "op": placa, "fata": "sfarsit"}
+    b1 = doc.extrude(sid, cere(30, 30).cheie, 15, "+", sus, True)["id"]
+    doc.extrude(sid, cere(70, 30).cheie, 15, "+", sus, True)
+    bara = doc.extrude(sid, cere(*P(30, 3)).cheie, 8, "+")["id"]
+    pin = doc.extrude(sid, cere(*P(10, 10)).cheie, 20, "+", {"tip": "fata", "op": bara, "fata": "sfarsit"}, True)["id"]
+    v0 = [doc.volum_corp(c) for c in doc.evalueaza()[0]]
+    ok("montaj: doua corpuri de pornire", len(v0) == 2 and doc.corp_al(pin)["id"] == bara)
+
+    def alege(oid, tip, la, cond=lambda e: True):
+        return next(e for e in doc.elemente(doc.corp_al(oid)) if e["ref"]["op"] == oid and e["tip"] == tip
+                    and e["ref"]["la"] == la and cond(e))["ref"]
+    cerc_a, cerc_b = alege(pin, "cerc", "sfarsit"), alege(b1, "cerc", "sfarsit")
+    lung_a = alege(bara, "muchie", "sfarsit", lambda e: "60 mm" in e["text"])
+    lung_b = alege(placa, "muchie", "sfarsit", lambda e: "100 mm" in e["text"])
+    proba = {"id": -1, "tip": "montaj", "corp": bara, "reguli": []}
+    r1, bun = doc.regula(proba, cerc_a, cerc_b)
+    s = doc.stare(None, dict(proba, reguli=[r1]))
+    ca, cb = doc.element(cerc_a, s["st"]), doc.element(cerc_b, s["st"])
+    ok("centru in centru, cu axele pe aceeasi dreapta", bun and np.allclose(ca["p"], cb["p"], atol=1e-9)
+       and abs(ca["d"] @ cb["d"]) > 1 - 1e-12, f"{ca['p']} {cb['p']}")
+    ok("  ramane numai rotirea in jurul axei", s["libere"][-1] == 1, str(s["libere"]))
+    proba["reguli"] = [r1]
+    r2, bun = doc.regula(proba, lung_a, lung_b)
+    ok("centre + muchie: muchia devine paralela", bun and r2["mod"] == "paralele", str((bun, r2.get("mod"))))
+    m = doc.monteaza(bara, [r1, r2])["id"]
+    s = doc.stare()
+    ca, la, lb = (doc.element(x, s["st"]) for x in (cerc_a, lung_a, lung_b))
+    ok("  piesa este fixata complet", s["libere"][m] == 0 and not s["rele"] and np.allclose(ca["p"], (30, 30, 25))
+       and abs(la["d"] @ lb["d"]) > 1 - 1e-9, str(ca["p"]))
+    ok("  piesa a plecat din locul vechi", len(s["corpuri"]) == 2 and _cutie(s["corpuri"][1]["forma"])[1][0] < 100)
+    ok("  volumele nu se schimba", np.allclose([solid.volum(c["forma"]) for c in s["corpuri"]], v0))
+    doc.modifica(placa, dist=25.0)
+    ok("montajul urmeaza placa modificata", np.allclose(doc.element(cerc_a, doc.stare()["st"])["p"], (30, 30, 40)))
+    # o extrudare pe piesa montata
+    e = doc.extrude(sid, cere(70, 30).cheie, 5, "+", {"tip": "fata", "op": bara, "fata": "sfarsit"})
+    f = next(f for f in doc.fete_op(bara, doc.stare()["st"]) if f[0] == "sfarsit")
+    h = _cutie(doc.calculeaza(e))
+    ok("extrudare pe suprafata piesei montate", min(abs(h[0][2] - f[1][2]), abs(h[1][2] - f[1][2])) < 1e-6)
+    doc.anuleaza()
+    cale = os.path.join(dt, "ansamblu.m3d")
+    doc.salveaza(cale)
+    d2 = Document.deschide(cale)
+    ok("montajul se salveaza", np.allclose(_cutie(d2.evalueaza()[0][1]["forma"]), _cutie(doc.evalueaza()[0][1]["forma"]))
+       and not d2.stare()["rele"])
+    ok("stergerea bosajului ia si montajul", m in [x["id"] for x in doc.dependente(b1)])
+    doc.sterge(m)
+    ok("fara montaj piesa revine la locul ei", _cutie(doc.evalueaza()[0][1]["forma"])[0][0] > 150)
+
+    # suprafete lipite, departare, intoarcere
+    f = lambda op, n: {"tip": "fata", "op": op, "fata": n}
+    pr = dict(proba, reguli=[])
+    r, bun = doc.regula(pr, f(bara, "start"), f(placa, "sfarsit"))
+    ok("suprafete: lipite fata in fata", bun and r["sens"] == -1)
+    jos = lambda rg: doc.element(f(bara, "start"), doc.stare(None, dict(pr, reguli=rg))["st"])
+    ok("  talpa piesei pe placa, 3 miscari libere", abs(jos([r])["p"][2] - 25) < 1e-9
+       and doc.stare(None, dict(pr, reguli=[r]))["libere"][-1] == 3)
+    ok("  departare 2 mm", abs(jos([dict(r, dist=2.0)])["p"][2] - 27) < 1e-9)
+    x = jos([dict(r, sens=1)])
+    ok("  intoarsa: aceeasi parte", abs(x["p"][2] - 25) < 1e-9 and x["d"][2] > 1 - 1e-9)
+    # trei suprafete = colt in colt
+    fl = lambda op, cond: next(q[0] for q in doc.fete_op(op, doc.stare()["st"]) if isinstance(q[0], int) and cond(q[2]))
+    rg = [r]
+    for na, nb in (((s30, -c30, 0), (0, -1, 0)), ((-c30, -s30, 0), (-1, 0, 0))):
+        q, bun = doc.regula(dict(pr, reguli=rg), f(bara, fl(bara, lambda n: n @ na > 0.99)),
+                            f(placa, fl(placa, lambda n: n @ nb > 0.99)))
+        rg = rg + [dict(q, sens=1)]
+    s = doc.stare(None, dict(pr, reguli=rg))
+    a, b = _cutie(s["corpuri"][1]["forma"])
+    ok("trei suprafete: fixata in coltul placii", s["libere"].get(-1) == 0 and np.allclose(a, (0, 0, 25), atol=1e-6)
+       and abs(b[0] - 60) < 1e-6, f"{a} {b} {s['rele']}")
+    # muchii suprapuse, puncte, axe, desen 2D
+    q, bun = doc.regula(pr, lung_a, lung_b)
+    ok("doua muchii: suprapuse", bun and q["mod"] == "coincid")
+    v = alege(bara, "punct", "start")
+    q, bun = doc.regula(pr, v, alege(placa, "punct", "sfarsit"))
+    ok("varf in varf: 3 rotiri libere", bun and doc.stare(None, dict(pr, reguli=[q]))["libere"][-1] == 3)
+    s0 = doc.stare()
+    ax = doc.axa_la(doc.corp_al(pin), doc.element(cerc_a, s0["st"])["linie"][0] - np.array([0, 0, 3.0]))
+    ok("suprafata cilindrica recunoscuta", ax and ax["ref"]["op"] == pin and ax["tip"] == "axa")
+    q, bun = doc.regula(pr, ax["ref"], cerc_b)
+    ok("axe: 2 miscari libere", bun and q["fel"] == "axe" and
+       doc.stare(None, dict(pr, reguli=[q]))["libere"][-1] == 2)
+    c2d = next(k for k in doc.elemente_schita(sid, s0["st"]) if k["tip"] == "cerc" and np.allclose(k["p"], (70, 30, 0)))
+    q, bun = doc.regula(pr, alege(pin, "cerc", "start"), c2d["ref"])
+    ok("loc de montaj in desenul 2D", bun and np.allclose(
+        doc.element(alege(pin, "cerc", "start"), doc.stare(None, dict(pr, reguli=[q]))["st"])["p"], (70, 30, 0)))
+    # contradictie: acelasi varf in doua locuri
+    A = dict(fel="puncte", a=v, sens=1, dist=0.0)
+    vf = [k["ref"] for k in doc.elemente(doc.corp_al(placa)) if k["tip"] == "punct"]
+    s = doc.stare(None, dict(pr, reguli=[dict(A, b=vf[0]), dict(A, b=vf[2])]))
+    ok("regulile contradictorii se spun, piesa nu se misca", "contrazic" in s["rele"].get(-1, "") and
+       _cutie(s["corpuri"][1]["forma"])[0][0] > 150)
+    # pozitie exact opusa (fara gradient) si piesa rasturnata la 90 de grade
+    E = lambda p, d: {"tip": "cerc", "p": np.array(p, float), "d": np.array(d, float)}
+    for d, gr in (((0, 0, -1), 180), ((1, 0, 0), 90), ((0.6, 0, 0.8), math.degrees(math.acos(0.8)))):
+        M, lib = montaj.rezolva([dict(fel="centre", ga=E((3, 4, 5), (0, 0, 1)), gb=E((50, -7, 9), d), sens=1, dist=0.0)],
+                                np.array([1.0, 2, 3]), 20.0)
+        ok(f"rotire de {gr:.0f} grade", M is not None and lib == 1 and np.allclose(M[:3, :3] @ (0, 0, 1), d)
+           and np.allclose(M[:3, :3] @ (3, 4, 5) + M[:3, 3], (50, -7, 9)) and
+           abs(math.degrees(montaj.unghi(M[:3, :3])) - gr) < 1e-3)
 
 
 # ============================================================ fereastra
@@ -491,13 +610,59 @@ def fereastra(dt, cap=None):
            and not w.doc.ops[-1]["uneste"], str(w.doc.ops[-1].get("baza")))
         w.v.priveste("izo")
         poza("7_plan_la_cota")
+        # ---- Ansamblu: placa 30 x 45 (Extrude 3) pe suprafata placii, cu arcul in centrul boltului
+        ok("meniul Ansamblu", w.a_ans.isEnabled() and w.m_ans.actions()[2].text() == "Centre de cerc")
+        e1, e2, e3 = (o["id"] for o in w.doc.ops if o["tip"] == "extrude")
+        w.m_ans.actions()[0].trigger()
+        QTest.qWait(30)
+        ok("comanda de montaj pornita", w.cmd and w.cmd["tip"] == "montaj" and w.panou.currentWidget() is w.p_mon)
+        el = lambda oid, tip, la: next(e for e in w.doc.elemente(next(
+            c["corp"] for c in w.v.corpuri.values() if oid in c["corp"]["membri"])) if e["ref"]["op"] == oid
+            and e["tip"] == tip and e["ref"]["la"] == la)
+        x = el(e3, "cerc", "sfarsit")
+        misca(pixel(x["linie"][6]))
+        ok("cercul de sub cursor se evidentiaza", (w.v._cheie_sub or ("",))[0] == "el")
+        clic(x["linie"][6])
+        ok("elementul de pe piesa", w.cmd["a"] and w.cmd["a"]["ref"] == x["ref"] and w.cmd["pas"] == "b",
+           str(w.cmd["a"] and w.cmd["a"]["ref"]))
+        poza("8_montaj_piesa")
+        y = el(e2, "cerc", "sfarsit")
+        clic(y["linie"][3])
+        r = w.cmd["op"]["reguli"]
+        ok("regula: centre de cerc", len(r) == 1 and r[0]["fel"] == "centre" and r[0]["b"] == y["ref"], str(r))
+        x, y = el(e3, "cerc", "sfarsit"), el(e2, "cerc", "sfarsit")
+        ok("  piesa se vede montata", np.allclose(x["p"], y["p"], atol=1e-6) and "1 miscare" in w.p_mon.mesaj.text(),
+           w.p_mon.mesaj.text())
+        poza("9_montaj_centre")
+        w.p_mon.dist.selectAll()
+        QTest.keyClicks(w.p_mon.dist, "4")
+        ok("  departarea de 4 mm", abs(np.linalg.norm(el(e3, "cerc", "sfarsit")["p"] - y["p"]) - 4) < 1e-6)
+        n = len(w.doc.ops)
+        QTest.keyClick(w.p_mon.dist, Qt.Key_Return)
+        QTest.qWait(60)
+        ok("Enter termina montajul", not w.cmd and len(w.doc.ops) == n + 1 and w.doc.ops[-1]["tip"] == "montaj" and
+           "Extrude 3 pe Extrude 2" in w.arbore.topLevelItem(0).child(n).text(0))
+        poza("10_montaj_gata")
+        w.modifica(w.doc.ops[-1]["id"])
+        QTest.qWait(30)
+        ok("dublu-clic pe montaj il redeschide", w.cmd and len(w.cmd["op"]["reguli"]) == 1
+           and w.p_mon.lista.count() == 1)
+        QTest.mouseClick(w.p_mon.b_int, Qt.LeftButton)
+        d = el(e3, "cerc", "sfarsit")["d"]
+        ok("Intoarce", abs(d[2] + 1) < 1e-9, str(d))
+        QTest.keyClick(w, Qt.Key_Escape)
+        QTest.qWait(30)
+        ok("Esc: montajul ramane cum era", not w.cmd and w.doc.ops[-1]["reguli"][0]["sens"] == 1)
+        but(w.a_undo)
+        ok("Anuleaza demonteaza piesa", len(w.doc.ops) == n)
+        but(w.a_redo)
         w.doc.modificat = False
         p = os.path.join(dt, "f.m3d")
         w._scrie(p)
         w.nou()
         ok("piesa noua e goala", not w.doc.ops and not w.v.schite and not w.v.corpuri)
         w.deschide(p)
-        ok("deschiderea reface corpurile", len(w.v.corpuri) == 2 and "f - modelare3d" in w.windowTitle())
+        ok("deschiderea reface corpurile", len(w.v.corpuri) == 2 and w.doc.ops[-1]["tip"] == "montaj" and "f - modelare3d" in w.windowTitle())
     finally:
         w.doc.modificat = False
         w.close()
