@@ -428,7 +428,7 @@ L(B("Porneste simularea / Pauza") + ", " + B("O cursa") + " si " + B("De la ince
   B("Stanta intreaga / Sectiune") + ": taie modelul cu un plan ales de proiectant; piesele taiate se vad pline;",
   B("Transparenta sus") + ": placile de sus devin stravezii, piesele care taie raman pline.")
 P("Modelul se construieste dintr-un fisier JSON cu piesele si miscarile lor; formatul este descris in stante_extern.py, iar "
-  "exemplu_extern.py scrie un exemplu complet (o saiba).")
+  "exemplu_extern.py scrie un exemplu complet (o saiba). Limbile taiate partial si indoite din banda se vad ridicate, cum ies din stanta.")
 IM("fc_extern", "O stanta proiectata separat: saiba cazuta pe banda iese odata cu avansul.", W * 0.88)
 IM("fc_extern_sectiune", "Aceeasi stanta in sectiune, inchisa.", W * 0.88)
 

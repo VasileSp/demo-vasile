@@ -342,6 +342,11 @@ def inner():
             check("extern: panoul simularii se deschide singur", isinstance(P(), se.ExternPanel) and P().form.isVisible(), type(P()).__name__)
             S = P().sim
             check("extern: panoul pe etape nu porneste peste el", wb.show_panel(None, 2) is P() and isinstance(P(), se.ExternPanel))
+            m = dict(v=[[0, 0], [9, 0, 4.5], [9, 5, 4.5], [0, 5]], t=[[0, 1, 2], [0, 2, 3]], r=[[0, 1, 2, 3]])
+            nod = __import__("stante_sim").solid(m, 0.0, 2.0, (1, 0, 0))
+            nod.ref()                                    # altfel nodul dispare inainte sa fie citit
+            pc = [tuple(q) for q in nod.getChild(0).point.getValues()]
+            check("extern: limba indoita din banda are varful ridicat", [round(q[2], 3) for q in pc] == [0, 4.5, 4.5, 0, 2, 6.5, 6.5, 2], pc)
             up = S.tr["Partea_superioara"][0].translation
             P().go(1, 0.0)
             z0 = up.getValue()[2]

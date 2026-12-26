@@ -60,11 +60,12 @@ class Motion:
 
 
 def solid(m, z0, z1, col):
-    """Plasa (varfuri, triunghiuri, contururi) extrudata intre z0 si z1 -> nod Coin cu muchii."""
-    n, v = len(m["v"]), m["v"]
+    """Plasa (varfuri, triunghiuri, contururi) extrudata intre z0 si z1 -> nod Coin cu muchii.
+    Varfurile sunt [x, y] sau [x, y, dz]: cu dz varful e ridicat (limbi indoite din banda)."""
+    n, v = len(m["v"]), [(*q, 0.0)[:3] for q in m["v"]]
     s = coin.SoSeparator()
     c = coin.SoCoordinate3()
-    c.point.setValues(0, 2 * n, [(x, y, z0) for x, y in v] + [(x, y, z1) for x, y in v])
+    c.point.setValues(0, 2 * n, [(x, y, z0 + d) for x, y, d in v] + [(x, y, z1 + d) for x, y, d in v])
     s.addChild(c)
     h = coin.SoShapeHints()
     h.vertexOrdering, h.shapeType, h.creaseAngle = coin.SoShapeHints.COUNTERCLOCKWISE, coin.SoShapeHints.UNKNOWN_SHAPE_TYPE, 0.0

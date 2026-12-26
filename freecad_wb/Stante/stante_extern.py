@@ -9,6 +9,7 @@ Modelul e un fisier JSON {nume, piese, simulare}:
               banda:  {z, x, stari: [{de: unghi, m: [plasa la cursa 1, 2, ... (ultima se repeta)]}], coada}
               bucati: [{nume, piesa, de: unghiul la care se desprinde, m: plasa, cicluri: [{z, x}, ...]}]
               forta: pista [kN], podea: [z, X, Y], faze: [[unghi, text]], sectiuni: [{nume, ax: x|y, la}]}
+Plasa = {v, t, r}: varfuri [x, y] sau [x, y, dz] (dz = ridicat fata de banda, pentru limbi indoite), triunghiuri, contururi.
 Simularea ramane scrisa in document (grupul Stanta, StantaSimulare), deci fisierul .FCStd se simuleaza singur.
 Miscarea e numai in vedere (noduri Coin): piesele din document raman la locul lor."""
 import bisect
