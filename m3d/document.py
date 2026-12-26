@@ -22,6 +22,9 @@ Operatii:
             "lamaj", "lamaj_h": diametrul si adancimea lamajului}
             "cu": extrudarea cu care merge desenul, daca piesa a fost montata inainte de gol (altfel lipseste)
     in loc de schita_id / profil / baza: "sursa": {"op": alt gol, "la": "start" | "umar" | "mijloc" | "sfarsit"} = muchia lui
+    gaura pusa direct pe un corp, fara desen (meniul Gauri): in loc de schita_id / profil: "pus": {"pct": un punct
+            important sau None = originea piesei, "d": [dx, dy, dz] de la el}, "diam", "baza": suprafata din care porneste
+            (intra perpendicular pe ea; locul se proiecteaza pe suprafata), "grup": gaurile facute odata
   copie2d: ca un import, dar cu "din": desenul copiat (planul lui) si datele copierii {"profil", "interior", "mod", "n"...}
   copie3d: {"id", "tip": "copie3d", "nume", "vizibil", "sursa": extrudare / gol / copie, "k": a cata copie, "mod":
             "liniar" | "circular" | "oglinda" | "simetric", "d": [dx, dy, dz], "axa", "c": centrul, "unghi", "uneste",
@@ -29,6 +32,7 @@ Operatii:
     oglinda = simetrie cu oglindire; simetric = copia vine in locul simetric, dar neintoarsa (numai deplasata);
     pe: axa din punct fata de care se face, paralela cu prima ("x") sau a doua ("y") axa a planului; "xy" = 3 copii
     elementele unei copii se numesc "id copie:id original" (de ex. "7:3"); op("7:3") este operatia 3
+    copia unui gol taie toate corpurile intalnite; in alt corp decat al originalului: "id copie:id corp:id gol"
   axe    : {"id", "tip": "axe", "nume", "vizibil", "punct": un punct important, "plan": "XY" | "XZ" | "YZ"} = doua axe
             prin punct, paralele cu axele planului
   Un punct important ("punct", "pct"): {"op": desenul sau corpul, "el": elementul, "la": ca la montaj, "pct": "centru" |
@@ -46,7 +50,10 @@ import shapely
 
 from . import VERSIUNE, dxf, gauri, montaj, profile, solid
 
-FORMAT = 6
+FORMAT = 7
+
+
+PLAN0 = {"plan": "XY", "cota": 0.0, "dx": 0.0, "dy": 0.0, "nume": "Gauri"}      # "desenul" gaurilor puse direct pe corp
 
 
 class Schita:
@@ -188,7 +195,7 @@ class Document:
         for o in self.ops:                      # o operatie depinde numai de cele de deasupra ei
             s = o.get("sursa")
             r = [g[k]["op"] for g in o.get("reguli", ()) for k in "ab"]
-            r += [(o.get(k) or {}).get("op") for k in ("punct", "pct")]
+            r += [(x or {}).get("op") for x in (o.get("punct"), o.get("pct"), (o.get("pus") or {}).get("pct"))]
             r += [o.get("corp"), o.get("cu"), o.get("schita_id"), o.get("din"), (o.get("baza") or {}).get("op"),
                   s["op"] if isinstance(s, dict) else s]
             if {int(k) for x in r if x is not None for k in str(x).split(":")} & jos:
@@ -237,6 +244,8 @@ class Document:
 
     def profil(self, o, st=None):
         """-> (operatia desenului, profilul). La golurile pornite din muchia altui gol, profilul acelei muchii."""
+        if o.get("pus"):
+            return PLAN0, self._cerc(o["diam"] / 2)
         if o.get("sursa"):
             st = st or self.stare(o.get("id"))["st"]
             g = st.get(o["sursa"]["op"])
@@ -321,7 +330,7 @@ class Document:
     @staticmethod
     def _cu_geometrie(corp):
         """Membrii cu geometrie proprie, fara operatia de proba (nu te poti sprijini pe ce tocmai faci)."""
-        return [k for k in corp["membri"] if corp["st"][k]["p"] and k != corp.get("proba")]
+        return [k for k in corp["membri"] if corp["st"][k]["p"] and k not in corp.get("proba", ())]
 
     def _geo(self, oid, st):
         """Geometria unei extrudari, a unui gol sau a unui desen, in pozitia din starea st."""
@@ -529,13 +538,15 @@ class Document:
             g = self._geo(ref["op"], st)
             la = ("start", "sfarsit") if ref["la"] == "varf" else (ref["la"],)
             els = [g.el.get(k, {}).get(ref["el"]) for k in la]
+            n = g.dir(g.pl.n)
+            plan = ("YZ", "XZ", "XY")[int(np.argmax(np.abs(n)))]        # planul in care sta acum forma, dupa montaj
             if all(els):
                 if ref["la"] == "varf":          # mijlocul unei muchii in lungul extrudarii
                     P = [g.pct([e["c"] if e["t"] == "C" else profile.capete(e)[0]], g.h[k])[0] for e, k in zip(els, la)]
-                    return SimpleNamespace(p=(P[0] + P[1]) / 2, plan=g.pl.nume, n=g.dir(g.pl.n), text="mijloc")
+                    return SimpleNamespace(p=(P[0] + P[1]) / 2, plan=plan, n=n, text="mijloc")
                 q = next((x for x in self._puncte_el(els[0]) if x[0] == ref["pct"]), None)
                 if q:
-                    return SimpleNamespace(p=g.pct([q[1]], g.h[la[0]])[0], plan=g.pl.nume, n=g.dir(g.pl.n), text=q[2])
+                    return SimpleNamespace(p=g.pct([q[1]], g.h[la[0]])[0], plan=plan, n=n, text=q[2])
         raise solid.EroareSolid("Punctul folosit nu mai exista in forma lui.")
 
     def axe(self, ref, plan=None):
@@ -671,7 +682,7 @@ class Document:
         return self._uniri[k][0]
 
     def stare(self, pana=None, proba=None):
-        """Piesa dupa toate operatiile (sau numai cele dinaintea operatiei `pana`), plus operatia de `proba`.
+        """Piesa dupa toate operatiile (sau numai cele dinaintea operatiei `pana`), plus operatia (operatiile) de `proba`.
         -> {"corpuri", "rele", "uniri", "st", "libere"}: corp = {"id": prima operatie, "forma", "membri", "st"};
         rele = {op: mesaj}; uniri = {op: [corpurile cu care s-a unit]}; libere = {montaj: miscari ramase};
         st = {extrudare: {"d": distanta bazei, "T": unde a dus-o montajul (4 x 4)}}."""
@@ -681,7 +692,8 @@ class Document:
             if o["id"] == pana:
                 break
             ops.append(o)
-        for o in ops + ([proba] if proba else []):
+        proba = [proba] if isinstance(proba, dict) else proba or []
+        for o in ops + proba:
             try:
                 if o["tip"] == "montaj":
                     libere[o["id"]] = self._monteaza(o, corpuri, st)
@@ -715,7 +727,7 @@ class Document:
                 rele[o["id"]] = str(e)
         if proba:
             for c in corpuri:
-                c["proba"] = proba["id"]
+                c["proba"] = {o["id"] for o in proba}
         return dict(corpuri=corpuri, rele=rele, uniri=uniri, st=st, libere=libere)
 
     # ---- golurile
@@ -754,18 +766,49 @@ class Document:
             self._unelte[k] = (profile.Profil(p.idx, [dict(p.lant[0], r=r)]), p)
         return self._unelte[k][0]
 
+    def _cerc(self, r):
+        k = ("cerc", r)
+        if k not in self._unelte:
+            self._unelte[k] = (profile.Profil([0], [{"t": "C", "c": [0.0, 0.0], "r": r}]), None)
+        return self._unelte[k][0]
+
+    def loc_gaura(self, o, st):
+        """Locul unei gauri puse direct pe corp: matricea care duce planul XY pe suprafata, cu Z in afara materialului."""
+        f = next((f for f in self.fete_op(o["baza"]["op"], st) if f[0] == o["baza"]["fata"]), None) \
+            if o["baza"]["op"] in st else None
+        if f is None:
+            raise solid.EroareSolid("Suprafata din care porneste gaura nu mai exista.")
+        q = np.array(o["pus"]["d"], float)
+        if o["pus"].get("pct"):
+            q = q + self.punct(o["pus"]["pct"], st).p
+        n = f[2]
+        u = np.array([1.0, 0, 0]) if abs(n[2]) > 1 - 1e-9 else np.cross((0, 0, 1), n) / np.linalg.norm(n[:2])
+        T = np.eye(4)
+        T[:3, :3] = np.column_stack([u, np.cross(n, u), n])
+        T[:3, 3] = q - n * float((q - f[1]) @ n)
+        return T
+
     def _goleste(self, o, corpuri, st):
         """Scade golul din corpul lui si il trece in starea st."""
         corp = next((c for c in corpuri if o["corp"] in c["membri"]), None)
         if corp is None:
             raise solid.EroareSolid("Corpul in care se face golul nu mai exista.")
         s, p = self.profil(o, st)
-        T, d = np.eye(4), None
-        if o.get("sursa"):                       # porneste din muchia altui gol, oriunde l-a dus montajul
+        if o.get("pus"):
+            T, d = self.loc_gaura(o, st), 0.0
+        elif o.get("sursa"):                       # porneste din muchia altui gol, oriunde l-a dus montajul
             g = st[o["sursa"]["op"]]
             T, d = g["T"], g["h"][o["sursa"]["la"]]
         else:
             d, T = self.baza_dist(o, st), self._cu(o, st)
+        g = self._unealta_gol(o, s, p, d, T, corp["forma"])
+        self._scade(corp, g["unelte"], T)
+        st[o["id"]] = g
+        corp["membri"] = corp["membri"] + [o["id"]]
+
+    def _unealta_gol(self, o, s, p, d, T, forma):
+        """Ce se scade din corpul `forma` si starea golului (vezi `stare`); p = forma golului, d = inaltimea de pornire."""
+        baza = (p, d)
         fel, unghi = o["fel"], o.get("unghi") or 0.0
         if fel in gauri.NUMAI_CERC and p.lant[0]["t"] != "C":
             raise solid.EroareSolid("Gaura de stift sau de surub se face numai dintr-un cerc.")
@@ -785,7 +828,7 @@ class Document:
         pl = self.plan(s).mutat(d)
         strapuns = fel in ("stanta", "stift") or o["dist"] is None
         sg = 1 if o["sens"] == "+" else -1
-        h = solid.adancime(corp["forma"], T, pl, o["sens"]) if strapuns else o["dist"]
+        h = solid.adancime(forma, T, pl, o["sens"]) if strapuns else o["dist"]
         if h < 1e-6:
             raise solid.EroareSolid("Golul nu intalneste corpul in directia aleasa.")
         hc = 0.0
@@ -818,16 +861,25 @@ class Document:
                       for d0, d1, p0, p1 in tr]
             self._unelte[cheie] = (u, p, ps)
         unelte = self._unelte[cheie][0]
-        self._scade(corp, unelte, T)
         ph = {"start": (p, d), "sfarsit": (pc, d + sg * h)}
         if hc:
             ph["mijloc"] = (ps or p, d + sg * hc)
         if ps:
             ph["umar"] = (p, d + sg * hc)
-        st[o["id"]] = dict(op=o, s=s, p={a: x[0] for a, x in ph.items()}, h={a: x[1] for a, x in ph.items()}, T=T,
-                           unelte=unelte, strapuns=strapuns, hc=hc, k=k,
-                           salt=ps.lant[0]["r"] - p.lant[0]["r"] if ps else 0.0)
-        corp["membri"] = corp["membri"] + [o["id"]]
+        return dict(op=o, s=s, p={a: x[0] for a, x in ph.items()}, h={a: x[1] for a, x in ph.items()}, T=T,
+                    unelte=unelte, strapuns=strapuns, hc=hc, k=k, baza=baza,
+                    salt=ps.lant[0]["r"] - p.lant[0]["r"] if ps else 0.0)
+
+    def _intalneste(self, g, T, forma):
+        """Golul g, dus in locul T, da de materialul corpului? Se masoara pe lungimea golului original, ca o gaura sa nu
+        treaca si in piesa pe care sta corpul gaurit."""
+        k = ("intalneste", id(forma), id(g["unelte"]), T.tobytes())
+        if k not in self._taieri:
+            a, b = g["h"]["start"], g["h"]["sfarsit"]
+            u = solid.mutat(solid.extrude(g["p"]["start"], self.plan(g["s"]).mutat(a), abs(b - a), "+" if b > a else "-"), T)
+            x = solid.comun(u, forma)
+            self._taieri[k] = (x is not None and solid.volum(x) > 1e-6 * g["p"]["start"].arie, forma, g["unelte"])
+        return self._taieri[k][0]
 
     def _scade(self, corp, unelte, T):
         k = (id(corp["forma"]), id(unelte), T.tobytes())
@@ -855,6 +907,8 @@ class Document:
 
     @staticmethod
     def _nume_gol(d):
+        if d.get("pus") and d["fel"] == "simplu":
+            return "Gaura"
         return {"stift": "Stift", "stanta": "Stanta", "surub": {"trecere": "Trecere", "lamaj": "Lamaj"}.get(
             d.get("surub"), "Filet")}.get(d["fel"], "Gol")
 
@@ -871,6 +925,43 @@ class Document:
         o = dict(dict(tip="gol", nume=self._nume(self._nume_gol(d)), vizibil=True, dist=None, unghi=0.0, drept=0.0), **d)
         self._verifica(o)
         return self._pune(o)
+
+    def gauri(self, date):
+        """Mai multe gauri puse direct pe corpuri, un singur pas de anulat; date = lista de operatii (dictionare)."""
+        ops = [dict(dict(tip="gol", vizibil=True, dist=None, unghi=0.0, drept=0.0), **d) for d in date]
+        rele = self.stare(None, [dict(o, id=-1 - k) for k, o in enumerate(ops)])["rele"]
+        for k in range(len(ops)):
+            if -1 - k in rele:
+                raise solid.EroareSolid((f"Gaura {k + 1}: " if len(ops) > 1 else "") + rele[-1 - k])
+        self._inainte()
+        grup = self._id()
+        for o in ops:
+            o.update(id=self._id(), nume=self._nume(self._nume_gol(o)), grup=grup)
+            self.ops.append(o)
+        return ops
+
+    def grup_gauri(self, oid):
+        """Gaurile facute odata cu oid (si oid)."""
+        g = self.op(oid).get("grup")
+        return [o for o in self.ops if o["tip"] == "gol" and o.get("grup") == g and g is not None]
+
+    def modifica_gauri(self, oid, pus, toate=True, **d):
+        """Felul si cotele se schimba la toate gaurile facute odata (sau numai la oid), locul numai la oid."""
+        noi = []
+        for o in self.grup_gauri(oid) if toate else [self.op(oid)]:
+            o = dict(o, **d)
+            if o["id"] == oid:
+                o["pus"] = pus
+            self._verifica(o, o["id"])
+            noi.append(o)
+        self._inainte()
+        for o in noi:
+            v, nou = self.op(o["id"]), self._nume_gol(o)
+            vechi = self._nume_gol(v)
+            if vechi != nou and v["nume"].startswith(vechi + " ") and v["nume"][len(vechi) + 1:].isdigit():
+                o["nume"] = self._nume(nou)
+            v.update(o)
+        self._reface_2d()
 
     def loc_gol(self, forma, pana, corpuri, sens=None):
         """De unde porneste un gol din forma data: {"corp", "sens", "baza"} sau None daca nu e in dreptul unui corp.
@@ -1017,12 +1108,17 @@ class Document:
         M = self.miscare(o, o["k"], st, corp)
         g = st[src].get("gol", src if "unelte" in st[src] else None)
         if g is not None:
-            T = M @ st[g]["T"]
-            self._scade(corp, st[g]["unelte"], T)
-            k = f"{oid}:{g}"
-            st[k] = dict(st[g], T=T)
-            st[oid] = dict(op=o, s=None, p=None, h={}, T=np.eye(4), gol=k)
-            corp["membri"] = corp["membri"] + [oid, k]
+            G = st[g]
+            T = M @ G["T"]
+            atinse = [c for c in corpuri if self._intalneste(G, T, c["forma"])]
+            if not atinse:
+                raise solid.EroareSolid("Golul copiat nu intalneste niciun corp.")
+            for c in sorted(atinse, key=lambda c: c is not corp):        # intai corpul originalului
+                k = f"{oid}:{g}" if c is corp else f"{oid}:{c['id']}:{g}"
+                st[k] = self._unealta_gol(G["op"], G["s"], *G["baza"], T, c["forma"])
+                self._scade(c, st[k]["unelte"], T)
+                st.setdefault(oid, dict(op=o, s=None, p=None, h={}, T=np.eye(4), gol=k))
+                c["membri"] = c["membri"] + [oid, k]
             return None
         kf = (id(corp["forma"]), "c", M.tobytes())
         if kf not in self._taieri:

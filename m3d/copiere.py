@@ -380,17 +380,13 @@ class Copiere:
     def _cop_descriere(self, o):
         """Copia, in cuvinte, pentru arbore."""
         if o["mod"] in ("oglinda", "simetric"):
-            r = o["pct"]
-            ax = self.doc.op(r["op"])
-            pl = ax["plan"] if ax["tip"] == "axe" else self.doc.plan(self._desenul(ax)).nume
+            ax = self.doc.op(o["pct"]["op"])
+            try:
+                pl = self.doc.punct(o["pct"], self.doc.stare(o["id"])["st"]).plan
+            except EroareSolid:
+                pl = ax.get("plan", "XY")
             t = {"x": f"axa paralela cu {pl[0]}", "y": f"axa paralela cu {pl[1]}", "xy": "amandoua axele"}[o["pe"]]
             return f"{'in oglinda' if o['mod'] == 'oglinda' else 'simetric, neintors'}, fata de {t} ({ax['nume']})"
         if o["mod"] == "liniar":
             return "deplasare " + " / ".join(nr(x) for x in o["d"])
         return f"rotire {nr(o['unghi'])}°" + (f" ({self.doc.nume(o['pct']['op'])})" if o.get("pct") else "")
-
-    def _desenul(self, o):
-        """Operatia desenului din care s-a facut o."""
-        while "schita" not in o:
-            o = self.doc.op(o["schita_id"] if o.get("schita_id") else o["sursa"]["op"])
-        return o

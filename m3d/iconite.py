@@ -81,6 +81,22 @@ def _deseneaza(q, nume):
         for x, y, cul in ((11, 16, "#d6453d"), (18, 11, "#f2b705"), (27, 14, VERDE), (10, 25, ALBASTRU)):
             q.setBrush(QtGui.QColor(cul))
             q.drawEllipse(P(x, y), 3, 3)
+    elif nume == "gauri":                        # placa cu gauri si un burghiu
+        q.setPen(_pen(GRI, 1.6))
+        for pg, c in (([P(3, 24), P(20, 33), P(20, 39), P(3, 30)], "#9fc3e6"),
+                      ([P(37, 24), P(20, 33), P(20, 39), P(37, 30)], "#7aa9d6"),
+                      ([P(20, 15), P(37, 24), P(20, 33), P(3, 24)], ALBASTRU)):
+            q.setBrush(QtGui.QColor(c))
+            q.drawPolygon(pg)
+        q.setPen(QtCore.Qt.NoPen)
+        q.setBrush(QtGui.QColor("#22303d"))
+        for x, y in ((11, 24), (20, 28.5), (29, 24)):
+            q.drawEllipse(P(x, y), 3.6, 1.9)
+        q.setPen(_pen(GRI, 1.4))
+        q.setBrush(QtGui.QColor("#f7a34b"))
+        q.drawPolygon([P(16.5, 2), P(23.5, 2), P(23.5, 15), P(20, 20), P(16.5, 15)])
+        for y in (5, 9.5):
+            q.drawLine(P(16.5, y + 4), P(23.5, y))
     elif nume == "gol":                          # placa cu o gaura
         q.setPen(_pen(GRI, 1.6))
         for pg, c in (([P(3, 18), P(20, 27), P(20, 36), P(3, 27)], "#9fc3e6"),

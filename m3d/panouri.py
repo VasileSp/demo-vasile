@@ -442,6 +442,156 @@ class PanouGol(_Panou):
         return None if d["drept"] is None or d["unghi"] is None or abs(d["unghi"]) > 80 else d
 
 
+class PanouGauri(PanouGol):
+    """Gauri puse direct pe un corp: felul si cotele (ca la Gol), suprafata si locurile."""
+    # cod: (textul, felul golului, varianta gaurii de surub)
+    FELURI = {"simplu": ("Gaura simpla", "simplu", None), "stift": ("Gaura de stift", "stift", None),
+              "tarod": ("Gaura de surub, pentru tarod", "surub", "tarod"),
+              "trecere": ("Gaura de surub, de trecere", "surub", "trecere"),
+              "lamaj": ("Gaura de surub, cu lamaj", "surub", "lamaj"),
+              "stanta": ("Gaura de stanta, rotunda", "stanta", None)}
+
+    def __init__(self):
+        self.cod, self.diam = None, None
+        super().__init__()
+        self.cod = W.QComboBox()
+        for k, (t, _f, _s) in self.FELURI.items():
+            self.cod.addItem(t, k)
+        self.diam = Numar(10.0, pozitiv=True)
+        self.filet.setCurrentIndex(self.filet.findData(8))
+        self.toate = W.QCheckBox()
+        self.b_fata, self.b_origine = W.QPushButton(), W.QPushButton()
+        for k, b in (("fata", self.b_fata), ("origine", self.b_origine)):
+            b.setObjectName("camp")
+            b.setCheckable(True)
+            b.clicked.connect(lambda _c, k=k: self.actiune.emit(k))
+        self.b_origine.setToolTip("Apasati si alegeti un punct: coordonatele se masoara de la el")
+        self.xyz = [Numar(0.0) for _ in "XYZ"]
+        self.scris, self.axe = False, [0, 1]
+        self.b_adauga, self.b_scoate = W.QPushButton("Adauga"), W.QPushButton("Scoate")
+        self.b_adauga.clicked.connect(lambda: self.actiune.emit("adauga"))
+        self.b_scoate.clicked.connect(lambda: self.actiune.emit("sterge"))
+        self.b_scoate.setToolTip("Scoate gaura aleasa din lista")
+        self.locuri = W.QListWidget()
+        self.locuri.setFixedHeight(74)
+        self.butoane = W.QWidget()
+        h = W.QHBoxLayout(self.butoane)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.addWidget(self.b_adauga)
+        h.addWidget(self.b_scoate)
+        self.form.insertRow(0, self.toate)
+        self.form.insertRow(0, "Felul", self.cod)
+        self.form.insertRow(1, "Diametrul [mm]", self.diam)
+        self.form.addRow("Suprafata", self.b_fata)
+        self.form.addRow("Masurat de la", self.b_origine)
+        for x, w in zip("XYZ", self.xyz):
+            self.form.addRow(f"{x} [mm]", w)
+            w.textEdited.connect(self._scrie)
+            w.schimbat.connect(self.schimbat)
+            w.returnPressed.connect(self.enter)
+        self.form.addRow(self.butoane)
+        self.form.addRow(self.locuri)
+        self.diam.schimbat.connect(self.schimbat)
+        self.diam.returnPressed.connect(self.gata)
+        self.cod.activated.connect(self._alt_fel)
+        self._randuri()
+
+    def fel_ales(self):
+        return self.FELURI[self.cod.currentData()][1] if self.cod else None
+
+    def _alt_fel(self, *_):
+        s = self.FELURI[self.cod.currentData()][2]
+        if s:
+            self.surub.setCurrentIndex(self.surub.findData(s))
+            self._din_tabel()
+        self._fel()
+
+    def pune_gaura(self, o, fel, drept, unghi, grup):
+        """Datele gaurii o sau, la una noua, felul cerut din meniu; grup = cate gauri au fost facute odata."""
+        self.blockSignals(True)
+        self.pune(o, drept, unghi)
+        if o:
+            fel = o["surub"] if o["fel"] == "surub" else o["fel"]
+            self.diam.pune(o["diam"])
+        if fel:
+            self.cod.setCurrentIndex(self.cod.findData(fel))
+        if not o:
+            s = self.FELURI[self.cod.currentData()][2]
+            self.surub.setCurrentIndex(max(self.surub.findData(s), 0))
+            self._din_tabel()
+        self.toate.setText(f"Se schimba toate cele {grup} gauri facute odata")
+        self.toate.setChecked(True)
+        self.form.setRowVisible(self.toate, grup > 1)
+        self.locuri.clear()
+        self.fara_scris()
+        self.blockSignals(False)
+        self._randuri()
+
+    def _randuri(self):
+        super()._randuri()
+        if not self.cod:
+            return
+        vis, f = self.form.setRowVisible, self.fel_ales()
+        for w in (self.forma, self.intrebare, *self.fel.values(), self.surub, self.pereti, self.loc, self.b_int):
+            vis(w, False)
+        vis(self.unghi, f == "stanta")
+        vis(self.diam, f != "surub")
+
+    # ---- locurile
+    def _scrie(self, *_):
+        self.scris = True
+
+    def enter(self):
+        """Enter in casuta coordonatelor: intai adauga gaura, apoi (a doua oara) incheie."""
+        if self.scris and self.b_adauga.isVisible() and self.window().focusWidget() in self.xyz:
+            self.actiune.emit("adauga")
+        else:
+            self.gata.emit()
+
+    def fara_scris(self):
+        self.scris = False
+
+    def pune_coordonate(self, d):
+        for w, v in zip(self.xyz, d):
+            w.pune(v)
+        self.scris = False
+
+    def pune_axe(self, axe):
+        """Coordonatele care au rost pe suprafata aleasa (cea de-a treia o da suprafata)."""
+        self.axe = axe
+
+    def arata_locuri(self, da, una):
+        vis = self.form.setRowVisible
+        vis(self.b_origine, da)
+        for k, w in enumerate(self.xyz):
+            vis(w, da and k in self.axe)
+        vis(self.butoane, da and not una)
+        vis(self.locuri, da and not una)
+
+    def pune_locuri(self, texte):
+        r = self.locuri.currentRow() if len(texte) <= self.locuri.count() else -1     # cea noua devine aleasa
+        self.locuri.clear()
+        for t, rau in texte:
+            it = W.QListWidgetItem(t)
+            if rau:
+                it.setForeground(QtCore.Qt.red)
+                it.setToolTip(rau)
+            self.locuri.addItem(it)
+        self.locuri.setCurrentRow(min(r, len(texte) - 1) if r >= 0 else len(texte) - 1)
+        self.b_scoate.setEnabled(bool(texte))
+
+    def coordonate(self):
+        d = [w.valoare() if k in self.axe else 0.0 for k, w in enumerate(self.xyz)]
+        return None if None in d else d
+
+    def valori(self):
+        d = super().valori()
+        if d is None:
+            return None
+        d["diam"] = d["gaura"] or 10.0 if d["fel"] == "surub" else self.diam.valoare()
+        return None if d["diam"] is None else d
+
+
 class PanouSterge(_Panou):
     def __init__(self):
         super().__init__("Sterge forme 2D")

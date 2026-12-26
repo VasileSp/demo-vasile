@@ -7,9 +7,9 @@ sesiuni, pe doua calculatoare (acasa si la fabrica).
 1. `git pull` la inceput. Se citesc acest fisier si `JURNAL.md` (cerintele utilizatorului, deciziile, unde s-a ramas).
 2. Dupa fiecare schimbare terminata si verificata: nota in `JURNAL.md`, commit si `git push`, fara sa mai intrebi
    (sincronizarea cu fabrica este ceruta de utilizator).
-3. Verificarea (obligatoriu `TOTAL OK` la toate sase; se ruleaza deodata, cu rapoarte diferite, ~30 s):
-   `python modelare3d.py --autotest r1.txt --calcul`, la fel `--fereastra`, `--goluri`, `--fereastra2`, `--puncte`, `--fereastra3` (ferestrele sunt
-   in afara ecranului; `--capturi` scrie imaginile in `capturi/` langa raport - de privit la orice schimbare de aspect).
+3. Verificarea (obligatoriu `TOTAL OK` la toate opt; se ruleaza deodata, cu rapoarte diferite, ~30 s):
+   `python modelare3d.py --autotest r1.txt --calcul`, la fel `--fereastra`, `--goluri`, `--fereastra2`, `--puncte`, `--fereastra3`,
+   `--gauri`, `--fereastra4` (ferestrele sunt in afara ecranului; `--capturi` scrie imaginile in `capturi/` langa raport - de privit la orice schimbare de aspect).
 4. Versiunea: `VERSIUNE` / `DATA_VERSIUNE` in `m3d/__init__.py`.
 
 Git: ramura `modelare3d` din repo-ul PUBLIC VasileSp/demo-vasile. Nu se pun desene, piese sau date ale firmei
@@ -28,6 +28,8 @@ Git: ramura `modelare3d` din repo-ul PUBLIC VasileSp/demo-vasile. Nu se pun dese
 - Butoane pentru stergerea formelor 2D; meniu de copiere pentru forme 2D si 3D.
 - Punctele importante (centre, mijlocuri) se pun in evidenta. Butonul Axe: axe printr-un punct, paralele cu X si Y.
   Copierea se face si fata de axe, in oglinda sau simetric fara oglindire, si circular in jurul unui punct ales.
+- Golul copiat taie orice corp solid pe care il intalneste. Meniul Gauri: gauri puse direct pe un corp, la coordonate
+  sau in puncte, fara desen.
 - Meniul Ansamblu: corpurile se monteaza dupa reguli (centre de cerc, muchii...); piesa pleaca din locul ei din plansa.
 - Butoanele in partea de sus a ecranului; in stanga, arborele cu operatiile.
 - Interfata si documentele fara diacritice (ca in celelalte programe); numerele cu virgula.
@@ -57,6 +59,10 @@ Git: ramura `modelare3d` din repo-ul PUBLIC VasileSp/demo-vasile. Nu se pun dese
   si curbele spline trec intai in arce tangente (`in_arce`, abatere < 0,002). `cu` = golul merge cu piesa montata.
 - Copiile 3D (`copie3d`, cate o operatie de fiecare copie) dau in `st` elemente numite "copie:original"; `op()` si
   `nume()` le inteleg. Copia 2D (`copie2d`) este un desen nou, asezat cu desenul din care provine.
+- Copia unui gol: `_intalneste` cauta corpurile atinse pe lungimea originalului, `_unealta_gol` reface unealta pentru
+  fiecare; in alt corp decat al originalului elementul se numeste "copie:corp:gol".
+- Gaura pusa direct (`pus` + `diam`, fara `schita_id`): `profil` da un cerc in jurul originii, `loc_gaura` matricea care il
+  duce pe suprafata; restul e ca la orice gol. Gaurile facute odata au acelasi `grup`.
 - Punct important = referinta parametrica (`punct`, `pct`), rezolvata de `Document.punct(ref, st)`; axele (`axe`) nu au
   geometrie, `st[axe]["p0"]` = locul lor. Miscarea unei copii: `miscare` (3D, cu `st`) si `cu_punct_2d` + `schita_copie`
   (2D; desenul copiei este calculat, iar `_reface_2d` il reface cand se muta punctul). La oglindire `T` are determinantul
@@ -68,8 +74,8 @@ Git: ramura `modelare3d` din repo-ul PUBLIC VasileSp/demo-vasile. Nu se pun dese
   `m3d/ansamblu.py` - comanda din fereastra. O regula noua: `FELURI`, `ELEMENTE`, `PERECHI`, `variante`, `_ecuatii`.
 - `m3d/vedere.py` - VTK / pyvistaqt: stratul de sus arata desenele prin corpuri; alegerea profilului cu mouse-ul.
 - `m3d/puncte.py` - punctele de sub cursor si comanda Axe; semnele au marime fixa pe ecran (`Vedere._aseaza_semne`).
-- `m3d/goluri.py` (comanda Gol), `m3d/copiere.py` (Sterge 2D, Copiere): parti din `Fereastra`, ca `ansamblu.py`.
-- `m3d/fereastra.py`, `panouri.py`, `iconite.py` - fereastra. `m3d/autotest.py`, `autotest_goluri.py`, `autotest_puncte.py`,
+- `m3d/goluri.py` (comanda Gol), `m3d/gaurire.py` (meniul Gauri), `m3d/copiere.py` (Sterge 2D, Copiere): parti din `Fereastra`, ca `ansamblu.py`.
+- `m3d/fereastra.py`, `panouri.py`, `iconite.py` - fereastra. `m3d/autotest.py`, `autotest_goluri.py`, `autotest_puncte.py`, `autotest_gauri.py`,
   `exemple.py` - verificarea.
 
 O operatie noua: tipul ei in `document.py` (calcul + fisier), panoul in `panouri.py`, butonul in `fereastra.py`,

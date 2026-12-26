@@ -26,20 +26,24 @@ Pornire: `Modelare3D.bat`.
    - **Alt gol**: drept sau conic (se largeste ori se ingusteaza), strapuns sau pana la o adancime.
    Unghiul se masoara pe un perete. Golul porneste de pe fata de sus; clic pe alta suprafata sau butonul **Din partea
    cealalta** schimba asta.
-5. **Ansamblu** - monteaza un corp pe altul. Clic pe un element al piesei (cerc, muchie, varf, suprafata), apoi pe locul
+5. **Gauri** - pune gauri direct pe un corp, fara cerc desenat. Se alege felul (simpla, stift, surub pentru tarod / de
+   trecere / cu lamaj, stanta rotunda), apoi clic pe suprafata plana din care porneste. Locurile se dau prin clic pe
+   puncte (centru, mijloc, capat; inca un clic scoate gaura) sau prin coordonate si **Adauga**. Coordonatele se masoara
+   de la originea piesei; cu butonul **Masurat de la** se alege alt punct. Se pot pune mai multe gauri odata.
+6. **Ansamblu** - monteaza un corp pe altul. Clic pe un element al piesei (cerc, muchie, varf, suprafata), apoi pe locul
    unde vine, pe alt corp sau in desenul 2D. Piesa se muta acolo; se adauga reguli pana este fixata, apoi OK.
    Exemplu: centrul unui cerc pe centrul altui cerc, apoi o muchie pe o muchie. Corpurile trebuie sa fie separate.
-6. **Culoare** - clic pe un corp, apoi butonul Culoare (sau clic dreapta in arbore).
-
-7. **Sterge 2D** - clic pe formele de sters din desen, apoi Sterge. Corpurile facute din ele raman. Formele se aduc inapoi
+7. **Culoare** - clic pe un corp, apoi butonul Culoare (sau clic dreapta in arbore).
+8. **Sterge 2D** - clic pe formele de sters din desen, apoi Sterge. Corpurile facute din ele raman. Formele se aduc inapoi
    din panoul desenului (clic pe desen in arbore).
-8. **Axe** - clic pe un punct (centrul unui cerc, mijlocul unei linii sau muchii, un capat): se traseaza doua axe prin el,
+9. **Axe** - clic pe un punct (centrul unui cerc, mijlocul unei linii sau muchii, un capat): se traseaza doua axe prin el,
    paralele cu X si Y. Clicul pe un cerc ia centrul lui, iar cel pe o linie, mijlocul ei.
-9. **Copiere** - o forma 2D, un corp sau un gol. Asezarea:
+10. **Copiere** - o forma 2D, un corp sau un gol. Asezarea:
    - **In linie** - cu un pas pe X, Y (si Z);
    - **In cerc, in jurul unui punct** - clic pe punct, apoi numarul de copii si unghiul dintre ele;
    - **In oglinda, fata de axe** - clic pe axa sau pe un punct; fata de axa paralela cu X, cu Y sau de amandoua (3 copii);
    - **Simetric, fara oglindire** - copia vine in locul simetric, dar nu este intoarsa.
+   Golul copiat taie toate corpurile pe care le intalneste in locul nou.
 
 Cu mouse-ul pe o forma sau pe o muchie se vad punctele ei importante: cerc cu cruce = centru, triunghi = mijloc,
 patrat = capat. Aproape de un punct apar numele si coordonatele lui.

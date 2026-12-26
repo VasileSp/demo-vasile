@@ -92,7 +92,8 @@ class Puncte:
         if q is None or len(p) > MULTE:
             ln, m = self.v.linie_la(x, y), self._muchie_la(x, y)
             local = (self._pct_forma(ln[0], None, ln[1]) if ln else []) + (self._pct_muchie(*m) if m else [])
-            local = [a for a in local if any(a is b for b in p)]
+            chei = {tuple(a["ref"].items()) for a in local}
+            local = [b for b in p if tuple(b["ref"].items()) in chei] if chei else []
             q = q or next((a for f in ("centru", "mijloc") for a in local if a["fel"] == f), None)
         return q, p if len(p) <= MULTE else local
 

@@ -2,6 +2,30 @@
 
 Cele mai noi sus. La fiecare sesiune: ce a cerut utilizatorul, ce s-a facut, ce s-a hotarat, unde s-a ramas.
 
+## 26.12.2026 - v0.7 (golul copiat taie orice corp, meniul Gauri)
+
+**Cerinta:** de ce nu se copiaza si un gol, daca intalneste corpuri solide? (pe ecran: corpul copiat in cerc de 3 ori,
+apoi golul lui copiat la fel, refuzat). Unde e meniul cu gaurile? Trebuie sa se poata pune o gaura pe un corp la
+anumite coordonate sau puncte.
+
+**Cauza:** golul copiat era legat de corpul din care provenea si nu putea taia alt corp.
+
+**Facut:**
+- Copia unui gol taie toate corpurile pe care le intalneste. Golul strapuns trece prin toata grosimea corpului intalnit.
+  Este refuzata numai daca in locul copiei nu e niciun corp.
+- Butonul si meniul Gauri: simpla, stift, surub (tarod, trecere, lamaj), stanta rotunda. Se alege suprafata plana din care
+  porneste (si laterala, inclinata sau fundul altei gauri), apoi locurile: clic pe puncte importante sau coordonate
+  scrise, masurate de la originea piesei sau de la un punct ales. Mai multe gauri odata; nu trebuie cerc desenat.
+- Gaurile facute odata se pot modifica impreuna sau una singura; cele puse in puncte se muta cu punctul lor.
+
+**Hotarat (de confirmat de utilizator):** gaura intra perpendicular pe suprafata aleasa. O gaura nu trece si in piesa pe
+care sta corpul gaurit, daca originalul nu ajungea acolo. In piesele salvate cu v0.6, copiile de goluri care atingeau
+si alte corpuri le taie acum si pe acelea.
+
+**Verificat:** autotest in opt parti, inclusiv cazul utilizatorului (corp copiat in cerc, apoi golul lui).
+
+**Unde s-a ramas:** utilizatorul incearca v0.7.
+
 ## 26.12.2026 - v0.6 (puncte importante, axe, copii in oglinda / simetrice / in cerc)
 
 **Cerinta:** programul sa puna in evidenta punctele importante ale formelor 2D si ale muchiilor (centrul cercului,
