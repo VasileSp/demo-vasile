@@ -144,7 +144,8 @@ chk("fisier cu puncte fixe: piesa ramane, punctele fixe nu vin", types() == ["LW
 BAD = os.path.join(T, "stricat.dxf"); open(BAD, "w").write("nu e dxf")
 G = os.path.join(T, "gol.pld"); open(G, "wb").write(b"")
 new(); MSG.clear()
-dm.filedialog.askopenfilenames = lambda **k: (A, BAD, G, PLD)
+PICK = dm.pick_files
+dm.pick_files = lambda *x, **k: [A, BAD, G, PLD]
 a.import_files(); w = a.import_dialog; w.attributes("-alpha", 0.0); a.update()
 chk("fereastra: 2 fisiere bune in lista, cele stricate in mesaj", len(w.items) == 2 and "stricat.dxf" in w.msg.cget("text")
     and "gol.pld" in w.msg.cget("text"), w.msg.cget("text"))
@@ -160,6 +161,107 @@ a.coin_move((100.0, 0.0), [e for e in a.doc.modelspace() if e.dxftype() == "LWPO
 E = [ext([e]) for e in a.doc.modelspace() if e.dxftype() == "LWPOLYLINE"]
 I = [e for e in a.doc.modelspace() if e.dxftype() == "INSERT"][0]
 chk("Coincidenta: piesa importata lipita de placa, cu blocul ei", (0, 0, 100, 60) in E and (100, 0, 160, 20) in E, (E, I.dxf.insert))
+
+# 10) cercuri / arce venite ca polilinii
+import math, time
+def ngon(cx, cy, r, n, a0=0.0, a1=360.0):
+    k = n if a1 - a0 >= 360 else n + 1
+    return [(round(cx + r * math.cos(math.radians(a0 + (a1 - a0) * i / n)), 6),
+             round(cy + r * math.sin(math.radians(a0 + (a1 - a0) * i / n)), 6)) for i in range(k)]
+
+
+def f_poly(d, m):
+    m.add_lwpolyline(ngon(50, 40, 27.15, 64), close=True, dxfattribs={"layer": "CONTUR", "color": 3})      # cerc din 64 segmente
+    m.add_lwpolyline([(120, 40, 1), (140, 40, 1)], format="xyb", close=True)                              # cerc din 2 arce
+    m.add_lwpolyline(ngon(200, 40, 10, 6), close=True)                                                    # hexagon
+    m.add_lwpolyline(ngon(240, 40, 10, 12), close=True)                                                   # dodecagon
+    m.add_lwpolyline([(300, 0), (320, 0)] + ngon(310, 40, 10, 24, 0, 180), close=True)                    # fereastra rotunjita sus
+    m.add_lwpolyline([(400 + 12 * math.cos(t / 9), 40 + 7 * math.sin(t / 9)) for t in range(56)], close=True)   # elipsa
+    m.add_lwpolyline(ngon(500, 40, 15, 40, 10, 250))                                                      # arc deschis
+    q = ngon(600, 40, 14, 64, -52.6, 232.6)                       # gaura de cheie: liniile taie poligonul in mijlocul laturii
+    m.add_lwpolyline([(608.5, -100)] + q[1:-1] + [(591.5, -100)], close=True)
+
+
+Q = make("poly.dxf", f_poly); new(); r = a.import_docs([doc(Q)], "origine"); a.update()
+C = sorted(((round(e.dxf.center.x, 4), round(e.dxf.center.y, 4), round(e.dxf.radius, 4), e.dxf.layer, e.dxf.color)
+            for e in a.doc.modelspace() if e.dxftype() == "CIRCLE"))
+chk("cercul din 64 segmente si cel din 2 arce devin CERC, pe stratul si cu culoarea lor", C == [
+    (50, 40, 27.15, "CONTUR", 3), (130, 40, 10, "0", 256)], C)
+P = [e for e in a.doc.modelspace() if e.dxftype() == "LWPOLYLINE"]
+chk("hexagonul, dodecagonul si elipsa raman poligoane", [len(e) for e in P[:2]] == [6, 12] and 56 in [len(e) for e in P]
+    and not any(e.has_arc for e in P if len(e) in (6, 12, 56)), [len(e) for e in P])
+A3 = [v for e in P for v in e.virtual_entities() if v.dxftype() == "ARC"]
+g = [(round(v.dxf.center.x, 3), round(v.dxf.center.y, 3), round(v.dxf.radius, 3)) for v in A3]
+chk("semicercul, arcul deschis si gaura de cheie au arce adevarate", (310, 40, 10) in g and (500, 40, 15) in g
+    and (600, 40, 14) in g and len(g) == 3, g)
+W = [e for e in P if e.has_arc and e.closed and abs(e[0][0] - 600) < 20]
+H = [q[:2] for q in W[0].get_points("xyb")] if W else []
+chk("gaura de cheie: 4 varfuri, arcul se termina exact pe cele doua linii", len(H) == 4 and all(
+    abs(math.dist(q, (600, 40)) - 14) < 1e-6 for q in H if q[1] > 0), H)
+chk("mesajul spune cate au fost refacute", "2 polilinii facute CERC" in " ".join(r["info"]) and "3 contururi" in " ".join(r["info"]), r["info"])
+a.mode.set("diam"); a.on_mode(); a.pick_circle(50 + 27.15, 40, "diam"); a.update()
+D = [e for e in a.doc.modelspace() if e.dxftype() == "DIMENSION"]
+chk("cota Diametru pe cercul importat = 54,3", len(D) == 1 and abs(D[0].get_measurement() - 54.3) < 1e-6, D and D[0].get_measurement())
+chk("centrul cercului se agata", any(math.dist(p_[:2], (50, 40)) < 1e-6 for p_ in a.circles), len(a.circles))
+a.mode.set("none"); a.on_mode()
+new(); a.import_docs([doc(Q)], "origine", arcs=False); a.update()
+chk("fara bifa: polilinii ca in fisier", types() == ["LWPOLYLINE"] * 8, types())
+a.modified = False; a.load_file(Q); a.update()
+chk("Deschide: desenul neschimbat, bara de stare anunta", types() == ["LWPOLYLINE"] * 8 and "4 contururi" in a.status.cget("text"), a.status.cget("text"))
+rem, add, rp = dm.dxf_clean(a.doc, {"facet"})
+chk("Curatare DXF: 1 cerc si 3 contururi cu arce", any("1 cercuri si 3 contururi" in x[1] for x in rp) and "facet" not in dm.dxf_check(a.doc), rp)
+
+# 11) fereastra de alegere cu previzualizare (setarile locale in folderul de test)
+dm.DATA_DIR = T; dm.pick_files = PICK
+SUB = os.path.join(T, "sub"); os.makedirs(SUB)
+dm._local_settings(dict(folder=T))
+
+
+def wait(pv, t=8.0):
+    t0 = time.time()
+    while (pv.job or pv.data is None) and time.time() - t0 < t:
+        a.update(); time.sleep(0.02)
+    a.update()
+
+
+def pick(w, *names):
+    k = [i for n in names for i, (dr, nn) in w.rows.items() if nn == n]
+    w.tree.selection_set(k); w.tree.focus(k[-1]); a.update(); return k
+
+
+w = dm.FilePicker(a, "Deschide desen"); w.attributes("-alpha", 0.0); a.update()
+N = [n for dr, n in w.rows.values()]
+chk("lista: folderul primul, apoi desenele DXF / PLD", N[0] == "sub" and "a.dxf" in N and "gol.pld" in N and not any(
+    n.endswith(".json") for n in N), N)
+pick(w, "poly.dxf"); wait(w.preview)
+chk("previzualizarea: 8 contururi, gabaritul in eticheta", w.preview.data and len(w.preview.cv.find_all()) >= 8
+    and "8 elemente" in w.preview.lbl.cget("text"), w.preview.lbl.cget("text"))
+bb = w.preview.cv.bbox("all")
+chk("desenul incape in previzualizare", bb[0] >= 0 and bb[1] >= 0 and bb[2] <= w.preview.cv.winfo_width() and bb[3] <= w.preview.cv.winfo_height(), bb)
+pick(w, "a.dxf"); pick(w, "b.dxf"); wait(w.preview)
+chk("alegere rapida: ramane ultimul fisier", w.preview.lbl.cget("text").startswith("b.dxf"), w.preview.lbl.cget("text"))
+pick(w, "stricat.dxf"); t0 = time.time()
+while w.preview.job and time.time() - t0 < 5:
+    a.update(); time.sleep(0.02)
+chk("fisier stricat: mesaj in previzualizare", "Nu se poate citi" in w.preview.lbl.cget("text"), w.preview.lbl.cget("text"))
+w.find.set("inch"); a.update(); chk("cautare", [n for _, n in w.rows.values()] == ["inch.dxf"], w.rows)
+w.find.set(""); w.sort_by("size"); a.update()
+Z = [os.path.getsize(os.path.join(T, n)) for dr, n in w.rows.values() if not dr]
+chk("ordonare dupa marime", Z == sorted(Z), Z)
+pick(w, "sub"); w.accept(); a.update()
+chk("folderul se deschide; Sus revine cu el ales", w.folder == SUB and not w.rows and (w.up(), w.folder == T)[1]
+    and [w.rows[i][1] for i in w.tree.selection()] == ["sub"], w.folder)
+pick(w, "a.dxf"); w.accept(); a.update()
+chk("Deschide: intoarce fisierul, folderul tinut minte", w.result == [A] and not w.winfo_exists() and dm._local_settings()["folder"] == T, w.result)
+w = dm.FilePicker(a, "Importa", True, "Alege"); w.attributes("-alpha", 0.0); a.update()
+pick(w, "a.dxf", "b.dxf"); w.accept(); chk("Importa: mai multe fisiere deodata", sorted(w.result) == sorted([A, B]), w.result)
+w = dm.FilePicker(a, "x"); w.attributes("-alpha", 0.0); a.update(); pick(w, "a.dxf"); w.destroy(); a.update()
+chk("renuntare in timpul citirii: nimic ales, fara eroare", w.result == [])
+dm.pick_files = lambda *x, **k: [Q]; a.modified = False; a.open_dxf(); chk("butonul Deschide incarca fisierul ales", a.doc_path == Q, a.doc_path)
+new(); w = dm.ImportDialog(a, [A, Q]); w.attributes("-alpha", 0.0); a.update()
+t1 = w.preview.lbl.cget("text"); w.tree.selection_set("0"); a.update(); t2 = w.preview.lbl.cget("text")
+chk("fereastra Importa: previzualizarea fisierului ales in lista", t1.startswith("poly.dxf") and t2.startswith("a.dxf") and w.preview.cv.find_all(), (t1, t2))
+w.destroy()
 
 z = a.tool_bar.winfo_children()[0]
 print("latimea randului 1:", z.winfo_reqwidth())

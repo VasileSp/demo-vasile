@@ -21,3 +21,6 @@ simulator_fermat/masina-wft13.js
 
 # biblioteca de tehnologii Sodick (din programele firmei) - NU in depozitul public
 sodick_tehnologii.json
+
+# setarile acestui calculator (folderul de deschidere)
+setari_locale.json

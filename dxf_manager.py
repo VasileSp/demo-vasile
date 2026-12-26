@@ -247,7 +247,7 @@ def _artists_extent(ax):
         return None
     return a_[0], a_[1], b_[0], b_[1]
 # versiunea programului (butonul Despre); aceeasi ca VERSIUNE / DATA din manual/make_manual.py (imagini.py verifica)
-VERSIUNE = "4.99"
+VERSIUNE = "5.00"
 DATA_VERSIUNE = "26.12.2026"
 AUTOR = "By eng Spirea Vasile"
 # tastele rapide matplotlib (l, g, s, p, o, ...) ar incurca tastarea coordonatelor
@@ -6882,6 +6882,10 @@ DXF_CHECKS = [   # cheie, titlu, se repara, bifat implicit, de ce e o problema, 
     ("pvert", "Varfuri dublate in polilinii", True, True,
      "Polilinia are doua varfuri consecutive in acelasi punct (latura de lungime zero).",
      "Varfurile dublate se elimina."),
+    ("facet", "Cercuri / arce desenate din segmente drepte", True, True,
+     "Cercul este de fapt un poligon cu multe laturi mici: nu are centru si diametru, nu se poate cota si nu apare "
+     "in tabelul de gauri; masina il parcurge pe fatete.",
+     "Se refac cercurile si arcele adevarate care trec prin varfurile poliliniei (abatere sub 0,002 mm)."),
     ("noise", "Zgomot numeric in coordonate", True, True,
      "Coordonate de tipul 49,9999999 in loc de 50 (erori de rotunjire ale programului care a scris fisierul).",
      "Valorile aflate la mai putin de 0,0000005 mm de o valoare cu 2 zecimale se rotunjesc (49,9999999 -> 50)."),
@@ -6911,6 +6915,194 @@ DXF_CHECKS = [   # cheie, titlu, se repara, bifat implicit, de ce e o problema, 
      ""),
 ]
 DXF_CHECK = {k[0]: k for k in DXF_CHECKS}
+
+
+# ---- cercuri / arce desenate din segmente drepte (poligoane cu multe laturi scrise de alte programe)
+FACET_TOL = 0.002         # abaterea maxima a varfurilor fata de cerc [mm]
+FACET_STEP = 15.5         # unghiul maxim al unui segment [grade]; un poligon adevarat (hexagon...) are laturi mai mari
+FACET_MIN = 8             # cate segmente egale la rand fac un arc
+
+
+def fit_circle(pts):
+    """Cercul care trece cel mai bine prin puncte (cele mai mici patrate) -> (cx, cy, r, abaterea maxima) sau None."""
+    a = np.asarray(pts, float)
+    m = a.mean(axis=0)
+    u = a - m
+    k = max(float(np.abs(u).max()), 1e-12)               # scalare, pentru precizie
+    u = u / k
+    try:
+        q, _res, rank, _sv = np.linalg.lstsq(np.column_stack([2 * u, np.ones(len(u))]), (u ** 2).sum(axis=1), rcond=None)
+    except np.linalg.LinAlgError:
+        return None
+    r2 = q[2] + q[0] ** 2 + q[1] ** 2
+    if rank < 3 or r2 <= 0:
+        return None
+    r = math.sqrt(r2)
+    dev = float(np.abs(np.hypot(u[:, 0] - q[0], u[:, 1] - q[1]) - r).max())
+    return m[0] + q[0] * k, m[1] + q[1] * k, r * k, dev * k
+
+
+def _facet_run(pts, whole=False):
+    """Punctele sunt varfurile unui arc impartit in segmente egale? -> (cx, cy, r, unghiul parcurs cu semn) sau None.
+    Primul si ultimul segment pot fi mai scurte (arcul taiat de un alt element); whole = toate egale."""
+    c = fit_circle(pts)
+    if c is None or c[3] > FACET_TOL or c[2] > 1e5 or c[2] < 0.02:
+        return None
+    a = np.unwrap(np.arctan2([q[1] - c[1] for q in pts], [q[0] - c[0] for q in pts]))
+    d = np.diff(a)
+    if not (np.all(d > 0) or np.all(d < 0)) or np.abs(d).max() > math.radians(FACET_STEP):
+        return None
+    mid = np.abs(d if whole else d[1:-1])
+    top = float(np.abs(d).max())
+    slack = max(0.05 * top, 3 * FACET_TOL / c[2])
+    if mid.max() - mid.min() > slack or top > mid.max() + slack:
+        return None
+    return c[0], c[1], c[2], float(a[-1] - a[0])
+
+
+def _nice(v):
+    """32,49998 -> 32,5: valoarea cu 2 zecimale, daca e la cel mult 0,0002 mm."""
+    return round(v, 2) + 0.0 if abs(v - round(v, 2)) <= 2e-4 else round(v, 6) + 0.0
+
+
+def poly_verts(e):
+    """(varfuri (x, y, bulge) fara dubluri, inchisa) ale unei polilinii 2D."""
+    if e.dxftype() == "LWPOLYLINE":
+        v = [(float(x), float(y), float(b)) for x, y, b in e.get_points("xyb")]
+        closed = bool(e.closed)
+    else:
+        v = [(q.dxf.location.x, q.dxf.location.y, q.dxf.get("bulge", 0.0)) for q in e.vertices]
+        closed = bool(e.is_closed)
+    if len(v) > 2 and math.dist(v[0][:2], v[-1][:2]) < 1e-6:
+        v, closed = v[:-1], True
+    out = [q for i, q in enumerate(v) if i == len(v) - 1 or math.dist(q[:2], v[i + 1][:2]) > 1e-9]
+    return out, closed
+
+
+def unfacet(verts, closed):
+    """Cercurile si arcele dintr-o polilinie facuta din segmente drepte.
+    -> ("C", centru, raza) = cerc intreg; ("P", varfuri (x, y, bulge), nr. arce) sau None = nimic de refacut."""
+    n = len(verts)
+    if n < FACET_MIN:
+        return None
+    if closed and not any(abs(v[2]) > 1e-12 for v in verts):
+        P = [v[:2] for v in verts]
+        c = _facet_run(P + P[:1], whole=True) if n >= 360 / FACET_STEP else None
+        if c and abs(abs(c[3]) - 2 * math.pi) < 1e-3:
+            return "C", (float(_nice(c[0])), float(_nice(c[1]))), float(_nice(c[2]))
+    if closed:                                           # se incepe cu segmentul cel mai lung (nu in mijlocul unui arc)
+        k = max(range(n), key=lambda i: math.dist(verts[i][:2], verts[(i + 1) % n][:2]))
+        verts = verts[k:] + verts[:k]
+        verts = verts + [verts[0]]
+    m = len(verts) - 1                                   # numarul de segmente
+    out, i, arcs = [], 0, 0
+    while i < m:
+        best, j = None, i + FACET_MIN
+        lim = next((k for k in range(i, m) if abs(verts[k][2]) > 1e-12), m)
+        c = _facet_run([v[:2] for v in verts[i:j + 1]]) if j <= lim else None
+        if c:
+            best, st = (j, c), 8
+            while st:                                    # cel mai lung sir: pas dublat cat merge, apoi injumatatit
+                k = best[0] + st
+                c = _facet_run([v[:2] for v in verts[i:k + 1]]) if k <= lim else None
+                if c:
+                    best = (k, c)
+                st = st * 2 if c else st // 2
+        if best and abs(best[1][3]) > math.radians(10):
+            out.append([*verts[i][:2], math.tan(best[1][3] / 4), best[1], best[0] - i])
+            i, arcs = best[0], arcs + 1
+        else:
+            out.append([*verts[i], None, 0])
+            i += 1
+    if not arcs:
+        return None
+    if not closed:
+        out.append([*verts[-1][:2], 0.0, None, 0])
+    for A in [v for v in out if v[3]]:
+        _facet_ends(out, A, closed)
+    return "P", [tuple(float(w) for w in v[:3]) for v in out], arcs
+
+
+def _facet_ends(V, A, closed):
+    """Unde o linie taie poligonul in mijlocul unei laturi ramane un segment scurt intre arc si linie: arcul se
+    prelungeste pana la intersectia lui adevarata cu linia (V = varfurile [x, y, bulge, cerc, nr], A = varful arcului)."""
+    cx, cy, r, sw = A[3]
+    step = abs(sw) / A[4]
+    ang = lambda p, q: abs(math.remainder(math.atan2(q[1] - cy, q[0] - cx) - math.atan2(p[1] - cy, p[0] - cx), 2 * math.pi))
+
+    def at(k):
+        return V[k % len(V)] if closed else V[k] if 0 <= k < len(V) else None
+
+    for d in (1, -1):
+        k = next(i for i, v in enumerate(V) if v is A)
+        E, P, Q = (at(k + 1), at(k + 2), at(k + 3)) if d > 0 else (at(k), at(k - 1), at(k - 2))
+        if len(V) < 5 or E is None or P is None or Q is None or abs((E if d > 0 else P)[2]) > 1e-12 \
+                or abs((P if d > 0 else Q)[2]) > 1e-12:
+            continue
+        s_ = math.copysign(1, sw) * d                    # varful urmator al poligonului, daca arcul ar continua
+        a = math.atan2(E[1] - cy, E[0] - cx) + s_ * step
+        N = (cx + r * math.cos(a), cy + r * math.sin(a))
+        L = math.dist(E[:2], N)
+        off = abs((N[0] - E[0]) * (P[1] - E[1]) - (N[1] - E[1]) * (P[0] - E[0])) / L
+        t = ((P[0] - E[0]) * (N[0] - E[0]) + (P[1] - E[1]) * (N[1] - E[1])) / L
+        if off > FACET_TOL or not 0 < t < L + FACET_TOL:
+            continue
+        ux, uy = P[0] - Q[0], P[1] - Q[1]                # dreapta Q -> P cu cercul
+        n = math.hypot(ux, uy)
+        ux, uy = ux / n, uy / n
+        h = (Q[0] - cx) * ux + (Q[1] - cy) * uy
+        disc = h * h - ((Q[0] - cx) ** 2 + (Q[1] - cy) ** 2 - r * r)
+        if disc < 0:
+            continue
+        X = min(((Q[0] + w * ux, Q[1] + w * uy) for w in (-h + math.sqrt(disc), -h - math.sqrt(disc))),
+                key=lambda q: math.dist(q, P[:2]))
+        if math.dist(X, P[:2]) > L / 2:
+            continue
+        sw = math.copysign(abs(sw) + ang(E, X), sw)
+        if d > 0:
+            E[0], E[1] = X
+            V[:] = [v for v in V if v is not P]
+        else:                                            # arcul incepe in X; varful scurt dispare
+            A[0], A[1] = X
+            V[:] = [v for v in V if v is not P]
+        A[2] = math.tan(sw / 4)
+
+
+def poly_circle(verts, closed):
+    """Polilinie inchisa facuta numai din arcele unui cerc (ex. 2 semicercuri) -> (centru, raza), altfel None."""
+    from ezdxf.math import bulge_to_arc
+    if not closed or len(verts) < 2 or any(abs(v[2]) < 1e-12 for v in verts):
+        return None
+    if len({v[2] > 0 for v in verts}) > 1 or abs(sum(4 * math.atan(abs(v[2])) for v in verts) - 2 * math.pi) > 1e-3:
+        return None
+    A = [bulge_to_arc(v[:2], verts[(i + 1) % len(verts)][:2], v[2]) for i, v in enumerate(verts)]
+    c, r = A[0][0], A[0][3]
+    tol = max(r * 1e-4, 1e-6)
+    if any(math.dist((c.x, c.y), (q[0].x, q[0].y)) > tol or abs(q[3] - r) > tol for q in A):
+        return None
+    return (sum(q[0].x for q in A) / len(A), sum(q[0].y for q in A) / len(A)), sum(q[3] for q in A) / len(A)
+
+
+def round_items(e, two_arcs=False):
+    """Elementul care inlocuieste polilinia e, cu cercuri / arce adevarate -> [(primitiva, atribute)] sau None.
+    two_arcs = si polilinia din 2 semicercuri devine CERC. Elementele cu constrangeri / alezaj parametric raman."""
+    t = e.dxftype()
+    if not (t == "LWPOLYLINE" or (t == "POLYLINE" and e.is_2d_polyline)) or _ext_kind(e) != "ok":
+        return None
+    if any(e.has_xdata(k) for k in (CID_APPID, CSTR_APPID, KEY_APPID, SEP_APPID)):
+        return None
+    v, closed = poly_verts(e)
+    r = unfacet(v, closed)
+    if r is None and two_arcs:
+        c = poly_circle(v, closed)
+        r = ("C", *c) if c else None
+    if r is None:
+        return None
+    if r[0] == "C":
+        return [(("A", r[1], r[2], 0.0, 360.0, True), ent_attribs(e))]
+    return [(("POLY", t, r[1], closed), ent_attribs(e))]
+
+
 DXF_GAP = 0.01            # golul maxim implicit intre capete care se unesc [mm]
 DXF_SHORT = 0.01          # elementele mai scurte sunt raportate [mm]
 _DXF_TOL = 1e-6           # lungime zero [mm]
@@ -7279,6 +7471,7 @@ def dxf_check(doc, gap=DXF_GAP):
     good = [e for e in good if id(e) not in ds]
     ov = _overlap_groups(good)
     put("overlap", [e for g in ov for e in g])
+    put("facet", [e for e in good if e.dxftype() in ("LWPOLYLINE", "POLYLINE") and round_items(e)])
     put("noise", [e for e in good if any(_noisy(v) for v in _ent_values(e))])
     pairs, rest = _free_ends(good, gap)
     put("gaps", {id(x[1]): x[1] for pr in pairs for x in pr}.values(),
@@ -7438,6 +7631,12 @@ def dxf_clean(doc, keys, gap=DXF_GAP):
             pr = [P for P in ent_prims(e) if _prim_len(P) > _DXF_TOL]
             E.replace(e, _items_for(e, pr))
         rep.append(("pvert", f"{len(z)} polilinii fara varfuri dublate"))
+    if "facet" in keys and cur("facet"):
+        z = [(e, round_items(e)) for e in cur("facet")["ents"]]
+        for e, it in z:
+            E.replace(e, it)
+        nc = sum(1 for _, it in z if it[0][0][0] == "A")
+        rep.append(("facet", f"{nc} cercuri si {len(z) - nc} contururi cu arce refacute din segmente"))
     if "dup" in keys and cur("dup"):
         z = cur("dup")["ents"]
         for e in z:
@@ -17452,6 +17651,347 @@ def import_doc(tdoc, sdoc):
     return ents, notes
 
 
+# ---- alegerea fisierelor cu previzualizare (Deschide si Importa)
+def preview_data(doc, limit=60000):
+    """Desenul simplificat pentru previzualizare: dict(lines = [(puncte [x, y, ...], secundar)], texts = [(x, y,
+    inaltime, unghi, text)], box, n, units, cut = True daca s-a oprit la limit puncte)."""
+    from ezdxf import path as ezpath
+    lines, texts, total, cut = [], [], 0, False
+    msp = doc.modelspace()
+    for e in disassemble.recursive_decompose(msp):
+        t = e.dxftype()
+        if t in INF_TYPES or total > limit:
+            cut = cut or total > limit
+            continue
+        lay = e.dxf.get("layer", "0").upper()
+        sec = lay in NON_PROFILE_LAYERS
+        try:
+            if t in GEOM_TYPES and t not in ("SPLINE", "ELLIPSE"):
+                pts = []
+                for P in ent_prims(e):
+                    u, v = prim_xy(P, max(6, int(abs(_span(P)) / 6) + 2)) if P[0] == "A" else prim_xy(P)
+                    q = [w for xy in zip(u, v) for w in (float(xy[0]), float(xy[1]))]
+                    if pts and pts[-1][-2:] == q[:2]:
+                        pts[-1] += q[2:]
+                    else:
+                        pts.append(q)
+            elif t in ("SPLINE", "ELLIPSE"):
+                pts = [[w for p in ezpath.make_path(e).flattening(0.05) for w in (p.x, p.y)]]
+            elif t in ("TEXT", "MTEXT"):
+                p = e.dxf.insert
+                txt = e.plain_text() if t == "TEXT" else e.plain_text().split("\n")[0]
+                texts.append((p.x, p.y, e.dxf.get("height" if t == "TEXT" else "char_height", 2.5),
+                              e.dxf.get("rotation", 0.0), txt[:80]))
+                continue
+            else:
+                continue
+        except Exception:
+            continue
+        for q in pts:
+            if len(q) >= 4:
+                lines.append((q, sec))
+                total += len(q) // 2
+    box = None
+    src = [q for q, _ in lines] or [[x, y] for x, y, *_ in texts]
+    if src:
+        xs, ys = [w for q in src for w in q[::2]], [w for q in src for w in q[1::2]]
+        box = (min(xs), min(ys), max(xs), max(ys))
+    return dict(lines=lines, texts=texts, box=box, n=len(msp), units=doc.units, cut=cut)
+
+
+class PreviewPane(tk.Frame):
+    """Previzualizarea unui desen: din fisier (citit in fundal, fereastra nu se blocheaza) sau din document."""
+
+    def __init__(self, master, w=420, h=360):
+        super().__init__(master, background="#c5d3e3", padx=1, pady=1)
+        self.cv = tk.Canvas(self, width=w, height=h, background="white", highlightthickness=0)
+        self.cv.pack(fill="both", expand=True)
+        self.lbl = tk.Label(self, text="", anchor="w", justify="left", background="#eef1f5", font=("Segoe UI", 9),
+                            padx=6, pady=3, height=2)
+        self.lbl.pack(fill="x")
+        self.data, self.want, self.done, self.busy, self.job = None, None, None, False, None
+        self.cv.bind("<Configure>", lambda ev: self.draw())
+        self.bind("<Destroy>", lambda ev: self._stop() if ev.widget is self else None)
+
+    def _stop(self):
+        if self.job:
+            try:
+                self.after_cancel(self.job)
+            except tk.TclError:
+                pass
+        self.job = self.want = None
+
+    def clear(self, text=""):
+        self._stop()
+        self.data = None
+        self.cv.delete("all")
+        self.lbl.configure(text=text)
+
+    def show_doc(self, doc, name):
+        """Previzualizeaza un document deja citit."""
+        self._stop()
+        self._put(name, preview_data(doc))
+
+    def show_path(self, path):
+        """Citeste fisierul in fundal si il arata; daca intre timp se alege altul, cel vechi se ignora."""
+        self.clear(f"{os.path.basename(path)}\nse citeste…")
+        self.want = path
+        self.job = self.after(120, self._poll)
+
+    def _poll(self):
+        import threading
+        self.job = None
+        if self.done is not None:
+            (path, d), self.done, self.busy = self.done, None, False
+            if path == self.want:
+                self.want = None
+                self._put(os.path.basename(path), d)
+                return
+        if self.want is None:
+            return
+        if not self.busy:
+            self.busy = True
+            threading.Thread(target=self._read, args=(self.want,), daemon=True).start()
+        self.job = self.after(60, self._poll)
+
+    def _read(self, path):
+        try:
+            d = preview_data(read_dxf(path))
+        except Exception as ex:
+            d = str(ex) or type(ex).__name__
+        self.done = (path, d)
+
+    def _put(self, name, d):
+        if isinstance(d, str):
+            self.data = None
+            self.cv.delete("all")
+            self.lbl.configure(text=f"{name}\nNu se poate citi: {d[:90]}")
+            return
+        self.data = d
+        b = d["box"]
+        size = f"{b[2] - b[0]:.2f} x {b[3] - b[1]:.2f} {UNIT_NAME.get(d['units'], '')}   " if b else "fara geometrie   "
+        self.lbl.configure(text=f"{name}\n{size}{d['n']} elemente" + ("   (previzualizare partiala)" if d["cut"] else ""))
+        self.draw()
+
+    def draw(self):
+        cv, d = self.cv, self.data
+        cv.delete("all")
+        if not d or not d["box"]:
+            return
+        W, H = max(cv.winfo_width(), 50), max(cv.winfo_height(), 50)
+        x0, y0, x1, y1 = d["box"]
+        k = min((W - 24) / max(x1 - x0, 1e-9), (H - 24) / max(y1 - y0, 1e-9))
+        ox, oy = W / 2 - k * (x0 + x1) / 2, H / 2 + k * (y0 + y1) / 2
+        for q, sec in d["lines"]:
+            cv.create_line(*[ox + k * w if i % 2 == 0 else oy - k * w for i, w in enumerate(q)],
+                           fill="#9aa7b5" if sec else "#12304f")
+        for x, y, h, a, txt in d["texts"][:400]:
+            px = int(h * k)
+            if px >= 5:
+                cv.create_text(ox + k * x, oy - k * y, text=txt, anchor="sw", angle=a, fill="#2f7d4f",
+                               font=("Segoe UI", -px))
+
+
+def _local_settings(new=None):
+    """Setarile acestui calculator (folderul de deschidere, folderele recente): setari_locale.json in folderul de date;
+    nu se sincronizeaza. new = dict de scris; altfel intoarce ce e salvat."""
+    p = os.path.join(DATA_DIR, "setari_locale.json")
+    try:
+        with open(p, encoding="utf-8") as fh:
+            d = _json.load(fh)
+    except (OSError, ValueError):
+        d = {}
+    if new:
+        d.update(new)
+        try:
+            with open(p, "w", encoding="utf-8") as fh:
+                _json.dump(d, fh, ensure_ascii=False, indent=1)
+        except OSError:
+            pass
+    return d
+
+
+def pick_files(app, title, multi=False, ok="Deschide", parent=None):
+    """Fereastra de alegere cu previzualizare -> lista de cai (goala = renuntat)."""
+    dlg = FilePicker(parent or app, title, multi, ok)
+    dlg.wait_window()
+    return dlg.result
+
+
+class FilePicker(tk.Toplevel):
+    """Alegerea unui desen DXF / PLD (sau a mai multora) cu previzualizare in dreapta."""
+
+    TYPES = [("DXF si PLD", (".dxf", ".pld")), ("DXF", (".dxf",)), ("PLD (Kovoprog)", (".pld",)), ("Toate", None)]
+
+    def __init__(self, master, title, multi=False, ok="Deschide"):
+        super().__init__(master)
+        self.title(title)
+        self.multi, self.result, self.rows = multi, [], {}
+        self.sort = ("name", False)
+        top = master.winfo_toplevel()
+        self.transient(top)
+        w, h = 1080, 620
+        self.geometry(f"{w}x{h}+{max(0, top.winfo_rootx() + (top.winfo_width() - w) // 2)}"
+                      f"+{max(0, top.winfo_rooty() + (top.winfo_height() - h) // 3)}")
+        self.minsize(760, 420)
+        f = ttk.Frame(self, padding=8)
+        f.pack(fill="both", expand=True)
+        b = ttk.Frame(f)
+        b.pack(fill="x", pady=(0, 6))
+        ttk.Button(b, text="⬆ Sus", width=7, command=self.up).pack(side="left")
+        self.path = tk.StringVar()
+        self.cb = ttk.Combobox(b, textvariable=self.path)
+        self.cb.pack(side="left", fill="x", expand=True, padx=6)
+        self.cb.bind("<Return>", lambda ev: (self.go(self.path.get()), "break")[1])
+        self.cb.bind("<<ComboboxSelected>>", lambda ev: self.go(self.path.get()))
+        ttk.Label(b, text="Cauta:").pack(side="left")
+        self.find = tk.StringVar()
+        e = ttk.Entry(b, textvariable=self.find, width=16)
+        e.pack(side="left", padx=(4, 8))
+        self.find.trace_add("write", lambda *a: self.fill())
+        self.typ = ttk.Combobox(b, values=[t for t, _ in self.TYPES], state="readonly", width=15)
+        self.typ.current(0)
+        self.typ.pack(side="left")
+        self.typ.bind("<<ComboboxSelected>>", lambda ev: self.fill())
+        bb = ttk.Frame(f)
+        bb.pack(side="bottom", fill="x", pady=(8, 0))
+        ttk.Button(bb, text="Fereastra Windows…", command=self.native).pack(side="left")
+        self.info = ttk.Label(bb, text="", foreground="#555")
+        self.info.pack(side="left", padx=10)
+        ttk.Button(bb, text="Renunta", command=self.destroy).pack(side="right")
+        self.ok_btn = ttk.Button(bb, text=ok, command=self.accept)
+        self.ok_btn.pack(side="right", padx=6)
+        pw = ttk.PanedWindow(f, orient="horizontal")
+        pw.pack(fill="both", expand=True)
+        lf = ttk.Frame(pw)
+        self.tree = ttk.Treeview(lf, columns=("date", "size"), selectmode="extended" if multi else "browse")
+        for c, t, cw, an in (("#0", "Nume", 310, "w"), ("date", "Modificat", 125, "center"), ("size", "KB", 65, "e")):
+            self.tree.heading(c, text=t, command=lambda k={"#0": "name"}.get(c, c): self.sort_by(k))
+            self.tree.column(c, width=cw, anchor=an, stretch=c == "#0")
+        sb = ttk.Scrollbar(lf, command=self.tree.yview)
+        self.tree.configure(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y")
+        self.tree.pack(fill="both", expand=True)
+        self.preview = PreviewPane(pw, 480, 420)
+        pw.add(lf, weight=1)
+        pw.add(self.preview, weight=1)
+        self.tree.bind("<<TreeviewSelect>>", lambda ev: self.on_pick())
+        self.tree.bind("<Double-1>", lambda ev: self.accept() if self.tree.identify_row(ev.y) else None)
+        self.tree.bind("<Return>", lambda ev: self.accept())
+        self.tree.bind("<BackSpace>", lambda ev: self.up())
+        self.bind("<Escape>", lambda ev: self.destroy())
+        st = _local_settings()
+        self.recent = [p for p in st.get("recente", []) if isinstance(p, str)]
+        home = os.path.expanduser("~")
+        d0 = next((p for p in (st.get("folder"), os.path.join(home, "Desktop"), home) if p and os.path.isdir(p)), home)
+        self.places = [os.path.join(home, n) for n in ("Desktop", "Downloads", "Documents")] + [
+            f"{c}:\\" for c in "CDEFGHIJKLMNOPQRSTUVWXYZ" if os.path.exists(f"{c}:\\")]
+        self.folder = d0
+        self.go(d0)
+        self.tree.focus_set()
+        try:
+            self.grab_set()
+        except tk.TclError:
+            pass
+
+    def go(self, folder):
+        """Arata continutul folderului (sau alege direct fisierul a carui cale a fost scrisa)."""
+        folder = os.path.expandvars(folder.strip().strip('"'))
+        if os.path.isfile(folder):
+            self.finish([folder])
+            return
+        try:
+            ents = list(os.scandir(folder))
+        except OSError as ex:
+            self.path.set(self.folder)
+            self.info.configure(text=f"Nu se poate deschide folderul: {ex.strerror or ex}")
+            return
+        self.folder = os.path.abspath(folder)
+        self.dirs, self.files = [], []
+        for en in ents:
+            try:
+                if en.name.startswith((".", "$")):
+                    continue
+                st = en.stat()
+                (self.dirs if en.is_dir() else self.files).append((en.name, st.st_mtime, st.st_size))
+            except OSError:
+                continue
+        self.path.set(self.folder)
+        self.cb.configure(values=self.recent + [p for p in self.places if p not in self.recent])
+        self.find.set("")                                # reface si lista (trace)
+
+    def up(self):
+        old = os.path.basename(self.folder.rstrip("\\/"))
+        self.go(os.path.dirname(self.folder.rstrip("\\/")) or self.folder)
+        k = next((i for i, (d, n) in self.rows.items() if d and n == old), None)
+        if k:
+            self.tree.selection_set(k)
+            self.tree.focus(k)
+            self.tree.see(k)
+
+    def sort_by(self, k):
+        self.sort = (k, not self.sort[1] if self.sort[0] == k else k == "date")      # data: intai cele mai noi
+        self.fill()
+
+    def fill(self):
+        """Lista dupa filtru, cautare si ordine; folderele raman primele."""
+        q, ext = self.find.get().strip().lower(), self.TYPES[max(self.typ.current(), 0)][1]
+        key = {"name": lambda r: [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", r[0].lower())],
+               "date": lambda r: r[1], "size": lambda r: r[2]}[self.sort[0]]
+        self.tree.delete(*self.tree.get_children())
+        self.rows = {}
+        nf = 0
+        for isdir, src in ((True, self.dirs), (False, self.files)):
+            for n, mt, sz in sorted(src, key=key, reverse=self.sort[1]):
+                if q and q not in n.lower() or not isdir and ext and not n.lower().endswith(ext):
+                    continue
+                i = self.tree.insert("", "end", text=("📁 " if isdir else "") + n, values=(
+                    f"{datetime.datetime.fromtimestamp(mt):%d.%m.%Y %H:%M}", "" if isdir else f"{sz / 1024:.0f}"))
+                self.rows[i] = (isdir, n)
+                nf += not isdir
+        self.info.configure(text=f"{nf} desene")
+        self.on_pick()
+
+    def picked(self):
+        return [os.path.join(self.folder, self.rows[i][1]) for i in self.tree.selection() if not self.rows[i][0]]
+
+    def on_pick(self):
+        p = self.picked()
+        self.ok_btn.state(["!disabled" if self.tree.selection() else "disabled"])
+        if len(p) > 1:
+            self.info.configure(text=f"{len(p)} fisiere alese")
+        k = self.tree.focus()
+        cur = self.rows.get(k)
+        if p:
+            self.preview.show_path(os.path.join(self.folder, cur[1]) if cur and not cur[0] and k in self.tree.selection()
+                                   else p[-1])
+        else:
+            self.preview.clear("Alegeti un desen din lista")
+
+    def accept(self):
+        """Folder ales = se intra in el; fisiere alese = gata."""
+        p = self.picked()
+        if p:
+            self.finish(p)
+            return
+        k = self.tree.selection()
+        if k:
+            self.go(os.path.join(self.folder, self.rows[k[0]][1]))
+
+    def finish(self, paths):
+        self.result = list(paths)
+        d = os.path.dirname(os.path.abspath(paths[0]))
+        _local_settings(dict(folder=d, recente=[d] + [r for r in self.recent if r != d][:9]))
+        self.destroy()
+
+    def native(self):
+        """Fereastra obisnuita Windows (retea, acces rapid), fara previzualizare."""
+        kw = dict(parent=self, title=self.title(), initialdir=self.folder, filetypes=IMPORT_TYPES)
+        p = filedialog.askopenfilenames(**kw) if self.multi else filedialog.askopenfilename(**kw)
+        if p:
+            self.finish(list(p) if self.multi else [p])
+
+
 class ImportDialog(tk.Toplevel):
     """Importul mai multor fisiere DXF / PLD pe desenul curent: lista cu marimi, asezarea si distanta dintre piese."""
 
@@ -17481,13 +18021,19 @@ class ImportDialog(tk.Toplevel):
         e.bind("<Return>", lambda ev: self.apply())
         ttk.Radiobutton(f, text="La coordonatele din fisier (originile 0;0 se suprapun)", value="origine",
                         variable=self.how).grid(row=3, column=0, columnspan=3, sticky="w")
+        self.arcs = tk.BooleanVar(value=True)
+        ttk.Checkbutton(f, text="Cercurile / arcele venite ca polilinii devin cercuri si arce adevarate (cu centru)",
+                        variable=self.arcs).grid(row=5, column=0, columnspan=3, sticky="w")
         self.conv = tk.BooleanVar(value=True)
         self.conv_btn = ttk.Checkbutton(f, text="Fisierele in alta unitate (inch, cm...) se trec in unitatea desenului",
                                         variable=self.conv)
         self.msg = ttk.Label(f, text="", foreground="#c00", justify="left", wraplength=560)
-        self.msg.grid(row=5, column=0, columnspan=3, sticky="w", pady=(6, 0))
+        self.msg.grid(row=6, column=0, columnspan=3, sticky="w", pady=(6, 0))
+        self.preview = PreviewPane(f, 400, 330)
+        self.preview.grid(row=0, column=3, rowspan=7, sticky="nsew", padx=(10, 0))
+        self.tree.bind("<<TreeviewSelect>>", lambda ev: self.on_pick())
         bf = ttk.Frame(f)
-        bf.grid(row=6, column=0, columnspan=3, sticky="e", pady=(8, 0))
+        bf.grid(row=7, column=0, columnspan=4, sticky="e", pady=(8, 0))
         self.ok_btn = ttk.Button(bf, text="Importa", command=self.apply)
         self.ok_btn.pack(side="left", padx=4)
         ttk.Button(bf, text="Renunta", command=self.destroy).pack(side="left")
@@ -17495,7 +18041,7 @@ class ImportDialog(tk.Toplevel):
         self.add(paths)
 
     def add_dialog(self):
-        self.add(filedialog.askopenfilenames(parent=self, title="Adauga fisiere DXF / PLD", filetypes=IMPORT_TYPES))
+        self.add(pick_files(self.app, "Adauga fisiere DXF / PLD", True, "Adauga", parent=self))
 
     def add(self, paths):
         """Citeste fisierele si le trece in lista; cele care nu se pot citi apar in mesajul rosu."""
@@ -17513,6 +18059,15 @@ class ImportDialog(tk.Toplevel):
         self.config(cursor="")
         self.msg.config(text=("Nu s-au putut citi:\n" + "\n".join(bad)) if bad else "")
         self.refresh()
+
+    def on_pick(self):
+        """Fisierul ales in lista -> previzualizarea din dreapta."""
+        k = self.tree.selection()
+        if k:
+            p, doc = self.items[int(k[-1])]
+            self.preview.show_doc(doc, os.path.basename(p))
+        else:
+            self.preview.clear()
 
     def remove(self):
         out = {int(i) for i in self.tree.selection()}
@@ -17533,6 +18088,10 @@ class ImportDialog(tk.Toplevel):
         else:
             self.conv_btn.grid_remove()
         self.ok_btn.state(["!disabled" if self.items else "disabled"])
+        if self.items:
+            self.tree.selection_set(str(len(self.items) - 1))
+        else:
+            self.preview.clear()
 
     def apply(self):
         if not self.items:
@@ -17542,10 +18101,10 @@ class ImportDialog(tk.Toplevel):
         except (ValueError, ZeroDivisionError, SyntaxError):
             self.msg.config(text=f"Distanta invalida: {self.gap.get()}")
             return
-        app, items, how, conv = self.app, self.items, self.how.get(), self.conv.get()
+        app, items, how, conv, arcs = self.app, self.items, self.how.get(), self.conv.get(), self.arcs.get()
         app._imp_how, app._imp_gap = how, self.gap.get()
         self.destroy()
-        rep = app.import_docs([(os.path.basename(p), d) for p, d in items], how, gap, conv)
+        rep = app.import_docs([(os.path.basename(p), d) for p, d in items], how, gap, conv, arcs)
         txt = [f"{n}: NEIMPORTAT - {why}" for n, why in rep["err"]] + rep["note"]
         if txt:
             messagebox.showinfo("Import", "\n".join(txt))
@@ -18235,7 +18794,7 @@ HELP = {
     "dxfclean": "Curatare DXF\nRepara automat problemele bifate (descompune blocurile, aduce elementele in XY, "
                 "sterge dublurile si elementele de lungime zero, reuneste suprapunerile, inchide golurile mici ...). "
                 "O singura operatie: Ctrl+Z o anuleaza.",
-    "open": "Deschide un fisier DXF\nAfiseaza desenul; cotele si modificarile se pot salva apoi in baza.",
+    "open": "Deschide un fisier DXF sau PLD (cu previzualizare)\nAfiseaza desenul; cotele si modificarile se pot salva apoi in baza.",
     "import": "Importa pe desenul curent\nAduce unul sau mai multe fisiere DXF / PLD (Kovoprog) pe desenul deschis,\n"
               "fara sa-l inchida: unul langa altul sau la coordonatele din fisier.\n"
               "Apoi piesele se cupleaza cu Coincidenta sau Translatie. Ctrl+Z = anuleaza tot importul.",
@@ -21095,10 +21654,9 @@ class App(tk.Tk):
     def open_dxf(self):
         if not self.confirm_discard():
             return
-        p = filedialog.askopenfilename(title="Deschide DXF", filetypes=[
-            ("DXF si PLD", "*.dxf *.pld"), ("DXF", "*.dxf"), ("PLD (Kovoprog / AGIEVision)", "*.pld"), ("Toate", "*.*")])
+        p = pick_files(self, "Deschide desen", False, "Deschide")
         if p:
-            self.load_file(p)
+            self.load_file(p[0])
 
     def load_file(self, path, rid=None):
         self._cancel_fmt()
@@ -21127,7 +21685,9 @@ class App(tk.Tk):
         if path.lower().endswith(".pld"):
             self.set_status(f"Convertit din PLD: {path}  - Salveaza ca... pentru DXF")
         else:
-            self.set_status(f"Deschis: {path}")
+            n = sum(1 for e in self.doc.modelspace() if e.dxftype() in ("LWPOLYLINE", "POLYLINE") and round_items(e))
+            self.set_status(f"Deschis: {path}" + (f"   |   {n} contururi au cercuri / arce desenate din segmente drepte: "
+                                                  "Curatare DXF le reface" if n else ""))
 
     def import_files(self):
         """Butonul Importa: se aleg unul sau mai multe fisiere DXF / PLD, apoi asezarea lor pe desenul curent."""
@@ -21135,18 +21695,18 @@ class App(tk.Tk):
         if old is not None and old.winfo_exists():
             old.lift()
             return
-        paths = filedialog.askopenfilenames(title="Importa pe desenul curent (se pot alege mai multe fisiere)",
-                                            filetypes=IMPORT_TYPES)
+        paths = pick_files(self, "Importa pe desenul curent (Ctrl+click = mai multe fisiere)", True, "Alege")
         if paths:
             self.import_dialog = ImportDialog(self, paths)
 
-    def import_docs(self, items, how="langa", gap=20.0, conv=True):
+    def import_docs(self, items, how="langa", gap=20.0, conv=True, arcs=True):
         """Pune pe desenul curent documentele items = [(nume, document ezdxf)], ca o singura operatie Ctrl+Z.
         how: "langa" = fiecare la dreapta a ce exista deja, la distanta gap, cu marginea de jos aliniata; "origine" =
-        la coordonatele din fisier. conv = fisierele in alta unitate se scaleaza la unitatea desenului.
-        Intoarce dict(ok = [(nume, nr. elemente)], err = [(nume, motiv)], note = [text])."""
+        la coordonatele din fisier. conv = fisierele in alta unitate se scaleaza la unitatea desenului. arcs = cercurile
+        si arcele venite ca polilinii (din segmente sau 2 semicercuri) devin cercuri / arce adevarate.
+        Intoarce dict(ok = [(nume, nr. elemente)], err = [(nume, motiv)], note / info = [text])."""
         from ezdxf.math import Matrix44
-        rep = dict(ok=[], err=[], note=[])
+        rep = dict(ok=[], err=[], note=[], info=[])
         fresh = self.doc is None
         if fresh:
             self._cancel_fmt()
@@ -21176,6 +21736,18 @@ class App(tk.Tk):
                         except Exception:
                             pass
                 notes.append(f"scalat x {f:g} (alta unitate)")
+            if arcs:
+                nc = np_ = 0
+                for i, e in enumerate(ents):
+                    it = round_items(e, two_arcs=True)
+                    if it:
+                        ents[i] = create_item(self.doc, *it[0])
+                        msp.delete_entity(e)
+                        nc, np_ = nc + (it[0][0][0] == "A"), np_ + (it[0][0][0] != "A")
+                if nc or np_:
+                    rep["arcs"] = rep.get("arcs", 0) + nc + np_
+                    rep["info"].append(f"{name}: " + " si ".join(
+                        ([f"{nc} polilinii facute CERC"] if nc else []) + ([f"{np_} contururi cu arcele refacute"] if np_ else [])))
             eb = bbox.extents(ents)
             if how == "langa" and eb.has_data and box.has_data:
                 mtx = Matrix44.translate(box.extmax.x + gap - eb.extmin.x, box.extmin.y - eb.extmin.y, 0)
@@ -21205,7 +21777,8 @@ class App(tk.Tk):
         if fresh:
             self._post_doc_changed()
         if added:
-            self.set_status(f"Importate {len(rep['ok'])} fisiere ({len(added)} elemente). Coincidenta sau Translatie = "
+            self.set_status(f"Importate {len(rep['ok'])} fisiere ({len(added)} elemente). "
+                            + ("; ".join(rep["info"]) + ". " if rep["info"] else "") + "Coincidenta sau Translatie = "
                             "asezati piesele una fata de alta;  Ctrl+Z = anuleaza importul")
         return rep
 
