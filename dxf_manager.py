@@ -247,8 +247,8 @@ def _artists_extent(ax):
         return None
     return a_[0], a_[1], b_[0], b_[1]
 # versiunea programului (butonul Despre); aceeasi ca VERSIUNE / DATA din manual/make_manual.py (imagini.py verifica)
-VERSIUNE = "4.98"
-DATA_VERSIUNE = "24.12.2026"
+VERSIUNE = "4.99"
+DATA_VERSIUNE = "26.12.2026"
 AUTOR = "By eng Spirea Vasile"
 # tastele rapide matplotlib (l, g, s, p, o, ...) ar incurca tastarea coordonatelor
 for _k in list(matplotlib.rcParams):
@@ -17355,6 +17355,202 @@ class GridDialog(tk.Toplevel):
         self.destroy()
 
 
+# ======================================================================= import pe desenul curent
+IMPORT_TYPES = [("DXF si PLD", "*.dxf *.pld"), ("DXF", "*.dxf"), ("PLD (Kovoprog / AGIEVision)", "*.pld"),
+                ("Toate", "*.*")]
+UNIT_NAME = {1: "inch", 2: "picioare", 4: "mm", 5: "cm", 6: "m"}
+
+
+def unit_factor(src, dst):
+    """Factorul din unitatea documentului src in unitatea documentului dst (1 daca una nu e cunoscuta)."""
+    a, b = UNIT_MM.get(src.units), UNIT_MM.get(dst.units)
+    return a / b if a and b else 1.0
+
+
+def _import_new_ids(ents):
+    """Identificatori noi (constrangeri, alezaje cu pana, tabele) pe elementele importate, ca acelasi fisier adus de
+    doua ori sa nu se lege de prima copie. Constrangerile catre un element neimportat se scot."""
+    import uuid
+    ids = {}
+
+    def new(u):
+        return ids.setdefault(u, uuid.uuid4().hex[:12])
+
+    for e in ents:
+        u = cstr_uid(e, create=False)
+        if u:
+            e.set_xdata(CID_APPID, [(1000, new(u))])
+    known = dict(ids)
+    for e in ents:
+        L = cstr_list(e)
+        if L:
+            keep = [c for c in L if c["b"] in known and (not c["ax"] or c["ax"] in known)]
+            for c in keep:
+                c["b"] = known[c["b"]]
+                c["ax"] = known[c["ax"]] if c["ax"] else None
+            cstr_write(e, keep)
+        k = key_info(e)
+        if k:
+            key_tag(e.doc, e, new(k[0]), k[1], k[2] if len(e.get_xdata(KEY_APPID)) > 3 else None)
+        t = table_id(e)
+        if t:
+            e.set_xdata(LOCK_APPID, [(1000, "TABEL"), (1000, new(t))])
+
+
+def import_doc(tdoc, sdoc):
+    """Copiaza modelul documentului sdoc in modelul lui tdoc, la aceleasi coordonate, cu straturi, tipuri de linie,
+    blocuri si cote. sdoc nu mai trebuie folosit dupa aceea. Nu se aduc axele X / Y, tabelul de gauri si punctele fixe
+    (tin de originea desenului lor). Intoarce (elementele noi, [observatii])."""
+    from ezdxf import xref
+    notes = []
+    if tdoc.dxfversion <= "AC1009" < sdoc.dxfversion:       # in R12 polilinia noua, spline... s-ar pierde la salvare
+        from ezdxf.addons import r12export
+        units = sdoc.units
+        curved = sum(1 for e in sdoc.modelspace() if e.dxftype() in ("SPLINE", "ELLIPSE"))
+        sdoc = r12export.convert(sdoc, max_sagitta=0.001)
+        sdoc.units = units
+        if curved:
+            notes.append(f"{curved} curbe spline / elipsa trecute in polilinii (desenul curent e DXF R12)")
+    used = {b.name.lower() for b in tdoc.blocks} | {b.name.lower() for b in sdoc.blocks}
+    ren = {}
+    for b in list(sdoc.blocks):                             # bloc cu acelasi nume, dar alt continut -> alt nume
+        n = b.name
+        if n[:1] in "*_" or n not in tdoc.blocks:
+            continue
+        k = 2
+        while f"{n}_{k}".lower() in used:
+            k += 1
+        ren[n.lower()] = f"{n}_{k}"
+        used.add(f"{n}_{k}".lower())
+        sdoc.blocks.rename_block(n, f"{n}_{k}")
+    if ren:
+        for lay in [sdoc.modelspace()] + list(sdoc.blocks):
+            for e in lay:
+                if e.dxftype() == "INSERT" and e.dxf.name.lower() in ren:
+                    e.dxf.name = ren[e.dxf.name.lower()]
+    skip = Counter()
+
+    def want(e):
+        lay = e.dxf.get("layer", "0").upper()
+        why = ("axele X / Y" if lay == AXES_LAYER else "tabelul de gauri" if lay == "TABEL_GAURI" else
+               "punctele fixe" if is_fix_point(e) else None)
+        if why:
+            skip[why] += 1
+        return why is None
+
+    msp = tdoc.modelspace()
+    old = {id(e) for e in msp}
+    src = [e for e in sdoc.modelspace() if want(e)]
+    keep = {id(e) for e in src}
+    xref.load_modelspace(sdoc, tdoc, filter_fn=lambda e: id(e) in keep)
+    ents = [e for e in msp if id(e) not in old]
+    _import_new_ids(ents)
+    if skip:
+        notes.append("neimportate: " + ", ".join(skip))
+    if len(ents) < len(src):
+        notes.append(f"{len(src) - len(ents)} elemente de un tip necunoscut nu s-au putut aduce")
+    return ents, notes
+
+
+class ImportDialog(tk.Toplevel):
+    """Importul mai multor fisiere DXF / PLD pe desenul curent: lista cu marimi, asezarea si distanta dintre piese."""
+
+    def __init__(self, app, paths=()):
+        super().__init__(app)
+        self.app, self.items = app, []                      # items = [(cale, document)]
+        self.title("Importa pe desenul curent")
+        self.transient(app)
+        self.resizable(False, False)
+        f = ttk.Frame(self, padding=10)
+        f.pack(fill="both", expand=True)
+        self.tree = ttk.Treeview(f, columns=("size", "n"), height=8, selectmode="extended")
+        for c, t, w, an in (("#0", "Fisier", 300, "w"), ("size", "Marime", 190, "center"), ("n", "Elemente", 80, "e")):
+            self.tree.heading(c, text=t)
+            self.tree.column(c, width=w, anchor=an, stretch=False)
+        self.tree.grid(row=0, column=0, columnspan=3, sticky="ew")
+        bf = ttk.Frame(f)
+        bf.grid(row=1, column=0, columnspan=3, sticky="w", pady=(4, 8))
+        ttk.Button(bf, text="Adauga fisiere…", command=self.add_dialog).pack(side="left")
+        ttk.Button(bf, text="Scoate din lista", command=self.remove).pack(side="left", padx=6)
+        self.how = tk.StringVar(value=getattr(app, "_imp_how", "langa"))
+        ttk.Radiobutton(f, text="Unul langa altul, la dreapta desenului; distanta [mm]:", value="langa",
+                        variable=self.how).grid(row=2, column=0, sticky="w")
+        self.gap = tk.StringVar(value=getattr(app, "_imp_gap", "20"))
+        e = ttk.Entry(f, textvariable=self.gap, width=8)
+        e.grid(row=2, column=1, sticky="w")
+        e.bind("<Return>", lambda ev: self.apply())
+        ttk.Radiobutton(f, text="La coordonatele din fisier (originile 0;0 se suprapun)", value="origine",
+                        variable=self.how).grid(row=3, column=0, columnspan=3, sticky="w")
+        self.conv = tk.BooleanVar(value=True)
+        self.conv_btn = ttk.Checkbutton(f, text="Fisierele in alta unitate (inch, cm...) se trec in unitatea desenului",
+                                        variable=self.conv)
+        self.msg = ttk.Label(f, text="", foreground="#c00", justify="left", wraplength=560)
+        self.msg.grid(row=5, column=0, columnspan=3, sticky="w", pady=(6, 0))
+        bf = ttk.Frame(f)
+        bf.grid(row=6, column=0, columnspan=3, sticky="e", pady=(8, 0))
+        self.ok_btn = ttk.Button(bf, text="Importa", command=self.apply)
+        self.ok_btn.pack(side="left", padx=4)
+        ttk.Button(bf, text="Renunta", command=self.destroy).pack(side="left")
+        self.bind("<Escape>", lambda ev: self.destroy())
+        self.add(paths)
+
+    def add_dialog(self):
+        self.add(filedialog.askopenfilenames(parent=self, title="Adauga fisiere DXF / PLD", filetypes=IMPORT_TYPES))
+
+    def add(self, paths):
+        """Citeste fisierele si le trece in lista; cele care nu se pot citi apar in mesajul rosu."""
+        bad = []
+        self.config(cursor="watch")
+        self.update_idletasks()
+        for p in paths:
+            try:
+                doc = read_dxf(p)
+                if not len(doc.modelspace()):
+                    raise ValueError("fara geometrie")
+                self.items.append((p, doc))
+            except Exception as ex:
+                bad.append(f"{os.path.basename(p)}: {ex}")
+        self.config(cursor="")
+        self.msg.config(text=("Nu s-au putut citi:\n" + "\n".join(bad)) if bad else "")
+        self.refresh()
+
+    def remove(self):
+        out = {int(i) for i in self.tree.selection()}
+        self.items = [it for i, it in enumerate(self.items) if i not in out]
+        self.refresh()
+
+    def refresh(self):
+        self.tree.delete(*self.tree.get_children())
+        other = False
+        for i, (p, doc) in enumerate(self.items):
+            b = bbox.extents(doc.modelspace(), fast=True)
+            other = other or unit_factor(doc, self.app.doc if self.app.doc is not None else new_doc()) != 1.0
+            un = UNIT_NAME.get(doc.units, "")
+            self.tree.insert("", "end", iid=str(i), text=os.path.basename(p), values=(
+                f"{b.size.x:.2f} x {b.size.y:.2f} {un}" if b.has_data else "-", len(doc.modelspace())))
+        if other:
+            self.conv_btn.grid(row=4, column=0, columnspan=3, sticky="w")
+        else:
+            self.conv_btn.grid_remove()
+        self.ok_btn.state(["!disabled" if self.items else "disabled"])
+
+    def apply(self):
+        if not self.items:
+            return
+        try:
+            gap = calc(self.gap.get())
+        except (ValueError, ZeroDivisionError, SyntaxError):
+            self.msg.config(text=f"Distanta invalida: {self.gap.get()}")
+            return
+        app, items, how, conv = self.app, self.items, self.how.get(), self.conv.get()
+        app._imp_how, app._imp_gap = how, self.gap.get()
+        self.destroy()
+        rep = app.import_docs([(os.path.basename(p), d) for p, d in items], how, gap, conv)
+        txt = [f"{n}: NEIMPORTAT - {why}" for n, why in rep["err"]] + rep["note"]
+        if txt:
+            messagebox.showinfo("Import", "\n".join(txt))
+
+
 class JoinDialog(tk.Toplevel):
     """Unirea segmentelor selectate: elimina suprapunerile, inchide golurile <= toleranta,
     arata rezultatul pe desen inainte de Aplica."""
@@ -18040,6 +18236,9 @@ HELP = {
                 "sterge dublurile si elementele de lungime zero, reuneste suprapunerile, inchide golurile mici ...). "
                 "O singura operatie: Ctrl+Z o anuleaza.",
     "open": "Deschide un fisier DXF\nAfiseaza desenul; cotele si modificarile se pot salva apoi in baza.",
+    "import": "Importa pe desenul curent\nAduce unul sau mai multe fisiere DXF / PLD (Kovoprog) pe desenul deschis,\n"
+              "fara sa-l inchida: unul langa altul sau la coordonatele din fisier.\n"
+              "Apoi piesele se cupleaza cu Coincidenta sau Translatie. Ctrl+Z = anuleaza tot importul.",
     "new": "Desen nou\nFoaie goala, in milimetri, cu originea 0,0 marcata.",
     "save": "Salveaza\nSalveaza modificarile desenului deschis din baza (daca nu e in baza, il adauga).",
     "saveas": "Salveaza ca… (sageata ▾ de langa Salveaza)\nSalveaza desenul ca fisier DXF oriunde pe disc.",
@@ -19111,6 +19310,13 @@ TUTORIALS = [
        [("apply", "dxf_dialog")])],
      "Toata curatarea este o singura operatie: Ctrl+Z o anuleaza. Golul maxim (implicit 0,01 mm) se poate "
      "schimba in fereastra."),
+    ("Fisier", "Mai multe fisiere pe acelasi desen (Importa)", (-20, 420, -60, 190), [("tool", "rect")],
+     "Butonul Importa aduce unul sau mai multe fisiere DXF / PLD pe desenul deschis, ca sa cuplati piesele.",
+     [("Desenul curent: o placa 100 x 60.", [("tool", "rect"), ("typ", "0;0"), ("typ", "@100;60")]),
+      ("Importa: alegeti fisierele (Ctrl+click = mai multe), apoi Unul langa altul si distanta 20. Exemplul "
+       "exemplu_kovoprog.pld apare la dreapta placii.", [("call", "demo_import")])],
+     "Pentru cuplare folositi Coincidenta (punct pe punct, latura pe latura) sau Translatie. Ctrl+Z anuleaza tot "
+     "importul."),
     ("Fisier", "Desene PLD (Kovoprog / AGIEVision)", (-20, 260, -20, 130), [("call", "demo_pld")],
      "Fisierele .pld ale programului de electroeroziune (Kovoprog / AGIEVision) se deschid direct cu Deschide: "
      "contururile se convertesc in linii si arce DXF, cu valorile exacte din fisier.",
@@ -20478,6 +20684,7 @@ class App(tk.Tk):
         r1.pack(side="top", fill="x")
         g = group(r1, "Fisier")
         action(g, "📂 Deschide", self.open_dxf, "open")
+        action(g, "📥 Importa", self.import_files, "import")
         action(g, "🗋 Nou", self.new_drawing, "new")
         action(g, "💾 Salveaza", self.save_changes, "save")
         mb = ttk.Button(g, text="▾", width=2, style="Tool.TButton", cursor="hand2", takefocus=False)
@@ -20921,6 +21128,86 @@ class App(tk.Tk):
             self.set_status(f"Convertit din PLD: {path}  - Salveaza ca... pentru DXF")
         else:
             self.set_status(f"Deschis: {path}")
+
+    def import_files(self):
+        """Butonul Importa: se aleg unul sau mai multe fisiere DXF / PLD, apoi asezarea lor pe desenul curent."""
+        old = getattr(self, "import_dialog", None)
+        if old is not None and old.winfo_exists():
+            old.lift()
+            return
+        paths = filedialog.askopenfilenames(title="Importa pe desenul curent (se pot alege mai multe fisiere)",
+                                            filetypes=IMPORT_TYPES)
+        if paths:
+            self.import_dialog = ImportDialog(self, paths)
+
+    def import_docs(self, items, how="langa", gap=20.0, conv=True):
+        """Pune pe desenul curent documentele items = [(nume, document ezdxf)], ca o singura operatie Ctrl+Z.
+        how: "langa" = fiecare la dreapta a ce exista deja, la distanta gap, cu marginea de jos aliniata; "origine" =
+        la coordonatele din fisier. conv = fisierele in alta unitate se scaleaza la unitatea desenului.
+        Intoarce dict(ok = [(nume, nr. elemente)], err = [(nume, motiv)], note = [text])."""
+        from ezdxf.math import Matrix44
+        rep = dict(ok=[], err=[], note=[])
+        fresh = self.doc is None
+        if fresh:
+            self._cancel_fmt()
+            self.doc = new_doc()
+            self.doc_path, self.current_id = None, None
+            self.added_dims, self.picks = [], []
+        msp = self.doc.modelspace()
+        box = bbox.extents(msp)
+        empty = not box.has_data
+        added = []
+        for name, src in items:
+            try:
+                ents, notes = import_doc(self.doc, src)
+            except Exception as ex:
+                rep["err"].append((name, str(ex) or type(ex).__name__))
+                continue
+            if not ents:
+                rep["err"].append((name, "nu are nimic de importat"))
+                continue
+            f = unit_factor(src, self.doc) if conv else 1.0
+            if f != 1.0:
+                for e in ents:
+                    e.transform(Matrix44.scale(f, f, f))
+                    if e.dxftype() == "DIMENSION":           # valoarea scrisa pe cota = cea in unitatea noua
+                        try:
+                            e.override().render()
+                        except Exception:
+                            pass
+                notes.append(f"scalat x {f:g} (alta unitate)")
+            eb = bbox.extents(ents)
+            if how == "langa" and eb.has_data and box.has_data:
+                mtx = Matrix44.translate(box.extmax.x + gap - eb.extmin.x, box.extmin.y - eb.extmin.y, 0)
+                for e in ents:
+                    e.transform(mtx)
+                    if e.dxftype() != "DIMENSION":
+                        clean_entity(e)
+                eb = bbox.extents(ents)
+            if eb.has_data:
+                box.extend(eb)
+            added += ents
+            rep["ok"].append((name, len(ents)))
+            rep["note"] += [f"{name}: {n}" for n in notes]
+        if added:
+            prepare_doc(self.doc)
+            self.mode.set("")
+            self.on_mode()
+            self.added_dims.append(("replace", [], added))
+            self.modified = True
+            self.collect_geometry()
+            if empty:
+                self.auto_text_height()
+        if added or fresh:
+            self.render(keep_view=False)
+            self.toolbar.update()
+            self.update_info()
+        if fresh:
+            self._post_doc_changed()
+        if added:
+            self.set_status(f"Importate {len(rep['ok'])} fisiere ({len(added)} elemente). Coincidenta sau Translatie = "
+                            "asezati piesele una fata de alta;  Ctrl+Z = anuleaza importul")
+        return rep
 
     def _post_doc_changed(self):
         """Alt desen: fereastra Gaurire (pozitiile desenului vechi) se inchide; antetul programului se reface."""
@@ -28200,6 +28487,10 @@ class App(tk.Tk):
         if ask:
             messagebox.showinfo("Conversie PLD", msg + (f"\n\nRaport: {rp}" if rp else ""))
         return rep
+
+    def demo_import(self):
+        """Tutorial / verificari: importa langa desenul curent exemplul exemplu_kovoprog.pld."""
+        return self.import_docs([(PLD_EXAMPLE, read_dxf(os.path.join(BASE, PLD_EXAMPLE)))], "langa", 20.0)
 
     def demo_pld(self):
         """Tutorial / verificari: deseneaza in desenul curent exemplul exemplu_kovoprog.pld (convertit)."""

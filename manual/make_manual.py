@@ -23,9 +23,10 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.98"
-DATA = "24.12.2026"
+VERSIUNE = "4.99"
+DATA = "26.12.2026"
 ISTORIC = [
+    ("4.99", "26.12.2026", "Buton nou Importa (bara Fisier): unul sau mai multe fisiere DXF / PLD (Kovoprog) aduse pe desenul curent, unul langa altul sau la coordonatele din fisier; un singur Ctrl+Z. Tutorial nou."),
     ("4.98", "24.12.2026", "Constrangeri: o mutare care ar lasa un cerc sau un arc constrans cu raza 0 (de ex. linia tangenta adusa prin centrul cercului) este refuzata cu mesaj, iar desenul ramane neschimbat."),
     ("4.97", "24.12.2026", "Gaurire G8x: doua operatii noi, dupa ciclurile G222 si G262 din Fidia ISOGRAPH - HEL Gaura frezata elicoidal (din plin sau cu pregaura, elice de degrosare si de finisare) si FRF Filet frezat (dreapta / stanga, un dinte sau freza pieptene, 1-6 treceri), cu G23 la Fidia si CP la Fermat. Gauri pe profil (sageata de langa Cerc): gauri egale pe un contur, dupa numar, dupa pas sau in varfuri, pe contur sau la o distanta de el."),
     ("4.96", "22.12.2026", "Offset la un profil deschis: copia se face pe partea pe care se da click (sau pe care e mouse-ul, dupa distanta + Enter), nu mereu spre exterior; cu caseta deschisa, click pe desen de cealalta parte schimba partea, iar -5 in caseta = partea opusa. Racordare si Tesire: profilul care se inchide ramane O SINGURA polilinie inchisa (tesirea descompunea polilinia in linii); un varf dublat in colt nu mai lasa conturul deschis."),
@@ -673,6 +674,34 @@ def continut():
     BOX("Golul maxim (implicit 0,01 mm) se scrie sus in fereastra; dupa schimbare apasati Verifica din nou. "
         "Problemele marcate cu * nu sunt bifate implicit: bifati-le daca doriti. "
         "Toata curatarea este o singura operatie: Ctrl+Z (Anuleaza) readuce desenul exact cum era.", "tip")
+
+    H1("Mai multe fisiere pe acelasi desen (Importa)")
+    P(f"{K('Importa')} (bara Fisier) aduce unul sau mai multe fisiere DXF sau PLD (Kovoprog) pe desenul deschis, fara "
+      "sa-l inchida. Asa se cupleaza pe un singur desen piese desenate separat. Daca nu e deschis niciun desen, se "
+      "face unul nou.")
+    STEPS([f"{K('Importa')} -> alegeti fisierele (Ctrl+click sau Shift+click = mai multe deodata).",
+           f"In fereastra apare lista cu marimea fiecarui fisier. {K('Adauga fisiere')} aduce si din alt folder; "
+           f"{K('Scoate din lista')} renunta la cele selectate.",
+           "Alegeti asezarea (tabelul de mai jos).",
+           f"{K('Importa')}. Tot importul este o singura operatie: Ctrl+Z il anuleaza."])
+    TABLE([["Asezare", "Ce face"],
+           ["Unul langa altul", "Fiecare fisier se pune la dreapta desenului, la distanta scrisa (implicit 20 mm), cu "
+            "marginea de jos aliniata."],
+           ["La coordonatele din fisier", "Nimic nu se muta: originile 0;0 ale fisierelor se suprapun. Potrivit pentru "
+            "piese desenate fata de aceeasi origine."]], [5.6, 10.8])
+    P(f"Cuplarea: {K('Coincidenta')} (punct pe punct, latura pe latura, centru pe centru) sau {K('Translatie')} muta "
+      "piesa importata cu tot ce contine: gauri, cote.")
+    TABLE([["Situatie", "Ce face importul"],
+           ["Straturi, blocuri, cote", "Vin cu piesa. Un strat care exista deja isi pastreaza culoarea din desenul "
+            "curent; un bloc cu acelasi nume primeste alt nume."],
+           ["Axele X / Y, tabelul de gauri, punctele fixe", "Nu se aduc: tin de originea desenului lor. Tabelul de gauri "
+            "se face din nou pentru desenul comun."],
+           ["Fisier in alta unitate (inch, cm)", "Se trece in unitatea desenului; debifati caseta daca unitatea scrisa "
+            "in fisier e gresita."],
+           ["Desenul curent este DXF R12", "Curbele spline si elipsele devin polilinii (abatere sub 0,001 mm)."],
+           ["Fisier care nu se poate citi", "Apare cu rosu in fereastra; celelalte se importa."]], [5.6, 10.8])
+    BOX("Fisierele importate nu se modifica. Daca desenul curent e din baza, Salveaza scrie peste el: pentru un desen "
+        "nou folositi Salveaza ca sau In baza.", "warn")
 
     H1("Desene PLD (Kovoprog / AGIEVision)")
     P("Desenele facute in programul masinii de electroeroziune cu fir (Kovoprog / AGIEVision, fisiere .pld) se "

@@ -1523,3 +1523,20 @@ SPECIAL.update({
     "App.line_menu": {"w": "butonul ▾ sub care se deschide meniul"},
     "App.set_line_kind": {"m": "modul: line / hxl / vxl", "lbl": "textul butonului (None = cel implicit)"},
 })
+
+DESC.update({
+    "ImportDialog.__init__": "Construieste fereastra Importa si citeste fisierele alese.",
+    "ImportDialog.add_dialog": "Butonul Adauga fisiere: alege alte fisiere DXF / PLD (si din alt folder).",
+    "ImportDialog.remove": "Scoate din lista fisierele selectate.",
+    "ImportDialog.refresh": "Reface lista (nume, marime, numar de elemente) si caseta pentru alta unitate.",
+    "ImportDialog.apply": "Importa fisierele din lista pe desenul curent si arata observatiile.",
+})
+SPECIAL.update({
+    "App.import_docs": {"items": "lista (nume, document ezdxf)", "how": "asezarea: \"langa\" sau \"origine\"",
+                        "gap": "distanta dintre fisiere la asezarea unul langa altul [mm]",
+                        "conv": "True = fisierele in alta unitate se scaleaza la unitatea desenului"},
+    "import_doc": {"tdoc": "documentul in care se aduce (desenul curent)", "sdoc": "documentul importat"},
+    "unit_factor": {"src": "documentul importat", "dst": "desenul curent"},
+    "ImportDialog.add": {"paths": "caile fisierelor DXF / PLD"},
+    "ImportDialog.__init__": {"paths": "caile fisierelor alese la deschidere"},
+})
