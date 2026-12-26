@@ -2,6 +2,30 @@
 
 Cele mai noi sus. La fiecare sesiune: ce a cerut utilizatorul, ce s-a facut, ce s-a hotarat, unde s-a ramas.
 
+## 27.12.2026 - v0.13 (Desen tehnic: traseu de sectionare, detaliu)
+
+**Cerinta:** la desen, un buton de detaliu, care sa arate marit ce se afla intr-un cerc trasat arbitrar, si un buton pentru traseul de
+sectionare.
+
+**Facut:** tabul Vederi in fereastra Desen tehnic.
+- Traseu sectiune: clic pe rand prin gauri (sau oriunde) pe o vedere, apoi clic dreapta sau Enter. Intre doua puncte programul pune
+  singur o treapta, pe langa gauri. Din sageata butonului: bucati oblice (sectiunea se roteste in planul vederii, distantele sunt cele
+  de pe traseu) si sectiune pe vedere noua. Pot fi mai multe: A - A, B - B...
+- Detaliu: clic in centru, clic la marginea cercului. Apare marit, cu litera si scara; scara o alege programul sau se ia din sageata
+  butonului. Se poate face si pe o sectiune. Cotele puse pe el spun marimea adevarata.
+- Detaliile si sectiunile pe vedere noua se muta tragand de titlu. Sterge, Del, Anuleaza si Refa merg si pentru ele.
+- Reparat: la cotele orizontale si verticale puse de mana de la capatul mai mare spre cel mai mic, sagetile ieseau pe dos.
+
+**Hotarat (de confirmat de utilizator):** sectiunea pe traseul ales tine locul vederii din directia ei (de exemplu, traseu pe X in vederea de
+sus: vederea din fata) si al sectiunii puse de program; daca locul este luat sau traseul este oblic, sta pe vedere noua. La flanse cu
+traseul frant in centru, sectiunea rotita ramane in locul vederii. Capetele traseului ies singure din piesa (sectiune intreaga).
+Conturul detaliului este in DXF pe stratul CONSTRUCTIE, fiind marit: nu trebuie luat drept contur de prelucrat.
+
+**Verificat:** autotest in saptesprezece parti (794 de verificari). Pe placa cu 39 de gauri: o sectiune noua ~1 s, un detaliu ~0,4 s, miscarea
+mouse-ului ~0,01 s.
+
+**Unde s-a ramas:** utilizatorul incearca v0.13.
+
 ## 27.12.2026 - v0.12 (Desen tehnic: tabul Cote, originea, tabelul de gauri)
 
 **Cerinta:** la desenul tehnic, un tab de cote, un buton pentru plasarea semnului de origine si posibilitatea generarii unui

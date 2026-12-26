@@ -15,6 +15,7 @@ from types import SimpleNamespace as NS
 
 import numpy as np
 
+from . import sectiuni
 from .profile import nr
 from .solid import EroareSolid
 
@@ -26,17 +27,17 @@ TITLU = "TABEL GAURI"                            # ca in DXF Manager
 
 
 # ============================================================ de ce se poate agata o cota
-def agatari(d, k, taiat, ascunse):
-    """Punctele, liniile si cercurile desenate in vederea k -> NS(P (N x 2), fel, L = [(a, b)], C = [(centru, raza, a0, a1)])."""
-    cheie = "agatari", k, taiat, ascunse
+def agatari(d, k, sec, ascunse):
+    """Punctele, liniile si cercurile desenate in vederea k (sec = sectiunea care se vede in ea) -> NS(P (N x 2), fel, L = [(a, b)], C = [(centru, raza, a0, a1)])."""
+    cheie = "agatari", k, sec and sec.cheie, ascunse
     if cheie in d._gata:
         return d._gata[cheie]
-    vaz, asc, _h = d.linii(k, taiat)
+    vaz, asc, _h = d.linii(k, sec)
     pct, L, C = OrderedDict(), [], []
 
     def pune(q, fel):
         pct.setdefault((round(float(q[0]), 3) + 0.0, round(float(q[1]), 3) + 0.0), (np.asarray(q, float), fel))
-    els = vaz + (asc if ascunse and not taiat else [])
+    els = vaz + (asc if ascunse and not sec else [])
     for e in els:                                # intai capetele si centrele: au intaietate fata de mijlocuri
         if e[0] == "L":
             L.append((e[1], e[2]))
@@ -52,71 +53,81 @@ def agatari(d, k, taiat, ascunse):
             pune(e[1][0], "capat")
             pune(e[1][-1], "capat")
     o = NS(cruci=[], axe=[], filete=[])
-    d._cruci(k, o)
+    if sec:
+        o.axe = sectiuni.axe(d, sec)
+    else:
+        d._cruci(k, o)
     for P, g in o.axe:
-        if g.fel == "rev" or ascunse or taiat and _in_drum(d, g):
+        if g.fel == "rev" or ascunse or sec:
             pune(P[0], "centru")
             pune(P[1], "centru")
     for a, b in L:
         pune((a + b) / 2, "mijloc")
-    r = NS(P=np.array([p for p, _f in pct.values()]).reshape(-1, 2), fel=[f for _p, f in pct.values()], L=L, C=C, axe=o.axe)
+    r = NS(P=np.array([p for p, _f in pct.values()]).reshape(-1, 2), fel=[f for _p, f in pct.values()], L=L, C=C, axe=o.axe, intreg=[True] * len(L))
     d._gata[cheie] = r
     return r
 
 
-def _in_drum(d, g):
-    from .desen_tehnic import VEDERI
-    v = VEDERI[d.V]
-    return any(abs(float(g.a @ v.n) - w) < 1e-3 and a - 1e-6 <= float(g.a @ v.x) <= b + 1e-6 for a, b, w in d.drum())
-
-
 def _puncte_corp(d):
-    """Punctele importante ale corpurilor: (pozitiile N x 3, referintele)."""
+    """Punctele importante ale corpurilor, si cele care nu mai sunt pe ele: (pozitiile N x 3, [(corpul, punctul)])."""
     if "puncte" not in d._gata:
-        p = [q for c in d.corpuri for q in d.doc.puncte_corp(c)]
-        d._gata["puncte"] = np.array([q["p"] for q in p]).reshape(-1, 3), [q["ref"] for q in p]
+        p = [(c, q) for c in d.corpuri for q in d.doc.puncte_corp(c, d.elemente(c), True)]
+        d._gata["puncte"] = np.array([q["p"] for _c, q in p]).reshape(-1, 3), p
     return d._gata["puncte"]
 
 
 def punct(d, k, q):
     """Punctul q din vederea k, legat de piesa daca este unul din punctele ei importante."""
     from .desen_tehnic import VEDERI
-    v, (P, ref) = VEDERI[k], _puncte_corp(d)
     out = {"q": [round(float(x), 6) for x in q]}
+    if k is None:                                # sectiune rotita
+        return out
+    v, (P, pct) = VEDERI[k], _puncte_corp(d)
     if len(P):
         e = np.hypot(P @ v.x - q[0], P @ v.y - q[1])
-        i = int(e.argmin())
-        if e[i] < TOL:
-            out["ref"] = ref[i]
+        for i in np.argsort(e, kind="stable")[:30]:
+            c, x = pct[i]
+            if e[i] < TOL and (x["fel"] == "centru" or d.doc._pe_corp(c["forma"], [x["p"][None, :]])[0]):
+                out["ref"] = x["ref"]
+                break
     return out
+
+
+def _dupa_ref(d, k, pt):
+    """Locul de acum al punctului piesei, in vederea k; None daca nu mai exista."""
+    from .desen_tehnic import VEDERI
+    c = next((c for c in d.corpuri if pt["ref"]["op"] in c["st"]), None)
+    if c is None or k is None:
+        return None
+    try:
+        p = d.doc.punct(pt["ref"], c["st"]).p
+    except (EroareSolid, KeyError, IndexError):
+        return None
+    return np.array([p @ VEDERI[k].x, p @ VEDERI[k].y])
+
+
+def unde(d, k, pt):
+    """Locul unui punct de traseu sau de detaliu: merge dupa piesa, dar ramane si unde a fost pus."""
+    q = _dupa_ref(d, k, pt) if pt.get("ref") else None
+    return np.array(pt["q"], float) if q is None else q
 
 
 def rezolva(d, k, pt, ag):
     """Unde este acum punctul, sau None daca nu mai este pe desen."""
-    from .desen_tehnic import VEDERI
-    v, q = VEDERI[k], np.array(pt["q"], float)
-    if pt.get("ref"):
-        c = next((c for c in d.corpuri if pt["ref"]["op"] in c["st"]), None)
-        if c is None:
-            return None
-        try:
-            p = d.doc.punct(pt["ref"], c["st"]).p
-        except (EroareSolid, KeyError, IndexError):
-            return None
-        q = np.array([p @ v.x, p @ v.y])
-    return q if len(ag.P) and np.hypot(*(ag.P - q).T).min() < TOL else None
+    q = _dupa_ref(d, k, pt) if pt.get("ref") else np.array(pt["q"], float)
+    return q if q is not None and len(ag.P) and np.hypot(*(ag.P - q).T).min() < TOL else None
 
 
 # ============================================================ originea si gaurile
-def zerouri(d, vederi, cote, origine):
+def zerouri(d, vederi, cote, origine, sec):
     """De unde se masoara in fiecare vedere: {k: NS(p, pus = aleasa aici, ales = [pe x, pe y] aleasa undeva)}.
     Originea aleasa intr-o vedere este valabila si in celelalte, pe axa comuna."""
     from .desen_tehnic import VEDERI
     lume, out, rau = {}, {}, []
     for k in (d.T, d.V, *VEDERI):                # la contraziceri conteaza vederea principala
         if k in origine and k in cote and k not in out:
-            q = rezolva(d, k, origine[k], agatari(d, k, False, True)) if k != d.V or d.drum() is None else \
-                next((x for x in (rezolva(d, k, origine[k], agatari(d, k, t, not t)) for t in (False, True)) if x is not None), None)
+            s = sec.get(k) or (sectiuni.automata(d) if k == d.V else None)
+            q = next((x for x in (rezolva(d, k, origine[k], agatari(d, k, t, not t)) for t in ((None, s) if s else (None,))) if x is not None), None)
             if q is None:
                 rau.append(k)
                 continue
@@ -321,44 +332,44 @@ class Adaosuri:
             self._ob(("o", n), (c * self.s, c * self.s, 2.5))
 
     # ---- cotele puse de mana
-    def _agatari(self, n):
-        return agatari(self.d, n, self.sect and n == self.d.V, self.asc)
+    def marit(self):
+        return {"dimlfac": 1 / self.fac} if self.fac != 1 else {}
 
     def pe_hartie(self, n, q):
-        return (np.asarray(q, float) - self.v[n].a) * self.s + self.loc[n]
+        return (np.asarray(q, float) - self.v[n].a) * self.s * self.v[n].f + self.loc[n]
 
     def in_vedere(self, n, p):
-        return (np.asarray(p, float) - self.loc[n]) * self.k + self.v[n].a
+        return (np.asarray(p, float) - self.loc[n]) * self.k / self.v[n].f + self.v[n].a
 
-    def vederea(self, p):
-        """Vederea in dreptul careia este punctul de pe hartie."""
+    def vederea(self, p, numai=None):
+        """Vederea in dreptul careia este punctul de pe hartie; numai(n) = care se iau in seama."""
         def dist(n):
             a, b = np.array(self.loc[n]), np.array(self.loc[n]) + (self.v[n].w, self.v[n].h)
             return float(np.hypot(*np.maximum(np.maximum(a - p, p - b), 0)))
-        n = min(self.v, key=dist)
-        return n if dist(n) < 25 else None
+        n = min((n for n in reversed(self.v) if numai is None or numai(n)), key=dist, default=None)
+        return n if n and dist(n) < 25 else None
 
     def aseaza_cota(self, m, q):
         """Pune linia de cota la punctul q (in vederea ei): tine minte locul pe hartie, sa ramana bun la alta scara."""
         r, fel, p = self.v[m["v"]], m["fel"], [np.array(x["q"], float) for x in m["p"]]
-        ag = self._agatari(m["v"])
-        p = [x if (y := rezolva(self.d, m["v"], pt, ag)) is None else y for x, pt in zip(p, m["p"])]
+        ag, s, baza = self._agatari(m["v"]), self.s * r.f, self.baza(m["v"])
+        p = [x if (y := rezolva(self.d, baza, pt, ag)) is None else y for x, pt in zip(p, m["p"])]
         q = np.asarray(q, float)
         if fel in ("oriz", "vert"):
             i = 1 if fel == "oriz" else 0
             x = float(q[i])
-            m["loc"] = ["a", (r.a[i] - x) * self.s] if x < r.a[i] else ["b", (x - r.b[i]) * self.s] if x > r.b[i] else ["i", x]
+            m["loc"] = ["a", (r.a[i] - x) * s] if x < r.a[i] else ["b", (x - r.b[i]) * s] if x > r.b[i] else ["i", x]
             m["loc"][1] = round(float(m["loc"][1]), 4)
         elif fel == "alin":
             u = (p[1] - p[0]) / max(np.hypot(*(p[1] - p[0])), 1e-9)
-            m["loc"] = round(float((q - p[0]) @ (-u[1], u[0])) * self.s, 4)
+            m["loc"] = round(float((q - p[0]) @ (-u[1], u[0])) * s, 4)
         elif fel == "unghi":
             V, d1, d2 = _varf(*p)
             w = np.linalg.solve(np.column_stack([d1, d2]), q - V)
-            m["s"], m["r"] = [1 if x >= 0 else -1 for x in w], round(float(max(np.hypot(*(q - V)), 3 * self.k)), 4)
+            m["s"], m["r"] = [1 if x >= 0 else -1 for x in w], round(float(max(np.hypot(*(q - V)), 3 / s)), 4)
         else:
             w = q - p[0]
-            m["loc"] = [round(math.degrees(math.atan2(w[1], w[0])), 3), round(float(np.hypot(*w) - m["r"]) * self.s, 4)]
+            m["loc"] = [round(math.degrees(math.atan2(w[1], w[0])), 3), round(float(np.hypot(*w) - m["r"]) * s, 4)]
         return m
 
     def cota_mana(self, m, cheie=None):
@@ -366,12 +377,19 @@ class Adaosuri:
         n, fel, k = m["v"], m["fel"], self.k
         if n not in self.v:
             return None
+        self.fac = self.v[n].f
+        try:
+            return self._cota_mana(m, n, fel, k, cheie)
+        finally:
+            self.fac = 1.0
+
+    def _cota_mana(self, m, n, fel, k, cheie):
         ag, r = self._agatari(n), self.v[n]
-        p = [rezolva(self.d, n, x, ag) for x in m["p"]]
+        p = [rezolva(self.d, self.baza(n), x, ag) for x in m["p"]]
         if any(x is None for x in p):
             return False
-        f = lambda q: np.asarray(q, float) - r.a + np.array(self.loc[n]) * k
-        at = dict(dimstyle="COTE", dxfattribs={"layer": "COTE"})
+        f = self._pe_foaie(n)
+        at = dict(dimstyle="COTE", override=self.marit(), dxfattribs={"layer": "COTE"})
         if fel in ("oriz", "vert", "alin"):
             a, b = p
             if fel == "alin" and np.hypot(*(b - a)) > 1e-6 or fel != "alin" and abs((b - a)[0 if fel == "oriz" else 1]) > 1e-6:
@@ -383,7 +401,7 @@ class Adaosuri:
                 return True
             i = 1 if fel == "oriz" else 0
             t, x = m["loc"]
-            x = r.a[i] - x * k if t == "a" else r.b[i] + x * k if t == "b" else x
+            x = r.a[i] - x * k / r.f if t == "a" else r.b[i] + x * k / r.f if t == "b" else x
             loc = np.array(p[0])
             loc[i] = x
             self._cota(f(a), f(b), f(loc), fel == "oriz", text, cheie)
@@ -394,7 +412,7 @@ class Adaosuri:
             raze = sorted({round(x[1], 4) for x in c}, key=lambda x: abs(x - m["r"]))
             if not raze or abs(raze[0] - m["r"]) > 1e-3 and len(raze) > 1:
                 return False                     # cercul masurat nu mai exista
-            self._cota_raza(f(p[0]), raze[0], m, at, cheie)
+            self._cota_raza(f(p[0]), raze[0] * r.f, m, at, cheie)
         return True
 
     def _este_diametru(self, n, a, b, fel, ag):
@@ -420,11 +438,11 @@ class Adaosuri:
 
     def _cota_alin(self, a, b, h, text, cheie):
         from .desen_tehnic import H, latime
-        d = self.m.add_aligned_dim(p1=tuple(a), p2=tuple(b), distance=h, text=text, dimstyle="COTE", dxfattribs={"layer": "COTE"})
+        d = self.m.add_aligned_dim(p1=tuple(a), p2=tuple(b), distance=h, text=text, dimstyle="COTE", override=self.marit(), dxfattribs={"layer": "COTE"})
         L, k = np.hypot(*(b - a)), self.k
         u = (b - a) / L
         v = np.array([-u[1], u[0]]) * h
-        w = latime(text.replace("<>", nr(L))) * k
+        w = latime(text.replace("<>", nr(L / self.fac))) * k
         m = (a + b) / 2 + v
         if L < w + 1.5 * k:
             s = np.array([-u[1], u[0]]) * (1 if u[0] > 1e-9 or abs(u[0]) <= 1e-9 and u[1] < 0 else -1)
@@ -436,7 +454,7 @@ class Adaosuri:
     def _cota_raza(self, c, R, m, at, cheie):
         from .desen_tehnic import H, latime
         diam, k = m["fel"] == "diam", self.k
-        text = ("Ø" + nr(2 * R)) if diam else "R" + nr(R)
+        text = ("Ø" + nr(2 * R / self.fac)) if diam else "R" + nr(R / self.fac)
         w = latime(text) * k
         a, e = math.radians(m["loc"][0]), R + m["loc"][1] * k
         if e + w / 2 > R - 3.5 * k:              # nu incape in cerc, intre centru si sageata
@@ -465,7 +483,8 @@ class Adaosuri:
             q.append(V + u * max(min(max(r, s[0]), s[1]), 1e-3))
         t = math.acos(min(max(float(e[0] @ e[1]), -1), 1))
         a = math.atan2(e[0][1], e[0][0]) + np.linspace(0, t, 13)
-        A = f(V) + r * np.column_stack([np.cos(a), np.sin(a)])
+        A = f(V) + r * self.fac * np.column_stack([np.cos(a), np.sin(a)])
+        at["override"] = {}                      # unghiul nu se schimba la marire
         self.m.add_angular_dim_3p(base=tuple(A[6]), center=tuple(f(V)), p1=tuple(f(q[0])), p2=tuple(f(q[1])), **at).render()
         A = A * self.s
         self._ob(cheie, *((x, y, 1.2) for x, y in zip(A, A[1:])), (A[6], A[6], H * 1.5))

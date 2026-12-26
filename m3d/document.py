@@ -793,8 +793,9 @@ class Document:
                                 text=text, el=i))
         return out
 
-    def puncte_corp(self, corp, elemente=None):
-        """Punctele importante de pe muchiile unui corp; elemente = cele date de `elemente(corp)`."""
+    def puncte_corp(self, corp, elemente=None, toate=False):
+        """Punctele importante de pe muchiile unui corp; elemente = cele date de `elemente(corp)`; toate = si cele care nu mai
+        sunt pe corp (verificarea lor costa)."""
         out = []
         for e in self.elemente(corp) if elemente is None else elemente:
             r = e["ref"]
@@ -811,6 +812,8 @@ class Document:
                         ref = dict(out[-1]["ref"], pct="mijloc")
                         out.append(dict(ref=ref, fel="mijloc", p=self.punct(ref, corp["st"]).p, text="mijloc", el=None))
         # din muchiile taiate de goluri sau de uniri raman numai punctele care mai exista
+        if toate:
+            return out
         da = self._pe_corp(corp["forma"], [q["p"][None, :] for q in out])
         return [q for q, d in zip(out, da) if d or q["fel"] == "centru"]
 

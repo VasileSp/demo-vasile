@@ -226,7 +226,7 @@ class FereastraDesen(Cotare, W.QDialog):
         self._alt_corp()
 
     def _butoane(self):
-        """Taburile Plansa si Cote."""
+        """Taburile Plansa, Cote si Vederi."""
         def A(text, f, ic, ajutor, sc=None, bifa=False):
             a = QtGui.QAction(iconita(ic) if ic else QtGui.QIcon(), text, self)
             a.setToolTip(ajutor + (f"  ({sc})" if sc else ""))
@@ -248,25 +248,43 @@ class FereastraDesen(Cotare, W.QDialog):
                          "in locul notelor", bifa=True)
         self.a_grup = A("Grupeaza dupa diametru", self.grupeaza, None, "Numerotarea incepe cu gaurile cele mai mari", bifa=True)
         self.a_tloc = A("Locul ales de program", self.loc_automat, None, "Tabelul se intoarce unde l-ar pune programul")
-        self.a_unelte["sterge"] = A("Sterge", lambda: self.unealta("sterge"), "sterge2d", "Sterge cote si note, si pe cele puse de program", bifa=True)
+        self.a_unelte["sterge"] = A("Sterge", lambda: self.unealta("sterge"), "sterge2d", "Sterge cote, note, sectiuni, detalii, si pe cele puse de program", bifa=True)
         self.a_mana = A("Sterge toate cotele puse de mana", lambda: self._pune(cote=None), None, "")
         self.a_inapoi = A("Adu inapoi cotele programului", lambda: self._pune(scoase=None), None, "")
+        self.a_unelte["traseu"] = A("Traseu sectiune", lambda: self.unealta("traseu"), "traseu", "Sectiune pe un traseu ales: clic pe rand pe punctele "
+                                    "prin care trece, apoi clic dreapta sau Enter", bifa=True)
+        self.a_oblic = A("Bucati oblice (sectiune rotita)", lambda: None, None, "Fara bifa, intre doua puncte programul pune o treapta", bifa=True)
+        self.a_separat = A("Pe vedere noua", lambda: None, None, "Fara bifa, sectiunea tine locul vederii din directia ei, daca se poate", bifa=True)
+        self.a_unelte["detaliu"] = A("Detaliu", lambda: self.unealta("detaliu"), "detaliu", "Mareste ce este intr-un cerc tras oriunde pe o vedere",
+                                     bifa=True)
+        g = QtGui.QActionGroup(self)
+        self.a_scari = {}
+        for x in (None, 2, 5, 10, 20, 50):
+            a = A("Scara aleasa de program" if x is None else f"Scara {dt.text_scara(x)}", lambda x=x: self.scara_detaliului(x), None,
+                  "A detaliului ales; daca nu este ales niciunul, a celor care urmeaza", bifa=True)
+            a.setChecked(x is None)
+            g.addAction(a)
+            self.a_scari[x] = a
         self.a_undo = A("Anuleaza", self.anuleaza, "undo", "Anuleaza", "Ctrl+Z")
         self.a_redo = A("Refa", self.refa, "redo", "Refa", "Ctrl+Y")
         d = A("", self.sterge_ales, None, "", "Del")
         self.addActions([self.a_undo, self.a_redo, d])
         self.taburi = W.QTabWidget()
+        self.taburi.setUsesScrollButtons(False)
         self.taburi.setSizePolicy(W.QSizePolicy.Preferred, W.QSizePolicy.Fixed)
         for nume, ac in (("Plansa", (self.a_dxf, self.a_pdf, None, self.a_toata)),
                          ("Cote", (*(self.a_unelte[k] for k in FELURI), None, self.a_unelte["origine"], self.a_tabel, None,
-                                   self.a_unelte["sterge"], self.a_undo, self.a_redo, None, self.a_toata, None, self.a_dxf, self.a_pdf))):
+                                   self.a_unelte["sterge"], self.a_undo, self.a_redo, None, self.a_toata, None, self.a_dxf, self.a_pdf)),
+                         ("Vederi", (self.a_unelte["traseu"], self.a_unelte["detaliu"], None, self.a_unelte["sterge"], self.a_undo, self.a_redo,
+                                     None, self.a_toata, None, self.a_dxf, self.a_pdf))):
             tb = W.QToolBar(nume)
             tb.setMovable(False)
             tb.setIconSize(QtCore.QSize(34, 34))
             tb.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
             for a in ac:
                 tb.addAction(a) if a else tb.addSeparator()
-            for a, m in ((self.a_tabel, (self.a_grup, self.a_tloc)), (self.a_unelte["sterge"], (self.a_mana, self.a_inapoi))):
+            for a, m in ((self.a_tabel, (self.a_grup, self.a_tloc)), (self.a_unelte["sterge"], (self.a_mana, self.a_inapoi)),
+                         (self.a_unelte["traseu"], (self.a_oblic, self.a_separat)), (self.a_unelte["detaliu"], tuple(self.a_scari.values()))):
                 b = tb.widgetForAction(a)
                 if b:
                     meniu = W.QMenu(b)
@@ -282,6 +300,9 @@ class FereastraDesen(Cotare, W.QDialog):
                 self.unealta(self.un["fel"], True)
             else:
                 self.unealta(None)
+            return
+        if e.key() in (Qt.Key_Return, Qt.Key_Enter) and self.un and self.un["fel"] == "traseu":
+            self.gata_traseul()
             return
         super().keyPressEvent(e)
 
@@ -382,8 +403,10 @@ class FereastraDesen(Cotare, W.QDialog):
         self.vizor.arata(self.foaie)
         self._straturi()
         are = [k for k, b in self.ved.items() if b.isChecked() and k != "izo"]
-        self.sect.setEnabled(self.desen.V in are and self.desen.drum() is not None)
-        self.sect.setToolTip("" if self.sect.isEnabled() else "Sectiunea se face numai prin gauri sau alezaje, in vederea \"%s\"" %
+        s = self.info.plansa.sec.get(self.desen.V)
+        a_lui = s is not None and s.id is not None
+        self.sect.setEnabled(self.desen.V in are and self.desen.drum() is not None and not a_lui)
+        self.sect.setToolTip("" if self.sect.isEnabled() else "In locul ei este sectiunea pe traseul ales" if a_lui else "Sectiunea se face numai prin gauri sau alezaje, in vederea \"%s\"" %
                              dt.VEDERI[self.desen.V].text)
         self.a_dxf.setEnabled(True)
         self.a_pdf.setEnabled(True)

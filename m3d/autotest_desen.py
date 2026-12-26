@@ -10,7 +10,7 @@ from ezdxf import bbox
 
 from . import adaosuri
 from . import desen_tehnic as dteh
-from . import profile, solid
+from . import profile, sectiuni, solid
 from .autotest import Robot, aprox, ok
 from .autotest_multe import _grila
 from .autotest_rotire import _doc, _drept, _rev, arbore_trepte
@@ -71,6 +71,7 @@ def _toate(dwg, tip, strat=None):
 def calcul(dt):
     adaos.dt = dt
     adaos()
+    vederi_noi()
     d = placa()
     ok("piesa de proba", not d.evalueaza()[1], str(d.evalueaza()[1]))
     D = dteh.Desen(d)
@@ -103,7 +104,7 @@ def calcul(dt):
     gauri = [shapely.Point(p).buffer(r) for p, r in (((30, 25), 4), ((190, 85), 4), ((190, 25), 7), ((30, 85), 5))] + [shapely.box(90, 45, 130, 65)]
     trepte = [shapely.LineString([(x, -p[2]), (x, -q[2])]) for x, p, q in zip(u, dr, dr[1:])]
     ok("  treptele nu taie nicio gaura", not any(t.intersects(g) for t in trepte for g in gauri))
-    _v, _a, has = D.linii("fata", True)
+    _v, _a, has = D.linii("fata", sectiuni.automata(D))
     f2 = 15 * math.tan(math.radians(1))
     scos = {0: 6.8 * 15, 3: 6.8 * 15, 1: 14 * 8.6 + 9 * 11.4, 2: 10 * 20, 4: 40 * 20 + f2 * 15}
     aprox("  aria hasurata este cea exacta", _aria(has), 200 * 20 - sum(scos[i] for i, t in enumerate(trece) if t), 1e-3)
@@ -160,7 +161,7 @@ def calcul(dt):
     ok("  gaurile pe cerc, nu in coordonate", [t for t, _g in c["sus"].note] == ["6 x Ø9 pe Ø84"] and not c["sus"].x and not c["sus"].y,
        str([t for t, _g in c["sus"].note]))
     ok("  inaltimile", _val(c["fata"].y) == [0, 12, 40] and not c["fata"].x, str(c["fata"].y))
-    aprox("  aria sectiunii", _aria(D.linii("fata", True)[2]), 2 * (50 * 12 + 15 * 28) - 2 * 9 * 12, 1e-3)
+    aprox("  aria sectiunii", _aria(D.linii("fata", sectiuni.automata(D))[2]), 2 * (50 * 12 + 15 * 28) - 2 * 9 * 12, 1e-3)
     dwg, _i = D.fa()
     v = sorted(round(e.get_measurement(), 3) for e in _toate(dwg, "DIMENSION"))
     ok("  cotele din DXF", v == [12, 20, 40, 50, 120], str(v))
@@ -195,7 +196,7 @@ def calcul(dt):
     dwg, _i = D.fa()
     u = {round(e.pattern.lines[0].angle) for e in _toate(dwg, "HATCH")}
     ok("ansamblul: fiecare corp cu hasura lui", D.ansamblu and len(u) == 2, str(u))
-    aprox("  ariile taiate", _aria(D.linii("fata", True)[2]), 90 * 20 + 30 * 30, 1e-3)
+    aprox("  ariile taiate", _aria(D.linii("fata", sectiuni.automata(D))[2]), 90 * 20 + 30 * 30, 1e-3)
     ok("  un singur corp ales", not dteh.Desen(d, b["id"]).ansamblu and np.allclose(dteh.Desen(d, b["id"]).lim[0], (20, 20, 20)))
     d.fise["0"] = {"denumire": "Ansamblu", "numar": "A-7"}
     f = os.path.join(dt, "fisa.m3d")
@@ -238,7 +239,7 @@ def calcul(dt):
 
 def _cota(D, info, v, fel, pts, loc, **k):
     """O cota pusa de mana, ca din fereastra: punctele si locul in coordonatele vederii."""
-    return info.plansa.aseaza_cota(dict(v=v, fel=fel, p=[adaosuri.punct(D, v, q) for q in pts], **k), loc)
+    return info.plansa.aseaza_cota(dict(v=v, fel=fel, p=[adaosuri.punct(D, info.plansa.baza(v), q) for q in pts], **k), loc)
 
 
 def _masurat(dwg):
@@ -490,6 +491,214 @@ def cotare(r, w, cap):
     f.accept()
 
 
+def _sec(D, i, v, P, **k):
+    return dict(id=i, v=v, p=[adaosuri.punct(D, v, q) for q in P], **k)
+
+
+def _det(D, i, v, c, r, s=None, k=None):
+    return dict(id=i, v=v, c=adaosuri.punct(D, k or v, c), r=r, s=s)
+
+
+def vederi_noi():
+    """Traseul de sectionare si detaliile."""
+    d = placa()
+    D = dteh.Desen(d)
+    # ---- in trepte
+    s = sectiuni.traseu(D, "sus", [(30, 85), (110, 55), (190, 25)])
+    w = [round(-q[2], 3) for q in s.drum]        # spre privitor = -Y
+    ok("traseu prin trei gauri: treptele le pune programul", s.t == "fata" and s.ort and w == [85, 55, 25], str(s.drum))
+    zone = [shapely.Polygon(f.pts[:, :2]) for f in D.f if f.fel == "gol"]
+    ok("  pe langa gauri", all(z.distance(shapely.LineString([(q[1], 0), (q[1], 110)])) > 1 for q in s.drum[:-1] for z in zone), str(s.drum))
+    A = _aria(sectiuni.taie(D, s)[1])
+    con = math.tan(math.radians(1))
+    aprox("  aria taiata", A, 200 * 20 - 10 * 20 - (40 * 20 + 15 * 15 * con) - (14 * 8.6 + 9 * 11.4), 0.05)
+    ok("  de la dreapta la stanga este acelasi traseu", sectiuni.traseu(D, "sus", [(190, 25), (110, 55), (30, 85)]).cheie == s.cheie)
+    dwg, i = D.fa(adaos={"sectiuni": [_sec(D, 1, "sus", [(30, 85), (110, 55), (190, 25)])]})
+    x = [e.dxf.text for e in _toate(dwg, "TEXT", "SECTIUNE")]
+    ok("  tine locul celei puse de program", sorted(x) == ["A", "A", "A - A"] and list(i.plansa.v) == ["fata", "sus"] and
+       i.plansa.sec["fata"].id == 1, str(x))
+    dwg, i = D.fa(adaos={"sectiuni": [_sec(D, 1, "sus", [(190, 25), (190, 85)])]})
+    ok("traseu pe Y: sectiunea vine in locul vederii din stanga", {"A - A", "B - B"} <= {e.dxf.text for e in _toate(dwg, "TEXT", "SECTIUNE")} and
+       "stanga" in i.plansa.v and i.plansa.sec["stanga"].id == 1 and i.incape, str(list(i.plansa.v)))
+    aprox("  aria ei", _aria(D.linii("stanga", i.plansa.sec["stanga"])[2]), 100 * 20 - (14 * 8.6 + 9 * 11.4) - 6.8 * 15, 0.01)
+    ad = {"sectiuni": [_sec(D, 1, "sus", [(30, 25), (190, 25)], sep=True)]}
+    dwg, i = D.fa(adaos=ad)
+    p = i.plansa
+    cut = lambda k: (*p.loc[k], p.loc[k][0] + p.v[k].w, p.loc[k][1] + p.v[k].h)
+    c = cut("s:1")
+    ok("sectiune pe vedere noua, fara sa acopere altceva", "s:1" in p.v and i.incape and
+       all(c[2] < v[0] or v[2] < c[0] or c[3] < v[1] or v[3] < c[1] for v in map(cut, ("fata", "sus"))), str(c))
+    q = [p.urma(x).lit[0] for x in p.v["sus"].urme]
+    ok("  doua trasee cu acelasi capat: literele nu se suprapun", len(q) == 2 and np.hypot(*(q[0] - q[1])) * i.scara > 5, str(q))
+    m = _cota(D, i, "s:1", "oriz", [(30, 20), (190, 20)], (110, 30))
+    ok("  se poate cota", "160" in _masurat(D.fa(cote=False, adaos={**ad, "cote": [m]})[0]))
+    # ---- ce nu merge
+    for pct, t in (([(30, 85), (190, 25), (110, 55)], "intoarce"), ([(30, 25)], "doua puncte"), ([(0, 300), (200, 300)], "nu trece prin piesa")):
+        try:
+            sectiuni.traseu(D, "sus", pct)
+            r = ""
+        except solid.EroareSolid as e:
+            r = str(e)
+        ok(f"traseu gresit: {t}", t in r, r)
+    i = D.fa(vederi=["fata"], adaos={"sectiuni": [_sec(D, 1, "sus", [(30, 25), (190, 25)])]})[1]
+    ok("fara vederea cu traseul, se spune", any("traseul nu este bifata" in q for q in i.note), str(i.note))
+    # ---- bucati oblice
+    s = sectiuni.traseu(D, "sus", [(30, 85), (190, 25)], True)
+    L = math.hypot(160, 60)
+    P = [q for q, _f in sectiuni.axe(D, s)]
+    ok("traseu oblic: distanta dintre gauri este cea adevarata", not s.ort and len(P) == 2 and abs(abs(P[1][0][0] - P[0][0][0]) - L) < 1e-6, str(P))
+    F = dteh.Desen(flansa())
+    c = lambda a: (42 * math.cos(math.radians(a)), 42 * math.sin(math.radians(a)))
+    dwg, i = F.fa(adaos={"sectiuni": [_sec(F, 1, "sus", [c(120), (0, 0), c(0)], obl=True)]})
+    s = i.plansa.sec["fata"]
+    ok("flansa, traseu frant in centru: rotit in planul vederii, in locul ei", s.id == 1 and not s.ort and
+       sorted(round(float(q[0][0]), 3) for q, _f in sectiuni.axe(F, s)) == [-42, 0, 42], str(i.note))
+    aprox("  aria: ca prin doua gauri fata in fata", _aria(F.linii("fata", s)[2]), 2 * (50 * 12 + 15 * 28) - 2 * 9 * 12, 0.05)
+    ok("  cotele raman cele adevarate", {"12", "20", "40", "50", "120"} <= {v.strip("Ø") for v in _masurat(dwg)}, str(_masurat(dwg)))
+    # ---- detaliul
+    L = [("L", np.array([-10.0, 0]), np.array([10.0, 0])), ("A", np.zeros(2), 5.0, 0.0, 360.0), ("P", np.array([[-10.0, 1], [0, 1], [10, 1]]))]
+    r = sectiuni.decupeaza(L, np.zeros(2), 4.0)
+    ok("decuparea in cerc", len(r) == 2 and abs(r[0][2][0] - 4) < 1e-9 and abs(r[1][1][-1][0] - math.sqrt(15)) < 1e-9, str(r))
+    r = sectiuni.decupeaza(L[1:2], np.array([5.0, 0]), 2.0)
+    q = [e[1] + e[2] * np.array([math.cos(math.radians(a)), math.sin(math.radians(a))]) for e in r for a in e[3:5]]
+    ok("  arcul se opreste pe cerc", q and all(abs(np.hypot(*(z - (5, 0))) - 2) < 1e-9 for z in q if abs(z[1]) > 1e-6) and
+       abs(sum(e[4] - e[3] for e in r) - 4 * math.degrees(math.asin(0.2))) < 1e-9, str(r))
+    ad = {"detalii": [_det(D, 1, "fata", (130, 17), 6), _det(D, 2, "sus", (190, 25), 9, 5)]}
+    dwg, i = D.fa(adaos=ad)
+    p = i.plansa
+    x = {e.dxf.text for e in _toate(dwg, "TEXT", "SECTIUNE")}
+    ok("detalii: titlu, litera, scara", {"Detaliu B  (5:1)", "Detaliu C  (5:1)", "B", "C"} <= x and i.incape, str(x))
+    ok("  marit fata de plansa", abs(p.v["d:1"].f * i.scara - 5) < 1e-9 and abs(p.v["d:1"].w - 60) < 1e-6, f"{p.v['d:1'].f} {i.scara}")
+    a, b = np.array(cut("d:2")[:2]), np.array(cut("d:2")[2:])
+    r = sorted({round(e.dxf.radius * i.scara, 3) for e in _toate(dwg, "CIRCLE") if np.all(np.array(e.dxf.center)[:2] * i.scara > a) and
+                np.all(np.array(e.dxf.center)[:2] * i.scara < b)})
+    ok("  cercurile din el", r == [22.5, 35, 45], str(r))
+    ok("  linia marita nu este pe stratul conturului", not any(np.all(np.array(e.dxf.center)[:2] * i.scara > a) and
+       np.all(np.array(e.dxf.center)[:2] * i.scara < b) for e in _toate(dwg, "CIRCLE", "CONTUR")))
+    m = [_cota(D, i, "d:1", "vert", [(130, 20), (130, 15)], (134, 17)), _cota(D, i, "d:2", "diam", [(190, 25)], (197, 33), r=7.0),
+         _cota(D, i, "d:2", "raza", [(190, 25)], (183, 16), r=4.5)]
+    dwg, i = D.fa(cote=False, adaos={**ad, "cote": m})
+    ok("  cota pusa pe el spune marimea adevarata", _masurat(dwg) == sorted(["5", "Ø14", "R4,5"]) and not i.note, f"{_masurat(dwg)} {i.note}")
+    dwg, i = D.fa(cote=False, scara=0.5, adaos={**ad, "cote": m})
+    ok("  la alta scara a plansei, la fel", _masurat(dwg) == sorted(["5", "Ø14", "R4,5"]) and abs(i.plansa.v["d:1"].f - 10) < 1e-9)
+    i = D.fa(adaos={"detalii": [{**ad["detalii"][0], "loc": [250.0, 100.0], "f": i.format}]}, format=i.format)[1]
+    ok("  dus de mana, sta unde a fost pus", tuple(i.plansa.loc["d:1"]) == (250.0, 100.0))
+    ad = {"sectiuni": [_sec(D, 1, "sus", [(30, 25), (190, 25)], sep=True)], "detalii": [_det(D, 1, "s:1", (190, 14), 10, k="fata")]}
+    ok("detaliu pe o sectiune noua", {"s:1", "d:1"} <= set(D.fa(adaos=ad)[1].plansa.v))
+    i = D.fa(vederi=["fata"], adaos={"detalii": [_det(D, 1, "sus", (190, 25), 9)]})[1]
+    ok("  fara vederea lui, se spune", any("Un detaliu nu se arata" in q for q in i.note), str(i.note))
+    # ---- cotele puse de la coada la cap
+    i = D.fa()[1]
+    dwg = D.fa(cote=False, adaos={"cote": [_cota(D, i, "fata", "vert", [(210, 20), (210, 0)], (220, 10))]})[0]
+    q = [e for d in _toate(dwg, "DIMENSION") for e in dwg.blocks.get(d.dxf.geometry).query("LINE") if abs(e.dxf.start.x - e.dxf.end.x) < 1e-6]
+    ok("cota de sus in jos: sagetile raman intre linii", len(q) == 1 and abs(q[0].dxf.start.y - q[0].dxf.end.y) < 20, str([(e.dxf.start, e.dxf.end) for e in q]))
+    # ---- piesa se modifica
+    ad = {"sectiuni": [_sec(D, 1, "sus", [(30, 85), (190, 25)])]}
+    s = d.op(d.op(4)["schita_id"])
+    e = copy.deepcopy(s["schita"].elemente)
+    e[3]["c"] = [40.0, 75.0]
+    s["schita"] = Schita(e, s["schita"].info)
+    t = dteh.Desen(d).fa(adaos=ad)[1].plansa.sec["fata"]
+    ok("gaura mutata: traseul merge dupa ea", round(-t.drum[0][2], 3) == 75, str(t.drum))
+
+
+def mouse_vederi(r, w, cap):
+    """Tabul Vederi, cu mouse-ul."""
+    from PySide6 import QtCore, QtGui
+    from PySide6.QtTest import QTest
+    Qt = QtCore.Qt
+    w.doc.fise.clear()
+    w.a_desen.trigger()
+    f = w.f_desen
+    f.move(-6000, 0)
+    QTest.qWait(50)
+    v, U, fisa = f.vizor, f.a_unelte, f.fisa
+
+    def ec(k, q):
+        return v.pe_ecran(f.info.plansa.pe_hartie(k, q)).toPoint()
+
+    def muta(p, b=Qt.NoButton):
+        r.app.sendEvent(v, QtGui.QMouseEvent(QtCore.QEvent.MouseMove, QtCore.QPointF(p), QtCore.QPointF(v.mapToGlobal(p)), Qt.NoButton, b,
+                                             Qt.NoModifier))
+
+    def clic(p, b=Qt.LeftButton):
+        muta(p)
+        QTest.mouseClick(v, b, Qt.NoModifier, p)
+
+    def titlu(k):
+        a, b, _r = next(o for o in f.info.plansa.ob if o.cheie == ("e", k)).caps[0]
+        return v.pe_ecran((a + b) / 2).toPoint()
+    U["traseu"].trigger()
+    ok("tabul Vederi, unealta Traseu sectiune", f.taburi.tabText(f.taburi.currentIndex()) == "Vederi" and "primul punct" in f.ajutor.text(),
+       f.ajutor.text())
+    clic(ec("sus", (30, 85)))
+    muta(ec("sus", (190, 25)))
+    ok("  traseul se vede, cu treapta, inainte de a fi gata", any(s[0] == "frant" and len(s[1]) == 4 for s in v.semne), str(v.semne))
+    if cap:
+        f.grab().save(os.path.join(cap, "74_traseu.png"))
+    clic(ec("sus", (190, 25)))
+    clic(ec("sus", (110, 55)))
+    ok("  un punct inapoi nu se ia, se spune", len(f.un["p"]) == 2 and "intoarce" in f.ajutor.text(), f.ajutor.text())
+    clic(ec("sus", (150, 50)), Qt.RightButton)
+    ok("  clic dreapta: sectiunea este gata", f.un is None and len(fisa()["sectiuni"]) == 1 and f.info.plansa.sec["fata"].id == 1)
+    ok("  bifa sectiunii programului asteapta", not f.sect.isEnabled())
+    f.a_undo.trigger()
+    ok("  Anuleaza o scoate", not fisa().get("sectiuni") and f.info.plansa.sec["fata"].id is None and f.sect.isEnabled())
+    f.a_redo.trigger()
+    f.a_separat.setChecked(True)
+    U["traseu"].trigger()
+    clic(ec("sus", (30, 25)))
+    clic(ec("sus", (190, 25)))
+    QTest.keyClick(f, Qt.Key_Return)
+    f.a_separat.setChecked(False)
+    ok("Enter termina; a doua, pe vedere noua", [m["id"] for m in fisa()["sectiuni"]] == [1, 2] and "s:2" in f.info.plansa.v and f.isVisible())
+    # ---- detaliul
+    U["detaliu"].trigger()
+    clic(ec("fata", (197, 15)))
+    muta(ec("fata", (203, 15)))
+    ok("detaliu: cercul se vede cu raza lui", v.eticheta.startswith("R ") and v.semne[-1][0] == "arc", v.eticheta)
+    clic(ec("fata", (203, 15)))
+    ok("  al doilea clic il pune pe plansa", len(fisa()["detalii"]) == 1 and "d:1" in f.info.plansa.v and abs(fisa()["detalii"][0]["r"] - 6) < 0.6,
+       str(fisa().get("detalii")))
+    U["detaliu"].trigger()
+    clic(ec("sus", (60, 95)))
+    clic(ec("sus", (62, 95)))
+    ok("  cerc fara nimic in el: se spune", len(fisa()["detalii"]) == 1 and "nu este nimic" in f.ajutor.text(), f.ajutor.text())
+    f.unealta(None)
+    a = f.info.plansa.loc["d:1"]
+    p = titlu("d:1")
+    muta(p)
+    QTest.mousePress(v, Qt.LeftButton, Qt.NoModifier, p)
+    q = p + QtCore.QPoint(15, 30)
+    muta(p + QtCore.QPoint(7, 15), Qt.LeftButton)
+    muta(q, Qt.LeftButton)
+    QTest.mouseRelease(v, Qt.LeftButton, Qt.NoModifier, q)
+    b = f.info.plansa.loc["d:1"]
+    ok("detaliul se muta tragand de titlu", abs(b[0] - a[0] - 15 / v.z) < 0.1 and abs(b[1] - a[1] + 30 / v.z) < 0.1, f"{a} {b}")
+    clic(titlu("d:1"))
+    f.a_scari[10].trigger()
+    ok("  scara lui din meniu", fisa()["detalii"][0]["s"] == 10 and "(10:1)" in f.info.plansa.v["d:1"].text)
+    U["vert"].trigger()
+    clic(ec("d:1", (197, 20)))
+    clic(ec("d:1", (197, 11.4)))
+    clic(ec("d:1", (199, 15)))
+    ok("  cota pe detaliu, la marimea adevarata", _masurat(f.vizor_dwg()) == ["8,6"], str(_masurat(f.vizor_dwg())))
+    f.unealta(None)
+    if cap:
+        f.taburi.setCurrentIndex(2)
+        f.grab().save(os.path.join(cap, "75_detaliu.png"))
+    cx = os.path.join(adaos.dt, "cu_detaliu.dxf")
+    f.salveaza_dxf(cx)
+    x = ezdxf.readfile(cx)
+    ok("  in DXF-ul salvat", "8,6" in _masurat(x) and any("Detaliu" in e.dxf.text for e in _toate(x, "TEXT")))
+    U["sterge"].trigger()
+    clic(titlu("d:1"))
+    ok("detaliul sters, cu cota lui", not fisa().get("detalii") and not fisa().get("cote"))
+    clic(titlu("s:2"))
+    ok("  si sectiunea de pe vedere noua", [m["id"] for m in fisa()["sectiuni"]] == [1] and "s:2" not in f.info.plansa.v)
+    f.accept()
+
+
 def fereastra(dt, cap):
     from PySide6 import QtCore, QtGui
     from PySide6.QtTest import QTest
@@ -580,6 +789,7 @@ def fereastra(dt, cap):
         w.f_desen.accept()
         adaos.dt = dt
         cotare(r, w, cap)
+        mouse_vederi(r, w, cap)
         for o in w.doc.ops:
             if o["tip"] == "extrude":
                 o["vizibil"] = False
