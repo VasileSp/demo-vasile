@@ -1,11 +1,51 @@
 """Panourile comenzilor Planuri, Figuri 2D, Trim si Masura (celelalte sunt in panouri.py)."""
 from PySide6 import QtCore, QtWidgets
 
-from .panouri import Numar, _Panou
+from .panouri import Numar, PanouExtrude, _Panou
 from .profile import nr
 from .solid import Plan
 
 W = QtWidgets
+
+
+class PanouRevolve(PanouExtrude):
+    """Ca la Extrude, cu axa si unghiul in locul bazei si al distantei; `cere` da "profil", "multe" sau felul axei."""
+
+    def __init__(self):
+        super().__init__()
+        self.ax, self.unghi, self.e_ax = W.QComboBox(), Numar(360.0, pozitiv=True), W.QLabel()
+        self.e_ax.setWordWrap(True)
+        self.ax.setToolTip("Axa trebuie sa fie in planul desenului; profilul o poate atinge, dar nu o poate trece")
+        for text, cod in (("Linie sau muchie (clic)", "linie"), ("Prin doua puncte (clic)", "puncte"),
+                          ("Axa X a planului", "plan0"), ("Axa Y a planului", "plan1")):
+            self.ax.addItem(text, cod)
+        self.ax.activated.connect(lambda _i: self.cere.emit(self.ax.currentData()))
+        for w in (self.baza, self.cota, self.dist):
+            self.form.setRowVisible(w, False)
+        k = self.form.getWidgetPosition(self.baza)[0]
+        self.form.insertRow(k, "Axa", self.ax)
+        self.form.insertRow(k + 1, "", self.e_ax)
+        self.form.insertRow(k + 2, "Unghiul [°]", self.unghi)
+        self.unghi.schimbat.connect(self.schimbat)
+        self.unghi.returnPressed.connect(self.gata)
+
+    def pune_plan(self, plan):
+        super().pune_plan(plan)
+        if hasattr(self, "ax"):
+            for k in (0, 1):
+                self.ax.setItemText(2 + k, f"Axa {plan.axe[k]} a planului")
+
+    def fel_ax(self):
+        return self.ax.currentData()
+
+    def pune_ax(self, a):
+        t = "linie" if a is None or a["tip"] in ("linie", "muchie", "axe") else a["tip"] + str(a.get("dir", ""))
+        self.ax.setCurrentIndex(self.ax.findData(t))
+
+    def arata_ax(self, text, lipsa):
+        self.e_ax.setText(text)
+        self.form.setRowVisible(self.e_ax, bool(text) and self.fel_ax() == "linie")
+        self.ax.setStyleSheet("QComboBox { border:2px solid #e8590c; }" if lipsa else "")
 
 
 class PanouPlan(_Panou):

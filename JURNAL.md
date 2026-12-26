@@ -2,6 +2,29 @@
 
 Cele mai noi sus. La fiecare sesiune: ce a cerut utilizatorul, ce s-a facut, ce s-a hotarat, unde s-a ramas.
 
+## 27.12.2026 - v0.11 (Revolve; desenul tehnic facut singur)
+
+**Cerinta:** un buton de generare automata a desenului tehnic din piesa 3D si un buton Revolve, in jurul unei axe alese
+arbitrar, pentru un profil importat sau desenat.
+
+**Facut:**
+- Revolve (tasta R): axa = o linie din desen (si o latura a profilului), o muchie de corp, doua puncte, X sau Y. Unghi oarecare, mai
+  multe forme odata, unire, gauri si copii in corpurile rotite.
+- Desen tehnic (Ctrl+D, tabul Piesa si meniul Fisier): vederi, sectiune A - A prin gauri (dreapta sau in trepte), axe, cote,
+  notele gaurilor pe grupe, raze, filete, vedere izometrica, chenar si indicator cu masa. Formatul si scara se aleg singure; totul se
+  poate schimba in fereastra. Se salveaza DXF (piesa 1:1, cote adevarate) si PDF.
+- Reparat: gaura din lateralul unui cilindru extrudat putea lasa la varf o pelicula de 0,00006 mm.
+
+**Hotarat (de confirmat de utilizator):** axa Revolve este in planul desenului, iar profilul nu o poate trece. Dispunerea este
+europeana. Cotele pornesc din coltul din stanga jos (la piesele rotunde, din centru); de la 5 valori in sus se scriu in coordonate.
+La mai multe corpuri se cotaza numai marimea totala. Arborii nu se sectioneaza. Vederile sunt dupa axele piesei: gaurile
+inclinate se vad, dar nu primesc nota. Tolerante, rugozitati si tratamente nu se pun.
+
+**Verificat:** autotest in saptesprezece parti. Pe placa cu 39 de gauri de stanta plansa apare in ~2,5 s prima data, apoi
+fiecare schimbare ~0,4 s (aproape tot timpul este calculul liniilor ascunse, OpenCASCADE).
+
+**Unde s-a ramas:** utilizatorul incearca v0.11.
+
 ## 26.12.2026 - v0.10 (plan pe o suprafata)
 
 **Cerinta:** la Planuri, si plan pe o suprafata.

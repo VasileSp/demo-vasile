@@ -14,14 +14,15 @@ from OCP.BRepCheck import BRepCheck_Analyzer
 from OCP.BRepGProp import BRepGProp
 from OCP.BRepMesh import BRepMesh_IncrementalMesh
 from OCP.BRepOffsetAPI import BRepOffsetAPI_DraftAngle, BRepOffsetAPI_ThruSections
-from OCP.BRepPrimAPI import BRepPrimAPI_MakeCone, BRepPrimAPI_MakePrism
+from OCP.BRep import BRep_Builder
+from OCP.BRepPrimAPI import BRepPrimAPI_MakeCone, BRepPrimAPI_MakePrism, BRepPrimAPI_MakeRevol
 from OCP.BRepTools import BRepTools
 from OCP.collections import Array1_double, Array1_gp_Pnt, Array1_int, List_TopoDS_Shape
 from OCP.GC import GC_MakeArcOfCircle
 from OCP.GCPnts import GCPnts_TangentialDeflection
 from OCP.Geom import Geom_BSplineCurve
 from OCP.GeomAbs import GeomAbs_CurveType, GeomAbs_SurfaceType
-from OCP.gp import gp_Ax2, gp_Ax3, gp_Circ, gp_Dir, gp_Pln, gp_Pnt, gp_Trsf, gp_Vec
+from OCP.gp import gp_Ax1, gp_Ax2, gp_Ax3, gp_Circ, gp_Dir, gp_Pln, gp_Pnt, gp_Trsf, gp_Vec
 from OCP.GProp import GProp_GProps
 from OCP.IFSelect import IFSelect_ReturnStatus
 from OCP.IMeshTools import IMeshTools_MeshAlgoType, IMeshTools_Parameters
@@ -31,7 +32,7 @@ from OCP.STEPControl import STEPControl_StepModelType, STEPControl_Writer
 from OCP.TopAbs import TopAbs_Orientation, TopAbs_ShapeEnum
 from OCP.TopExp import TopExp_Explorer
 from OCP.TopLoc import TopLoc_Location
-from OCP.TopoDS import TopoDS
+from OCP.TopoDS import TopoDS, TopoDS_Compound
 
 
 class EroareSolid(Exception):
@@ -210,6 +211,36 @@ def extrude(profil, plan, dist, sens="+"):
     return s
 
 
+def rotatie(p, d, u):
+    """Matricea rotirii cu u [grade] in jurul axei prin p, cu directia (unitara) d."""
+    a = math.radians(u)
+    K = np.array([[0, -d[2], d[1]], [d[2], 0, -d[0]], [-d[1], d[0], 0]], float)
+    M = np.eye(4)
+    M[:3, :3] = np.eye(3) + math.sin(a) * K + (1 - math.cos(a)) * K @ K
+    M[:3, 3] = p - M[:3, :3] @ p
+    return M
+
+
+def revolve(profil, plan, p, d, u0, unghi):
+    """Corpul facut de profil, rotit in jurul axei (p, d) din planul lui, de la u0 pe unghiul dat [grade]."""
+    f = fata(profil, plan)
+    if u0:
+        f = mutat(f, rotatie(p, d, u0))
+    ax = gp_Ax1(gp_Pnt(*(float(v) for v in p)), _dir(d))
+    m = BRepPrimAPI_MakeRevol(f, ax) if unghi >= 360 else BRepPrimAPI_MakeRevol(f, ax, math.radians(unghi))
+    if not m.IsDone():
+        raise EroareSolid("Profilul nu poate fi rotit in jurul acestei axe.")
+    s = m.Shape()
+    g = GProp_GProps()
+    BRepGProp.VolumeProperties_s(s, g)
+    if g.Mass() < 0:
+        s = s.Reversed()
+    b = list(_exploreaza(s, TopAbs_ShapeEnum.TopAbs_SOLID))
+    if len(b) != 1 or not BRepCheck_Analyzer(b[0]).IsValid():
+        raise EroareSolid("Corpul rezultat nu este valid.")
+    return b[0]
+
+
 def con(p0, p1, plan, h, sens, unghi):
     """Corpul cu pereti inclinati dintre profilul p0 (in plan) si p1 (acelasi profil largit, la distanta h).
     unghi [grade] > 0 = se largeste. Fetele sunt plane si conuri exacte."""
@@ -322,17 +353,47 @@ def scade(corp, unelte):
     raise rau
 
 
-def adancime(P, T, plan, sens):
+def adancime(P, b, T, plan, sens):
     """Cat se intinde corpul de la plan in directia golului; T = pozitia planului (montaj).
-    P = punctele lui (`puncte`): cutia de incadrare OCC poate fi mai mare decat corpul."""
+    P, b = `puncte`, `bombate`: cutia de incadrare OCC poate fi mai mare decat corpul."""
     v = T[:3, :3] @ plan.n * (1 if sens == "+" else -1)
-    return float(((P - (T[:3, :3] @ plan.o + T[:3, 3])) @ v).max())
+    return departe(P, b, v) - float((T[:3, :3] @ plan.o + T[:3, 3]) @ v)
 
 
 def puncte(s):
-    """Punctele muchiilor corpului. Ajung pentru intinderea lui in orice directie: toate fetele facute aici sunt plane sau
-    riglate (cilindri, conuri, extrudari), deci cel mai departe ajung pe marginea lor. Fara triangulare: este mult mai iute."""
+    """Punctele muchiilor corpului. Ajung pentru intinderea lui in orice directie cand toate fetele sunt plane sau riglate
+    (cilindri, conuri, extrudari): cel mai departe ajung pe marginea lor. Fara triangulare: este mult mai iute. Pentru
+    sfere, toruri si suprafete de rotatie vezi `bombate`."""
     return np.vstack(muchii(s))
+
+
+_BOMBATE = {GeomAbs_SurfaceType.GeomAbs_Sphere, GeomAbs_SurfaceType.GeomAbs_Torus,
+            GeomAbs_SurfaceType.GeomAbs_SurfaceOfRevolution}
+
+
+def bombate(s):
+    """Fetele care pot iesi in afara marginii lor (sfera, tor, suprafata de rotatie), ca o singura forma, sau None."""
+    f = [f for f in _exploreaza(s, TopAbs_ShapeEnum.TopAbs_FACE) if BRepAdaptor_Surface(TopoDS.Face(f)).GetType() in _BOMBATE]
+    if not f:
+        return None
+    c, b = TopoDS_Compound(), BRep_Builder()
+    b.MakeCompound(c)
+    for x in f:
+        b.Add(c, x)
+    return c
+
+
+def departe(P, b, v):
+    """Cat de departe ajunge corpul in directia (unitara) v; P = `puncte`, b = `bombate`."""
+    h = float((P @ v).max())
+    if b is not None:
+        i = int(np.argmin(np.abs(v)))
+        x = np.cross(np.eye(3)[i], v)
+        x /= np.linalg.norm(x)
+        M = np.eye(4)
+        M[:3, :3] = np.vstack([x, np.cross(v, x), v])
+        h = max(h, float(cutie_exacta(mutat(b, M))[1][2]))
+    return h
 
 
 def comun(a, b):

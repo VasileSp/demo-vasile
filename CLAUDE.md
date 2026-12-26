@@ -7,9 +7,10 @@ sesiuni, pe doua calculatoare (acasa si la fabrica).
 1. `git pull` la inceput. Se citesc acest fisier si `JURNAL.md` (cerintele utilizatorului, deciziile, unde s-a ramas).
 2. Dupa fiecare schimbare terminata si verificata: nota in `JURNAL.md`, commit si `git push`, fara sa mai intrebi
    (sincronizarea cu fabrica este ceruta de utilizator).
-3. Verificarea (obligatoriu `TOTAL OK` la toate treisprezece; se ruleaza deodata, cu rapoarte diferite, ~50 s):
+3. Verificarea (obligatoriu `TOTAL OK` la toate saptesprezece; se ruleaza deodata, cu rapoarte diferite, ~70 s):
    `python modelare3d.py --autotest r1.txt --calcul`, la fel `--fereastra`, `--goluri`, `--fereastra2`, `--puncte`, `--fereastra3`,
-   `--gauri`, `--fereastra4`, `--figuri`, `--fereastra5`, `--multe`, `--fereastra6`, `--legatura` (ferestrele sunt in afara ecranului; `--capturi` scrie imaginile in `capturi/` langa raport - de privit la orice schimbare de aspect).
+   `--gauri`, `--fereastra4`, `--figuri`, `--fereastra5`, `--multe`, `--fereastra6`,
+   `--rotire`, `--fereastra7`, `--desen`, `--fereastra8`, `--legatura` (ferestrele sunt in afara ecranului; `--capturi` scrie imaginile in `capturi/` langa raport - de privit la orice schimbare de aspect).
 4. Versiunea: `VERSIUNE` / `DATA_VERSIUNE` in `m3d/__init__.py`.
 
 Git: ramura `modelare3d` din repo-ul PUBLIC VasileSp/demo-vasile. Nu se pun desene, piese sau date ale firmei
@@ -36,6 +37,8 @@ Git: ramura `modelare3d` din repo-ul PUBLIC VasileSp/demo-vasile. Nu se pun dese
 - Taburi: Planuri (paralele sau inclinate fata de cele standard, sau pe o suprafata), Figuri 2D (cerc, dreptunghi, linie, trim; in XY sau in planul
   ales), Masura (orizontala, verticala, aliniata, unghiulara).
 - Desenare complexa: porneste DXF Manager cu proiectia corpurilor pe plan; desenul de acolo vine in planul din 3D.
+- Revolve: profilul importat sau desenat se roteste in jurul unei axe alese oricum in planul lui.
+- Desen tehnic: un buton face singur desenul tehnic din piesa 3D.
 - Butoanele in partea de sus a ecranului; in stanga, arborele cu operatiile.
 - Interfata si documentele fara diacritice (ca in celelalte programe); numerele cu virgula.
 - Doua incercari 3D mai vechi in DXF Manager nu i-au placut: functiile noi se fac dupa cerintele lui, pe rand,
@@ -60,6 +63,9 @@ Git: ramura `modelare3d` din repo-ul PUBLIC VasileSp/demo-vasile. Nu se pun dese
   `_Tine` (pleaca ce nu s-a mai folosit). `_goleste_multe` taie golurile consecutive odata si renunta (False) cand depind unul
   de altul; atunci se fac pe rand. `solid.plasa` citeste numai fetele si muchiile noi (`_FETE`, `_LINII`, dupa TShape).
   Triangularea Delabella numai la fete plane: la cele curbe lasa uneori fata goala.
+- Revolve (`revolve`): `ax` = linie din desen / muchie / axe / directia planului / doua puncte, rezolvata de `Document.axa`; geometria
+  prin `_geo_rev` (nu `_geo`), `st[oid]["rev"]`; elementele "rot" = cercurile facute de colturile profilului. `rotire.py` = comanda.
+  Golul in suprafata curba porneste cu 1e-4 deasupra varfului exact (`loc_gol`), altfel ramane o pelicula.
 - Mai multe forme: `Fereastra.alese` = [(sid, profil)], `sel` = prima; la Gol, `cmd["lista"]` = [{"forma", "loc"}] ("forma",
   "loc", "op" = ale primeia). Operatiile facute odata au acelasi `grup` (`Document.grup`, `extrude_multe`, `gauri`).
 - Golurile (`_goleste`): unealta = corp drept + con; `st[gol]` are contururile (`p`) si inaltimile (`h`) la "start",
@@ -88,6 +94,12 @@ Git: ramura `modelare3d` din repo-ul PUBLIC VasileSp/demo-vasile. Nu se pun dese
 - DXF Manager: `desen_complex.py` (butonul, urmarirea fisierului), `schimb.py` (desenul dus si intors; reperele pe straturile
   PROIECTIE_3D, DESEN_3D), `legatura_dxfm.py` (ruleaza in procesul DXF Manager-ului, ii inlocuieste numai Salveaza; foloseste
   din el `App`, `load_file`, `save_changes`, `confirm_discard`, `NON_PROFILE_LAYERS`). Codul DXF Manager nu se schimba de aici.
+- Desenul tehnic: `desen_tehnic.py` (fara Qt): `Desen` = vederile (HLR, `_curata` leaga bucatile), sectiunea (`drum` = pe unde trece),
+  cotele din `Document.elemente`, nu ghicite din linii; `_Plansa` = asezarea si desenarea in ezdxf. DXF-ul este singura sursa: ecranul
+  si PDF-ul (`plansa.Foaie`) se deseneaza din el. Piesa este 1:1; textele si chenarul sunt marite cu inversul scarii. Straturile de
+  acolo sunt cele stiute ca "nu contur" de DXF Manager si de import. Ce costa este HLR (~0,5 s pe vedere la 40 de gauri): se tine
+  minte in `Desen._gata`. `Document.fise` = datele din indicator, in `.m3d`; numele celui care deseneaza, numai in setari.
+  `plansa.py` se importa abia la prima apasare (0,4 s).
 - Cutia de incadrare OpenCASCADE poate fi mai mare decat corpul (0,2 mm la spline): se folosesc `solid.puncte`.
 - Stilul mouse-ului se pune cu `iren.style`: pus direct in VTK, pyvista il inlocuieste la dublu-clic.
 - `m3d/montaj.py` - regulile si rezolvarea lor (Gauss-Newton pe miscarea rigida, 24 de pozitii de pornire);
@@ -96,7 +108,7 @@ Git: ramura `modelare3d` din repo-ul PUBLIC VasileSp/demo-vasile. Nu se pun dese
 - `m3d/puncte.py` - punctele de sub cursor si comanda Axe; semnele au marime fixa pe ecran (`Vedere._aseaza_semne`).
 - `m3d/goluri.py` (comanda Gol), `m3d/gaurire.py` (meniul Gauri), `m3d/copiere.py` (Sterge 2D, Copiere), `planuri.py`, `figuri.py`, `masura.py` (taburile noi; panourile in `panouri2.py`): parti din `Fereastra`, ca `ansamblu.py`.
 - `m3d/fereastra.py`, `panouri.py`, `iconite.py` - fereastra. `m3d/autotest.py`, `autotest_goluri.py`, `autotest_puncte.py`, `autotest_gauri.py`,
-  `autotest_figuri.py`, `autotest_multe.py`, `exemple.py` - verificarea.
+  `autotest_figuri.py`, `autotest_multe.py`, `autotest_rotire.py`, `autotest_desen.py`, `exemple.py` - verificarea.
 
 O operatie noua: tipul ei in `document.py` (calcul + fisier), panoul in `panouri.py`, butonul in `fereastra.py`,
 teste in `autotest.py`.

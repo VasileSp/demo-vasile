@@ -15,6 +15,7 @@ from . import dxf
 
 TOL = 0.01            # capete mai apropiate de atat [mm] se considera legate
 SAGEATA = 0.01        # abaterea maxima a corzii la afisarea arcelor [mm]
+_GAUSS = np.polynomial.legendre.leggauss(40)
 
 
 # ------------------------------------------------------------ elemente -> puncte
@@ -260,6 +261,29 @@ def _arie_element(el):
         t = dxf.arc_unghi(el)
         A += (1 if el["ccw"] else -1) * el["r"] ** 2 / 2 * (t - math.sin(t))
     return A
+
+
+def moment(p):
+    """Momentele statice ale profilului fata de axele desenului: (integrala lui x, integrala lui y), exacte ca aria."""
+    c = p.lant[0]
+    if c["t"] == "C":
+        return c["c"][0] * p.arie, c["c"][1] * p.arie
+    mx = my = 0.0
+    for e in p.lant:
+        if e["t"] == "A":
+            t = dxf.arc_unghi(e) * (1 if e["ccw"] else -1)
+            u = math.atan2(e["a"][1] - e["c"][1], e["a"][0] - e["c"][0]) + t * (_GAUSS[0] + 1) / 2
+            w, r = _GAUSS[1] * t / 2, e["r"]
+            mx += float((w * (e["c"][0] + r * np.cos(u)) ** 2 * r * np.cos(u)).sum()) / 2
+            my += float((w * (e["c"][1] + r * np.sin(u)) ** 2 * r * np.sin(u)).sum()) / 2
+            continue
+        P = np.array([e["a"], e["b"]], float) if e["t"] == "L" else \
+            np.array([(q.x, q.y) for q in bspline(e).flattening(1e-4, segments=8)], float)
+        a, b = P[:-1], P[1:]
+        q, d = a * a + a * b + b * b, b - a
+        mx += float((q[:, 0] * d[:, 1]).sum()) / 6
+        my -= float((q[:, 1] * d[:, 0]).sum()) / 6
+    return mx, my
 
 
 def _unghi_plecare(P, d):

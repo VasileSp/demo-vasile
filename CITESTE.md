@@ -21,6 +21,9 @@ Pornire: `Modelare3D.bat`.
    **Mai multe forme deodata** (la Extrude si la Gol): Ctrl + clic pe fiecare, inainte de comanda sau in timpul ei, ori
    butonul **Mai multe forme** din panou si apoi clicuri simple. Inca un clic pe o forma o scoate. Fiecare forma apare
    separat in arbore; la modificare, bifa **Se schimba toate...** le tine impreuna.
+   **Revolve** - roteste profilul in jurul unei axe din planul lui: clic pe o linie din desen (si pe o latura a profilului) sau pe
+   o muchie de corp, ori din lista Axa: prin doua puncte, X sau Y. Unghiul: 360 = corp intreg. Profilul poate atinge axa,
+   dar nu o poate trece. Gauri, unire si copiere merg ca la Extrude.
 4. **Gol** - scoate dintr-un corp o forma: un contur din desen sau marginea altui gol. Programul intreaba ce fel de gol este:
    - **Gaura de stanta** (orice forma): portiune dreapta, apoi aceeasi forma largita pe unghi pana jos;
    - **Gaura de stift** (cerc): cilindru de sus pana jos;
@@ -48,6 +51,14 @@ Pornire: `Modelare3D.bat`.
    - **Simetric, fara oglindire** - copia vine in locul simetric, dar nu este intoarsa.
    Golul copiat taie toate corpurile pe care le intalneste in locul nou.
 
+11. **Desen tehnic** - face singur plansa piesei: vederile de care este nevoie (dispunere europeana), sectiunea A - A prin
+   gauri (in trepte daca trebuie), axe, cote, notele gaurilor ("2 x M8 x 15 adanc"), vederea izometrica, chenar si indicator.
+   Formatul si scara se aleg singure. In stanga se pot schimba: corpul (sau toate), formatul, scara, vederile, sectiunea, liniile
+   ascunse, cotele si datele din indicator; masa se socoteste din material. Rotita mareste, tras = muta, dublu-clic = toata foaia.
+   **Salveaza DXF** (piesa 1:1, cotele raman cote si se pot muta in DXF Manager sau alt CAD) si **Salveaza PDF**.
+   Desenul nu se schimba singur dupa ce a fost salvat: dupa o modificare a piesei se apasa din nou butonul.
+   Tolerantele, rugozitatile si tratamentele nu se pot ghici din corp: se adauga pe DXF.
+
 Butoanele de mai sus sunt in tabul **Piesa**. Celelalte taburi:
 
 - **Planuri** - planul in care se deseneaza si se importa (scris jos, in dreapta): XY, XZ, YZ, **Plan paralel** (la o
@@ -67,7 +78,7 @@ patrat = capat. Aproape de un punct apar numele si coordonatele lui.
 
 In arbore: bifa arata / ascunde, dublu-clic modifica, clic dreapta redenumeste sau sterge.
 Mouse: stanga tras = roteste, dreapta sau mijloc tras = muta, rotita = mareste la cursor.
-Taste: E Extrude, G Gol, A Axe, L Linie, D Dreptunghi, C Cerc, T Trim, Del sterge, F incadreaza, Esc renunta, Ctrl+Z / Ctrl+Y anuleaza / refa, Ctrl+1..4 vederile, Ctrl+5 vedere pe plan.
+Taste: E Extrude, R Revolve, G Gol, A Axe, L Linie, D Dreptunghi, C Cerc, T Trim, Del sterge, F incadreaza, Esc renunta, Ctrl+Z / Ctrl+Y anuleaza / refa, Ctrl+1..4 vederile, Ctrl+5 vedere pe plan, Ctrl+D desen tehnic.
 
 Piesa se salveaza in fisier `.m3d` (contine si desenele). Corpurile vizibile se exporta STEP din meniul Fisier.
 Desenele si piesele NU se sincronizeaza prin Git, fiindca depozitul este public.

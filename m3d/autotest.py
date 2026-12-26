@@ -709,13 +709,16 @@ def ruleaza(raport):
         sys.excepthook = lambda t, v, tb: erori.append("".join(traceback.format_exception(t, v, tb)))
         exemple.placa(os.path.join(dt, "placa.dxf"))
         exemple.capac(os.path.join(dt, "capac.dxf"))
-        from . import autotest_figuri as i, autotest_gauri as h, autotest_goluri as g, autotest_multe as m, autotest_puncte as q
+        from . import autotest_desen as d, autotest_figuri as i, autotest_gauri as h, autotest_goluri as g
+        from . import autotest_multe as m, autotest_puncte as q, autotest_rotire as t
         toate = {"--calcul": lambda: calcul(dt), "--fereastra": lambda: fereastra(dt, cap),
                  "--goluri": lambda: g.calcul(dt), "--fereastra2": lambda: g.fereastra(dt, cap),
                  "--puncte": lambda: q.calcul(dt), "--fereastra3": lambda: q.fereastra(dt, cap),
                  "--gauri": lambda: h.calcul(dt), "--fereastra4": lambda: h.fereastra(dt, cap),
                  "--figuri": lambda: i.calcul(dt), "--fereastra5": lambda: i.fereastra(dt, cap),
                  "--multe": lambda: m.calcul(dt), "--fereastra6": lambda: m.fereastra(dt, cap),
+                 "--rotire": lambda: t.calcul(dt), "--fereastra7": lambda: t.fereastra(dt, cap),
+                 "--desen": lambda: d.calcul(dt), "--fereastra8": lambda: d.fereastra(dt, cap),
                  "--legatura": lambda: i.legatura(dt, cap)}
         parti = [f for a, f in toate.items() if a in sys.argv] or list(toate.values())
         for f in parti:

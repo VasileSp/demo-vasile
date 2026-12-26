@@ -16,6 +16,13 @@ Operatii:
                                                     indicele liniei din profil care da suprafata laterala;
                                                     baza se muta singura cand extrudarea aceea se modifica
     uneste: True = se uneste cu corpurile de mai sus pe care le atinge pe o suprafata
+  revolve: {"id", "tip": "revolve", "nume", "vizibil", "schita_id", "profil", "ax", "unghi": grade (360 = complet), "sens":
+            "+" = pleaca spre normala desenului | "-" | "=" simetric, "uneste", "culoare", "grup"}
+    ax    : axa, in planul desenului: {"tip": "linie", "op": desenul, "el": linia (si una ajutatoare)}, {"tip": "muchie",
+            "m": elementul unui corp, ca la montaj}, {"tip": "axe", "op", "dir": 0 | 1}, {"tip": "plan", "dir": 0 | 1} = axa
+            X / Y a planului, prin originea lui, sau {"tip": "puncte", "a", "b"} = prin doua puncte importante
+    elementele lui: "cerc" cu "la": "rot" = cercul facut de inceputul elementului "el"; "start" / "sfarsit" = capetele,
+            numai la rotirea incompleta
   montaj : {"id", "tip": "montaj", "nume", "vizibil", "corp": o extrudare a piesei montate, "reguli": [vezi montaj.py]}
     elementele regulilor: {"op", "tip": "cerc" | "muchie" | "punct" | "axa", "el": indicele elementului din profil,
     "la": "start" | "sfarsit" | "varf" (muchia dintre baze care pleaca din inceputul elementului)} sau o suprafata
@@ -63,7 +70,7 @@ import shapely
 
 from . import VERSIUNE, cote, dxf, gauri, montaj, profile, solid, taiere
 
-FORMAT = 8
+FORMAT = 9
 
 
 PLAN0 = {"plan": "XY", "cota": 0.0, "dx": 0.0, "dy": 0.0, "nume": "Gauri"}      # "desenul" gaurilor puse direct pe corp
@@ -160,6 +167,7 @@ class _Tine(dict):
 class Document:
     def __init__(self):
         self.ops, self.cale, self.modificat = [], None, False
+        self.fise = {}                           # datele din indicatorul desenului tehnic, pe corp ("0" = toata piesa)
         self._undo, self._redo = [], []
         self._solide, self._uniri, self._montaje, self._unelte = _Tine(1000), _Tine(1000), _Tine(300), _Tine(4000)
         self._taieri, self._muchii, self._puncte, self._stari = _Tine(1500), _Tine(60), _Tine(300), _Tine(24)
@@ -216,14 +224,21 @@ class Document:
 
     def extrude_multe(self, date):
         """Cate o extrudare de fiecare forma, un singur pas de anulat; date = lista de operatii (dictionare)."""
-        ops = [dict(d, tip="extrude", vizibil=True, dist=float(d["dist"]), baza=dict(d.get("baza") or {"tip": "schita"}))
-               for d in date]
+        return self._pune_multe([dict(d, tip="extrude", vizibil=True, dist=float(d["dist"]),
+                                      baza=dict(d.get("baza") or {"tip": "schita"})) for d in date], "Extrude")
+
+    def revolve(self, date):
+        """La fel, corpuri de rotatie."""
+        return self._pune_multe([{"unghi": 360.0, "sens": "+", "uneste": False, **d, "tip": "revolve", "vizibil": True}
+                                 for d in date], "Revolve")
+
+    def _pune_multe(self, ops, nume):
         for o in ops:                            # intai se verifica, apoi intra in arbore
             self.calculeaza(o)
         self._inainte()
         grup = {"grup": self._id()} if len(ops) > 1 else {}
         for o in ops:
-            o.update(id=self._id(), nume=self._nume("Extrude"), **grup)
+            o.update(id=self._id(), nume=self._nume(nume), **grup)
             self.ops.append(o)
         return ops
 
@@ -249,7 +264,7 @@ class Document:
             return
         nou = dict(o, **val)
         if set(val) - {"nume", "vizibil", "culoare", "sterse"}:
-            if o["tip"] == "extrude":
+            if o["tip"] in ("extrude", "revolve"):
                 self.calculeaza(nou)
             elif o["tip"] in ("gol", "axe"):
                 self._verifica(nou, oid)
@@ -289,6 +304,8 @@ class Document:
             r = [g[k]["op"] for g in o.get("reguli", ()) for k in "ab"]
             r += [(x or {}).get("op") for x in (o.get("punct"), o.get("pct"), (o.get("pus") or {}).get("pct"))]
             r += [cote.op_ref(o[k]) for k in "ab" if o["tip"] == "cota"]
+            ax = o.get("ax") or {}
+            r += [ax.get("op")] + [(ax.get(k) or {}).get("op") for k in "mab"]
             r += [o["plan"]] if isinstance(o.get("plan"), int) else []
             b = o.get("baza")                    # la un plan este numele planului standard
             r += [o.get("corp"), o.get("cu"), o.get("schita_id"), o.get("din"), b.get("op") if isinstance(b, dict) else None,
@@ -363,8 +380,14 @@ class Document:
         return s, p
 
     def calculeaza(self, o, st=None):
-        """Corpul unei operatii Extrude, inainte de montaje (pastrat pana se schimba datele lui)."""
+        """Corpul unei operatii Extrude sau Revolve, inainte de montaje (pastrat pana se schimba datele lui)."""
         s, p = self.profil(o)
+        if o.get("tip") == "revolve":
+            r = self.rotirea(o, st)
+            k = (s["schita"], p.cheie, r.cheie)
+            if k not in self._solide:
+                self._solide[k] = solid.revolve(p, r.pl, r.p, r.d, r.u[0], abs(r.u[1] - r.u[0]))
+            return self._solide[k]
         d = self.baza_dist(o, st)
         pl = self.plan(s)
         k = (s["schita"], p.cheie, pl.cheie, d, o["dist"], o["sens"])
@@ -373,8 +396,164 @@ class Document:
         return self._solide[k]
 
     def volum(self, o):
-        """Volumul unei extrudari, exact din aria profilului."""
-        return self.profil(o)[1].arie * o["dist"]
+        """Volumul unei extrudari sau al unui corp de rotatie, exact din aria profilului."""
+        p = self.profil(o)[1]
+        if o.get("tip") == "revolve":
+            return self.rotirea(o).raza * p.arie * math.radians(o["unghi"])
+        return p.arie * o["dist"]
+
+    # ---- axa de rotatie
+    def axa(self, o, st):
+        """Axa operatiei Revolve, in spatiu -> (un punct, directia unitara, textul)."""
+        a, s = o["ax"], self.op(o["schita_id"])
+        if a["tip"] == "plan":
+            pl = self.plan_ref(self.plan(s).ref)
+            q, v, t = pl.o, (pl.x, pl.y)[a["dir"]], f"axa {pl.axe[a['dir']]} a planului {pl.nume}"
+        elif a["tip"] == "linie":
+            d = self.op(a["op"])
+            e = d and "schita" in d and a["el"] < len(d["schita"].elemente) and d["schita"].elemente[a["el"]]
+            if not e or e["t"] != "L":
+                raise solid.EroareSolid("Linia aleasa ca axa nu mai exista.")
+            if d is s and a["el"] in o["profil"]:         # exact latura profilului, cu capetele ei unite
+                p = self.profil(o)[1]
+                e = p.lant[p.idx.index(a["el"])]
+            q, r = self.plan(d).p3([e["a"], e["b"]])
+            v, t = r - q, f"o linie din {d['nume']}"
+        elif a["tip"] == "muchie":
+            e = self.element(a["m"], st)
+            q, v, t = e["linie"][0], e["linie"][-1] - e["linie"][0], f"o muchie de la {self.nume(a['m']['op'])}"
+        elif a["tip"] == "axe":
+            if a["op"] not in st:
+                raise solid.EroareSolid("Axele alese nu mai exista.")
+            pl = self.plan_ref(self.op(a["op"])["plan"])
+            q, v = st[a["op"]]["p0"], (pl.x, pl.y)[a["dir"]]
+            t = f"{self.nume(a['op'])}, paralela cu {pl.axe[a['dir']]}"
+        else:
+            q, r = (self.punct(a[k], st).p for k in "ab")
+            v, t = r - q, "prin doua puncte"
+        L = float(np.linalg.norm(v))
+        if L < 1e-6:
+            raise solid.EroareSolid("Axa trebuie sa treaca prin doua puncte diferite.")
+        return np.array(q, float), v / L, t
+
+    def rotirea(self, o, st=None):
+        """Datele rotirii, inainte de montaje: axa (p, d), w = de la axa spre profil, u = unghiurile de la inceput si de la
+        sfarsit [grade], de la w spre normala planului; p2, d2, w2 = aceleasi in desen; raza = a centrului de greutate."""
+        s, p = self.profil(o)
+        if not 0 < o["unghi"] <= 360:
+            raise solid.EroareSolid("Unghiul trebuie sa fie intre 0 si 360 de grade.")
+        if o.get("ax") is None:
+            raise solid.EroareSolid("Alegeti axa.")
+        q, v, _t = self.axa(o, st if st is not None else self.stare(o.get("id"))["st"])
+        pl = self.plan(s)
+        if abs(v @ pl.n) > 1e-7 or abs((q - pl.o) @ pl.n) > 1e-4:
+            raise solid.EroareSolid("Axa trebuie sa fie in planul desenului.")
+        p2, d2 = np.array(pl.p2(q)), np.array([v @ pl.x, v @ pl.y])
+        w2 = np.array([-d2[1], d2[0]])
+        raza = float((np.array(profile.moment(p)) / p.arie - p2) @ w2)
+        if raza < 0:
+            w2, raza = -w2, -raza
+        d2 = np.array([w2[1], -w2[0]])           # asa, rotirea pozitiva pleaca spre normala planului
+        M = np.eye(4)
+        M[:2, :2], M[:2, 3] = np.vstack([d2, w2]), [-d2 @ p2, -w2 @ p2]
+        jos = float(profile.cutie([profile.mutat(e, M) for e in p.lant])[0][1])
+        if jos < -profile.TOL:
+            raise solid.EroareSolid("Axa trece prin profil. Profilul trebuie sa fie de o singura parte a ei (o poate atinge).")
+        if jos < 1e-4:                           # capetele liniilor se leaga cu toleranta: profilul atinge exact axa
+            p2, raza = p2 + w2 * jos, raza - jos
+        u = {"+": (0.0, o["unghi"]), "-": (-o["unghi"], 0.0), "=": (-o["unghi"] / 2, o["unghi"] / 2)}[o["sens"]]
+        d, w = pl.x * d2[0] + pl.y * d2[1], pl.x * w2[0] + pl.y * w2[1]
+        q = pl.p3([p2])[0]
+        return SimpleNamespace(pl=pl, p=q, d=d, w=w, u=u, p2=p2, d2=d2, w2=w2, raza=raza, plin=o["unghi"] >= 360,
+                               cheie=(pl.cheie, *np.round(np.concatenate([q, d]), 10).tolist(), *u))
+
+    def _geo_rev(self, oid, st):
+        """Ca `_geo`, pentru un corp de rotatie: locul punctelor din profil la un unghi dat."""
+        r, T, p = st[oid]["rev"], st[oid]["T"], st[oid]["p"]["start"]
+        sr = lambda P: ((np.asarray(P, float).reshape(-1, 2) - r.p2) @ r.d2, (np.asarray(P, float).reshape(-1, 2) - r.p2) @ r.w2)
+
+        def pct(P, u):
+            (s, h), a = sr(P), np.radians(np.asarray(u, float)).reshape(-1, 1)
+            Q = r.p + s[:, None] * r.d + h[:, None] * (np.cos(a) * r.w + np.sin(a) * r.pl.n)
+            return Q @ T[:3, :3].T + T[:3, 3]
+        return SimpleNamespace(oid=oid, p=p, r=r, T=T, sr=sr, pct=pct, dir=lambda v: T[:3, :3] @ v,
+                               el=dict(zip(p.idx, p.lant)), h={} if r.plin else dict(zip(("start", "sfarsit"), r.u)),
+                               spre=lambda u: T[:3, :3] @ (r.pl.n * math.cos(math.radians(u)) - r.w * math.sin(math.radians(u))))
+
+    def _fete_rev(self, oid, st):
+        g = self._geo_rev(oid, st)
+        out, m = [], sum(g.r.u) / 2
+        c = g.p.poligon.representative_point().coords[0]
+        for (la, u), s in zip(g.h.items(), (-1, 1)):
+            out.append((la, g.pct([c], u)[0], g.spre(u) * s))
+        for i, e in g.el.items():                # laturile perpendiculare pe axa fac discuri
+            if e["t"] == "L":
+                t = profile.tangenta(e)
+                if abs(t @ g.r.d2) < 1e-9:
+                    out.append((i, g.pct([profile.mijloc(e)], m)[0], g.dir(g.r.d) * float(np.sign(np.array([t[1], -t[0]]) @ g.r.d2))))
+        return out
+
+    def _departare_rev(self, oid, q, st):
+        g = self._geo_rev(oid, st)
+        r = g.r
+        v = g.T[:3, :3].T @ (np.asarray(q) - g.T[:3, 3]) - r.p
+        s, x, y = float(v @ r.d), float(v @ r.w), float(v @ r.pl.n)
+        h = math.hypot(x, y)
+        pt = shapely.Point(r.p2 + r.d2 * s + r.w2 * h)
+        dl, inn = float(g.p.poligon.exterior.distance(pt)), g.p.poligon.contains(pt)
+        if r.plin:
+            return dl
+        m = sum(r.u) / 2
+        a = (math.degrees(math.atan2(y, x)) - m + 180) % 360 - 180         # de la mijlocul rotirii
+        cap = abs(abs(a) - (r.u[1] - r.u[0]) / 2)
+        cap = h * math.sin(math.radians(min(cap, 90.0)))
+        afara = abs(a) > (r.u[1] - r.u[0]) / 2
+        return math.hypot(cap, 0.0 if inn else dl) if afara else min(dl, cap) if inn else dl
+
+    def _element_rev(self, g, tip, i, la):
+        """Ca `_element`: cercurile facute de colturi, axa si, la capetele rotirii incomplete, laturile profilului."""
+        e, ref = g.el[i], {"op": g.oid, "tip": tip, "el": i, "la": la}
+        d = g.dir(g.r.d)
+        cap = profile.capete(e)
+        if tip == "axa":
+            s = g.sr(g.p.pts)[0]
+            ln = g.pct([g.r.p2 + g.r.d2 * s.min(), g.r.p2 + g.r.d2 * s.max()], 0.0)
+            return dict(ref=ref, tip=tip, p=ln.mean(axis=0), d=d, linie=ln, text="axa de rotatie")
+        if la == "rot":
+            s, h = (float(v[0]) for v in g.sr([cap[0]]))
+            u = np.linspace(*(g.r.u if not g.r.plin else (0.0, 360.0)), 73)
+            return dict(ref=ref, tip=tip, p=g.pct([g.r.p2 + g.r.d2 * s], 0.0)[0], d=d, linie=g.pct(np.repeat([cap[0]], len(u), axis=0), u),
+                        r=h, text=f"{montaj.NUME_EL[tip]} Ø{profile.nr(2 * h)}")
+        u = g.h[la]
+        if tip == "cerc":
+            t = ("Ø" + profile.nr(2 * e["r"])) if e["t"] == "C" else ("R" + profile.nr(e["r"]))
+            return dict(ref=ref, tip=tip, p=g.pct([e["c"]], u)[0], d=g.spre(u), linie=g.pct(profile.puncte(e), u),
+                        r=e["r"], text=f"{montaj.NUME_EL[tip]} {t}")
+        if tip == "punct":
+            return dict(ref=ref, tip=tip, p=g.pct([cap[0]], u)[0], d=None, linie=None, text="varf")
+        ln = g.pct([e["a"], e["b"]], u)
+        L = float(np.linalg.norm(ln[1] - ln[0]))
+        return dict(ref=ref, tip=tip, p=ln.mean(axis=0), d=(ln[1] - ln[0]) / L, linie=ln, text=f"muchie {profile.nr(L)} mm")
+
+    def _este_rev(self, g, tip, i, la):
+        """Exista elementul acesta la corpul de rotatie?"""
+        e = g.el.get(i)
+        if e is None:
+            return False
+        if tip == "axa":
+            return True
+        if la == "rot":
+            return tip == "cerc" and e["t"] != "C" and float(g.sr([profile.capete(e)[0]])[1][0]) > 1e-6
+        return la in g.h and (e["t"] in "CA" if tip == "cerc" else e["t"] == "L" if tip == "muchie" else e["t"] != "C")
+
+    def _elemente_rev(self, oid, st):
+        g, out = self._geo_rev(oid, st), []
+        for j, (i, e) in enumerate(zip(g.p.idx, g.p.lant)):
+            colt = len(g.p.lant) > 1 and float(profile.tangenta(e) @ profile.tangenta(g.p.lant[j - 1], True)) < 0.9998
+            for tip, la in [("cerc", "rot")] * colt + [(t, la) for la in g.h for t in ("cerc", "muchie") + ("punct",) * colt]:
+                if self._este_rev(g, tip, i, la):
+                    out.append(self._element_rev(g, tip, i, la))
+        return out
 
     def volum_corp(self, c):
         """Volumul unui corp din `evalueaza` (unit sau nu)."""
@@ -460,6 +639,8 @@ class Document:
         """Suprafetele plane: [(numele din `baza`, un punct, normala spre exteriorul materialului)]."""
         if not st[oid]["p"]:
             return []
+        if "rev" in st[oid]:
+            return self._fete_rev(oid, st)
         g = self._geo(oid, st)
         a, b = g.h["start"], g.h["sfarsit"]
         sg = -1 if g.gol else 1                  # peretii golului privesc spre interiorul lui
@@ -478,6 +659,8 @@ class Document:
 
     def _departare(self, oid, q, st):
         """Cat de departe este punctul 3D q de suprafata extrudarii sau a golului."""
+        if "rev" in st[oid]:
+            return self._departare_rev(oid, q, st)
         g = self._geo(oid, st)
         q = g.T[:3, :3].T @ (np.asarray(q) - g.T[:3, 3])
         h = float((q - g.pl.o) @ g.pl.n)
@@ -545,6 +728,10 @@ class Document:
             f = next((f for f in self.fete_op(ref["op"], st) if f[0] == ref["fata"]), None)
             if f:
                 return dict(ref=ref, tip="fata", p=f[1], d=f[2], linie=None, text="suprafata")
+        elif "rev" in st[ref["op"]]:
+            g = self._geo_rev(ref["op"], st)
+            if self._este_rev(g, ref["tip"], ref["el"], ref["la"]):
+                return self._element_rev(g, ref["tip"], ref["el"], ref["la"])
         else:
             g = self._geo(ref["op"], st)
             e = g.el["start"].get(ref["el"]) if ref["la"] in (*g.h, "varf", "") else None
@@ -559,6 +746,9 @@ class Document:
         """Cercurile, muchiile si varfurile care exista pe corp, de ales pentru montaj."""
         out = []
         for k in self._cu_geometrie(corp):
+            if "rev" in corp["st"][k]:
+                out += self._elemente_rev(k, corp["st"])
+                continue
             g = self._geo(k, corp["st"])
             for j, (i, e) in enumerate(zip(g.p.idx, g.p.lant)):
                 colt = len(g.p.lant) > 1 and \
@@ -613,8 +803,10 @@ class Document:
                 text = e["text"].replace("cerc", "centru") if fel == "centru" else fel
                 out.append(dict(ref={"op": r["op"], "el": r["el"], "la": r["la"], "pct": fel}, fel=fel, p=e["p"], text=text,
                                 el=None))
-                if fel == "centru":              # si mijlocul arcelor
-                    x = self._geo(r["op"], corp["st"]).el[r["la"]][r["el"]]
+                if fel == "centru" and r["la"] != "rot":     # si mijlocul arcelor
+                    st = corp["st"]
+                    x = self._geo_rev(r["op"], st).el[r["el"]] if "rev" in st[r["op"]] else \
+                        self._geo(r["op"], st).el[r["la"]][r["el"]]
                     if x["t"] == "A":
                         ref = dict(out[-1]["ref"], pct="mijloc")
                         out.append(dict(ref=ref, fel="mijloc", p=self.punct(ref, corp["st"]).p, text="mijloc", el=None))
@@ -636,6 +828,20 @@ class Document:
                 if ref["el"] < len(e) else None
             if q:
                 return SimpleNamespace(p=pl.p3([q[1]])[0], plan=pl.ref, n=pl.n, text=q[2])
+        elif "rev" in st[ref["op"]]:
+            g = self._geo_rev(ref["op"], st)
+            tip = {"centru": "cerc", "capat": "punct"}.get(ref["pct"], "muchie")
+            e = g.el.get(ref["el"])
+            if ref["pct"] == "mijloc" and e and e["t"] == "A":
+                tip = "cerc"
+            if self._este_rev(g, tip, ref["el"], ref["la"]):
+                q = self._element_rev(g, tip, ref["el"], ref["la"])
+                p = g.pct([profile.mijloc(e)], g.h[ref["la"]])[0] if ref["pct"] == "mijloc" else q["p"]
+                # planul in care sta: cel al cercului, sau cel standard mai apropiat
+                n = q["d"] if q["d"] is not None and tip == "cerc" else g.spre(g.h.get(ref["la"], 0.0))
+                plan = g.r.pl.ref if abs(n @ g.r.pl.n) > 1 - 1e-9 else ("YZ", "XZ", "XY")[int(np.argmax(np.abs(n)))]
+                return SimpleNamespace(p=p, plan=plan, n=n, text=q["text"].replace("cerc", "centru") if ref["pct"] == "centru"
+                                       else ref["pct"])
         elif st[ref["op"]]["p"]:
             g = self._geo(ref["op"], st)
             la = ("start", "sfarsit") if ref["la"] == "varf" else (ref["la"],)
@@ -667,6 +873,8 @@ class Document:
         """Muchiile inchise ale golurilor din corp, din care poate porni alt gol: elemente cu tip "contur"."""
         out = []
         for k in self._cu_geometrie(corp):
+            if "rev" in corp["st"][k]:
+                continue
             g = self._geo(k, corp["st"])
             if g.gol:
                 for la, p in corp["st"][k]["p"].items():
@@ -707,10 +915,26 @@ class Document:
                 out += [self._element(g, "muchie", i, "start"), self._element(g, "punct", i, "start")]
         return out
 
+    @staticmethod
+    def _la_axa(g, q):
+        """Punctul 3D fata de axa de rotatie: (in lungul ei, departarea)."""
+        v = g.T[:3, :3].T @ (np.asarray(q) - g.T[:3, 3]) - g.r.p
+        s = float(v @ g.r.d)
+        return [s], [float(np.linalg.norm(v - g.r.d * s))]
+
     def axa_la(self, corp, q):
         """Suprafata cilindrica pe care se afla punctul q -> elementul "axa" sau None."""
         best = (0.6, None)                       # punctul vine de pe triunghiurile afisate, nu de pe cilindrul exact
         for k in self._cu_geometrie(corp):
+            if "rev" in corp["st"][k]:
+                g, d = self._geo_rev(k, corp["st"]), self._departare(k, q, corp["st"])
+                if d < best[0]:                  # orice suprafata curba, in afara de discuri si capete
+                    s, h = (float(v[0]) for v in self._la_axa(g, q))
+                    pt = shapely.Point(g.r.p2 + g.r.d2 * s + g.r.w2 * h)
+                    i, e = min(g.el.items(), key=lambda t: shapely.LineString(profile.puncte(t[1])).distance(pt))
+                    if e["t"] != "L" or abs(profile.tangenta(e) @ g.r.d2) > 1e-9:
+                        best = (d, self._element_rev(g, "axa", i, ""))
+                continue
             g = self._geo(k, corp["st"])
             for i, e in g.el["start"].items():
                 if e["t"] in "CA":
@@ -838,9 +1062,9 @@ class Document:
                 else:
                     nou = {"id": o["id"], "forma": self.calculeaza(o, st), "membri": [o["id"]], "st": st}
                     s, p = self.profil(o)
-                    a, b = self._inaltimi(o, self.baza_dist(o, st))
+                    a, b = self._inaltimi(o, self.baza_dist(o, st)) if o["tip"] == "extrude" else (0.0, 0.0)
                     st[o["id"]] = dict(op=o, s=s, p={"start": p, "sfarsit": p}, h={"start": a, "sfarsit": b},
-                                       T=np.eye(4))
+                                       T=np.eye(4), **({} if o["tip"] == "extrude" else {"rev": self.rotirea(o, st)}))
                 if o.get("uneste"):
                     corpuri, cu = self._adauga(corpuri, nou)
                     if cu:
@@ -863,8 +1087,8 @@ class Document:
     def _adancime(self, forma, T, pl, sens):
         k = id(forma)
         if k not in self._puncte:
-            self._puncte[k] = (solid.puncte(forma), forma)
-        return solid.adancime(self._puncte[k][0], T, pl, sens)
+            self._puncte[k] = (solid.puncte(forma), solid.bombate(forma), forma)
+        return solid.adancime(*self._puncte[k][:2], T, pl, sens)
 
     def _largit(self, p, d):
         k = (id(p), round(d, 10))
@@ -1177,7 +1401,7 @@ class Document:
             if c["id"] not in corpuri and not set(corpuri) & set(c["membri"]):
                 continue
             # locul din desen si, la piesele montate facute din acelasi desen, locul unde le-a dus montajul
-            ale = [k for k in self._ops_corp(c) if st[k]["s"] is sc and st[k]["op"]["tip"] == "extrude"]
+            ale = [k for k in self._ops_corp(c) if st[k]["s"] is sc and st[k]["op"]["tip"] in ("extrude", "revolve")]
             pe_loc = any(np.allclose(st[k]["T"], np.eye(4)) for k in ale)
             for cu in [None] + [k for k in ale if not np.allclose(st[k]["T"], np.eye(4))]:
                 T = st[cu]["T"] if cu else np.eye(4)
@@ -1187,7 +1411,7 @@ class Document:
                     continue
                 n = pl.n * (1 if sens == "-" else -1)
                 v, o0 = T[:3, :3] @ n, T[:3, :3] @ pl.o + T[:3, 3]
-                h = max(float((q - o0) @ v) for q in solid.puncte(x))
+                h = solid.departe(solid.puncte(x), solid.bombate(x), v) - float(o0 @ v)
                 rang = (bool(cu) or pe_loc, h)          # intai corpurile facute din desenul formei, apoi cel mai de sus
                 if best is None or rang > best[0]:
                     best = (rang, h, c, x, n, v, o0, cu)
@@ -1201,6 +1425,9 @@ class Document:
                 if b:
                     return dict(corp=b["op"], sens=sens, baza=b, **cu)
         a = pl.axa[1]
+        e = solid.departe(solid.puncte(x), x, v) - float(o0 @ v)
+        if solid.bombate(x) is not None or e > h + 1e-7:         # suprafata curba: putin deasupra varfului ei adevarat
+            h = max(e, h) + 1e-4                                 # (muchiile din `puncte` sunt linii frante), sa nu ramana o pelicula
         return dict(corp=c["id"], sens=sens, baza={"tip": "plan", "cota": round(float((pl.o + n * h) @ a), 6)}, **cu)
 
     @staticmethod
@@ -1273,11 +1500,25 @@ class Document:
         M = self.matrice(o, k, (pl.x, pl.y), cutie)
         el = [(st[m], la, e) for m in ([g] if g is not None else self._cu_geometrie(corp))
               for la, p in st[m]["p"].items() for e in p.lant]
-        semn = lambda N: {self._amprenta(e, lambda q, s=s, la=la: self._loc(s, la, q, N)) for s, la, e in el}
+        rev = [self._geo_rev(m, st) for m in ([] if g is not None else self._cu_geometrie(corp)) if "rev" in st[m]]
+        el = [t for t in el if "rev" not in t[0]]
+        semn = lambda N: {self._amprenta(e, lambda q, s=s, la=la: self._loc(s, la, q, N)) for s, la, e in el} | {
+            x for r in rev for x in self._amprenta_rev(r, N)}
         if semn(M) == semn(np.eye(4)):
             raise solid.EroareSolid(self.PESTE)
         self._taieri[cheie] = (M, corp["forma"])     # corpul tinut in viata: id-ul lui ramane unic
         return M
+
+    @staticmethod
+    def _amprenta_rev(g, N):
+        """Cercurile unui corp de rotatie dus de miscarea N (si capetele, daca rotirea nu este completa)."""
+        f = lambda q: tuple((np.round(N[:3, :3] @ q + N[:3, 3], 3) + 0.0).tolist())
+        for e in g.p.lant:
+            q = e["c"] if e["t"] == "C" else profile.capete(e)[0]
+            s, h = (float(v[0]) for v in g.sr([q]))
+            yield "rot", f(g.pct([g.r.p2 + g.r.d2 * s], 0.0)[0]), round(h, 3)
+            if g.h:
+                yield "cap", frozenset(f(g.pct([q], u)[0]) for u in g.h.values())
 
     def _loc(self, s, la, q, N):
         """Punctul 2D q de pe conturul `la` al elementului de stare s, dus de miscarea N."""
@@ -1518,6 +1759,12 @@ class Document:
             p = solid.Plan(k)
             if abs(p.n @ n) > 1 - 1e-9:
                 return {"std": k, "cota": round(float(q @ p.axa[1]), 9)}
+        if "rev" in st[b["op"]]:                 # X in lungul axei la capete; pe un disc, spre normala desenului
+            g = self._geo_rev(b["op"], st)
+            x = g.dir(g.r.d) if b["fata"] in g.h else g.dir(g.r.w)
+            c = g.pct([g.r.p2], 0.0)[0]
+            c = c + n * float((q - c) @ n) if b["fata"] not in g.h else c + n * o["cota"]
+            return {k: [round(float(v), 12) for v in w] for k, w in (("o", c), ("x", x), ("y", np.cross(n, x)))}
         g = self._geo(b["op"], st)
         e = g.el["start"].get(b["fata"])
         if e is None:                            # capetele extrudarii, fundul unei gauri: axele desenului
@@ -1665,7 +1912,8 @@ class Document:
             ops.append(d)
         tmp = cale + ".tmp"
         with open(tmp, "w", encoding="utf-8") as fh:
-            json.dump({"program": "modelare3d", "format": FORMAT, "versiune": VERSIUNE, "operatii": ops}, fh)
+            json.dump({"program": "modelare3d", "format": FORMAT, "versiune": VERSIUNE, "operatii": ops,
+                       **({"desene": self.fise} if self.fise else {})}, fh)
         os.replace(tmp, cale)                   # fisierul vechi ramane intreg daca scrierea esueaza
         self.cale, self.modificat = cale, False
 
@@ -1678,6 +1926,7 @@ class Document:
         if d.get("format", 0) > FORMAT:
             raise ValueError(f"Piesa este facuta cu o versiune mai noua ({d.get('versiune')}). Actualizati programul.")
         doc = cls()
+        doc.fise = d.get("desene") or {}
         for o in d["operatii"]:
             if "elemente" in o:
                 o["schita"] = Schita(o.pop("elemente"), o.pop("info"))
