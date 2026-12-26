@@ -24,6 +24,8 @@ orientare (este numai deplasata). La modificarea copiilor 3D numarul lor ramane 
 
 **Verificat:** autotest in sase parti; miscarea mouse-ului pe desene reale de pana la 25 000 de linii: sub 0,1 s.
 
+**Confirmat de utilizator:** la simetria fara oglindire copia este doar deplasata, cu aceeasi orientare.
+
 **Unde s-a ramas:** utilizatorul incearca v0.6.
 
 ## 26.12.2026 - v0.5 (gaura de surub: tarod, trecere, lamaj)
