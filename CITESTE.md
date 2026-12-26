@@ -51,7 +51,8 @@ Pornire: `Modelare3D.bat`.
 Butoanele de mai sus sunt in tabul **Piesa**. Celelalte taburi:
 
 - **Planuri** - planul in care se deseneaza si se importa (scris jos, in dreapta): XY, XZ, YZ, **Plan paralel** (la o
-  distanta) sau **Plan inclinat** (la un unghi, in jurul unei axe). Clic pe un punct: planul trece prin el. **Alege planul**
+  distanta) **Plan inclinat** (la un unghi, in jurul unei axe) sau **Plan pe suprafata** (clic pe o suprafata plana a unui corp;
+  planul merge cu ea cand piesa se modifica). La cel paralel si la cel inclinat, clic pe un punct: planul trece prin el. **Alege planul**
   da lista planurilor facute, iar **Vedere pe plan** priveste drept planul ales.
 - **Figuri 2D** - **Linie**, **Dreptunghi**, **Cerc**: clic in desen sau valorile scrise si Enter. Mouse-ul se agata de
   puncte si de linii. La Linie, Esc termina linia inceputa, inca un Esc termina comanda. **Trim**: clic pe bucata de linie

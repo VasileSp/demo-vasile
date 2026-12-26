@@ -2,6 +2,22 @@
 
 Cele mai noi sus. La fiecare sesiune: ce a cerut utilizatorul, ce s-a facut, ce s-a hotarat, unde s-a ramas.
 
+## 26.12.2026 - v0.10 (plan pe o suprafata)
+
+**Cerinta:** la Planuri, si plan pe o suprafata.
+
+**Facut:** butonul "Plan pe suprafata" in tabul si in meniul Planuri: clic pe o suprafata plana a unui corp (si fundul unei
+gauri), apoi Enter. Planul devine cel de lucru si merge cu suprafata cand se modifica piesa. Campul Departarea il duce
+la o distanta de suprafata, spre exterior (0 = chiar pe ea).
+
+**Hotarat (de confirmat de utilizator):** pe suprafetele paralele cu XY, XZ sau YZ coordonatele raman ale piesei; pe un perete
+inclinat se masoara de la coltul lui de jos, X pe muchie, Y in sus. Un montaj facut dupa plan nu muta planul. Daca
+suprafata dispare, planul ramane unde era, iar in arbore apare cu rosu.
+
+**Verificat:** autotest in treisprezece parti (550 de verificari).
+
+**Unde s-a ramas:** utilizatorul incearca v0.10.
+
 ## 26.12.2026 - v0.9 (mai multe forme la Extrude si Gol; programul mai iute)
 
 **Cerinta:** la Extrude si la Gol sa se poata alege mai multe forme. Programul are latenta: de optimizat.

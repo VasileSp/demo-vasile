@@ -28,6 +28,44 @@ def drept(x0, y0, x1, y1):
 
 
 def calcul(dt):
+    # ---- plan pe suprafata
+    d = Document()
+    o = d.adauga_figura([dict(t="L", a=a, b=b) for a, b in (([0., 0.], [60., 0.]), ([60., 0.], [30., 40.]), ([30., 40.], [0., 0.]))])
+    e = d.extrude(o["id"], d.schita(o).profile[0].cheie, 20, "+")
+    pe = lambda fata, cota=0.0: d.fa_plan(fel="suprafata", baza={"tip": "fata", "op": e["id"], "fata": fata}, cota=cota)
+    s, j, m, i = pe("sfarsit"), pe("start", 3.0), pe(0), pe(1)
+    P = lambda x: d.plan_ref(x["id"])
+    ok("plan pe fata de sus: coordonatele piesei", np.allclose(P(s).p3([(3, 4)])[0], (3, 4, 20)) and np.allclose(P(s).n, (0, 0, 1)))
+    ok("departarea se masoara spre exterior", abs(P(j).o[2] + 3) < 1e-9)
+    ok("plan pe fata din spate: XZ", P(m).axe == ("X", "Z") and abs(P(m).o[1]) < 1e-9)
+    I = P(i)
+    ok("plan pe perete inclinat: de la coltul de jos, normala in afara", np.allclose(I.o, (60, 0, 0)) and
+       np.allclose(I.x, (-0.6, 0.8, 0)) and np.allclose(I.y, (0, 0, 1)) and np.allclose(I.n, (0.8, 0.6, 0)), str((I.o, I.x, I.n)))
+    c = d.adauga_figura([dict(t="C", c=[25.0, 10.0], r=5.0)], i["id"])
+    x = d.extrude(c["id"], d.schita(c).profile[0].cheie, 7, "+", uneste=True)
+    aprox("extrudare perpendiculara pe perete", solid.volum(d.evalueaza()[0][0]["forma"]), 1200 * 20 + math.pi * 25 * 7, 1e-5)
+    d.modifica(e["id"], dist=35.0)
+    ok("planul urca odata cu fata", abs(P(s).o[2] - 35) < 1e-9 and not d.evalueaza()[1], str(d.evalueaza()[1]))
+    d.anuleaza()
+    ok("anuleaza duce si planul inapoi", abs(P(s).o[2] - 20) < 1e-9)
+    f = os.path.join(dt, "pe.m3d")
+    d.salveaza(f)
+    ok("se pastreaza in fisier", np.allclose(Document.deschide(f).plan_ref(i["id"]).o, I.o))
+    k = d.adauga_figura([dict(t="C", c=[25.0, 12.0], r=5.0)])
+    pr = next(q for q in d.schita(k).profile if q.lant[0]["t"] == "C")
+    lg = d.loc_gol({"schita_id": k["id"], "profil": list(pr.cheie)}, None, [e["id"]])
+    h = d.gol(schita_id=k["id"], profil=list(pr.cheie), fel="simplu", unghi=0.0, drept=0.0, dist=8.0, **lg)
+    fund = d.fa_plan(fel="suprafata", baza={"tip": "fata", "op": h["id"], "fata": "sfarsit"}, cota=0.0)
+    ok("plan pe fundul unei gauri", abs(P(fund).o[2] - 12) < 1e-9)
+    d.sterge(h["id"])
+    ok("sters odata cu gaura", d.op(fund["id"]) is None)
+    d.modifica(e["id"], profil=list(pr.cheie), schita_id=k["id"])
+    r = d.evalueaza()[1]
+    ok("suprafata disparuta: se spune, planul ramane unde era", "nu mai exista" in r.get(i["id"], "") and
+       np.allclose(P(i).o, I.o) and s["id"] not in r, str(r))
+    d.anuleaza()
+    ok("planul tine de corpul lui", {q["id"] for q in d.dependente(e["id"])} == {q["id"] for q in (s, j, m, i, c, x)})
+
     # ---- planuri
     d = Document()
     p = d.fa_plan(fel="paralel", baza="XY", cota=25.0)
@@ -319,6 +357,27 @@ def fereastra(dt, cap=None):
         ok("planul mutat la 45 duce corpul", np.allclose((z.min(), z.max()), (45, 55)), str((z.min(), z.max())))
         but(w.a_plan["XY"])
         ok("inapoi in XY", w.plan_lucru == "XY" and w.a_plan["XY"].isChecked() and "XY" in w.st_plan.text())
+
+        # plan pe suprafata
+        n0 = len(w.doc.ops)
+        but(w.a_psup)
+        ok("Plan pe suprafata asteapta clicul", pp.fel == "suprafata" and not pp.b_ok.isEnabled() and w.a_psup.isChecked())
+        v.priveste("izo")
+        R.clic((40, 25, 55))
+        ok("planul sta pe fata aleasa", pp.b_ok.isEnabled() and "proba" in v.planuri and
+           abs(v.planuri["proba"]["plan"].o[2] - 55) < 1e-9, pp.mesaj.text())
+        R.poza("54a_plan_suprafata")
+        tasta(pp.cota)
+        p3 = w.doc.ops[-1]
+        ok("plan pe suprafata: plan de lucru", len(w.doc.ops) == n0 + 1 and p3["fel"] == "suprafata" and
+           w.plan_lucru == p3["id"] and "Z 55" in w._plan_text(p3), w._plan_text(p3))
+        w.modifica(p3["id"])
+        R.scrie(pp.cota, "5")
+        tasta(pp.cota)
+        ok("departarea de suprafata", abs(w.doc.plan_ref(p3["id"]).o[2] - 60) < 1e-9)
+        w.a_undo.trigger()
+        w.a_undo.trigger()
+        ok("anulat, planul de lucru revine la XY", len(w.doc.ops) == n0 and w.plan_activ().ref == "XY")
 
         # masuri
         tab(3)

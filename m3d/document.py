@@ -4,7 +4,8 @@ Operatii:
   plan   : {"id", "tip": "plan", "nume", "vizibil", "fel": "paralel" | "inclinat", "baza": "XY"|"XZ"|"YZ", "cota": distanta
             fata de el; la cel inclinat si "axa": "x" | "y" = axa bazei in jurul careia se inclina, "unghi" [grade],
             "loc": unde este axa pe cealalta directie}. Oriunde se cere un plan ("plan": ...) se scrie numele unuia
-            standard sau id-ul unei operatii `plan`.
+            standard sau id-ul unei operatii `plan`. "fel": "suprafata": "baza" = suprafata unui corp (ca la extrude), "cota" =
+            departarea de ea, spre exterior; "asezare" = locul calculat, refacut la fiecare schimbare a piesei.
   import : {"id", "tip": "import", "nume", "vizibil", "plan", "cota", "dx", "dy", "schita": Schita}
   desen  : la fel ca un import, dar facut in program (tabul Figuri 2D). Figurile se pot adauga si intr-un import.
   extrude: {"id", "tip": "extrude", "nume", "vizibil", "schita_id", "profil": [indicii elementelor], "dist", "sens",
@@ -299,6 +300,7 @@ class Document:
         self._inainte()
         jos = {oid} | {o["id"] for o in self.dependente(oid)}
         self.ops = [o for o in self.ops if o["id"] not in jos]
+        self._reface_2d()
 
     def anuleaza(self):
         return self._schimba(self._undo, self._redo)
@@ -800,7 +802,7 @@ class Document:
         for o in self.ops:
             if o["id"] == pana:
                 break
-            if o["tip"] != "plan":
+            if o["tip"] != "plan" or o["fel"] == "suprafata":
                 (masuri if o["tip"] == "cota" else ops).append(o)
         ops += proba
         sir = 0                                  # pana unde s-au facut deja golurile, mai multe odata
@@ -808,6 +810,12 @@ class Document:
             if i < sir:
                 continue
             try:
+                if o["tip"] == "plan":
+                    try:
+                        self.asezare(o, st)
+                    except solid.EroareSolid as e:
+                        raise solid.EroareSolid(f"{e} Planul a ramas unde era.") from e
+                    continue
                 if o["tip"] == "montaj":
                     libere[o["id"]] = self._monteaza(o, corpuri, st)
                     continue
@@ -1497,7 +1505,32 @@ class Document:
         return scos, raman
 
     # ---- planurile si masurile
+    def asezare(self, o, st):
+        """Locul unui plan pus pe o suprafata. Paralel cu un plan standard = axele si originea aceluia, deci coordonatele
+        piesei; altfel, pe peretele unei extrudari: X pe muchia de jos, de la capatul ei, Y in sus."""
+        b = o["baza"]
+        f = next((f for f in self.fete_op(b["op"], st) if f[0] == b["fata"]), None) if b["op"] in st else None
+        if f is None:
+            raise solid.EroareSolid("Suprafata pe care sta planul nu mai exista.")
+        _f, q, n = f
+        q = q + n * o["cota"]
+        for k in solid.Plan.AXE:
+            p = solid.Plan(k)
+            if abs(p.n @ n) > 1 - 1e-9:
+                return {"std": k, "cota": round(float(q @ p.axa[1]), 9)}
+        g = self._geo(b["op"], st)
+        e = g.el["start"].get(b["fata"])
+        if e is None:                            # capetele extrudarii, fundul unei gauri: axele desenului
+            x, y, c = g.dir(g.pl.x), g.dir(g.pl.y), q
+        else:
+            y, c = g.dir(g.pl.n), g.pct([e["a"], e["b"]], min(g.h["start"], g.h["sfarsit"]))
+            x = np.cross(y, n)
+            c = min(c, key=lambda v: float(v @ x)) + n * o["cota"]
+        return {k: [round(float(v), 12) for v in w] for k, w in (("o", c), ("x", x), ("y", y))}
+
     def fa_plan(self, **d):
+        if d["fel"] == "suprafata":
+            d["asezare"] = self.asezare(d, self.stare()["st"])
         return self._pune(dict(tip="plan", nume=self._nume("Plan"), vizibil=True, **d))
 
     def capat_cota(self, ref, st, alt=None):
@@ -1554,9 +1587,15 @@ class Document:
         return dict(d, c=[round(v, 9) for v in pl.p2(q.p)])
 
     def _reface_2d(self, noi=()):
-        """Copiile 2D urmeaza punctul dupa care au fost facute si desenul copiat; noi = desenele deja schimbate."""
+        """Copiile 2D urmeaza punctul dupa care au fost facute si desenul copiat; noi = desenele deja schimbate.
+        Planurile puse pe o suprafata urmeaza suprafata."""
         noi = set(noi)
         for o in self.ops:
+            if o["tip"] == "plan" and o["fel"] == "suprafata":
+                try:
+                    o["asezare"] = self.asezare(o, self.stare(o["id"])["st"])
+                except solid.EroareSolid:        # `stare` spune ca suprafata nu mai exista
+                    pass
             if o["tip"] == "copie2d" and (o.get("pct") or o["din"] in noi):
                 try:
                     d = self.cu_punct_2d(o, o["id"])

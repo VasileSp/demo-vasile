@@ -33,7 +33,7 @@ Git: ramura `modelare3d` din repo-ul PUBLIC VasileSp/demo-vasile. Nu se pun dese
 - Golul copiat taie orice corp solid pe care il intalneste. Meniul Gauri: gauri puse direct pe un corp, la coordonate
   sau in puncte, fara desen.
 - Meniul Ansamblu: corpurile se monteaza dupa reguli (centre de cerc, muchii...); piesa pleaca din locul ei din plansa.
-- Taburi: Planuri (paralele sau inclinate fata de cele standard), Figuri 2D (cerc, dreptunghi, linie, trim; in XY sau in planul
+- Taburi: Planuri (paralele sau inclinate fata de cele standard, sau pe o suprafata), Figuri 2D (cerc, dreptunghi, linie, trim; in XY sau in planul
   ales), Masura (orizontala, verticala, aliniata, unghiulara).
 - Desenare complexa: porneste DXF Manager cu proiectia corpurilor pe plan; desenul de acolo vine in planul din 3D.
 - Butoanele in partea de sus a ecranului; in stanga, arborele cu operatiile.
@@ -81,6 +81,7 @@ Git: ramura `modelare3d` din repo-ul PUBLIC VasileSp/demo-vasile. Nu se pun dese
 - Stergerea 2D: lista `sterse` la import; schita ramane intreaga, `schita(o)` da desenul fara ele, cu aceiasi indici.
 - Planul unui desen: "XY" / "XZ" / "YZ" sau id-ul unei operatii `plan`; peste tot se trece prin `Document.plan_ref` / `plan`,
   care dau `solid.Plan` (`axe`, `axa` = axa cotei, `cheie`). Nu se compara nume de planuri.
+  Planul pe suprafata are locul calculat (`asezare`), refacut de `_reface_2d`: se cheama dupa orice modificare sau stergere.
 - Desenele facute aici (`desen`) cresc prin adaugare la sfarsit; ce s-a taiat sta in `taiate`, ce s-a sters in `sterse`:
   indicii elementelor nu se schimba niciodata, fiindca extrudarile se leaga de ei. `taiere.py` = intersectiile pentru Trim.
 - Cotele (`cota`, geometria in `cote.py`) se socotesc ultimele in `stare`; se sterg fara intrebare cu ce masoara.

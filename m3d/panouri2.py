@@ -9,7 +9,8 @@ W = QtWidgets
 
 
 class PanouPlan(_Panou):
-    """Un plan paralel cu unul standard sau inclinat fata de el."""
+    """Un plan paralel cu unul standard, inclinat fata de el sau pus pe suprafata unui corp."""
+    TITLU = {"paralel": "Plan paralel", "inclinat": "Plan inclinat", "suprafata": "Plan pe suprafata"}
 
     def __init__(self):
         super().__init__("Plan paralel")
@@ -20,6 +21,8 @@ class PanouPlan(_Panou):
             self.axa.addItem("", k)
         self.cota, self.loc, self.unghi = Numar(20.0), Numar(0.0), Numar(30.0)
         self.e_cota, self.e_loc = W.QLabel(), W.QLabel()
+        self.fata, self.pe = W.QLabel(), None    # pe = suprafata aleasa (referinta)
+        self.form.addRow("Suprafata", self.fata)
         self.form.addRow("Fata de planul", self.baza)
         self.form.addRow("Se inclina in jurul", self.axa)
         self.form.addRow("Unghiul [°]", self.unghi)
@@ -35,8 +38,9 @@ class PanouPlan(_Panou):
     def pune(self, fel, o, baza="XY"):
         self.fel = o["fel"] if o else fel
         self.blockSignals(True)
-        self.titlu.setText("Modifica " + o["nume"] if o else "Plan paralel" if fel == "paralel" else "Plan inclinat")
-        self.baza.setCurrentText(o["baza"] if o else baza)
+        self.titlu.setText("Modifica " + o["nume"] if o else self.TITLU[fel])
+        self.pe = dict(o["baza"]) if self.fel == "suprafata" and o else None
+        self.baza.setCurrentText(o["baza"] if o and self.pe is None else baza)
         self.axa.setCurrentIndex(self.axa.findData(o.get("axa", "x")) if o else 0)
         self.cota.pune(o["cota"] if o else 20.0 if fel == "paralel" else 0.0)
         self.loc.pune(o.get("loc", 0.0) if o else 0.0)
@@ -45,13 +49,15 @@ class PanouPlan(_Panou):
         self._randuri()
 
     def _randuri(self, *_):
-        p, inc = Plan(self.baza.currentText()), self.fel == "inclinat"
+        p, inc, pe = Plan(self.baza.currentText()), self.fel == "inclinat", self.fel == "suprafata"
+        self.form.setRowVisible(self.fata, pe)
+        self.form.setRowVisible(self.baza, not pe)
         for k, t in enumerate(p.axe):
             self.axa.setItemText(k, f"axei paralele cu {t}")
         for w in (self.axa, self.unghi, self.loc):
             self.form.setRowVisible(w, inc)
         self.e_loc.setText(f"Axa este la {p.axe[1 - self.axa.currentIndex()]} [mm]")
-        self.e_cota.setText(f"Axa este la {p.axa[0]} [mm]" if inc else f"Distanta pe {p.axa[0]} [mm]")
+        self.e_cota.setText("Departarea [mm]" if pe else f"Axa este la {p.axa[0]} [mm]" if inc else f"Distanta pe {p.axa[0]} [mm]")
 
     def din_punct(self, q):
         """Planul trece prin punctul 3D q."""
@@ -61,7 +67,7 @@ class PanouPlan(_Panou):
             self.loc.pune(float(q @ (p.y if self.axa.currentData() == "x" else p.x)))
 
     def valori(self):
-        d = dict(fel=self.fel, baza=self.baza.currentText(), cota=self.cota.valoare())
+        d = dict(fel=self.fel, baza=self.pe if self.fel == "suprafata" else self.baza.currentText(), cota=self.cota.valoare())
         if self.fel == "inclinat":
             d.update(axa=self.axa.currentData(), unghi=self.unghi.valoare(), loc=self.loc.valoare())
         return None if None in d.values() else d

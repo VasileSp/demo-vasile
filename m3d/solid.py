@@ -56,7 +56,16 @@ class Plan:
 
     @classmethod
     def facut(cls, o):
-        """Planul unei operatii `plan`: paralel cu unul standard sau inclinat in jurul unei axe a lui."""
+        """Planul unei operatii `plan`: paralel cu unul standard, inclinat in jurul unei axe a lui sau pe o suprafata."""
+        if o["fel"] == "suprafata":
+            a = o["asezare"]
+            p = cls(a["std"], a["cota"]) if "std" in a else cls()
+            if "std" not in a:
+                p.o, p.x, p.y = (np.array(a[k], float) for k in ("o", "x", "y"))
+                p.n = np.cross(p.x, p.y)
+                p.axe, p.axa = ("X'", "Y'"), ("N", p.n)
+            p.ref, p.nume = o["id"], o["nume"]
+            return p
         p = cls(o["baza"], o["cota"])
         p.ref, p.nume = o["id"], o["nume"]
         if o["fel"] == "inclinat":

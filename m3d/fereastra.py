@@ -231,6 +231,8 @@ class Fereastra(Ansamblu, Goluri, Gaurire, Copiere, Puncte, Planuri, Figuri, Mas
                         ajutor="Plan nou, paralel cu XY, XZ sau YZ")
         self.a_pinc = A("Plan inclinat", lambda: self.plan_nou("inclinat"), "plan_inclinat",
                         ajutor="Plan nou, la un unghi fata de XY, XZ sau YZ")
+        self.a_psup = A("Plan pe suprafata", lambda: self.plan_nou("suprafata"), "plan_suprafata",
+                        ajutor="Plan nou, pe o suprafata plana a unui corp")
         self.a_pal = A("Alege planul", lambda: None, "plan", ajutor="Planul de lucru, dintre cele facute")
         self.m_pal = W.QMenu(self)
         self.m_pal.aboutToShow.connect(self._meniu_planuri)
@@ -246,7 +248,7 @@ class Fereastra(Ansamblu, Goluri, Gaurire, Copiere, Puncte, Planuri, Figuri, Mas
                                   "Unghiul dintre doua linii sau muchii"))}
         self.a_complex = A("Desenare complexa", self.deschide_dxfm, "complex",
                            ajutor="Deseneaza in DXF Manager, cu proiectia corpurilor ca reper; desenul vine inapoi aici")
-        for a in (*self.a_plan.values(), self.a_ppar, self.a_pinc, *self.a_fig.values(), self.a_trim, *self.a_mas.values()):
+        for a in (*self.a_plan.values(), self.a_ppar, self.a_pinc, self.a_psup, *self.a_fig.values(), self.a_trim, *self.a_mas.values()):
             a.setCheckable(True)
         tb = self.toolbar = self._bara("Piesa")
         tb.addAction(self.a_import)
@@ -278,7 +280,7 @@ class Fereastra(Ansamblu, Goluri, Gaurire, Copiere, Puncte, Planuri, Figuri, Mas
         t_plan, t_fig, t_mas = self._bara("Planuri"), self._bara("Figuri 2D"), self._bara("Masura")
         t_plan.addActions([*self.a_plan.values()])
         t_plan.addSeparator()
-        t_plan.addActions([self.a_ppar, self.a_pinc, self.a_pal, self.a_pdr])
+        t_plan.addActions([self.a_ppar, self.a_pinc, self.a_psup, self.a_pal, self.a_pdr])
         t_fig.addActions([*self.a_fig.values(), self.a_trim])
         t_fig.addSeparator()
         t_fig.addAction(self.a_complex)
@@ -315,7 +317,7 @@ class Fereastra(Ansamblu, Goluri, Gaurire, Copiere, Puncte, Planuri, Figuri, Mas
         m = self.menuBar().addMenu("&Planuri")
         m.addActions([*self.a_plan.values()])
         m.addSeparator()
-        m.addActions([self.a_ppar, self.a_pinc, self.a_pdr])
+        m.addActions([self.a_ppar, self.a_pinc, self.a_psup, self.a_pdr])
         m = self.menuBar().addMenu("Figuri &2D")
         m.addActions([*self.a_fig.values(), self.a_trim])
         m.addSeparator()
@@ -503,6 +505,8 @@ class Fereastra(Ansamblu, Goluri, Gaurire, Copiere, Puncte, Planuri, Figuri, Mas
             a.setChecked(self.plan_lucru == k)
         self.a_ppar.setChecked(tip == "plan" and self.p_plan.fel == "paralel")
         self.a_pinc.setChecked(tip == "plan" and self.p_plan.fel == "inclinat")
+        self.a_psup.setChecked(tip == "plan" and self.p_plan.fel == "suprafata")
+        self.a_psup.setEnabled(len(self.v.corpuri) > 0)
         for k, a in self.a_fig.items():
             a.setChecked(tip == "figura" and self.cmd["fel"] == k)
         for k, a in self.a_mas.items():
@@ -552,7 +556,9 @@ class Fereastra(Ansamblu, Goluri, Gaurire, Copiere, Puncte, Planuri, Figuri, Mas
             elif self.cmd and self.cmd["tip"] == "trim":
                 text = "Trim: clic pe bucata de linie care trebuie sa dispara. Esc = gata, Ctrl+Z = inapoi."
             elif self.cmd and self.cmd["tip"] == "plan":
-                text = "Plan: scrieti distanta sau unghiul, ori clic pe un punct prin care sa treaca. Enter = OK, Esc = renunta."
+                text = ("Plan: clic pe o suprafata plana a unui corp." if self.p_plan.pe is None else
+                        "Plan: Enter sau OK. Clic pe alta suprafata = se muta acolo. Esc = renunta.") \
+                    if self.p_plan.fel == "suprafata" else "Plan: scrieti distanta sau unghiul, ori clic pe un punct prin care sa treaca. Enter = OK, Esc = renunta."
             elif self.cmd and self.cmd["tip"] == "axe":
                 text = "Axe: clic pe un punct - centrul unui cerc, mijlocul unei linii sau muchii, un capat. Esc = gata."
             elif self.cmd and self.cmd["tip"] == "sterge2d":

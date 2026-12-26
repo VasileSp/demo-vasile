@@ -1,4 +1,4 @@
-"""Tabul Planuri: planul de lucru (in care se deseneaza), planuri paralele si inclinate. Parte din Fereastra."""
+"""Tabul Planuri: planul de lucru (in care se deseneaza), planuri paralele, inclinate si pe suprafete. Parte din Fereastra."""
 from .solid import EroareSolid, Plan
 
 
@@ -58,7 +58,10 @@ class Planuri:
         self.panou.setCurrentWidget(self.p_plan)
         self._arata_corpuri()
         w = self.p_plan.cota if self.p_plan.fel == "paralel" else self.p_plan.unghi
-        if self.v.drept_pe(Plan(self.p_plan.baza.currentText())):       # privit drept, distanta nu s-ar vedea
+        if self.p_plan.fel == "suprafata":
+            self.v.arata_puncte()
+            w = self.p_plan.cota
+        elif self.v.drept_pe(Plan(self.p_plan.baza.currentText())):       # privit drept, distanta nu s-ar vedea
             self.v.priveste("izo", incadreaza=False)
         self._plan_arata()
         w.setFocus()
@@ -67,25 +70,57 @@ class Planuri:
     def _plan_arata(self):
         d, p = self.p_plan.valori(), self.p_plan
         self._t_prev.stop()
-        rau, pl = "", None
-        if d is None:
+        rau, spus, pl = "", "Clic pe un punct (centru, mijloc, capat) = planul trece prin el.", None
+        pe = p.fel == "suprafata"
+        if pe:
+            spus = "Planul merge cu suprafata daca piesa se modifica." if p.pe else "Clic pe o suprafata plana a unui corp."
+            p.fata.setText(self.doc.nume(p.pe["op"]) if p.pe else "alegeti-o pe corp")
+        if pe and p.pe is None:
+            pass
+        elif d is None:
             rau = "Valorile marcate cu rosu nu sunt bune."
         elif d["fel"] == "inclinat" and not d["unghi"] % 180:
             rau = "La unghiul 0 planul ar fi paralel: folositi Plan paralel."
         else:
-            pl = Plan.facut(dict(d, id=0, nume="Plan nou"))
+            try:
+                if pe:
+                    d["asezare"] = self.doc.asezare(d, self.doc.stare(self.cmd["oid"])["st"])
+                pl = Plan.facut(dict(d, id=0, nume="Plan nou"))
+            except EroareSolid as e:
+                rau = str(e)
         p.b_ok.setEnabled(pl is not None)
-        p.spune(rau or "Clic pe un punct (centru, mijloc, capat) = planul trece prin el.", bool(rau))
+        p.spune(rau or spus, bool(rau))
         self._arata_planuri(pl)
-        self._arata_alegere()
+        if not pe:
+            self._arata_alegere()
         self._indica()
         self._stare()
         self.v.randeaza()
 
     def _plan_peste(self, x, y):
-        self._arata_alegere(x, y)
+        if self.p_plan.fel == "suprafata":
+            f = self.v.fata_la(x, y) if x >= 0 else None
+            self.v.sub_fata(f[:2] if f and self.v.corpuri[f[0]]["fete"][f[1]] else None)
+        else:
+            self._arata_alegere(x, y)
 
     def _plan_clic(self, x, y):
+        if self.p_plan.fel == "suprafata":
+            f = self.v.fata_la(x, y)
+            if not f:
+                return
+            c = self.v.corpuri[f[0]]
+            fp = c["fete"][f[1]]
+            b = self.doc.refera(c["corp"], *self._pe_fata(f[2], fp)) if fp else None
+            if b is None:
+                self._indica("Suprafata aceasta nu poate fi folosita." if fp else "Suprafata aleasa nu este plana.")
+                return
+            self.v.sub_fata()
+            self.p_plan.pe = b
+            self._plan_arata()
+            self.p_plan.cota.setFocus()
+            self.p_plan.cota.selectAll()
+            return
         q = self._arata_alegere(x, y)
         if q is not None:
             self.p_plan.din_punct(q["p"])
@@ -109,9 +144,12 @@ class Planuri:
         self.opreste()
         self._pune_ales(oid)
 
-    @staticmethod
-    def _plan_text(o):
+    def _plan_text(self, o):
         from .profile import nr
+        if o["fel"] == "suprafata":
+            pl = Plan.facut(o)
+            loc = "" if pl.axa[0] == "N" else f", {pl.axa[0]} {nr(float(pl.o @ pl.axa[1]))}"
+            return (f"la {nr(o['cota'])} mm de" if o["cota"] else "pe") + f" suprafata de la {self.doc.nume(o['baza']['op'])}{loc}"
         p = Plan(o["baza"])
         if o["fel"] == "paralel":
             return f"paralel cu {o['baza']}, {p.axa[0]} {nr(o['cota'])}"

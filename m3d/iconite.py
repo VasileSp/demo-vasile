@@ -60,6 +60,11 @@ def _plan(q, nume):
     elif nume == "plan_inclinat":
         fata([p + P(0, 7) for p in F["XY"]], GRI, False)
         fata([P(3, 28), P(20, 37), P(33, 17), P(16, 8)], PORT)
+    elif nume == "plan_suprafata":               # cub cu fata de sus colorata
+        A, B, C, D, j = P(20, 6), P(36, 14), P(20, 22), P(4, 14), P(0, 15)
+        fata([D, C, C + j, D + j], GRI)
+        fata([C, B, B + j, C + j], GRI)
+        fata([A, B, C, D], PORT)
     elif nume == "vedere_plan":
         fata([P(6, 14), P(34, 14), P(34, 36), P(6, 36)], ALBASTRU)
         _sageata(q, P(20, 3), P(20, 22), PORT)
