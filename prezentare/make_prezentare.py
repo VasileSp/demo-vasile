@@ -623,7 +623,7 @@ for sh_, ef_ in ((f1, "zoom"), (a1, "wipe"), (f2, "zoom"), (a2, "wipe"), (f3, "z
 p_, _ = pic(s, desen_pld(), 0.6, 3.0, 6.6, 3.8)
 A.add(s, p_, "fade", trig="after", dur=700)
 items(s, 7.5, 3.15, 5.3, [
-    ("Deschide / Importa", "direct, ca un DXF; mai multe pe acelasi desen"),
+    ("Deschide / Importa", "cu previzualizare; mai multe pe acelasi desen"),
     ("Valori exacte", "coordonate, centre si raze din fisier"),
     ("Auxiliare", "cercuri / arce ajutatoare punctat, strat AUXILIAR"),
     ("Un folder intreg", "Conversie PLD -> DXF, si in subfoldere"),

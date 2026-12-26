@@ -23,9 +23,10 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "4.99"
+VERSIUNE = "5.00"
 DATA = "26.12.2026"
 ISTORIC = [
+    ("5.00", "26.12.2026", "Previzualizare la Deschide si la Importa: fereastra noua de alegere (lista cu data si marime, cautare, folderele recente) cu desenul fisierului in dreapta. Importa: cercurile si arcele venite ca polilinii (din segmente drepte sau din doua semicercuri) devin cercuri si arce adevarate, cu centru. Curatare DXF: verificare noua, Cercuri / arce desenate din segmente drepte."),
     ("4.99", "26.12.2026", "Buton nou Importa (bara Fisier): unul sau mai multe fisiere DXF / PLD (Kovoprog) aduse pe desenul curent, unul langa altul sau la coordonatele din fisier; un singur Ctrl+Z. Tutorial nou."),
     ("4.98", "24.12.2026", "Constrangeri: o mutare care ar lasa un cerc sau un arc constrans cu raza 0 (de ex. linia tangenta adusa prin centrul cercului) este refuzata cu mesaj, iar desenul ramane neschimbat."),
     ("4.97", "24.12.2026", "Gaurire G8x: doua operatii noi, dupa ciclurile G222 si G262 din Fidia ISOGRAPH - HEL Gaura frezata elicoidal (din plin sau cu pregaura, elice de degrosare si de finisare) si FRF Filet frezat (dreapta / stanga, un dinte sau freza pieptene, 1-6 treceri), cu G23 la Fidia si CP la Fermat. Gauri pe profil (sageata de langa Cerc): gauri egale pe un contur, dupa numar, dupa pas sau in varfuri, pe contur sau la o distanta de el."),
@@ -576,6 +577,16 @@ def continut():
 
     # ---------------- 2 baza
     H1("Baza de desene")
+    H2("Deschiderea unui fisier, cu previzualizare")
+    P(f"{K('Deschide')} arata in stanga lista de fisiere DXF si PLD, iar in dreapta desenul fisierului ales, cu gabaritul "
+      "si numarul de elemente. Fisierul se deschide cu dublu-click, Enter sau butonul Deschide.")
+    IMG_("deschide_dialog.png", 14, "Fereastra Deschide: lista de fisiere si previzualizarea desenului ales.")
+    TABLE([["Element", "Ce face"],
+           ["Sus / casuta cu calea", "Folderul de deasupra; in lista casutei sunt folderele folosite recent, Desktop si "
+            "discurile. Se poate scrie si calea (folder sau fisier), apoi Enter."],
+           ["Cauta", "Raman in lista doar numele care contin textul scris."],
+           ["Nume / Modificat / KB", "Click pe titlul coloanei ordoneaza lista; al doilea click inverseaza ordinea."],
+           ["Fereastra Windows", "Fereastra obisnuita de alegere, fara previzualizare (de ex. pentru retea)."]], [5.0, 11.4])
     H2("Adaugarea unui desen in baza")
     STEPS([f"Deschideti un DXF cu {K('Deschide')} sau desenati unul nou cu {K('Nou')}.",
            f"Apasati {K('In baza')}.",
@@ -660,6 +671,8 @@ def continut():
                                   "ramane)."],
            ["Linii / arce suprapuse partial", "Liniile pe aceeasi dreapta (sau arcele cu acelasi centru si raza) "
                                               "care se acopera se reunesc intr-un singur element."],
+           ["Cercuri / arce desenate din segmente drepte", "Poligonul cu multe laturi mici devine cerc sau arc adevarat, "
+            "cu centru si diametru (abatere sub 0,002 mm). Un hexagon sau alt poligon cu laturi mari ramane neschimbat."],
            ["Zgomot numeric (ex. 49,9999999)", "Valorile aflate la mai putin de 0,0000005 mm de o valoare cu 2 "
                                                "zecimale se rotunjesc (49,9999999 -> 50)."],
            ["Goluri mici intre capete", "Capetele mai apropiate decat golul maxim se unesc: capatul liniei / "
@@ -679,12 +692,13 @@ def continut():
     P(f"{K('Importa')} (bara Fisier) aduce unul sau mai multe fisiere DXF sau PLD (Kovoprog) pe desenul deschis, fara "
       "sa-l inchida. Asa se cupleaza pe un singur desen piese desenate separat. Daca nu e deschis niciun desen, se "
       "face unul nou.")
-    STEPS([f"{K('Importa')} -> alegeti fisierele (Ctrl+click sau Shift+click = mai multe deodata).",
-           f"In fereastra apare lista cu marimea fiecarui fisier. {K('Adauga fisiere')} aduce si din alt folder; "
+    STEPS([f"{K('Importa')} -> alegeti fisierele (Ctrl+click sau Shift+click = mai multe deodata); desenul celui ales "
+           "se vede in dreapta.",
+           f"In fereastra apare lista cu marimea fiecarui fisier si previzualizarea celui ales in lista. {K('Adauga fisiere')} aduce si din alt folder; "
            f"{K('Scoate din lista')} renunta la cele selectate.",
            "Alegeti asezarea (tabelul de mai jos).",
            f"{K('Importa')}. Tot importul este o singura operatie: Ctrl+Z il anuleaza."])
-    IMG_("import_dialog.png", 11, "Fereastra Importa: fisierele alese, asezarea si distanta.")
+    IMG_("import_dialog.png", 11, "Fereastra Importa: fisierele alese, asezarea si previzualizarea.")
     TABLE([["Asezare", "Ce face"],
            ["Unul langa altul", "Fiecare fisier se pune la dreapta desenului, la distanta scrisa (implicit 20 mm), cu "
             "marginea de jos aliniata."],
@@ -694,6 +708,9 @@ def continut():
     P(f"Cuplarea: {K('Coincidenta')} (punct pe punct, latura pe latura, centru pe centru) sau {K('Translatie')} muta "
       "piesa importata cu tot ce contine: gauri, cote.")
     TABLE([["Situatie", "Ce face importul"],
+           ["Cercuri / arce venite ca polilinii", "Multe programe scriu cercul ca poligon cu laturi mici sau ca doua "
+            "semicercuri. Cu bifa pusa (implicit) devin cercuri si arce adevarate: au centru, se coteaza cu Diametru / Raza "
+            "si intra in tabelul de gauri. Bara de stare spune cate au fost refacute."],
            ["Straturi, blocuri, cote", "Vin cu piesa. Un strat care exista deja isi pastreaza culoarea din desenul "
             "curent; un bloc cu acelasi nume primeste alt nume."],
            ["Axele X / Y, tabelul de gauri, punctele fixe", "Nu se aduc: tin de originea desenului lor. Tabelul de gauri "

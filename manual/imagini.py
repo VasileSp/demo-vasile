@@ -1933,6 +1933,24 @@ def main():
     finally:
         _sh.rmtree(td_, ignore_errors=True)
 
+    # ---------------- Deschide: fereastra de alegere cu previzualizare
+    import time as _tm
+    td_ = tempfile.mkdtemp()
+    for f_ in ("exemplu_flansa.dxf", "exemplu_kovoprog.pld", "exemplu_stanta.dxf"):
+        _sh.copy2(os.path.join(M.BASE, f_), td_)
+    fp_ = M.FilePicker(a, "Deschide desen"); fp_.go(td_)
+    fp_.geometry("900x480+300+200"); a.update()
+    k_ = [i_ for i_, (d_, n_) in fp_.rows.items() if n_ == "exemplu_flansa.dxf"]
+    fp_.tree.selection_set(k_); fp_.tree.focus(k_[0])
+    t0_ = _tm.time()
+    while fp_.preview.data is None and _tm.time() - t0_ < 10:
+        a.update(); _tm.sleep(0.02)
+    fp_.path.set("D:\\Desene"); a.update()
+    D.grab(fp_, os.path.join(IMG, "deschide_dialog.png"))
+    check(f"Deschide: {len(fp_.rows)} fisiere in lista, previzualizarea flansei", len(fp_.rows) == 3
+          and "200.00 x 120.00" in fp_.preview.lbl.cget("text") and bool(fp_.preview.cv.find_all()))
+    fp_.destroy(); _sh.rmtree(td_, ignore_errors=True)
+
     # ---------------- Importa: mai multe fisiere DXF / PLD pe desenul curent
     D.new(); D.view(-20, 520, -60, 190)
     a.doc.modelspace().add_lwpolyline([(0, 0), (100, 0), (100, 60), (0, 60)], close=True)
@@ -1940,6 +1958,8 @@ def main():
     im_ = M.ImportDialog(a, [os.path.join(M.BASE, "exemplu_flansa.dxf"), pld_])
     a.import_dialog = im_; im_.geometry("+300+200"); a.update()
     D.grab(im_, os.path.join(IMG, "import_dialog.png"))
+    check("Importa: previzualizarea fisierului ales in lista", bool(im_.preview.cv.find_all())
+          and im_.preview.lbl.cget("text").startswith("exemplu_kovoprog.pld"))
     n0_ = len(a.doc.modelspace()); im_.how.set("langa"); im_.gap.set("20"); im_.apply(); a.update()
     n1_ = len(a.doc.modelspace())
     b_ = M.bbox.extents(list(a.doc.modelspace())[n0_:])

@@ -1540,3 +1540,28 @@ SPECIAL.update({
     "ImportDialog.add": {"paths": "caile fisierelor DXF / PLD"},
     "ImportDialog.__init__": {"paths": "caile fisierelor alese la deschidere"},
 })
+
+DESC.update({
+    "PreviewPane.__init__": "Construieste panza si eticheta (nume, gabarit, numar de elemente).",
+    "PreviewPane._stop": "Opreste asteptarea fisierului care se citeste (rezultatul lui se ignora).",
+    "PreviewPane.clear": "Goleste previzualizarea si scrie un text in eticheta.",
+    "PreviewPane._poll": "La 60 ms: preia fisierul citit in fundal sau porneste citirea celui cerut.",
+    "PreviewPane._read": "Firul din fundal: citeste fisierul si pregateste liniile (fara operatii de ecran).",
+    "PreviewPane._put": "Pune pe ecran desenul citit sau mesajul de eroare.",
+    "PreviewPane.draw": "Deseneaza liniile si textele, incadrate in marimea panzei.",
+    "FilePicker.__init__": "Construieste fereastra de alegere si arata ultimul folder folosit.",
+    "FilePicker.up": "Trece in folderul de deasupra, cu folderul parasit ales in lista.",
+    "FilePicker.sort_by": "Ordoneaza lista dupa coloana; al doilea click inverseaza ordinea.",
+    "FilePicker.picked": "Caile fisierelor alese in lista (fara foldere).",
+    "FilePicker.on_pick": "La schimbarea alegerii: previzualizarea fisierului curent.",
+    "FilePicker.finish": "Tine minte folderul si inchide fereastra cu fisierele alese.",
+})
+SPECIAL.update({
+    "FilePicker.__init__": {"multi": "True = se pot alege mai multe fisiere", "ok": "textul butonului de confirmare"},
+    "pick_files": {"multi": "True = se pot alege mai multe fisiere", "ok": "textul butonului de confirmare"},
+    "_facet_run": {"whole": "True = toate segmentele trebuie sa fie egale (cerc intreg)"},
+    "_local_settings": {"new": "valorile de scris; None = doar citire"},
+    "preview_data": {"limit": "numarul maxim de puncte desenate (desene foarte mari)"},
+    "round_items": {"two_arcs": "True = si polilinia inchisa din arcele unui singur cerc devine CERC"},
+})
+SPECIAL["App.import_docs"]["arcs"] = "True = cercurile / arcele venite ca polilinii devin cercuri / arce adevarate"
