@@ -21,7 +21,8 @@ Pornire: `Modelare3D.bat`.
 4. **Gol** - scoate dintr-un corp o forma: un contur din desen sau marginea altui gol. Programul intreaba ce fel de gol este:
    - **Gaura de stanta** (orice forma): portiune dreapta, apoi aceeasi forma largita pe unghi pana jos;
    - **Gaura de stift** (cerc): cilindru de sus pana jos;
-   - **Gaura de surub** (cerc): filet M3 - M22 din tabel; gaura se face la diametrul burghiului pentru tarod;
+   - **Gaura de surub** (cerc), M3 - M22: pentru tarod (diametrul burghiului), de trecere, sau de trecere cu lamaj pentru
+     cap imbus. Cotele vin din tabel si se pot schimba;
    - **Alt gol**: drept sau conic (se largeste ori se ingusteaza), strapuns sau pana la o adancime.
    Unghiul se masoara pe un perete. Golul porneste de pe fata de sus; clic pe alta suprafata sau butonul **Din partea
    cealalta** schimba asta.

@@ -23,7 +23,8 @@ Git: ramura `modelare3d` din repo-ul PUBLIC VasileSp/demo-vasile. Nu se pun dese
 - Culoarea se alege pe corp.
 - Gol: forma din desen sau din muchia altui gol, drept sau conic. Programul INTREABA ce fel de gol este: la ORICE forma
   gaura de stanta (portiune dreapta, apoi aceeasi forma golita pe unghi); la cercuri si stift (cilindru de sus pana
-  jos) sau surub (tabel de filete metrice normale M3 - M22).
+  jos) sau surub (tabel de filete metrice normale M3 - M22), in trei variante: pentru tarod (diametrul burghiului), de
+  trecere, de trecere cu lamaj pentru cap imbus.
 - Butoane pentru stergerea formelor 2D; meniu de copiere pentru forme 2D si 3D.
 - Meniul Ansamblu: corpurile se monteaza dupa reguli (centre de cerc, muchii...); piesa pleaca din locul ei din plansa.
 - Butoanele in partea de sus a ecranului; in stanga, arborele cu operatiile.
@@ -47,7 +48,8 @@ Git: ramura `modelare3d` din repo-ul PUBLIC VasileSp/demo-vasile. Nu se pun dese
   `stare(pana, proba)` da si `st`: unde a dus montajul fiecare extrudare (`T`); operatiile de dupa montaj lucreaza pe
   pozitia noua. Orice loc care foloseste geometria unei extrudari trece prin `_geo(oid, st)`.
 - Golurile (`_goleste`): unealta = corp drept + con; `st[gol]` are contururile (`p`) si inaltimile (`h`) la "start",
-  "mijloc", "sfarsit", din care poate porni alt gol (`sursa`). `gauri.py` = felurile si tabelul filetelor. Peretele
+  "mijloc", "sfarsit", din care poate porni alt gol (`sursa`). `gauri.py` = felurile si tabelele de suruburi; la lamaj
+  `st[gol]` are si "umar" (marginea de jos a lamajului) si `salt` (diferenta de raza). Peretele
   inclinat: `profile.trepte` / `largit` (fiecare latura mutata; laturile mici care se sting impart conul in trepte),
   `solid.con` (DraftAngle, apoi suprafete riglate daca nu merge), verificat cu volumul din ariile sectiunilor. Elipsele
   si curbele spline trec intai in arce tangente (`in_arce`, abatere < 0,002). `cu` = golul merge cu piesa montata.

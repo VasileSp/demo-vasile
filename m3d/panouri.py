@@ -3,7 +3,7 @@ import math
 
 from PySide6 import QtCore, QtWidgets
 
-from .gauri import FILETE, NUMAI_CERC, filet_apropiat
+from .gauri import FILETE, LAMAJ, NUMAI_CERC, SURUB, TRECERE, filet_apropiat
 from .montaj import FELURI
 from .profile import nr
 from .solid import Plan
@@ -278,7 +278,7 @@ class PanouGol(_Panou):
         self.forma.clicked.connect(lambda: self.actiune.emit("forma"))
         self.intrebare = W.QLabel("<b>Ce fel de gol este?</b>")
         self.fel = {k: W.QRadioButton(t) for k, t in (
-            ("stanta", "Gaura de stanta"), ("stift", "Gaura de stift"), ("surub", "Gaura de surub (filet)"),
+            ("stanta", "Gaura de stanta"), ("stift", "Gaura de stift"), ("surub", "Gaura de surub"),
             ("simplu", "Alt gol, drept sau conic"))}
         self.grup = W.QButtonGroup(self)
         for r in self.fel.values():
@@ -287,9 +287,14 @@ class PanouGol(_Panou):
         self.pereti = W.QComboBox()
         for t, k in (("Drepti", 0), ("Conici, se largeste", 1), ("Conici, se ingusteaza", -1)):
             self.pereti.addItem(t, k)
+        self.surub = W.QComboBox()
+        for k, t in SURUB.items():
+            self.surub.addItem(t, k)
         self.filet = W.QComboBox()
-        for m, (pas, burghiu) in FILETE.items():
-            self.filet.addItem(f"M{m} x {nr(pas)}   (burghiu Ø{nr(burghiu)})", m)
+        for m, (pas, _b) in FILETE.items():
+            self.filet.addItem(f"M{m} x {nr(pas)}", m)
+        self.gaura, self.lamaj, self.lamaj_h = (Numar(1.0, pozitiv=True) for _ in range(3))
+        self.diametru = None                     # al cercului desenat
         self.strapuns = W.QComboBox()
         self.strapuns.addItem("Strapuns", True)
         self.strapuns.addItem("Pana la adancimea", False)
@@ -303,7 +308,11 @@ class PanouGol(_Panou):
         self.form.addRow(self.intrebare)
         for r in self.fel.values():
             self.form.addRow(r)
-        self.form.addRow("Filet", self.filet)
+        self.form.addRow("Gaura este", self.surub)
+        self.form.addRow("Surubul", self.filet)
+        self.form.addRow("Gaura Ø [mm]", self.gaura)
+        self.form.addRow("Lamaj Ø [mm]", self.lamaj)
+        self.form.addRow("Adancime lamaj [mm]", self.lamaj_h)
         self.form.addRow("Portiune dreapta [mm]", self.drept)
         self.form.addRow("Peretii", self.pereti)
         self.form.addRow("Unghi pe perete [°]", self.unghi)
@@ -311,10 +320,12 @@ class PanouGol(_Panou):
         self.form.addRow("Adancimea [mm]", self.dist)
         self.form.addRow("Porneste de la", self.loc)
         self.form.addRow(self.b_int)
-        for n in (self.drept, self.unghi, self.dist):
+        self.surub.activated.connect(self._propune)
+        self.filet.activated.connect(self._din_tabel)
+        for n in (self.drept, self.unghi, self.dist, self.gaura, self.lamaj, self.lamaj_h):
             n.schimbat.connect(self.schimbat)
             n.returnPressed.connect(self.gata)
-        for c in (self.pereti, self.filet, self.strapuns):
+        for c in (self.pereti, self.surub, self.filet, self.strapuns):
             c.activated.connect(self._fel)
         self.grup.buttonClicked.connect(self._fel)
 
@@ -334,6 +345,8 @@ class PanouGol(_Panou):
         self.unghi.pune(unghi)
         self.pereti.setCurrentIndex(0)
         self.strapuns.setCurrentIndex(0)
+        self.surub.setCurrentIndex(0)
+        self.diametru = None
         if o:
             self.fel[o["fel"]].setChecked(True)
             if o["fel"] == "stanta":
@@ -346,14 +359,35 @@ class PanouGol(_Panou):
                 self.dist.pune(o["dist"])
             if o.get("filet"):
                 self.filet.setCurrentIndex(self.filet.findData(o["filet"]))
+                self.surub.setCurrentIndex(self.surub.findData(o.get("surub") or "tarod"))
+                self._din_tabel()
+                for w, k in ((self.gaura, "gaura"), (self.lamaj, "lamaj"), (self.lamaj_h, "lamaj_h")):
+                    if o.get(k):
+                        w.pune(o[k])
         self._randuri()
 
     def forma_noua(self, diametru):
         """S-a ales alta forma; diametru = al cercului sau None."""
+        self.diametru = diametru
         if diametru:
-            self.filet.setCurrentIndex(self.filet.findData(filet_apropiat(diametru)))
+            self._propune()
         elif self.fel_ales() in NUMAI_CERC:
             self._fara_fel()
+
+    def _propune(self, *_):
+        """Surubul potrivit cercului desenat, dupa felul gaurii."""
+        if self.diametru:
+            m = filet_apropiat(self.diametru, self.surub.currentData())
+            self.filet.setCurrentIndex(self.filet.findData(m))
+        self._din_tabel()
+
+    def _din_tabel(self, *_):
+        """Cotele din tabel ale surubului ales; dupa aceea se pot schimba de mana."""
+        m, var = self.filet.currentData(), self.surub.currentData()
+        self.gaura.setReadOnly(var == "tarod")   # burghiul pentru tarod este cel din tabel
+        for w, v in ((self.gaura, FILETE[m][1] if var == "tarod" else TRECERE[m]), (self.lamaj, LAMAJ[m][0]),
+                     (self.lamaj_h, LAMAJ[m][1])):
+            w.pune(v)
 
     def cerc(self, da, forma):
         """Stiftul si surubul se intreaba numai la cercuri."""
@@ -368,7 +402,10 @@ class PanouGol(_Panou):
 
     def _randuri(self):
         f, vis = self.fel_ales(), self.form.setRowVisible
-        vis(self.filet, f == "surub")
+        for w in (self.surub, self.filet, self.gaura):
+            vis(w, f == "surub")
+        for w in (self.lamaj, self.lamaj_h):
+            vis(w, f == "surub" and self.surub.currentData() == "lamaj")
         vis(self.drept, f == "stanta")
         vis(self.pereti, f == "simplu")
         vis(self.unghi, f == "stanta" or (f == "simplu" and self.pereti.currentData() != 0))
@@ -383,7 +420,7 @@ class PanouGol(_Panou):
     def valori(self):
         """Datele golului sau None daca lipseste ori este gresita una."""
         f = self.fel_ales()
-        d = dict(fel=f, dist=None, unghi=0.0, drept=0.0, filet=None)
+        d = dict(fel=f, dist=None, unghi=0.0, drept=0.0, filet=None, surub=None, gaura=None, lamaj=None, lamaj_h=None)
         if f is None:
             return None
         if f == "stanta":
@@ -392,7 +429,12 @@ class PanouGol(_Panou):
             u = self.unghi.valoare()
             d["unghi"] = u and u * self.pereti.currentData()
         if f == "surub":
-            d["filet"] = self.filet.currentData()
+            d.update(filet=self.filet.currentData(), surub=self.surub.currentData())
+            cote = {"tarod": (), "trecere": ("gaura",), "lamaj": ("gaura", "lamaj", "lamaj_h")}[d["surub"]]
+            for k in cote:
+                d[k] = getattr(self, k).valoare()
+                if d[k] is None:
+                    return None
         if f in ("simplu", "surub") and not self.strapuns.currentData():
             d["dist"] = self.dist.valoare()
             if d["dist"] is None:

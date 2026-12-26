@@ -322,7 +322,11 @@ class Fereastra(Ansamblu, Goluri, Copiere, W.QMainWindow):
         ad = "strapuns" if o["dist"] is None else f"{nr(o['dist'])} mm"
         if o["fel"] == "stanta":
             return f"{nr(o['drept'])} mm drept + {nr(o['unghi'])}°"
-        return {"surub": f"M{o['filet']} {ad}", "stift": "strapuns"}.get(
+        var = o.get("surub")
+        sub = f"M{o['filet']} {ad}" if var in (None, "tarod") else f"M{o['filet']}, Ø{nr(o['gaura'])}" + (
+            f" + Ø{nr(o['lamaj'])} x {nr(o['lamaj_h'])}" if var == "lamaj" else "") + (
+            "" if o["dist"] is None else f", {ad}")
+        return {"surub": sub, "stift": "strapuns"}.get(
             o["fel"], ad + (f", {nr(o['unghi'])}°" if o["unghi"] else ""))
 
     def _text_baza(self, o):

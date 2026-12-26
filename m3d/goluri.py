@@ -129,6 +129,11 @@ class Goluri:
             return (f"{nr(o['drept'])} mm drept, apoi {nr(H - o['drept'])} mm pe unghi de {nr(o['unghi'])}°. "
                     f"Jos forma este mai larga cu {nr(2 * g['k'] * (H - o['drept']))} mm.")
         if o["fel"] == "surub":
+            if o["surub"] == "trecere":
+                return f"Trecere M{o['filet']}: gaura Ø{nr(o['gaura'])}, {nr(H)} mm."
+            if o["surub"] == "lamaj":
+                return (f"Trecere M{o['filet']}: lamaj Ø{nr(o['lamaj'])} adanc {nr(o['lamaj_h'])} mm, apoi gaura "
+                        f"Ø{nr(o['gaura'])}. Sub cap raman {nr(H - o['lamaj_h'])} mm.")
             pas, burghiu = gauri.FILETE[o["filet"]]
             return f"M{o['filet']} x {nr(pas)}: gaura Ø{nr(burghiu)} pentru tarod, {nr(H)} mm."
         if o["fel"] == "stift":
@@ -242,6 +247,6 @@ class Goluri:
         else:
             for k in ("schita_id", "profil", "baza", "sursa", "cu"):   # forma poate trece de la desen la o muchie si invers
                 o.setdefault(k, None)
-            self.doc.modifica(oid, **o)
+            self.doc.modifica_gol(oid, **o)
         self.opreste()
         self._pune_ales(oid)

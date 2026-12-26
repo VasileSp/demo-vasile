@@ -57,6 +57,11 @@ def calcul(dt):
             ("stanta din dreptunghi", dr, dict(fel="stanta", drept=6.0, unghi=1.0), _forma_mare(dr, tg(g(1)), 6, 20)),
             ("stift", c9, dict(fel="stift"), math.pi * 4.5 ** 2 * 20),
             ("surub M8: burghiu 6,8", c9, dict(fel="surub", filet=8), math.pi * 3.4 ** 2 * 20),
+            ("trecere M8", c9, dict(fel="surub", surub="trecere", filet=8, gaura=9.0), math.pi * 4.5 ** 2 * 20),
+            ("trecere M8 cu lamaj", c9, dict(fel="surub", surub="lamaj", filet=8, gaura=9.0, lamaj=14.0, lamaj_h=8.6),
+             math.pi * (49 * 8.6 + 4.5 ** 2 * 11.4)),
+            ("lamaj infundat", c20, dict(fel="surub", surub="lamaj", filet=8, gaura=9.0, lamaj=14.0, lamaj_h=5.0,
+                                         dist=12.0), math.pi * (49 * 5 + 4.5 ** 2 * 7)),
             ("surub M22 infundat", c20, dict(fel="surub", filet=22, dist=12.0), math.pi * 9.75 ** 2 * 12)):
         gol(p, **k)
         aprox("gol " + nume, V0 - cu(), scos, 1e-5 if p is dr else 1e-6)
@@ -69,6 +74,24 @@ def calcul(dt):
     ok("golul care nu a mers nu ramane in arbore", len(d.ops) == 2)
     ok("filetele M3 - M22", list(gauri.FILETE) == [3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20, 22] and
        gauri.FILETE[10] == (1.5, 8.5) and all(abs(m - pas - b) < 0.11 for m, (pas, b) in gauri.FILETE.items()))
+    ok("tabelele au toate suruburile", list(gauri.TRECERE) == list(gauri.LAMAJ) == list(gauri.FILETE) and all(
+        gauri.FILETE[m][1] < m < gauri.TRECERE[m] < gauri.LAMAJ[m][0] and gauri.LAMAJ[m][1] > m for m in gauri.FILETE))
+    ok("lamajul nu incape in grosime", "putin adanc" in _eroare(
+        lambda: gol(c20, fel="surub", surub="lamaj", filet=20, gaura=22.0, lamaj=32.0, lamaj_h=21.5)))
+    ok("lamaj mai mic decat gaura", "mai mare" in _eroare(
+        lambda: gol(c20, fel="surub", surub="lamaj", filet=8, gaura=9.0, lamaj=8.0, lamaj_h=5.0)))
+    x = gol(c9, fel="surub", surub="lamaj", filet=8, gaura=9.0, lamaj=14.0, lamaj_h=8.6)
+    corp = d.evalueaza()[0][0]
+    cx, cy = c9.lant[0]["c"]
+    r = d.refera(corp, np.array([cx + 6, cy, 11.4]), np.array([0.0, 0, 1]))
+    ok("fundul lamajului poate fi baza", r == {"tip": "fata", "op": x["id"], "fata": "mijloc"}, str(r))
+    el = sorted((round(2 * float(np.linalg.norm(q["linie"][0] - q["p"])), 3), round(float(q["p"][2]), 3))
+                for q in d.elemente(corp) if q["tip"] == "cerc" and q["ref"]["op"] == x["id"])
+    ok("cercurile lamajului pentru montaj", el == [(9.0, 0.0), (9.0, 11.4), (14.0, 11.4), (14.0, 20.0)], str(el))
+    ok("peretii apartin golului", d.op_la(corp, np.array([cx + 4.5, cy, 5.0])) == x["id"] ==
+       d.op_la(corp, np.array([cx + 7, cy, 15.0])) and x["nume"] == "Lamaj 1")
+    d.anuleaza()
+    ok("surubul propus la trecere", gauri.filet_apropiat(9, "trecere") == 8 and gauri.filet_apropiat(14, "lamaj") == 8)
     ok("filetul propus dupa cerc", gauri.filet_apropiat(8.5) == 10 and gauri.filet_apropiat(12) == 12)
 
     # gaura de stanta facuta din doua goluri: dreptul, apoi conicul din muchia lui
@@ -267,10 +290,30 @@ def fereastra(dt, cap=None):
         R.but(w.a_gol)
         R.bifa(p.fel["surub"])
         ok("filetul propus: M10 (burghiu 8,5)", p.filet.isVisible() and p.filet.currentData() == 10, p.filet.currentText())
+        ok("gaura de surub intreaba: tarod, trecere, lamaj", p.surub.isVisible() and p.surub.count() == 3 and
+           p.surub.currentData() == "tarod" and p.gaura.valoare() == 8.5 and not p.lamaj.isVisible())
+        R.lista(p.surub, "trecere")
+        ok("la trecere propune M8, Ø9", p.filet.currentData() == 8 and p.gaura.valoare() == 9 and p.b_ok.isEnabled())
+        R.lista(p.surub, "lamaj")
+        ok("la lamaj: Ø14 x 8,6 din tabel", p.lamaj.isVisible() and p.lamaj.valoare() == 14 and p.lamaj_h.valoare() == 8.6)
+        R.scrie(p.lamaj, "15")
+        ok("cota schimbata de mana ramane", w.cmd["op"]["lamaj"] == 15, p.mesaj.text())
+        R.poza("22a_lamaj")
+        T.keyClick(p.lamaj, Qt.Key_Return)
+        T.qWait(80)
+        aprox("gaura cu lamaj", V1 - solid.volum(corp()["forma"]), math.pi * (7.5 ** 2 * 8.6 + 4.5 ** 2 * 11.4))
+        ok("lamajul in arbore", "Lamaj 1   M8, Ø9 + Ø15 x 8,6" in w.arbore.topLevelItem(0).child(4).text(0),
+           w.arbore.topLevelItem(0).child(4).text(0))
+        w.modifica(w.doc.ops[-1]["id"])
+        T.qWait(40)
+        ok("se redeschide cu cotele lui", p.surub.currentData() == "lamaj" and p.lamaj.valoare() == 15 and
+           p.gaura.valoare() == 9)
+        R.lista(p.surub, "tarod")
         R.lista(p.filet, 12)
         R.poza("22_surub")
         T.mouseClick(p.b_ok, Qt.LeftButton)
         T.qWait(80)
+        ok("numele urmeaza felul gaurii", w.doc.ops[-1]["nume"] == "Filet 1", w.doc.ops[-1]["nume"])
         aprox("gaura pentru M12: burghiu 10,2", V1 - solid.volum(corp()["forma"]), math.pi * 5.1 ** 2 * 20)
         V1 = solid.volum(corp()["forma"])
 

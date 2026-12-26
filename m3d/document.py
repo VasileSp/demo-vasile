@@ -17,9 +17,11 @@ Operatii:
     Se tin minte extrudarile, nu pozitiile: montajul se reface cand ele se modifica.
   gol    : {"id", "tip": "gol", "nume", "vizibil", "schita_id", "profil", "baza", "sens": "+" | "-", "corp": o operatie
             a corpului gaurit, "fel": vezi gauri.py, "dist": adancimea sau None = strapuns, "unghi": inclinarea peretelui
-            [grade], > 0 se largeste, "drept": portiunea dreapta la gaura de stanta, "filet": M}
+            [grade], > 0 se largeste, "drept": portiunea dreapta la gaura de stanta, "filet": M,
+            "surub": "tarod" | "trecere" | "lamaj" (lipsa = tarod), "gaura": diametrul gaurii de trecere,
+            "lamaj", "lamaj_h": diametrul si adancimea lamajului}
             "cu": extrudarea cu care merge desenul, daca piesa a fost montata inainte de gol (altfel lipseste)
-    in loc de schita_id / profil / baza: "sursa": {"op": alt gol, "la": "start" | "mijloc" | "sfarsit"} = muchia lui
+    in loc de schita_id / profil / baza: "sursa": {"op": alt gol, "la": "start" | "umar" | "mijloc" | "sfarsit"} = muchia lui
   copie2d: ca un import, dar cu "din": desenul copiat (planul lui) si datele copierii {"profil", "interior", "mod", "n"...}
   copie3d: {"id", "tip": "copie3d", "nume", "vizibil", "sursa": extrudare / gol / copie, "k": a cata copie, "mod":
             "liniar" | "circular", "d": [dx, dy, dz], "axa", "c": centrul, "unghi", "uneste", "grup"}
@@ -37,7 +39,7 @@ import shapely
 
 from . import VERSIUNE, dxf, gauri, montaj, profile, solid
 
-FORMAT = 4
+FORMAT = 5
 
 
 class Schita:
@@ -324,12 +326,13 @@ class Document:
             p = g["p"]
         pl = self.plan(s)
         gol = g["op"]["tip"] == "gol"
-        h, hc, k = g["h"], g.get("hc", 0.0), g.get("k", 0.0)
+        h, hc, k, salt = g["h"], g.get("hc", 0.0), g.get("k", 0.0), g.get("salt", 0.0)
         return SimpleNamespace(
-            oid=oid, p=p["start"], pl=pl, T=T, h=h, gol=gol, k=k,
+            oid=oid, p=p["start"], pl=pl, T=T, h=h, gol=gol, k=k, umar=bool(salt),
             el={la: dict(zip(q.idx, q.lant)) for la, q in p.items()},
             infundat=not gol or not g["strapuns"],
-            largire=lambda x: k * max(abs(x - h["start"]) - hc, 0.0),      # cat s-a departat peretele la inaltimea x
+            # cat s-a departat peretele la inaltimea x; sub lamaj peretele este mai aproape cu `salt`
+            largire=lambda x: k * max(abs(x - h["start"]) - hc, 0.0) + (salt if abs(x - h["start"]) > hc + 1e-6 else 0),
             pct=lambda P, h: (pl.p3(P) + pl.n * h) @ T[:3, :3].T + T[:3, 3],
             dir=lambda v: T[:3, :3] @ v)
 
@@ -345,6 +348,8 @@ class Document:
         out = [] if g.gol else [("start", g.pct(o0, a)[0], -n)]
         if g.infundat:
             out.append(("sfarsit", g.pct(o0, b)[0], n))
+        if g.umar:                               # fundul lamajului
+            out.append(("mijloc", g.pct(o0, g.h["mijloc"])[0], n))
         for i, e in g.el["start"].items():
             if e["t"] == "L" and not g.k:
                 t = profile.tangenta(e)
@@ -362,7 +367,8 @@ class Document:
         inn = g.p.poligon.contains(pt)
         perete = abs((-dl if inn else dl) - g.largire(min(max(h, a), b)))
         lat = float(np.hypot(perete, max(a - h, h - b, 0.0)))
-        capete = ([] if g.gol else [g.h["start"]]) + ([g.h["sfarsit"]] if g.infundat else [])
+        capete = ([] if g.gol else [g.h["start"]]) + ([g.h["sfarsit"]] if g.infundat else []) + (
+            [g.h["mijloc"]] if g.umar else [])
         if not capete:
             return lat
         return min(lat, float(np.hypot(min(abs(h - c) for c in capete), 0.0 if inn else dl)))
@@ -669,8 +675,15 @@ class Document:
         fel, unghi = o["fel"], o.get("unghi") or 0.0
         if fel in gauri.NUMAI_CERC and p.lant[0]["t"] != "C":
             raise solid.EroareSolid("Gaura de stift sau de surub se face numai dintr-un cerc.")
+        ps = None                                # gaura de sub lamaj
         if fel == "surub":
-            p = self._cu_raza(p, gauri.FILETE[o["filet"]][1] / 2)
+            var = o.get("surub") or "tarod"
+            if var == "lamaj":
+                if o["lamaj"] <= o["gaura"]:
+                    raise solid.EroareSolid("Lamajul trebuie sa fie mai mare decat gaura de trecere.")
+                ps = self._cu_raza(p, o["gaura"] / 2)
+            p = self._cu_raza(p, {"tarod": gauri.FILETE[o["filet"]][1], "trecere": o.get("gaura"),
+                                  "lamaj": o.get("lamaj")}[var] / 2)
         if fel in gauri.NUMAI_CERC:
             unghi = 0.0
         if unghi:
@@ -686,6 +699,10 @@ class Document:
             hc = o["drept"]
             if hc >= h - 1e-6:
                 raise solid.EroareSolid(f"Portiunea dreapta trebuie sa fie mai mica decat grosimea ({profile.nr(h)} mm).")
+        if ps:
+            hc = o["lamaj_h"]
+            if hc >= h - 1e-6:
+                raise solid.EroareSolid(f"Lamajul trebuie sa fie mai putin adanc decat gaura ({profile.nr(h)} mm).")
         peste = 0.05 if strapuns else 0.0        # unealta iese putin din corp, ca sa nu ramana pelicula
         k = math.tan(math.radians(unghi))
         tr = self._trepte(p, k * (h - hc + peste)) if unghi else []
@@ -693,22 +710,29 @@ class Document:
         if unghi:
             d0, _d1, p0, _p1 = next(t for t in tr if abs(t[1]) >= abs(k * (h - hc)) - 1e-9)
             pc = self._largit(p0, k * (h - hc) - d0)
-        cheie = (id(p), pl.nume, tuple(pl.o), o["sens"], h, hc, unghi)
+        if ps:
+            pc = ps
+        cheie = (id(p), id(ps), pl.nume, tuple(pl.o), o["sens"], h, hc, unghi)
         if cheie not in self._unelte:
             u = []
             if hc or not unghi:
-                u.append(solid.extrude(p, pl, hc if unghi else h + peste, o["sens"]))
+                u.append(solid.extrude(p, pl, hc if unghi or ps else h + peste, o["sens"]))
+            if ps:
+                u.append(solid.extrude(ps, pl, h + peste, o["sens"]))
             if unghi:
                 u += [solid.con(p0, p1, pl.mutat(sg * (hc + d0 / k)), (d1 - d0) / k, o["sens"], unghi)
                       for d0, d1, p0, p1 in tr]
-            self._unelte[cheie] = (u, p)
+            self._unelte[cheie] = (u, p, ps)
         unelte = self._unelte[cheie][0]
         self._scade(corp, unelte, T)
         ph = {"start": (p, d), "sfarsit": (pc, d + sg * h)}
         if hc:
-            ph["mijloc"] = (p, d + sg * hc)
+            ph["mijloc"] = (ps or p, d + sg * hc)
+        if ps:
+            ph["umar"] = (p, d + sg * hc)
         st[o["id"]] = dict(op=o, s=s, p={a: x[0] for a, x in ph.items()}, h={a: x[1] for a, x in ph.items()}, T=T,
-                           unelte=unelte, strapuns=strapuns, hc=hc, k=k)
+                           unelte=unelte, strapuns=strapuns, hc=hc, k=k,
+                           salt=ps.lant[0]["r"] - p.lant[0]["r"] if ps else 0.0)
         corp["membri"] = corp["membri"] + [o["id"]]
 
     def _scade(self, corp, unelte, T):
@@ -735,10 +759,22 @@ class Document:
             self.ops.append(o)
         return ops[0]
 
+    @staticmethod
+    def _nume_gol(d):
+        return {"stift": "Stift", "stanta": "Stanta", "surub": {"trecere": "Trecere", "lamaj": "Lamaj"}.get(
+            d.get("surub"), "Filet")}.get(d["fel"], "Gol")
+
+    def modifica_gol(self, oid, **d):
+        """Numele dat de program urmeaza felul golului; cel scris de utilizator ramane."""
+        o = self.op(oid)
+        vechi, nou = self._nume_gol(o), self._nume_gol(d)
+        if vechi != nou and o["nume"].startswith(vechi + " ") and o["nume"][len(vechi) + 1:].isdigit():
+            d["nume"] = self._nume(nou)
+        self.modifica(oid, **d)
+
     def gol(self, **d):
         d.pop("id", None)
-        baza = {"stift": "Stift", "surub": "Filet", "stanta": "Stanta"}.get(d["fel"], "Gol")
-        o = dict(dict(tip="gol", nume=self._nume(baza), vizibil=True, dist=None, unghi=0.0, drept=0.0), **d)
+        o = dict(dict(tip="gol", nume=self._nume(self._nume_gol(d)), vizibil=True, dist=None, unghi=0.0, drept=0.0), **d)
         self._verifica(o)
         return self._pune(o)
 

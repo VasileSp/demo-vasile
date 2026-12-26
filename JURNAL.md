@@ -2,6 +2,22 @@
 
 Cele mai noi sus. La fiecare sesiune: ce a cerut utilizatorul, ce s-a facut, ce s-a hotarat, unde s-a ramas.
 
+## 26.12.2026 - v0.5 (gaura de surub: tarod, trecere, lamaj)
+
+**Cerinta:** gaura de surub ramane la diametrul burghiului pentru tarod, dar sa fie si celelalte variante: gaura de
+trecere si gaura de trecere cu lamaj pentru cap imbus.
+
+**Facut:** la Gol, Gaura de surub se alege felul: pentru tarod, de trecere, de trecere cu lamaj. Cotele vin din tabel
+dupa surub (M3 - M22) si se pot schimba de mana. Surubul se propune dupa cercul desenat. Fundul lamajului poate fi baza
+pentru Extrude, iar cercurile lui loc de montaj.
+
+**Hotarat (de confirmat de utilizator):** trecerea este seria mijlocie ISO 273; lamajul (diametru si adancime, cu capul
+ingropat) este din tabelul Misumi dupa JIS B 1176 - DIN 974-1 are la unele suruburi alte cote (M8 - Ø15 in loc de Ø14).
+
+**Verificat:** autotest in patru parti, volumele fata de valori exacte.
+
+**Unde s-a ramas:** utilizatorul incearca v0.5.
+
 ## 26.12.2026 - v0.4 (Gol, stergere 2D, copiere)
 
 **Cerinta:** un buton prin care o forma se transforma in gol, drept sau conic la un unghi; forma se alege din cele
