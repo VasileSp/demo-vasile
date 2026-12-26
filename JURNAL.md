@@ -11,10 +11,9 @@ Cele mai noi sus. La fiecare sesiune: ce a cerut utilizatorul, ce s-a facut, ce 
   din panou tine alegerea deschisa pentru clicuri simple. La Extrude, cat nu exista corpuri, clicurile aduna singure.
 - Fiecare forma devine operatia ei in arbore; toate intra ca un singur pas de anulat. La modificare, bifa "Se schimba toate
   cele N facute odata" (ca la Gauri); forma si locul se schimba numai la cea deschisa. Sterge 2D ia toate formele alese.
-- Viteza, pe o placa cu 9 gauri de stanta (inainte -> acum): refacerea vederii 7,2 s -> 0,01 s; OK la Gol 15,7 s -> 0,13 s;
-  previzualizarea golului ~3 s -> 0,2 s; pornirea comenzii Gol 5,1 s -> 0,06 s; Anuleaza 8 s -> 0,05 s. (Valorile "inainte"
-  sunt masurate cu profilatorul pornit, deci ceva mai mari decat in realitate.) Cu 40 de gauri: OK 0,2 s, grosimea placii
-  schimbata 0,8 s; inainte masuratoarea nu se termina in 110 s.
+- Viteza, pe o placa cu 8 gauri de stanta si inca un corp (v0.8 -> v0.9): refacerea vederii 5,1 s -> 0,01 s; OK la Gol
+  11,7 s -> 0,13 s; previzualizarea golului 2,2 s -> 0,2 s; pornirea comenzii Gol 4 s -> 0,06 s; Anuleaza 6,3 s -> 0,05 s.
+  Cu 39 de gauri: OK la Gol 0,2 s, grosimea placii schimbata 0,8 s; in v0.8 masuratoarea nu se termina in 110 s.
 - La pornire apare dupa ~1 s o fereastra mica; programul se deschide tot in 6-8 s (incarcarea bibliotecilor 3D).
 
 **Cauza latentei:** piesa se recalcula la fiecare afisare, iar adancimea fiecarui gol se masura triangulind tot corpul.
