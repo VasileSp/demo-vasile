@@ -78,7 +78,7 @@ def suprafata(profil, plan):
 class _Stil(vtk.vtkInteractorStyleTrackballCamera):
     def __init__(self, vedere):
         super().__init__()
-        self.v, self.jos, self.tras = vedere, None, False
+        self.v, self.jos, self.tras, self.prins = vedere, None, False, False
         for ev, f in (("LeftButtonPressEvent", self._st), ("LeftButtonReleaseEvent", self._st_sus),
                       ("RightButtonPressEvent", self._dr), ("RightButtonReleaseEvent", self._dr_sus),
                       ("MouseMoveEvent", self._misca), ("LeaveEvent", self._pleaca),
@@ -92,9 +92,16 @@ class _Stil(vtk.vtkInteractorStyleTrackballCamera):
 
     def _st(self, *_):
         self.jos, self.tras = self._poz(), False
+        if self.v.prinde and self.v.prinde(*self.jos):           # trage o piesa din ansamblu, nu roteste vederea
+            self.prins = True
+            return
         self.OnLeftButtonDown()
 
     def _st_sus(self, *_):
+        if self.prins:
+            self.prins, self.jos = False, None
+            self.v.lasat.emit()
+            return
         self.OnLeftButtonUp()
         if self.jos and not self.tras:
             self.v.clic.emit(*self._poz())
@@ -108,6 +115,9 @@ class _Stil(vtk.vtkInteractorStyleTrackballCamera):
 
     def _misca(self, *_):
         x, y = self._poz()
+        if self.prins:
+            self.v.tras.emit(x, y)
+            return
         if self.jos and not self.tras:
             if max(abs(x - self.jos[0]), abs(y - self.jos[1])) <= 4:
                 return                            # tremuratul mainii la clic nu roteste piesa
@@ -123,6 +133,8 @@ class _Stil(vtk.vtkInteractorStyleTrackballCamera):
 class Vedere(QtInteractor):
     clic = QtCore.Signal(int, int)                # coordonate VTK (pixeli fizici, y in sus)
     peste = QtCore.Signal(int, int)
+    tras, lasat = QtCore.Signal(int, int), QtCore.Signal()       # numai dupa ce `prinde` a raspuns True
+    prinde = None                                 # functie (x, y) -> clicul prinde o piesa?
 
     def __init__(self, parinte=None):
         super().__init__(parinte, multi_samples=8, auto_update=False)

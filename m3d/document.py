@@ -522,7 +522,9 @@ class Document:
         if tip == "axa":
             s = g.sr(g.p.pts)[0]
             ln = g.pct([g.r.p2 + g.r.d2 * s.min(), g.r.p2 + g.r.d2 * s.max()], 0.0)
-            return dict(ref=ref, tip=tip, p=ln.mean(axis=0), d=d, linie=ln, text="axa de rotatie")
+            raza = g.sr(cap)[1] if e["t"] == "L" else (0.0, 1.0)     # numai suprafata cilindrica are o raza
+            return dict(ref=ref, tip=tip, p=ln.mean(axis=0), d=d, linie=ln, text="axa de rotatie",
+                        r=float(raza[0]) if abs(raza[0] - raza[1]) < 1e-6 else None)
         if la == "rot":
             s, h = (float(v[0]) for v in g.sr([cap[0]]))
             u = np.linspace(*(g.r.u if not g.r.plin else (0.0, 360.0)), 73)
@@ -710,7 +712,8 @@ class Document:
             p = g.pct([e["c"]], h)[0]
             ln = g.pct(profile.puncte(e), h) if tip == "cerc" else \
                 np.vstack([g.pct([e["c"]], g.h[k]) for k in ("start", "sfarsit")])
-            return dict(ref=ref, tip=tip, p=p, d=n, linie=ln, text=f"{montaj.NUME_EL[tip]} {r}")
+            return dict(ref=ref, tip=tip, p=p, d=n, linie=ln, r=None if g.k and tip == "axa" else e["r"],
+                        text=f"{montaj.NUME_EL[tip]} {r}")
         if tip == "punct":
             return dict(ref=ref, tip=tip, p=g.pct([cap], g.h[la])[0], d=None, linie=None, text="varf")
         if la == "varf":
@@ -1966,7 +1969,8 @@ class Document:
                 if self.op(c["id"])["vizibil"] or not vizibile]
 
     # -------------------------------------------------- fisier
-    def salveaza(self, cale):
+    def date(self):
+        """Piesa ca dictionar, asa cum se scrie in fisier."""
         ops = []
         for o in self.ops:
             d = dict(o)
@@ -1976,10 +1980,13 @@ class Document:
             if "litere" in d:
                 d["litere"] = d["litere"].bucati
             ops.append(d)
+        return {"program": "modelare3d", "format": FORMAT, "versiune": VERSIUNE, "operatii": ops,
+                **({"desene": self.fise} if self.fise else {})}
+
+    def salveaza(self, cale):
         tmp = cale + ".tmp"
         with open(tmp, "w", encoding="utf-8") as fh:
-            json.dump({"program": "modelare3d", "format": FORMAT, "versiune": VERSIUNE, "operatii": ops,
-                       **({"desene": self.fise} if self.fise else {})}, fh)
+            json.dump(self.date(), fh)
         os.replace(tmp, cale)                   # fisierul vechi ramane intreg daca scrierea esueaza
         self.cale, self.modificat = cale, False
 
@@ -1987,7 +1994,14 @@ class Document:
     def deschide(cls, cale):
         with open(cale, encoding="utf-8") as fh:
             d = json.load(fh)
-        if d.get("program") != "modelare3d":
+        doc = cls.din_date(d)
+        doc.cale = cale
+        return doc
+
+    @classmethod
+    def din_date(cls, d):
+        """Piesa din dictionarul citit din fisier (care nu se mai foloseste dupa aceea)."""
+        if d.get("program") != "modelare3d" or "operatii" not in d:
             raise ValueError("Fisierul nu este o piesa modelare3d.")
         if d.get("format", 0) > FORMAT:
             raise ValueError(f"Piesa este facuta cu o versiune mai noua ({d.get('versiune')}). Actualizati programul.")
@@ -2002,5 +2016,4 @@ class Document:
                 o.setdefault("baza", {"tip": "schita"})
                 o.setdefault("uneste", False)
             doc.ops.append(o)
-        doc.cale = cale
         return doc

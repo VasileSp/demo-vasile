@@ -2,6 +2,31 @@
 
 Cele mai noi sus. La fiecare sesiune: ce a cerut utilizatorul, ce s-a facut, ce s-a hotarat, unde s-a ramas.
 
+## 27.12.2026 - v0.16 (Ansamblu din mai multe piese)
+
+**Cerinta:** la piesa, un buton Ansamblu cu care se fac montaje din diverse piese .m3d, cu optiuni de potrivire ca la celelalte CAD-uri.
+
+**Facut:** butonul Ansamblu (tabul Piesa) deschide o fereastra separata, cu fisierul ei `.m3a`:
+- Adauga piese: una sau mai multe piese .m3d (sau trase cu mouse-ul in fereastra), ori piesa deschisa acum in program. Inca una = aceeasi
+  piesa pusa din nou.
+- Potrivire: clic pe un element al piesei care vine (suprafata, cerc, muchie, varf, axa), apoi pe locul ei de pe alta piesa. Felul se alege
+  singur si se poate schimba pe loc: Coincident, Concentric, Insertie, Paralel, Perpendicular, Tangent, Distanta, Unghi, Blocat; cu valoare
+  in mm sau grade si Intoarce. Dublu-clic in arbore o modifica.
+- Prima piesa este fixata; Fixeaza schimba. In arbore se vede cate miscari libere mai are fiecare piesa.
+- Muta si Roteste: piesa se trage cu mouse-ul, iar potrivirile raman (si mecanismele inchise se misca).
+- Actualizeaza (F5): citeste din nou piesele modificate; potrivirile urmeaza gaurile mutate. Dublu-clic pe piesa o deschide in program.
+- Exporta STEP cu tot ansamblul; ascunderea pieselor; Anuleaza / Refa.
+- Montajul unui corp pe altul, in aceeasi piesa (cel vechi), a ramas in sageata butonului Ansamblu.
+
+**Hotarat (de confirmat de utilizator):** ansamblul are piesele inauntru: se deschide si pe alt calculator fara fisierele lor. Piesele nu se
+modifica in ansamblu. Doua suprafete se lipesc fata in fata (Intoarce le pune la fel orientate). O potrivire care se contrazice cu
+celelalte nu se pune, cu mesaj. Nu exista inca: lista de piese, verificarea suprapunerilor, desen tehnic de ansamblu.
+
+**Verificat:** autotest in douazeci si una de parti (963 de verificari). Trei placi cu cate 39 de gauri si opt bolturi: potrivirea ~0,01 s, tragerea cu mouse-ul
+0,03 s; aducerea pieselor ~4 s (se calculeaza placa, o singura data).
+
+**Unde s-a ramas:** utilizatorul incearca v0.15 (texte) si v0.16 (ansamblu).
+
 ## 27.12.2026 - v0.15 (Texte pe desen si pe piesa)
 
 **Cerinta:** pe desenul tehnic, o caseta de text de unde sa se insereze un text; la piesa, o caseta de text pentru text pe partile

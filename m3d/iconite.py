@@ -398,6 +398,104 @@ def _deseneaza(q, nume):
         q.setPen(QtGui.QColor(ALBASTRU if nume.endswith("DXF") else "#b3261e"))
         q.drawText(QtCore.QRectF(7, 12, 25, 12), QtCore.Qt.AlignCenter, nume[7:])
         _sageata(q, P(14, 30), P(26, 30), VERDE)
+    elif nume in ("adauga_piesa", "piesa"):      # un cub, cu plus
+        _cub(q, "izo")
+        if nume == "adauga_piesa":
+            q.setPen(_pen(ALB, 7))
+            for a, b in ((P(31, 25), P(31, 37)), (P(25, 31), P(37, 31))):
+                q.drawLine(a, b)
+            q.setPen(_pen(VERDE, 3.6))
+            for a, b in ((P(31, 25), P(31, 37)), (P(25, 31), P(37, 31))):
+                q.drawLine(a, b)
+    elif nume in ("potrivire", "p_insertie"):    # boltul care intra in gaura / cele doua jumatati care se cauta
+        if nume == "potrivire":
+            for x, c in ((3, "#8fc1ee"), (23, "#f7c9a3")):
+                q.setPen(_pen(GRI, 1.6))
+                q.setBrush(QtGui.QColor(c))
+                q.drawRect(QtCore.QRectF(x, 12, 14, 18))
+            _sageata(q, P(8, 6), P(18, 6), PORT, 2.4, 4)
+            _sageata(q, P(32, 35), P(22, 35), PORT, 2.4, 4)
+        else:
+            q.setPen(_pen(GRI, 1.6))
+            q.setBrush(QtGui.QColor("#8fc1ee"))
+            q.drawRect(QtCore.QRectF(4, 22, 11, 13))
+            q.drawRect(QtCore.QRectF(25, 22, 11, 13))
+            q.setBrush(QtGui.QColor("#f7c9a3"))
+            q.drawRect(QtCore.QRectF(10, 4, 20, 7))
+            q.drawRect(QtCore.QRectF(15.5, 11, 9, 13))
+    elif nume == "p_coincident":                 # doua piese lipite
+        q.setPen(_pen(GRI, 1.6))
+        q.setBrush(QtGui.QColor("#8fc1ee"))
+        q.drawRect(QtCore.QRectF(5, 21, 30, 12))
+        q.setBrush(QtGui.QColor("#f7c9a3"))
+        q.drawRect(QtCore.QRectF(11, 8, 18, 12))
+        q.setPen(_pen(PORT, 3))
+        q.drawLine(P(5, 20.5), P(35, 20.5))
+    elif nume == "p_concentric":
+        q.setPen(_pen(ALBASTRU, 2.6))
+        q.drawEllipse(P(20, 20), 14, 14)
+        q.setPen(_pen(PORT, 2.6))
+        q.drawEllipse(P(20, 20), 7, 7)
+        q.setPen(_pen(GRI, 1.4))
+        q.drawLine(P(20, 16), P(20, 24))
+        q.drawLine(P(16, 20), P(24, 20))
+    elif nume == "p_paralel":
+        for x, c in ((8, ALBASTRU), (20, PORT)):
+            q.setPen(_pen(c, 3.2))
+            q.drawLine(P(x, 33), P(x + 12, 7))
+    elif nume == "p_perpendicular":
+        q.setPen(_pen(ALBASTRU, 3.2))
+        q.drawLine(P(5, 32), P(35, 32))
+        q.setPen(_pen(PORT, 3.2))
+        q.drawLine(P(20, 32), P(20, 6))
+        q.setPen(_pen(GRI, 1.6))
+        q.drawPolyline([P(20, 25), P(27, 25), P(27, 32)])
+    elif nume == "p_tangent":
+        q.setPen(_pen(PORT, 2.8))
+        q.drawEllipse(P(20, 19), 11, 11)
+        q.setPen(_pen(ALBASTRU, 3.2))
+        q.drawLine(P(4, 31.5), P(36, 31.5))
+    elif nume == "p_distanta":
+        for x, c in ((7, ALBASTRU), (33, PORT)):
+            q.setPen(_pen(c, 3.2))
+            q.drawLine(P(x, 7), P(x, 33))
+        _sageata(q, P(20, 20), P(12, 20), GRI, 2, 4)
+        _sageata(q, P(20, 20), P(28, 20), GRI, 2, 4)
+    elif nume == "p_unghi":
+        q.setPen(_pen(ALBASTRU, 3.2))
+        q.drawLine(P(6, 32), P(36, 32))
+        q.setPen(_pen(PORT, 3.2))
+        q.drawLine(P(6, 32), P(29, 8))
+        q.setPen(_pen(GRI, 2))
+        q.drawArc(QtCore.QRectF(-12, 14, 36, 36), 0, 46 * 16)
+    elif nume in ("p_blocat", "fixeaza"):        # lacat / ac de prins
+        if nume == "p_blocat":
+            q.setPen(_pen(GRI, 3))
+            q.drawArc(QtCore.QRectF(12.5, 5, 15, 20), 0, 180 * 16)
+            q.drawLine(P(12.5, 15), P(12.5, 19))
+            q.drawLine(P(27.5, 15), P(27.5, 19))
+            q.setPen(_pen(GRI, 1.4))
+            q.setBrush(QtGui.QColor("#f2c230"))
+            q.drawRoundedRect(QtCore.QRectF(8, 18, 24, 17), 3, 3)
+        else:
+            q.setPen(_pen(GRI, 2.4))
+            q.drawLine(P(20, 22), P(20, 36))
+            q.setPen(_pen(GRI, 1.4))
+            q.setBrush(QtGui.QColor(PORT))
+            q.drawPolygon([P(14, 6), P(26, 6), P(24, 15), P(29, 22), P(11, 22), P(16, 15)])
+    elif nume == "muta":
+        for d in (P(0, -14), P(0, 14), P(-14, 0), P(14, 0)):
+            _sageata(q, P(20, 20), P(20, 20) + d, ALBASTRU, 2.6, 4.5)
+    elif nume in ("roteste", "actualizeaza"):
+        c = ALBASTRU if nume == "roteste" else VERDE
+        q.setPen(_pen(c, 3.2))
+        q.drawArc(QtCore.QRectF(8, 8, 24, 24), 40 * 16, 250 * 16 if nume == "roteste" else 120 * 16)
+        if nume == "actualizeaza":
+            q.drawArc(QtCore.QRectF(8, 8, 24, 24), 220 * 16, 120 * 16)
+            _sageata(q, P(30.5, 24.5), P(31.8, 21), c, 1, 5.5)
+            _sageata(q, P(9.5, 15.5), P(8.2, 19), c, 1, 5.5)
+        else:
+            _sageata(q, P(23, 31.6), P(26, 30.5), c, 1, 5.5)
     elif nume == "incadreaza":
         q.setPen(_pen(GRI, 2.6))
         for x, y, sx, sy in ((5, 5, 1, 1), (35, 5, -1, 1), (5, 35, 1, -1), (35, 35, -1, -1)):

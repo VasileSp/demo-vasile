@@ -641,9 +641,9 @@ def fereastra(dt, cap=None):
         w.v.priveste("izo")
         poza("7_plan_la_cota")
         # ---- Ansamblu: placa 30 x 45 (Extrude 3) pe suprafata placii, cu arcul in centrul boltului
-        ok("meniul Ansamblu", w.a_ans.isEnabled() and w.m_ans.actions()[2].text() == "Centre de cerc")
+        ok("meniul Ansamblu", w.a_mon.isEnabled() and w.m_ans.actions()[4].text() == "Centre de cerc")
         e1, e2, e3 = (o["id"] for o in w.doc.ops if o["tip"] == "extrude")
-        w.m_ans.actions()[0].trigger()
+        w.a_mon.trigger()
         QTest.qWait(30)
         ok("comanda de montaj pornita", w.cmd and w.cmd["tip"] == "montaj" and w.panou.currentWidget() is w.p_mon)
         el = lambda oid, tip, la: next(e for e in w.doc.elemente(next(
@@ -710,7 +710,7 @@ def ruleaza(raport):
         exemple.placa(os.path.join(dt, "placa.dxf"))
         exemple.capac(os.path.join(dt, "capac.dxf"))
         from . import autotest_desen as d, autotest_figuri as i, autotest_gauri as h, autotest_goluri as g
-        from . import autotest_multe as m, autotest_puncte as q, autotest_rotire as t, autotest_text as x
+        from . import autotest_multe as m, autotest_puncte as q, autotest_rotire as t, autotest_text as x, autotest_ansamblu as y
         toate = {"--calcul": lambda: calcul(dt), "--fereastra": lambda: fereastra(dt, cap),
                  "--goluri": lambda: g.calcul(dt), "--fereastra2": lambda: g.fereastra(dt, cap),
                  "--puncte": lambda: q.calcul(dt), "--fereastra3": lambda: q.fereastra(dt, cap),
@@ -720,6 +720,7 @@ def ruleaza(raport):
                  "--rotire": lambda: t.calcul(dt), "--fereastra7": lambda: t.fereastra(dt, cap),
                  "--desen": lambda: d.calcul(dt), "--fereastra8": lambda: d.fereastra(dt, cap),
                  "--text": lambda: x.calcul(dt), "--fereastra9": lambda: x.fereastra(dt, cap),
+                 "--ansamblu": lambda: y.calcul(dt), "--fereastra10": lambda: y.fereastra(dt, cap),
                  "--legatura": lambda: i.legatura(dt, cap)}
         parti = [f for a, f in toate.items() if a in sys.argv] or list(toate.values())
         for f in parti:

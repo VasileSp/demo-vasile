@@ -38,7 +38,8 @@ Pornire: `Modelare3D.bat`.
    de la originea piesei; cu butonul **Masurat de la** se alege alt punct. Se pot pune mai multe gauri odata.
 6. **Text** - scrie pe piesa. Textul se scrie in caseta din stanga, apoi clic pe suprafata (plana) unde vine mijlocul lui; alt clic il
    muta. Gravat sau in relief, font, inaltimea literelor, adancimea, rotirea. Dublu-clic in arbore = se modifica.
-7. **Ansamblu** - monteaza un corp pe altul. Clic pe un element al piesei (cerc, muchie, varf, suprafata), apoi pe locul
+7. **Ansamblu** - montaj din mai multe piese `.m3d`, intr-o fereastra separata (vezi mai jos). Din sageata butonului: monteaza un corp
+   pe altul in aceeasi piesa. Clic pe un element al piesei (cerc, muchie, varf, suprafata), apoi pe locul
    unde vine, pe alt corp sau in desenul 2D. Piesa se muta acolo; se adauga reguli pana este fixata, apoi OK.
    Exemplu: centrul unui cerc pe centrul altui cerc, apoi o muchie pe o muchie. Corpurile trebuie sa fie separate.
 8. **Culoare** - clic pe un corp, apoi butonul Culoare (sau clic dreapta in arbore).
@@ -93,3 +94,13 @@ Taste: E Extrude, R Revolve, G Gol, A Axe, L Linie, D Dreptunghi, C Cerc, T Trim
 
 Piesa se salveaza in fisier `.m3d` (contine si desenele). Corpurile vizibile se exporta STEP din meniul Fisier.
 Desenele si piesele NU se sincronizeaza prin Git, fiindca depozitul este public.
+
+## Ansamblu din piese
+1. **Adauga piese** - una sau mai multe piese `.m3d` (sau trase in fereastra). Prima ramane fixata.
+2. **Potrivire** - clic pe un element al piesei care vine (suprafata, cerc, muchie, varf, axa unei gauri), apoi pe locul lui de pe alta
+   piesa. Piesa se asaza imediat; felul se poate schimba in stanga (Coincident, Concentric, Insertie, Paralel, Perpendicular, Tangent,
+   Distanta, Unghi, Blocat), la fel valoarea si sensul (Intoarce). Urmatorul clic incepe alta potrivire; Enter = gata, Esc = renunta.
+   Pentru un bolt in gaura: marginea de sub cap, apoi marginea gaurii = Insertie.
+3. **Muta** / **Roteste** - se trage piesa cu mouse-ul; potrivirile raman. In arbore scrie cate miscari libere mai are.
+4. **Actualizeaza** (F5) - dupa ce o piesa a fost modificata si salvata. Dublu-clic pe piesa in arbore o deschide in program.
+5. Se salveaza ca `.m3a`, cu piesele inauntru; Fisier > Exporta STEP da tot ansamblul.

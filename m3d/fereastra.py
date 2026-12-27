@@ -61,6 +61,7 @@ class Fereastra(Ansamblu, Goluri, Gaurire, Copiere, Puncte, Planuri, Figuri, Mas
         self.setari = setari or QtCore.QSettings("modelare3d", "modelare3d")
         self.doc = Document()
         self.alese = []                         # formele alese in vedere: [(sid, profil)]
+        self.f_ans = None                       # fereastra Ansamblu, daca este deschisa
         self.dxfm = None                        # DXF Manager deschis pentru un desen de aici (vezi desen_complex.py)
         self.plan_lucru, self.desen_lucru = "XY", None       # unde intra figurile desenate
         self.cmd = None                         # comanda in lucru: {"tip", "oid": None sau id...}
@@ -218,9 +219,11 @@ class Fereastra(Ansamblu, Goluri, Gaurire, Copiere, Puncte, Planuri, Figuri, Mas
         self.a_c3 = A("Copiaza un corp sau un gol...", lambda: self.copiaza("3d"), "copie3d")
         m_cop = W.QMenu("&Copiere", self)
         m_cop.addActions([self.a_c2, self.a_c3])
-        self.a_ans = A("Ansamblu", self.monteaza, "ansamblu", ajutor="Monteaza o piesa pe alta, dupa reguli")
+        self.a_ans = A("Ansamblu", self.ansamblu, "ansamblu", ajutor="Montaj din mai multe piese .m3d, cu potriviri")
         m_ans = W.QMenu("&Ansamblu", self)
-        m_ans.addAction(iconita("ansamblu"), "Monteaza o piesa...", lambda: self.monteaza())
+        m_ans.addAction(iconita("ansamblu"), "Ansamblu din piese .m3d...", self.ansamblu)
+        m_ans.addSeparator()
+        self.a_mon = m_ans.addAction(iconita("montaj"), "Monteaza un corp din piesa aceasta...", lambda: self.monteaza())
         m_ans.addSeparator()
         for cod, text in montaj.FELURI.items():
             m_ans.addAction(text, lambda c=cod: self.monteaza(c))
@@ -279,7 +282,7 @@ class Fereastra(Ansamblu, Goluri, Gaurire, Copiere, Puncte, Planuri, Figuri, Mas
         tb.addAction(self.a_ans)
         b = tb.widgetForAction(self.a_ans)
         b.setMenu(m_ans)
-        b.setPopupMode(W.QToolButton.InstantPopup)
+        b.setPopupMode(W.QToolButton.MenuButtonPopup)
         tb.addAction(self.a_cul)
         b = tb.widgetForAction(self.a_cul)
         b.setMenu(self._meniu_culori(W.QMenu(b)))
@@ -555,8 +558,8 @@ class Fereastra(Ansamblu, Goluri, Gaurire, Copiere, Puncte, Planuri, Figuri, Mas
         self.a_cop.setEnabled(len(self.v.schite) + len(self.v.corpuri) > 0)
         self.a_ext.setChecked(self.cmd is not None and self.cmd["tip"] == "extrude")
         ans = self.cmd is None and len(self.v.corpuri) > 0
-        self.a_ans.setEnabled(ans)
-        self.m_ans.setEnabled(ans)
+        for a in self.m_ans.actions()[2:]:       # montajul corpurilor din piesa; ansamblul din piese se poate deschide oricand
+            a.setEnabled(ans)
         self.a_desen.setEnabled(ans)
         self.a_step.setEnabled(any(o["tip"] in ("extrude", "revolve") for o in d.ops))
         are = self._oid() is not None and not self.cmd
@@ -1205,7 +1208,7 @@ class Fereastra(Ansamblu, Goluri, Gaurire, Copiere, Puncte, Planuri, Figuri, Mas
         self.p_imp.spune("Aplicat.")
 
     def dragEnterEvent(self, e):
-        if any(u.toLocalFile().lower().endswith((".dxf", ".m3d")) for u in e.mimeData().urls()):
+        if any(u.toLocalFile().lower().endswith((".dxf", ".m3d", ".m3a")) for u in e.mimeData().urls()):
             e.acceptProposedAction()
 
     def dropEvent(self, e):
@@ -1216,6 +1219,9 @@ class Fereastra(Ansamblu, Goluri, Gaurire, Copiere, Puncte, Planuri, Figuri, Mas
         pr = [c for c in cai if c.lower().endswith(".m3d")]
         if pr:
             self.deschide(pr[0])
+        an = [c for c in cai if c.lower().endswith(".m3a")]
+        if an:
+            self.ansamblu(an[0])
         dx = [c for c in cai if c.lower().endswith(".dxf")]
         if dx:
             self.importa(dx)
@@ -1266,11 +1272,18 @@ class Fereastra(Ansamblu, Goluri, Gaurire, Copiere, Puncte, Planuri, Figuri, Mas
             self._pune_doc(Document())
 
     def deschide(self, cale=None):
+        if cale and cale.lower().endswith(".m3a"):
+            self.ansamblu(cale)
+            return
         if not self._pot_inchide():
             return
         if not cale:
-            cale, _ = W.QFileDialog.getOpenFileName(self, "Deschide", self.setari.value("dir_m3d", ""), FILTRU)
+            cale, _ = W.QFileDialog.getOpenFileName(self, "Deschide", self.setari.value("dir_m3d", ""),
+                                                     "Piese si ansambluri modelare3d (*.m3d *.m3a)")
             if not cale:
+                return
+            if cale.lower().endswith(".m3a"):
+                self.ansamblu(cale)
                 return
         try:
             doc = Document.deschide(cale)
@@ -1324,6 +1337,17 @@ class Fereastra(Ansamblu, Goluri, Gaurire, Copiere, Puncte, Planuri, Figuri, Mas
         self.f_desen.finished.connect(lambda _r: self._stare())
         self.f_desen.open()
 
+    def ansamblu(self, cale=None):
+        """Fereastra Ansamblu, una singura; cale = ansamblul de deschis."""
+        if self.f_ans is None:
+            from .fereastra_ans import FereastraAnsamblu
+            self.f_ans = FereastraAnsamblu(self, self.setari)
+            self.f_ans.show()
+        self.f_ans.raise_()
+        self.f_ans.activateWindow()
+        if cale:
+            self.f_ans.deschide(cale)
+
     def _despre(self):
         W.QMessageBox.about(self, "modelare3d", f"<b>modelare3d {VERSIUNE}</b> ({DATA_VERSIUNE})<br>"
                             "Modelare 3D pentru partea tehnologica.")
@@ -1332,6 +1356,9 @@ class Fereastra(Ansamblu, Goluri, Gaurire, Copiere, Puncte, Planuri, Figuri, Mas
         if self.dxfm and W.QMessageBox.question(
                 self, "modelare3d", "DXF Manager este inca deschis cu un desen pentru aceasta piesa. Daca inchideti acum, "
                 "desenul nu mai ajunge in 3D.\nInchideti oricum?") != W.QMessageBox.Yes:
+            e.ignore()
+            return
+        if self.f_ans and not self.f_ans.close():
             e.ignore()
             return
         if self._pot_inchide():
