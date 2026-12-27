@@ -16,6 +16,13 @@ FELURI = {"simplu": "Drept sau conic", "stanta": "Gaura de stanta", "stift": "Ga
 NUMAI_CERC = {"stift", "surub"}
 SURUB = {"tarod": "Pentru tarod (filet)", "trecere": "De trecere", "lamaj": "De trecere, cu lamaj"}
 
+# meniul Gauri - cod: (textul, felul golului, varianta gaurii de surub)
+MENIU = {"simplu": ("Gaura simpla", "simplu", None), "stift": ("Gaura de stift", "stift", None),
+         "tarod": ("Gaura de surub, pentru tarod", "surub", "tarod"),
+         "trecere": ("Gaura de surub, de trecere", "surub", "trecere"),
+         "lamaj": ("Gaura de surub, cu lamaj", "surub", "lamaj"),
+         "stanta": ("Gaura de stanta, rotunda", "stanta", None)}
+
 
 def filet_apropiat(d, surub="tarod"):
     """Filetul cel mai potrivit pentru un cerc desenat cu diametrul d: nominal, burghiu, trecere sau lamaj."""

@@ -317,6 +317,45 @@ def fereastra(dt, cap=None):
         aprox("gaura pentru M12: burghiu 10,2", V1 - solid.volum(corp()["forma"]), math.pi * 5.1 ** 2 * 20)
         V1 = solid.volum(corp()["forma"])
 
+        # Alt gol: lista Peretii are la cercuri si gaurile din meniul Gauri; surubul nu tine cont de cercul desenat
+        w.v.priveste("sus")
+        R.clic((92, 50, 0))                      # cercul Ø20
+        R.but(w.a_gol)
+        R.bifa(p.fel["simplu"])
+        texte = [p.pereti.itemText(k) for k in range(p.pereti.count()) if p.pereti.itemText(k)]
+        ok("Alt gol, cerc: la Peretii apar si gaurile", texte == ["Drepti", "Conici, se largeste", "Conici, se ingusteaza"] +
+           [t for t, _f, _s in w.p_gauri.FELURI.values()], str(texte))
+        gol = lambda: V1 - solid.volum(next(c for c in w.doc.stare(None, w.cmd["ops"])["corpuri"])["forma"])
+        R.lista(p.pereti, "trecere")
+        ok("  de trecere: M8, nu dupa Ø20", p.filet.isVisible() and p.filet.currentData() == 8 and p.gaura.valoare() == 9 and
+           not p.surub.isVisible() and p.pereti.isVisible() and w.cmd["op"]["surub"] == "trecere", f"{p.filet.currentText()} {p.mesaj.text()}")
+        R.lista(p.filet, 6)
+        R.lista(p.pereti, "lamaj")
+        ok("  surubul ales ramane la alta gaura", p.filet.currentData() == 6 and p.lamaj.isVisible() and p.lamaj.valoare() == 11)
+        aprox("  gaura cu lamaj din tabel", gol(), math.pi * (5.5 ** 2 * 6.5 + 3.3 ** 2 * 13.5))
+        R.poza("22b_alt_gol_gauri")
+        R.lista(p.pereti, "tarod")
+        aprox("  pentru tarod: burghiul", gol(), math.pi * 2.5 ** 2 * 20)
+        R.lista(p.pereti, "stift")
+        aprox("  stiftul are diametrul cercului", gol(), math.pi * 100 * 20)
+        R.lista(p.pereti, "stanta")
+        ok("  gaura de stanta", p.drept.isVisible() and p.unghi.isVisible() and w.cmd["op"]["fel"] == "stanta")
+        R.lista(p.pereti, "simplu")
+        aprox("  gaura simpla", gol(), math.pi * 100 * 20)
+        ok("  fara unghi", w.cmd["op"]["unghi"] == 0 and not p.unghi.isVisible())
+        R.lista(p.pereti, "tarod")
+        R.bifa(p.fel["surub"])
+        ok("Gaura de surub propune mai departe dupa cerc", p.surub.isVisible() and p.filet.currentData() in (20, 22), p.filet.currentText())
+        R.bifa(p.fel["simplu"])
+        ok("  inapoi la Alt gol: surubul ales acolo", p.filet.currentData() == 6)
+        w._gol_forme([next({"schita_id": w.doc.ops[0]["id"], "profil": list(q.cheie)} for q in w.doc.schita(w.doc.ops[0]).profile
+                           if q.lant[0]["t"] == "L" or len(q.lant) > 1)])
+        ok("alta forma, care nu e cerc: gaurile nu apar, felul se intreaba", p.pereti.count() == 3 and p.fel_ales() is None and not p.b_ok.isEnabled())
+        R.bifa(p.fel["simplu"])
+        ok("  numai drept sau conic", p.pereti.isVisible() and p.pereti.currentData() == 0 and not p.filet.isVisible())
+        T.keyClick(p, Qt.Key_Escape)
+        T.qWait(40)
+
         # gol infundat, apoi conic din muchia lui; de pe cealalta parte
         w.v.priveste("sus")
         R.clic((92, 50, 0))

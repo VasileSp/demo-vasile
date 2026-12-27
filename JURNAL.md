@@ -2,6 +2,22 @@
 
 Cele mai noi sus. La fiecare sesiune: ce a cerut utilizatorul, ce s-a facut, ce s-a hotarat, unde s-a ramas.
 
+## 27.12.2026 - v0.17 (Gol: gaurile in lista Peretii)
+
+**Cerinta:** la Gol, "Alt gol, drept sau conic", la Peretii sa apara tot meniul de la Gauri. La filet, trecere si trecere cu lamaj sa nu se
+mai tina cont de diametrul selectat. Daca forma nu este un cerc, meniul nu apare.
+
+**Facut:** la un cerc, lista Peretii are dupa Drepti / Conici si cele sase gauri din meniul Gauri. La cele de surub, cercul da numai centrul:
+surubul porneste de la M8 si apoi ramane cel ales ultima data. Gaura simpla, stiftul si stanta au diametrul cercului. Daca se alege apoi o forma
+care nu este cerc, gaurile dispar din lista si felul golului se intreaba din nou.
+
+**Hotarat (de confirmat de utilizator):** "Gaura de surub" din lista de sus propune in continuare surubul dupa cercul desenat. O gaura facuta din
+lista Peretii se redeschide la "Gaura de surub", cu aceleasi cote.
+
+**Verificat:** toate cele douazeci si una de parti ale autotestului (976 de verificari).
+
+**Unde s-a ramas:** utilizatorul incearca v0.15 - v0.17.
+
 ## 27.12.2026 - v0.16 (Ansamblu din mai multe piese)
 
 **Cerinta:** la piesa, un buton Ansamblu cu care se fac montaje din diverse piese .m3d, cu optiuni de potrivire ca la celelalte CAD-uri.

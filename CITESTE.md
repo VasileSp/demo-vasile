@@ -29,7 +29,8 @@ Pornire: `Modelare3D.bat`.
    - **Gaura de stift** (cerc): cilindru de sus pana jos;
    - **Gaura de surub** (cerc), M3 - M22: pentru tarod (diametrul burghiului), de trecere, sau de trecere cu lamaj pentru
      cap imbus. Cotele vin din tabel si se pot schimba;
-   - **Alt gol**: drept sau conic (se largeste ori se ingusteaza), strapuns sau pana la o adancime.
+   - **Alt gol**: drept sau conic (se largeste ori se ingusteaza), strapuns sau pana la o adancime. La un cerc, lista **Peretii** are si
+     toate gaurile din meniul Gauri; la cele de surub cercul da numai locul, iar surubul se alege liber, din tabel.
    Unghiul se masoara pe un perete. Golul porneste de pe fata de sus; clic pe alta suprafata sau butonul **Din partea
    cealalta** schimba asta.
 5. **Gauri** - pune gauri direct pe un corp, fara cerc desenat. Se alege felul (simpla, stift, surub pentru tarod / de

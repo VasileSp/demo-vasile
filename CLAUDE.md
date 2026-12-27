@@ -25,7 +25,8 @@ Git: ramura `modelare3d` din repo-ul PUBLIC VasileSp/demo-vasile. Nu se pun dese
 - Gol: forma din desen sau din muchia altui gol, drept sau conic. Programul INTREABA ce fel de gol este: la ORICE forma
   gaura de stanta (portiune dreapta, apoi aceeasi forma golita pe unghi); la cercuri si stift (cilindru de sus pana
   jos) sau surub (tabel de filete metrice normale M3 - M22), in trei variante: pentru tarod (diametrul burghiului), de
-  trecere, de trecere cu lamaj pentru cap imbus.
+  trecere, de trecere cu lamaj pentru cap imbus. La "Alt gol", lista Peretii are la cercuri si tot meniul Gauri (`gauri.MENIU`);
+  acolo surubul NU se propune dupa diametrul cercului. La alte forme gaurile nu apar.
 - La Extrude si la Gol se pot alege mai multe forme odata.
 - Programul trebuie sa raspunda fara intarziere: la functiile noi se masoara si pe o piesa cu multe gauri (~40).
 - Butoane pentru stergerea formelor 2D; meniu de copiere pentru forme 2D si 3D.

@@ -3,7 +3,7 @@ import math
 
 from PySide6 import QtCore, QtWidgets
 
-from .gauri import FILETE, LAMAJ, NUMAI_CERC, SURUB, TRECERE, filet_apropiat
+from .gauri import FILETE, LAMAJ, MENIU, NUMAI_CERC, SURUB, TRECERE, filet_apropiat
 from .montaj import FELURI
 from .profile import nr
 from .solid import Plan
@@ -324,6 +324,7 @@ class PanouGol(_Panou):
         self.pereti = W.QComboBox()
         for t, k in (("Drepti", 0), ("Conici, se largeste", 1), ("Conici, se ingusteaza", -1)):
             self.pereti.addItem(t, k)
+        self.m, self.din_meniu = 8, False        # surubul ales in meniul de la Peretii; il arata acum lista Surubul?
         self.surub = W.QComboBox()
         for k, t in SURUB.items():
             self.surub.addItem(t, k)
@@ -347,13 +348,13 @@ class PanouGol(_Panou):
         self.form.addRow(self.intrebare)
         for r in self.fel.values():
             self.form.addRow(r)
+        self.form.addRow("Peretii", self.pereti)
         self.form.addRow("Gaura este", self.surub)
         self.form.addRow("Surubul", self.filet)
         self.form.addRow("Gaura Ø [mm]", self.gaura)
         self.form.addRow("Lamaj Ø [mm]", self.lamaj)
         self.form.addRow("Adancime lamaj [mm]", self.lamaj_h)
         self.form.addRow("Portiune dreapta [mm]", self.drept)
-        self.form.addRow("Peretii", self.pereti)
         self.form.addRow("Unghi pe perete [°]", self.unghi)
         self.form.addRow("Adancimea", self.strapuns)
         self.form.addRow("Adancimea [mm]", self.dist)
@@ -364,12 +365,42 @@ class PanouGol(_Panou):
         for n in (self.drept, self.unghi, self.dist, self.gaura, self.lamaj, self.lamaj_h):
             n.schimbat.connect(self.schimbat)
             n.returnPressed.connect(self.gata)
+        self.filet.activated.connect(self._tine_filet)
+        self.pereti.activated.connect(self._din_pereti)
+        self.grup.buttonClicked.connect(self._din_pereti)
         for c in (self.pereti, self.surub, self.filet, self.strapuns):
             c.activated.connect(self._fel)
         self.grup.buttonClicked.connect(self._fel)
 
+    def _gaura_meniu(self):
+        """Gaura aleasa in lista Peretii (cod din MENIU) sau None."""
+        k = self.pereti.currentData()
+        return k if self.fel["simplu"].isChecked() and k in MENIU else None
+
     def fel_ales(self):
-        return next((k for k, r in self.fel.items() if r.isChecked()), None)
+        k = self._gaura_meniu()
+        return MENIU[k][1] if k else next((k for k, r in self.fel.items() if r.isChecked()), None)
+
+    def _din_pereti(self, *_):
+        """La o gaura de surub din lista Peretii, surubul se alege liber: diametrul cercului desenat nu conteaza."""
+        k = self._gaura_meniu()
+        if k and MENIU[k][2]:
+            self.surub.setCurrentIndex(self.surub.findData(MENIU[k][2]))
+            self.filet.setCurrentIndex(self.filet.findData(self.m))
+            self.din_meniu = True
+            self._din_tabel()
+        elif self.din_meniu and self.fel["surub"].isChecked():
+            self.din_meniu = False
+            self._propune()
+
+    def _tine_filet(self, *_):
+        if self._gaura_meniu():
+            self.m = self.filet.currentData()
+
+    def _con(self):
+        """Peretii: 0 = drepti, 1 = se largeste, -1 = se ingusteaza."""
+        k = self.pereti.currentData()
+        return 0 if k in MENIU else k
 
     def _fara_fel(self):
         self.grup.setExclusive(False)
@@ -385,7 +416,7 @@ class PanouGol(_Panou):
         self.pereti.setCurrentIndex(0)
         self.strapuns.setCurrentIndex(0)
         self.surub.setCurrentIndex(0)
-        self.diametru = None
+        self.diametru, self.din_meniu = None, False
         if o:
             self.fel[o["fel"]].setChecked(True)
             if o["fel"] == "stanta":
@@ -397,6 +428,7 @@ class PanouGol(_Panou):
                 self.strapuns.setCurrentIndex(1)
                 self.dist.pune(o["dist"])
             if o.get("filet"):
+                self.m = o["filet"]
                 self.filet.setCurrentIndex(self.filet.findData(o["filet"]))
                 self.surub.setCurrentIndex(self.surub.findData(o.get("surub") or "tarod"))
                 self._din_tabel()
@@ -409,10 +441,11 @@ class PanouGol(_Panou):
 
     def forma_noua(self, diametru):
         """S-a ales alta forma; diametru = al cercului sau None."""
-        self.diametru = diametru
-        if diametru:
+        self.diametru, meniu = diametru, self._gaura_meniu()
+        if diametru and not (meniu and self.din_meniu):
             self._propune()
-        elif self.fel_ales() in NUMAI_CERC:
+        elif not diametru and (meniu or self.fel_ales() in NUMAI_CERC):
+            self.pereti.setCurrentIndex(0)
             self._fara_fel()
 
     def _propune(self, *_):
@@ -431,7 +464,14 @@ class PanouGol(_Panou):
             w.pune(v)
 
     def cerc(self, da, forma):
-        """Stiftul si surubul se intreaba numai la cercuri."""
+        """Stiftul, surubul si gaurile din lista Peretii se intreaba numai la cercuri."""
+        if da != (self.pereti.count() > 3):
+            if da:
+                self.pereti.insertSeparator(3)
+                for k, (t, _f, _s) in MENIU.items():
+                    self.pereti.addItem(t, k)
+            while not da and self.pereti.count() > 3:
+                self.pereti.removeItem(self.pereti.count() - 1)
         self.form.setRowVisible(self.intrebare, forma)
         for k, r in self.fel.items():
             self.form.setRowVisible(r, forma and (da or k not in NUMAI_CERC))
@@ -443,13 +483,14 @@ class PanouGol(_Panou):
 
     def _randuri(self):
         f, vis = self.fel_ales(), self.form.setRowVisible
-        for w in (self.surub, self.filet, self.gaura):
+        for w in (self.filet, self.gaura):
             vis(w, f == "surub")
+        vis(self.surub, f == "surub" and not self._gaura_meniu())      # varianta este aleasa deja in Peretii
         for w in (self.lamaj, self.lamaj_h):
             vis(w, f == "surub" and self.surub.currentData() == "lamaj")
         vis(self.drept, f == "stanta")
-        vis(self.pereti, f == "simplu")
-        vis(self.unghi, f == "stanta" or (f == "simplu" and self.pereti.currentData() != 0))
+        vis(self.pereti, self.fel["simplu"].isChecked())
+        vis(self.unghi, f == "stanta" or (f == "simplu" and self._con() != 0))
         vis(self.strapuns, f in ("simplu", "surub"))
         vis(self.dist, f in ("simplu", "surub") and not self.strapuns.currentData())
 
@@ -466,9 +507,9 @@ class PanouGol(_Panou):
             return None
         if f == "stanta":
             d.update(drept=self.drept.valoare(), unghi=self.unghi.valoare())
-        if f == "simplu" and self.pereti.currentData():
+        if f == "simplu" and self._con():
             u = self.unghi.valoare()
-            d["unghi"] = u and u * self.pereti.currentData()
+            d["unghi"] = u and u * self._con()
         if f == "surub":
             d.update(filet=self.filet.currentData(), surub=self.surub.currentData())
             cote = {"tarod": (), "trecere": ("gaura",), "lamaj": ("gaura", "lamaj", "lamaj_h")}[d["surub"]]
@@ -485,12 +526,7 @@ class PanouGol(_Panou):
 
 class PanouGauri(PanouGol):
     """Gauri puse direct pe un corp: felul si cotele (ca la Gol), suprafata si locurile."""
-    # cod: (textul, felul golului, varianta gaurii de surub)
-    FELURI = {"simplu": ("Gaura simpla", "simplu", None), "stift": ("Gaura de stift", "stift", None),
-              "tarod": ("Gaura de surub, pentru tarod", "surub", "tarod"),
-              "trecere": ("Gaura de surub, de trecere", "surub", "trecere"),
-              "lamaj": ("Gaura de surub, cu lamaj", "surub", "lamaj"),
-              "stanta": ("Gaura de stanta, rotunda", "stanta", None)}
+    FELURI = MENIU
 
     def __init__(self):
         self.cod, self.diam = None, None
