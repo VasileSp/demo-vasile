@@ -62,7 +62,8 @@ Pornire: `Modelare3D.bat`.
    grupate dupa diametru). Cotele puse de mana si tabelul se muta prin tragere. **Sterge** scoate orice cota sau nota, si pe cele puse de
    program; din sageata lui se aduc inapoi. Esc renunta, Del sterge cota aleasa, Ctrl+Z anuleaza. Toate raman in fisierul piesei.
    Tabul **Vederi**: **Traseu sectiune** - clic pe rand pe punctele prin care trece sectiunea, apoi clic dreapta sau Enter; treptele le pune
-   programul (din sageata butonului: bucati oblice, sau sectiunea pe vedere noua). **Detaliu** - clic in centru, apoi la marginea
+   programul (din sageata butonului: bucati oblice, sectiunea pe vedere noua, sau taiata numai intre capete). **Sectiune partiala** -
+   clic pe rand in jurul zonei de taiat, apoi clic dreapta sau Enter; daca programul cere, clic pe alta vedere, pe unde trece planul. **Detaliu** - clic in centru, apoi la marginea
    cercului: ce este in el apare marit alaturi (scara, din sageata butonului). Se muta tragand de titlu si se pot cota.
    Desenul nu se schimba singur dupa ce a fost salvat: dupa o modificare a piesei se apasa din nou butonul.
    Tolerantele, rugozitatile si tratamentele nu se pot ghici din corp: se adauga pe DXF.

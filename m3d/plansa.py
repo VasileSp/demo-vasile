@@ -255,6 +255,17 @@ class FereastraDesen(Cotare, W.QDialog):
                                     "prin care trece, apoi clic dreapta sau Enter", bifa=True)
         self.a_oblic = A("Bucati oblice (sectiune rotita)", lambda: None, None, "Fara bifa, intre doua puncte programul pune o treapta", bifa=True)
         self.a_separat = A("Pe vedere noua", lambda: None, None, "Fara bifa, sectiunea tine locul vederii din directia ei, daca se poate", bifa=True)
+        self.a_capete = A("Numai intre capete (sectiune partiala)", lambda: None, None, "Se taie numai intre primul si ultimul punct; restul "
+                          "vederii ramane vazut din afara", bifa=True)
+        self.a_unelte["partiala"] = A("Sectiune partiala", lambda: self.unealta("partiala"), "partiala", "Taie numai ce este intr-un contur tras "
+                                      "oriunde pe o vedere: clic pe rand in jurul zonei, apoi clic dreapta sau Enter", bifa=True)
+        g = QtGui.QActionGroup(self)
+        self.a_adanc = {}
+        for x, t in ((False, "Planul ales de program (prin gaura din contur)"), (True, "Planul ales cu un clic pe alta vedere")):
+            self.a_adanc[x] = A(t, lambda x=x: self.adancimea(x), None, "Al sectiunii partiale alese; daca nu este aleasa niciuna, al celor "
+                                "care urmeaza", bifa=True)
+            g.addAction(self.a_adanc[x])
+        self.a_adanc[False].setChecked(True)
         self.a_unelte["detaliu"] = A("Detaliu", lambda: self.unealta("detaliu"), "detaliu", "Mareste ce este intr-un cerc tras oriunde pe o vedere",
                                      bifa=True)
         g = QtGui.QActionGroup(self)
@@ -275,7 +286,7 @@ class FereastraDesen(Cotare, W.QDialog):
         for nume, ac in (("Plansa", (self.a_dxf, self.a_pdf, None, self.a_toata)),
                          ("Cote", (*(self.a_unelte[k] for k in FELURI), None, self.a_unelte["origine"], self.a_tabel, None,
                                    self.a_unelte["sterge"], self.a_undo, self.a_redo, None, self.a_toata, None, self.a_dxf, self.a_pdf)),
-                         ("Vederi", (self.a_unelte["traseu"], self.a_unelte["detaliu"], None, self.a_unelte["sterge"], self.a_undo, self.a_redo,
+                         ("Vederi", (self.a_unelte["traseu"], self.a_unelte["partiala"], self.a_unelte["detaliu"], None, self.a_unelte["sterge"], self.a_undo, self.a_redo,
                                      None, self.a_toata, None, self.a_dxf, self.a_pdf))):
             tb = W.QToolBar(nume)
             tb.setMovable(False)
@@ -284,7 +295,8 @@ class FereastraDesen(Cotare, W.QDialog):
             for a in ac:
                 tb.addAction(a) if a else tb.addSeparator()
             for a, m in ((self.a_tabel, (self.a_grup, self.a_tloc)), (self.a_unelte["sterge"], (self.a_mana, self.a_inapoi)),
-                         (self.a_unelte["traseu"], (self.a_oblic, self.a_separat)), (self.a_unelte["detaliu"], tuple(self.a_scari.values()))):
+                         (self.a_unelte["traseu"], (self.a_oblic, self.a_separat, self.a_capete)),
+                         (self.a_unelte["partiala"], tuple(self.a_adanc.values())), (self.a_unelte["detaliu"], tuple(self.a_scari.values()))):
                 b = tb.widgetForAction(a)
                 if b:
                     meniu = W.QMenu(b)
@@ -296,13 +308,13 @@ class FereastraDesen(Cotare, W.QDialog):
 
     def keyPressEvent(self, e):
         if e.key() == Qt.Key_Escape and (self.un or self.ales):      # Esc renunta intai la cota inceputa, apoi la unealta
-            if self.un and (self.un["p"] or self.un["m"]):
+            if self.un and (self.un["p"] or self.un["m"] or self.un.get("cer")):
                 self.unealta(self.un["fel"], True)
             else:
                 self.unealta(None)
             return
-        if e.key() in (Qt.Key_Return, Qt.Key_Enter) and self.un and self.un["fel"] == "traseu":
-            self.gata_traseul()
+        if e.key() in (Qt.Key_Return, Qt.Key_Enter) and self.un and self.un["fel"] in ("traseu", "partiala"):
+            self.gata()
             return
         super().keyPressEvent(e)
 
@@ -399,14 +411,15 @@ class FereastraDesen(Cotare, W.QDialog):
         finally:
             W.QApplication.restoreOverrideCursor()
         if self.un:                              # vederile s-au putut schimba: unealta ramane, cota inceputa nu
-            self.un.update(v=None, p=[], m=None, ln=[], semn=[])
+            self.un.update(v=None, p=[], m=None, ln=[], semn=[], cer=None)
         self.vizor.arata(self.foaie)
         self._straturi()
         are = [k for k, b in self.ved.items() if b.isChecked() and k != "izo"]
         s = self.info.plansa.sec.get(self.desen.V)
         a_lui = s is not None and s.id is not None
-        self.sect.setEnabled(self.desen.V in are and self.desen.drum() is not None and not a_lui)
-        self.sect.setToolTip("" if self.sect.isEnabled() else "In locul ei este sectiunea pe traseul ales" if a_lui else "Sectiunea se face numai prin gauri sau alezaje, in vederea \"%s\"" %
+        rupta = self.desen.V in self.info.plansa.rup
+        self.sect.setEnabled(self.desen.V in are and self.desen.drum() is not None and not a_lui and not rupta)
+        self.sect.setToolTip("" if self.sect.isEnabled() else "In locul ei este sectiunea pe traseul ales" if a_lui else "Vederea are o sectiune partiala" if rupta else "Sectiunea se face numai prin gauri sau alezaje, in vederea \"%s\"" %
                              dt.VEDERI[self.desen.V].text)
         self.a_dxf.setEnabled(True)
         self.a_pdf.setEnabled(True)

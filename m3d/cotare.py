@@ -6,11 +6,13 @@ import numpy as np
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from . import adaosuri, sectiuni
+from .desen_tehnic import VEDERI
 from .solid import EroareSolid
 
 Qt, P, W = QtCore.Qt, QtCore.QPointF, QtWidgets
 PORT, ALBASTRU = QtGui.QColor("#e8590c"), QtGui.QColor("#2c6fb0")
-CAMPURI = ("origine", "tabel", "cote", "scoase", "sectiuni", "detalii")
+CAMPURI = ("origine", "tabel", "cote", "scoase", "sectiuni", "detalii", "partiale")
+VEDERI_NOI = ("traseu", "partiala", "detaliu")            # uneltele din tabul Vederi
 NUME = {"capat": "capat", "mijloc": "mijloc", "centru": "centru", "pe linie": "pe linie"}
 
 
@@ -216,9 +218,10 @@ class Cotare:
         v.clic.connect(self._clic)
         v.tras.connect(self._trage)
         v.lasat.connect(self._lasa)
-        v.dreapta.connect(self.gata_traseul)
+        v.dreapta.connect(self.gata)
         v.apuca = self._apuca
         self.scara_det = None
+        self.adanc_clic = False                  # planul sectiunilor partiale: ales cu un clic pe alta vedere
 
     # ---- datele: fisa corpului ales, cu anulare
     def _cheie(self):
@@ -253,7 +256,7 @@ class Cotare:
         self._dupa(any(vechi.get(c) != nou.get(c) for c in CAMPURI if c != "cote"))
 
     def anuleaza(self):
-        if self.un and (self.un["p"] or self.un["m"]):       # intai cota inceputa
+        if self.un and (self.un["p"] or self.un["m"] or self.un.get("cer")):       # intai cota inceputa
             self.unealta(self.un["fel"], True)
         else:
             self._istoric(self._facut, self._refacut)
@@ -280,7 +283,7 @@ class Cotare:
         self.vizor.unealta = self.un is not None
         self.vizor._forma()
         if self.un and fel != "sterge":
-            self.taburi.setCurrentIndex(2 if fel in ("traseu", "detaliu") else 1)
+            self.taburi.setCurrentIndex(2 if fel in VEDERI_NOI else 1)
         elif self.un and not self.taburi.currentIndex():
             self.taburi.setCurrentIndex(1)
         self.vizor.semne, self.vizor.eticheta = [], ""
@@ -295,11 +298,13 @@ class Cotare:
         self.a_tabel.setChecked(are and "tabel" in self.fisa())
         self.a_grup.setChecked(bool((self.fisa().get("tabel") or {}).get("grup")))
         self.a_tloc.setEnabled(bool((self.fisa().get("tabel") or {}).get("loc")))
-        self.a_undo.setEnabled(bool(self._facut.get(self._cheie())) or bool(self.un and self.un["p"]))
+        self.a_undo.setEnabled(bool(self._facut.get(self._cheie())) or bool(self.un and (self.un["p"] or self.un.get("cer"))))
         self.a_redo.setEnabled(bool(self._refacut.get(self._cheie())))
         i = self._detaliul_ales()
         s = self.scara_det if i is None else next((m.get("s") for m in self.fisa().get("detalii") or [] if m["id"] == i), None)
         self.a_scari.get(s, self.a_scari[None]).setChecked(True)
+        m = self._partiala_aleasa()
+        self.a_adanc[bool(m["pt"]) if m else self.adanc_clic].setChecked(True)
         self.a_mana.setEnabled(bool(self.fisa().get("cote")))
         self.a_inapoi.setEnabled(bool(self.fisa().get("scoase")))
         self.ajutor.setText(self._text_ajutor())
@@ -308,8 +313,12 @@ class Cotare:
         if not self.un:
             return "Rotita mareste, tras muta foaia, dublu-clic arata toata foaia. " + (
                 ("", "Cotele puse de mana si tabelul se muta prin tragere; clic pe o cota, apoi Del, o sterge.",
-                 "Detaliile si sectiunile pe vedere noua se muta tragand de titlu; clic pe titlu, apoi Del, le sterge.")[self.taburi.currentIndex()])
+                 "Detaliile si sectiunile pe vedere noua se muta tragand de titlu; clic pe titlu (sau pe linia de "
+                 "ruptura), apoi Del, le sterge.")[self.taburi.currentIndex()])
         f, n = self.un["fel"], len(self.un["p"])
+        if self.un.get("cer"):
+            return ("In contur sunt gauri la adancimi diferite: c" if self.un["cer"]["multe"] else "C") + (
+                "lic pe alta vedere, pe unde sa treaca planul de sectiune (centrul unei gauri sau orice loc). Enter = alege programul.")
         if self.un["m"]:
             return "Clic unde sa stea cota. Esc = renunta la ea."
         return {"unghi": "Clic pe prima linie dreapta." if not n else "Clic pe a doua linie dreapta.",
@@ -318,6 +327,8 @@ class Cotare:
                 "sterge": "Clic pe cota, nota, tabelul, originea, traseul de sectiune sau detaliul de sters. Esc = gata.",
                 "traseu": "Clic pe primul punct al traseului (centrul unei gauri sau oriunde pe vedere)." if not n else
                           "Clic pe urmatorul punct; clic dreapta sau Enter = gata.",
+                "partiala": "Clic pe rand in jurul zonei de taiat (conturul poate iesi din piesa)." if n < 3 else
+                            "Clic pe urmatorul punct al conturului; clic dreapta, Enter sau clic pe primul punct = gata.",
                 "detaliu": "Clic in centrul zonei de marit." if not n else "Clic la marginea cercului."}.get(
                     f, "Clic pe al doilea punct." if n else "Clic pe primul punct sau pe o linie intreaga.")
 
@@ -407,6 +418,9 @@ class Cotare:
             o = self._obiect(p)
             self._semne(*([("obiect", o, True)] if o else []))
             return
+        if self.un["fel"] == "partiala":
+            self._peste_partiala(p)
+            return
         if self.un["fel"] in ("traseu", "detaliu"):
             self._peste_vedere(p)
             return
@@ -459,7 +473,7 @@ class Cotare:
     def _traseul(self, v, pct):
         """Traseul asa cum se va desena, pe hartie."""
         pl = self.info.plansa
-        s = sectiuni.traseu(self.desen, v, pct, self.a_oblic.isChecked())
+        s = sectiuni.traseu(self.desen, v, pct, self.a_oblic.isChecked(), self.a_capete.isChecked())
         return [pl.pe_hartie(v, q) for q in pl.urma(s).Q]
 
     def _peste_vedere(self, p):
@@ -510,9 +524,142 @@ class Cotare:
             return
         lista = self.fisa().get("sectiuni") or []
         m = {"id": max([x["id"] for x in lista], default=0) + 1, "v": u["v"], "p": [adaosuri.punct(self.desen, u["v"], q) for q in u["p"]],
-             "obl": self.a_oblic.isChecked(), "sep": self.a_separat.isChecked()}
+             "obl": self.a_oblic.isChecked(), "sep": self.a_separat.isChecked(), "cap": self.a_capete.isChecked()}
         self.unealta(None)
         self._pune(sectiuni=[*lista, m])
+
+    def gata(self):
+        """Clic dreapta sau Enter: unealta termina cu ce s-a pus pana acum."""
+        if self.un and self.un["fel"] == "partiala":
+            self._gata_conturul()
+        else:
+            self.gata_traseul()
+
+    # ---- sectiunea partiala: conturul, apoi (daca trebuie) adancimea, pe alta vedere
+    def _loc_partiala(self, p):
+        """Vederea si punctul de sub cursor: ale conturului sau, dupa ce este gata, ale adancimii (se agata de punctele vederii)."""
+        u, pl = self.un, self.info.plansa
+        cer = u.get("cer")
+        v = u["v"] or pl.vederea(p, lambda n: ":" not in n and (not cer or n != cer["m"]["v"]))
+        if v is None:
+            return None
+        q = pl.in_vedere(v, p)
+        if cer:
+            ag = pl._agatari(v)
+            e = np.hypot(*(ag.P - q).T) if len(ag.P) else np.array([np.inf])
+            if e.min() < 9 / self.vizor.z * pl.k:
+                return v, ag.P[int(e.argmin())], ag.fel[int(e.argmin())]
+        return v, np.round(q, 3), ""
+
+    def _peste_partiala(self, p):
+        u, vz, pl, x = self.un, self.vizor, self.info.plansa, self._loc_partiala(p)
+        if u.get("cer"):
+            s = [("frant", u["cer"]["zona"])]
+            if x:
+                v, q, fel = x
+                r, i = pl.v[v], int(abs(self._spre(u["cer"]["m"]["v"], v)[1]) > 0.5)
+                a, b = q.copy(), q.copy()
+                a[1 - i], b[1 - i] = r.a[1 - i] - 5 * pl.k, r.b[1 - i] + 5 * pl.k
+                vz.eticheta = self._loc_text(v, q, fel)
+                s += [("linie", pl.pe_hartie(v, a), pl.pe_hartie(v, b))] + ([(fel, pl.pe_hartie(v, q))] if fel else [])
+            self._semne(*s)
+            return
+        if x is None:
+            self._semne()
+            return
+        v, q, _fel = x
+        P = [*u["p"], q]
+        if self._inchide(q):
+            P.pop()
+            vz.eticheta = "gata"
+        try:
+            P = [*sectiuni.contur(P).exterior.coords]
+        except EroareSolid as e:
+            if len(P) > 2:
+                vz.eticheta = str(e)
+        self._semne(*([("frant", [pl.pe_hartie(v, x) for x in P])] if len(P) > 1 else []))
+
+    @staticmethod
+    def _spre(v, k):
+        """Directia privirii vederii v, in vederea k."""
+        n = VEDERI[v].n
+        return np.array([n @ VEDERI[k].x, n @ VEDERI[k].y])
+
+    def _inchide(self, q):
+        """Punctul q este iar pe primul punct al conturului?"""
+        p = self.un["p"]
+        return len(p) > 2 and np.hypot(*(q - p[0])) * self.info.plansa.s * self.vizor.z < 9
+
+    def _clic_partiala(self, p):
+        u, pl, x = self.un, self.info.plansa, self._loc_partiala(p)
+        if x is None:
+            return
+        v, q, _fel = x
+        if u.get("cer"):
+            self._pune_partiala({**u["cer"]["m"], "pt": {"v": v, **adaosuri.punct(self.desen, v, q)}})
+            return
+        if self._inchide(q):
+            self._gata_conturul()
+            return
+        if u["p"] and np.hypot(*(q - u["p"][-1])) * pl.s < 0.5:              # inca o data in acelasi loc
+            return
+        u.update(v=v, p=[*u["p"], q], semn=[*u.get("semn", []), (q, "capat")])
+        self._peste_partiala(p)
+        self._stari()
+
+    def _gata_conturul(self):
+        u, pl = self.un, self.info.plansa
+        if u.get("cer"):
+            self._pune_partiala({**u["cer"]["m"], "pt": None})
+            return
+        if len(u["p"]) < 3:
+            self.ajutor.setText("Conturul are nevoie de cel putin trei puncte.")
+            return
+        lista = self.fisa().get("partiale") or []
+        m = {"id": max([x["id"] for x in lista], default=0) + 1, "v": u["v"], "p": [[float(x) for x in q] for q in u["p"]], "pt": None}
+        try:
+            z = sectiuni.partiala(self.desen, m).zona
+        except EroareSolid as e:
+            self.ajutor.setText(str(e))
+            return
+        multe = len(sectiuni.adancimi(self.desen, m["v"], z)) > 1
+        if (multe or self.adanc_clic) and any(":" not in n and n != m["v"] for n in pl.v):
+            self._cere_adancimea(m, z, multe)
+        else:
+            self._pune_partiala(m)
+
+    def _cere_adancimea(self, m, z, multe=False):
+        u, pl = self.un, self.info.plansa
+        u.update(v=None, p=[], semn=[], cer=dict(m=m, multe=multe, zona=[pl.pe_hartie(m["v"], q) for q in z.exterior.coords]))
+        self._semne(("frant", u["cer"]["zona"]))
+        self._stari()
+
+    def _pune_partiala(self, m):
+        try:
+            self.desen.linii(m["v"], sectiuni.partiala(self.desen, m).sec)
+        except EroareSolid as e:
+            self.ajutor.setText(str(e))
+            return
+        lista = self.fisa().get("partiale") or []
+        self.unealta(None)
+        self._pune(partiale=[m if x["id"] == m["id"] else x for x in lista] + ([] if any(x["id"] == m["id"] for x in lista) else [m]))
+
+    def _partiala_aleasa(self):
+        a = self.ales
+        return next((m for m in self.fisa().get("partiale") or [] if m["id"] == a[1]), None) if a and a[0] == "r" else None
+
+    def adancimea(self, clic):
+        """Din meniu: planul sectiunii partiale alese (sau al celor care urmeaza), ales de program sau cu un clic pe alta vedere."""
+        m = self._partiala_aleasa()
+        if m is None:
+            self.adanc_clic = clic
+        elif not clic:
+            self._pune_partiala({**m, "pt": None})
+        elif not any(":" not in n and n != m["v"] for n in self.info.plansa.v):
+            self.ajutor.setText("Adancimea se alege pe alta vedere: bifati inca o vedere.")
+        else:
+            self.unealta("partiala", True)
+            self._cere_adancimea(m, sectiuni.contur(m["p"]))
 
     def _gata_detaliul(self, v, c, r):
         pl = self.info.plansa
@@ -558,6 +705,9 @@ class Cotare:
             o = self._obiect(p)
             if o:
                 self.sterge(o.cheie)
+            return
+        if u["fel"] == "partiala":
+            self._clic_partiala(p)
             return
         if u["fel"] in ("traseu", "detaliu"):
             self._clic_vedere(p)
@@ -622,6 +772,8 @@ class Cotare:
             self._pune(origine={k: x for k, x in f["origine"].items() if k != cheie[1]})
         elif cheie[0] == "s" and cheie[1] is None:           # sectiunea programului
             self.sect.setChecked(False)
+        elif cheie[0] == "r":
+            self._pune(partiale=[m for m in f["partiale"] if m["id"] != cheie[1]])
         elif cheie[0] in "sce":                  # un traseu cu sectiunea lui sau un detaliu, cu tot ce este pus pe ele
             fel, i = ("s", cheie[1]) if cheie[0] == "s" else ("d", cheie[1]) if cheie[0] == "c" else (cheie[1][0], int(cheie[1][2:]))
             pleaca = {f"{fel}:{i}"}

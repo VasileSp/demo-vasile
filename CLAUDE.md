@@ -39,7 +39,7 @@ Git: ramura `modelare3d` din repo-ul PUBLIC VasileSp/demo-vasile. Nu se pun dese
 - Desenare complexa: porneste DXF Manager cu proiectia corpurilor pe plan; desenul de acolo vine in planul din 3D.
 - Revolve: profilul importat sau desenat se roteste in jurul unei axe alese oricum in planul lui.
 - Desen tehnic: un buton face singur desenul tehnic din piesa 3D. In fereastra lui: tab de cote, semnul de origine, tabel de gauri,
-  detaliu (ce este intr-un cerc tras oriunde) si traseu de sectionare ales de el.
+  detaliu (ce este intr-un cerc tras oriunde) si traseu de sectionare ales de el, sectiuni partiale.
 - Butoanele in partea de sus a ecranului; in stanga, arborele cu operatiile.
 - Interfata si documentele fara diacritice (ca in celelalte programe); numerele cu virgula.
 - Doua incercari 3D mai vechi in DXF Manager nu i-au placut: functiile noi se fac dupa cerintele lui, pe rand,
@@ -110,6 +110,9 @@ Git: ramura `modelare3d` din repo-ul PUBLIC VasileSp/demo-vasile. Nu se pun dese
   `t` = vederea din directia careia se priveste, `seg` = bucatile; tine locul vederii `t` (`_Plansa.sec`) sau este vedere noua, "s:id".
   Detaliul este vederea "d:id", cu `f` = de cate ori este marit fata de plansa (la cote, `dimlfac`). `Desen.linii(k, sec)`. O vedere noua are
   `baza` = vederea obisnuita in ale carei coordonate este (None la sectiunile rotite): prin ea se leaga punctele de piesa.
+- Sectiunile partiale: `Document.fise[corp]["partiale"]` (contur tras de mana) si "cap" la "sectiuni" (numai intre capete). `compune(d, k, sec, rup)`
+  face vederea din cea intreaga si din sectiunea intreaga, taiate dupa zona (`imparte`); tot ce citeste liniile unei vederi trece prin ea,
+  nu direct prin `Desen.linii`. `_Plansa.rup` = {vederea: [NS(zona, sec, id, traseu)]}.
 - Cutia de incadrare OpenCASCADE poate fi mai mare decat corpul (0,2 mm la spline): se folosesc `solid.puncte`.
 - Stilul mouse-ului se pune cu `iren.style`: pus direct in VTK, pyvista il inlocuieste la dublu-clic.
 - `m3d/montaj.py` - regulile si rezolvarea lor (Gauss-Newton pe miscarea rigida, 24 de pozitii de pornire);

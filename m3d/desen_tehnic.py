@@ -595,7 +595,7 @@ class Desen:
         vederi = [k for k in VEDERI if k in (im["vederi"] if vederi is None else vederi)] or [self.V]
         ascunse = im["ascunse"] if ascunse is None else ascunse
         ad, spuse = adaos or {}, []
-        vederi, sec, noi = sectiuni.pregateste(self, ad, vederi, im["sectiune"] if sectiune is None else sectiune, spuse)
+        vederi, sec, noi, rup = sectiuni.pregateste(self, ad, vederi, im["sectiune"] if sectiune is None else sectiune, spuse)
         tab = ad.get("tabel") is not None and any(f.fel == "gol" and f.cerc for f in self.f)
         k = "cote", tab, *vederi
         if k not in self._gata:
@@ -608,7 +608,7 @@ class Desen:
             rau.append("O gaura rotunda nu este in tabel: axa ei nu este dreapta pe nicio vedere bifata." if lipsa == 1 else
                        f"{lipsa} gauri rotunde nu sunt in tabel: axele lor nu sunt drepte pe nicio vedere bifata.")
         ad = NS(date=ad, zero=zero, rand=rand, tabel=adaosuri.tabel(rand), cotat=cote, scoase={tuple(x) for x in ad.get("scoase") or []},
-                cote=(ad.get("cote") or []) if mana else [], rau=rau + spuse, noi=(noi, ad.get("detalii") or []))
+                cote=(ad.get("cote") or []) if mana else [], rau=rau + spuse, noi=(noi, ad.get("detalii") or []), rup=rup)
         bune = []
         for f in [format] if format else FORMATE:
             for s in [scara] if scara else SCARI:
@@ -630,6 +630,7 @@ class _Plansa(Noi, Adaosuri):
 
     def __init__(self, d, vederi, cote, sec, ascunse, f, s, date, ad):
         self.d, self.vederi, self.cote, self.sec, self.asc = d, vederi, cote, sec, ascunse
+        self.rup = ad.rup                        # sectiunile partiale ale fiecarei vederi
         self.f, self.s, self.k, self.date = f, s, 1 / s, date
         self.W, self.HH = FORMATE[f]
         self.cadru = (20, 10, self.W - 10, self.HH - 10)
@@ -661,14 +662,14 @@ class _Plansa(Noi, Adaosuri):
         a = np.array([min(d.lim[0] @ u, d.lim[1] @ u) for u in (v.x, v.y)])
         b = np.array([max(d.lim[0] @ u, d.lim[1] @ u) for u in (v.x, v.y)])
         r = NS(nume=k, a=a, b=b, w=(b[0] - a[0]) * self.s, h=(b[1] - a[1]) * self.s, st=3.0, dr=3.0, jos=3.0, sus=3.0,
-               f=1.0, sec=self.sec.get(k), det=None)
+               f=1.0, sec=self.sec.get(k), rup=self.rup.get(k, ()), det=None)
         z = self.ad.zero[k]
         for i, camp, lung in ((0, "x", r.w), (1, "y", r.h)):
             val = getattr(c, camp)
             if z.centru[i] and self.ad.cotat:        # centrul piesei rotunde, fata de originea aleasa
                 val = {**val, round(float(c.zero[i]), 3): (*((c.zero[0], a[1]) if i == 0 else (a[0], c.zero[1])), False)}
             setattr(r, camp, self._sir(val, float(z.p[i]), lung * self.k, i == 0))
-        r.urme, e = [x for x in (*self.sec.values(), *self.ad.noi[0]) if x.v == k], set()       # traseele de sectiune de pe vedere
+        r.urme, e = [x for x in (*self.sec.values(), *(y.sec for z in self.rup.values() for y in z if y.traseu), *self.ad.noi[0]) if x.v == k], set()       # traseele de sectiune de pe vedere
         for x in r.urme:
             u = sectiuni.axele(x)[0]
             e |= {"st", "dr", "jos", "sus"} if not x.ort else {"st", "dr"} if abs(u @ v.x) > 0.5 else {"jos", "sus"}
@@ -702,7 +703,7 @@ class _Plansa(Noi, Adaosuri):
             r.sus = max(r.sus, 5.0)
             r.inalt = len(c.note) * H * 2.2
             r.sus = max(r.sus, min(r.inalt - r.h, 60))
-        if r.sec:
+        if r.sec or any(x.traseu for x in r.rup):
             r.sus += 9                           # titlul A-A
         return r
 
@@ -831,38 +832,59 @@ class _Plansa(Noi, Adaosuri):
         self._deseneaza_continut(n)
         for s in r.urme:
             self._urma(s)
-        if r.sec:
-            t = (self.loc[n][0] + r.w / 2, self.loc[n][1] + r.h + r.sus - 7)
-            self._text(f"{r.sec.lit} - {r.sec.lit}", t, 5, "SECTIUNE", la="BOTTOM_CENTER")
-            self._ob(("s", r.sec.id), (np.add(t, (-6, 2.5)), np.add(t, (6, 2.5)), 3.0))
+        for s, x in ([(r.sec, r.w / 2)] if r.sec else []) + [(q.sec, None) for q in r.rup if q.traseu]:
+            if x is None:                        # sectiune partiala: titlul in dreptul ei
+                z = self.rup_z(r, s)
+                x = min(max((z[0] + z[2]) / 2, 0), r.w)
+            t = (self.loc[n][0] + x, self.loc[n][1] + r.h + r.sus - 7)
+            self._text(f"{s.lit} - {s.lit}", t, 5, "SECTIUNE", la="BOTTOM_CENTER")
+            self._ob(("s", s.id), (np.add(t, (-6, 2.5)), np.add(t, (6, 2.5)), 3.0))
+        for q in r.rup:
+            if not q.traseu:
+                P = [self.pe_hartie(n, z) for z in q.zona.exterior.coords]
+                self._ob(("r", q.id), *((a, b, 0.8) for a, b in zip(P, P[1:])))
         self._coteaza(r, self.cote[n], self._pe_foaie(n))
+
+    def rup_z(self, r, s):
+        """Marginile sectiunii partiale s, pe hartie, de la coltul vederii."""
+        a = shapely.box(*r.a, *r.b).intersection(s.zona).bounds
+        return [(a[i] - r.a[i % 2]) * self.s for i in range(4)]
 
     def _axele(self, n, k):
         """Liniile de axa si filetele vederii n: [(linia, stratul, atribute)]. k = 1 / scara la care se deseneaza."""
-        d, sec, out = self.d, self.v[n].sec, []
+        d, sec, rup, out = self.d, self.v[n].sec, self.v[n].rup, []
         c = self.cote.get(n)
         if c is None:                            # sectiune pe vedere noua
             c = NS(cruci=[], axe=[], filete=[], cercuri=[])
             if sec.ort:
                 d._cruci(sec.t, c)
-
-        def ax(a, b):
-            a, b = np.array(a, float), np.array(b, float)
-            out.append((("L", a, b), "AXE", {} if np.hypot(*(b - a)) > 14 * k else {"linetype": "CONTINUOUS"}))
         pus = {}
         for x, y, r in c.cruci:
             q = (round(x, 3), round(y, 3))
             pus[q] = max(pus.get(q, 0), r)
         for (x, y), r in pus.items():
             m = r + 2.5 * k
-            ax((x - m, y), (x + m, y))
-            ax((x, y - m), (x, y + m))
+            out += [_axa((x - m, y), (x + m, y), k), _axa((x, y - m), (x, y + m), k)]
         out += [(("A", np.array([x, y]), r, 0.0, 360.0), "AXE", {}) for x, y, r in c.cercuri]
         out += [(("A", np.array([x, y]), r, 280, 550), "FILET", {}) for x, y, r in c.filete]
-        lin = {}
-        for P, g in sectiuni.axe(d, sec) if sec else c.axe:
-            if not sec and not self.asc and g.fel == "gol":
-                continue
+        taiat = lambda lista, zona, i: [(x, st, at) for e, st, at in lista for x in sectiuni.imparte([e], zona)[i]]
+        rev = [q for q in c.axe if q[1].fel == "rev"]
+        if not sec and self.asc:                 # axele gaurilor ascunse
+            out += self._axele_lungi([q for q in c.axe if q[1].fel != "rev"], None, k)
+        for r in rup:                            # sub sectiunea partiala se vede altceva
+            out = taiat(out, r.zona, 1)
+        lungi = self._axele_lungi(sectiuni.axe(d, sec) if sec else rev, sec, k)
+        if sec and sec.zona is not None:         # partiala, pe vedere noua
+            return taiat(out, sec.zona, 0) + taiat(lungi, sec.zona.buffer(3 * k), 0)
+        for r in rup:
+            out += taiat(self._axele_lungi([q for q in sectiuni.axe(d, r.sec) if q[1].fel == "gol"], r.sec, k), r.zona.buffer(3 * k), 0)
+        return out + lungi
+
+    @staticmethod
+    def _axele_lungi(lista, sec, k):
+        """Axele vazute in lungime si, in sectiune, filetele gaurilor."""
+        lin, out = {}, []
+        for P, g in lista:
             oriz = abs(P[1][0] - P[0][0]) > abs(P[1][1] - P[0][1])
             i = 0 if oriz else 1
             lin.setdefault((oriz, round(float(P[0][1 - i]), 3)), []).extend([float(P[0][i]), float(P[1][i])])
@@ -874,7 +896,7 @@ class _Plansa(Noi, Adaosuri):
                     out.append((("L", P[0] + w, P[1] + w), "FILET", {}))
         for (oriz, x), u in lin.items():
             a, b = min(u) - 3 * k, max(u) + 3 * k
-            ax((a, x), (b, x)) if oriz else ax((x, a), (x, b))
+            out.append(_axa((a, x), (b, x), k) if oriz else _axa((x, a), (x, b), k))
         return out
 
     def _sageata(self, a, b, strat, L=2.5):
@@ -1057,6 +1079,12 @@ class _Plansa(Noi, Adaosuri):
         ax = dict(layer="AXE", linetype="CONTINUOUS")
         for q in ((x - 6, y, x + 6, y), (x + 10.5, y, x + 17.5, y), (x + 14, y - 3.4, x + 14, y + 3.4)):
             self.m.add_line(p(*q[:2]), p(*q[2:]), dxfattribs=ax)
+
+
+def _axa(a, b, k):
+    """Linie de axa; cele scurte, fara intreruperi."""
+    a, b = np.array(a, float), np.array(b, float)
+    return ("L", a, b), "AXE", {} if np.hypot(*(b - a)) > 14 * k else {"linetype": "CONTINUOUS"}
 
 
 def _are_curbe(p):

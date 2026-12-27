@@ -14,6 +14,7 @@ from collections import OrderedDict
 from types import SimpleNamespace as NS
 
 import numpy as np
+import shapely
 
 from . import sectiuni
 from .profile import nr
@@ -27,13 +28,18 @@ TITLU = "TABEL GAURI"                            # ca in DXF Manager
 
 
 # ============================================================ de ce se poate agata o cota
-def agatari(d, k, sec, ascunse):
+def agatari(d, k, sec, ascunse, rup=()):
     """Punctele, liniile si cercurile desenate in vederea k (sec = sectiunea care se vede in ea) -> NS(P (N x 2), fel, L = [(a, b)], C = [(centru, raza, a0, a1)])."""
-    cheie = "agatari", k, sec and sec.cheie, ascunse
+    cheie = "agatari", k, sec and sec.cheie, ascunse, tuple(r.cheie for r in rup)
     if cheie in d._gata:
         return d._gata[cheie]
-    vaz, asc, _h = d.linii(k, sec)
-    pct, L, C = OrderedDict(), [], []
+    vaz, asc, _h, _r = sectiuni.compune(d, k, sec, rup)
+    pct, L, C, intreg = OrderedDict(), [], [], []
+    margini = [r.zona.exterior for r in rup] + ([sec.zona.exterior] if sec and sec.zona is not None else [])
+
+    def rupt(q):
+        """Linia se opreste aici numai fiindca este la marginea sectiunii partiale?"""
+        return any(m.distance(shapely.Point(*q)) < 1e-6 for m in margini)
 
     def pune(q, fel):
         pct.setdefault((round(float(q[0]), 3) + 0.0, round(float(q[1]), 3) + 0.0), (np.asarray(q, float), fel))
@@ -41,17 +47,23 @@ def agatari(d, k, sec, ascunse):
     for e in els:                                # intai capetele si centrele: au intaietate fata de mijlocuri
         if e[0] == "L":
             L.append((e[1], e[2]))
-            pune(e[1], "capat")
-            pune(e[2], "capat")
+            bune = [not rupt(q) for q in e[1:3]]
+            intreg.append(all(bune))
+            for q, b in zip(e[1:3], bune):
+                if b:
+                    pune(q, "capat")
         elif e[0] == "A":
             C.append(e[1:5])
             pune(e[1], "centru")
             if e[4] - e[3] < 360 - 1e-6:
                 for a in np.radians(e[3:5]):
-                    pune(e[1] + e[2] * np.array([math.cos(a), math.sin(a)]), "capat")
+                    q = e[1] + e[2] * np.array([math.cos(a), math.sin(a)])
+                    if not rupt(q):
+                        pune(q, "capat")
         else:
-            pune(e[1][0], "capat")
-            pune(e[1][-1], "capat")
+            for q in (e[1][0], e[1][-1]):
+                if not rupt(q):
+                    pune(q, "capat")
     o = NS(cruci=[], axe=[], filete=[])
     if sec:
         o.axe = sectiuni.axe(d, sec)
@@ -61,9 +73,16 @@ def agatari(d, k, sec, ascunse):
         if g.fel == "rev" or ascunse or sec:
             pune(P[0], "centru")
             pune(P[1], "centru")
-    for a, b in L:
-        pune((a + b) / 2, "mijloc")
-    r = NS(P=np.array([p for p, _f in pct.values()]).reshape(-1, 2), fel=[f for _p, f in pct.values()], L=L, C=C, axe=o.axe, intreg=[True] * len(L))
+    for r in rup:
+        for P, g in sectiuni.axe(d, r.sec):
+            for q in P:
+                if r.zona.distance(shapely.Point(*q)) < 1e-6:
+                    pune(q, "centru")
+                    o.axe.append((P, g))
+    for (a, b), bun in zip(L, intreg):
+        if bun:
+            pune((a + b) / 2, "mijloc")
+    r = NS(P=np.array([p for p, _f in pct.values()]).reshape(-1, 2), fel=[f for _p, f in pct.values()], L=L, C=C, axe=o.axe, intreg=intreg)
     d._gata[cheie] = r
     return r
 

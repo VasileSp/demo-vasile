@@ -72,6 +72,7 @@ def calcul(dt):
     adaos.dt = dt
     adaos()
     vederi_noi()
+    partiale()
     d = placa()
     ok("piesa de proba", not d.evalueaza()[1], str(d.evalueaza()[1]))
     D = dteh.Desen(d)
@@ -602,6 +603,92 @@ def vederi_noi():
     ok("gaura mutata: traseul merge dupa ea", round(-t.drum[0][2], 3) == 75, str(t.drum))
 
 
+def _lung(els):
+    return sum(float(np.hypot(*(e[2] - e[1]))) if e[0] == "L" else e[2] * math.radians(e[4] - e[3]) if e[0] == "A" else
+               float(np.hypot(*np.diff(e[1], axis=0).T).sum()) for e in els)
+
+
+def _par(i, v, P, pt=None):
+    return dict(id=i, v=v, p=[list(map(float, p)) for p in P], pt=pt)
+
+
+def partiale():
+    """Sectiunile partiale: contur tras de mana si traseu numai intre capete."""
+    z = sectiuni.contur([(0, 0), (10, -1), (11, 8), (5, 12), (-1, 7)])
+    L = [("L", np.array([-20.0, 5]), np.array([30.0, 4])), ("A", np.array([5.0, 5]), 6.0, 0.0, 360.0), ("A", np.array([9.0, 5]), 5.0, 200.0, 400.0),
+         ("P", np.array([[-10.0, 1], [0, 3], [10, 1], [14, 20]])), ("L", np.array([40.0, 0]), np.array([50.0, 0])),
+         ("L", np.array([3.0, 3]), np.array([5.0, 5]))]
+    a, b = sectiuni.imparte(L, z)
+    ok("impartirea dupa zona: nimic pierdut, nimic dublat", abs(_lung(a) + _lung(b) - _lung(L)) < 1e-6 and len(a) > 4 and len(b) > 4)
+    mij = lambda e: (e[1] + e[2]) / 2 if e[0] == "L" else e[1] + e[2] * np.array([math.cos(t := math.radians((e[3] + e[4]) / 2)), math.sin(t)]) \
+        if e[0] == "A" else (e[1][0] + e[1][1]) / 2
+    ok("  fiecare de partea ei", all(z.buffer(1e-6).contains(shapely.Point(*mij(e))) for e in a) and
+       not any(z.buffer(-1e-6).contains(shapely.Point(*mij(e))) for e in b))
+    d = placa()
+    D = dteh.Desen(d)
+    K = [(20, -3), (17, 8), (22, 24), (38, 23), (44, 10), (39, -4)]
+    z = sectiuni.contur(K)
+    piesa = shapely.box(10, 0, 210, 20)
+    dwg, i = D.fa(adaos={"partiale": [_par(1, "fata", K)]})
+    p = i.plansa
+    A = lambda k: _aria(sectiuni.compune(D, k, p.v[k].sec, p.v[k].rup)[2])
+    aprox("contur pe vederea din fata: aria hasurata", A("fata"), z.intersection(piesa).difference(shapely.box(26.6, 5, 33.4, 20)).area, 0.05)
+    x = {e.dxf.text for e in _toate(dwg, "TEXT", "SECTIUNE")}
+    ok("  fara litere si fara sectiunea intreaga a programului", not x and "fata" not in p.sec and i.incape, str(x))
+    vaz, _a, _h, br = sectiuni.compune(D, "fata", None, p.v["fata"].rup)
+    ok("  in afara lui vederea este neschimbata", abs(_lung(sectiuni.imparte(vaz, z)[1]) - _lung(sectiuni.imparte(D.linii("fata", None)[0], z)[1])) < 1e-6)
+    ok("  linia de ruptura: in stanga si in dreapta gaurii, numai pe piesa", len(br) == 2 and
+       all(piesa.buffer(1e-3).contains(shapely.LineString(e[1])) for e in br), str(len(br)))
+    ok("  gaurile de la alta adancime se stiu", sectiuni.adancimi(D, "fata", z) == [-25, -85], str(sectiuni.adancimi(D, "fata", z)))
+    n = {k: len(_toate(dwg, k, "FILET")) for k in ("ARC", "LINE")}
+    ok("  filetul gaurii taiate", n["LINE"] == 2, str(n))
+    pt = {"v": "sus", **adaosuri.punct(D, "sus", (30, 85))}
+    dwg, i = D.fa(adaos={"partiale": [_par(1, "fata", K, pt)]})
+    p = i.plansa
+    aprox("  planul ales pe vederea de sus: prin stift", A("fata"), z.intersection(piesa).difference(shapely.box(25, 0, 35, 20)).area, 0.05)
+    K2 = [(176, -3), (173, 9), (178, 24), (203, 23), (204, 8), (200, -3)]
+    dwg, i = D.fa(adaos={"partiale": [_par(1, "fata", K), _par(2, "fata", K2)]})
+    p = i.plansa
+    m = _cota(D, i, "fata", "vert", [(197, 20), (197, 11.4)], (212, 15))
+    dwg, i = D.fa(cote=False, adaos={"partiale": [_par(1, "fata", K), _par(2, "fata", K2)], "cote": [m]})
+    p = i.plansa
+    aprox("doua contururi pe aceeasi vedere", A("fata"), z.intersection(piesa).difference(shapely.box(26.6, 5, 33.4, 20)).area + sectiuni.contur(K2)
+          .intersection(piesa).difference(shapely.box(183, 11.4, 197, 20)).difference(shapely.box(185.5, 0, 194.5, 12)).area, 0.05)
+    ok("  se coteaza ce se vede in ele", _masurat(dwg) == ["8,6"], str(_masurat(dwg)))
+    ag = p._agatari("fata")
+    ok("  capetele de la linia de ruptura nu sunt puncte ale piesei", not any(f == "capat" and r.zona.exterior.distance(shapely.Point(*q)) < 1e-4
+       for q, f in zip(ag.P, ag.fel) for r in p.v["fata"].rup))
+    z0 = sectiuni.contur([(150, -5), (150, 30), (165, 30), (165, -5)])
+    ok("contur fara gauri: planul prin mijloc", not sectiuni.adancimi(D, "fata", z0) and
+       sectiuni.partiala(D, _par(1, "fata", [(150, -5), (150, 30), (165, 30), (165, -5)])).sec.drum[0][2] == -55)
+    for P, t in (([(0, 0), (9, 0)], "trei puncte"), ([(0, 0), (10, 10), (10, 0), (0, 10)], "taie singur"), ([(300, 0), (310, 0), (305, 9)], "nu este pe piesa")):
+        try:
+            sectiuni.partiala(D, _par(1, "fata", P))
+            r = ""
+        except solid.EroareSolid as e:
+            r = str(e)
+        ok(f"contur gresit: {t}", t in r, r)
+    i = D.fa(vederi=["sus"], adaos={"partiale": [_par(1, "fata", K)]})[1]
+    ok("fara vederea lui, se spune", any("partiala nu se arata" in q for q in i.note), str(i.note))
+    # ---- traseul numai intre capete
+    s = _sec(D, 1, "sus", [(110, 55), (190, 25)], cap=True)
+    dwg, i = D.fa(adaos={"sectiuni": [s]})
+    p = i.plansa
+    x = sorted(e.dxf.text for e in _toate(dwg, "TEXT", "SECTIUNE"))
+    ok("traseu numai intre capete: partial, in vederea din fata", x == ["A", "A", "A - A"] and "fata" not in p.sec and len(p.v["fata"].rup) == 1, str(x))
+    a, b = p.v["fata"].rup[0].sec.capete
+    ok("  se opreste dupa gauri, nu in ele", 80 < a[0] < 90 and 197 < b[0] < 205, f"{a} {b}")
+    vaz = sectiuni.compune(D, "fata", None, p.v["fata"].rup)[0]
+    ok("  restul se vede din afara", abs(_lung(sectiuni.imparte(vaz, shapely.box(0, -9, 79, 30))[0]) - 158) < 1e-6)
+    i = D.fa(adaos={"sectiuni": [{**s, "sep": True}]})[1]
+    p = i.plansa
+    ok("  pe vedere noua: numai bucata taiata", "s:1" in p.v and 110 < p.v["s:1"].w * i.scara < 125 and i.incape, str(p.v["s:1"].w))
+    i = D.fa(adaos={"sectiuni": [_sec(D, 1, "sus", [(30, 85), (110, 55)], cap=True, obl=True)]})[1]
+    ok("  si oblic", "s:1" in i.plansa.v and i.incape and i.plansa.v["s:1"].sec.zona is not None)
+    i = D.fa(adaos={"sectiuni": [_sec(D, 1, "sus", [(0, 25), (220, 25)], cap=True)]})[1]
+    ok("  cu capetele in afara piesei este sectiune intreaga", "fata" in i.plansa.sec and i.plansa.sec["fata"].zona is None)
+
+
 def mouse_vederi(r, w, cap):
     """Tabul Vederi, cu mouse-ul."""
     from PySide6 import QtCore, QtGui
@@ -696,6 +783,57 @@ def mouse_vederi(r, w, cap):
     ok("detaliul sters, cu cota lui", not fisa().get("detalii") and not fisa().get("cote"))
     clic(titlu("s:2"))
     ok("  si sectiunea de pe vedere noua", [m["id"] for m in fisa()["sectiuni"]] == [1] and "s:2" not in f.info.plansa.v)
+    # ---- sectiunea partiala
+    f._pune(sectiuni=None)
+    f.sect.setChecked(False)
+    U["partiala"].trigger()
+    ok("unealta Sectiune partiala", "in jurul zonei" in f.ajutor.text(), f.ajutor.text())
+    K = [(20, -2), (18, 8), (22, 23), (38, 23), (43, 10), (39, -3)]
+    for q in K[:-1]:
+        clic(ec("fata", q))
+    muta(ec("fata", K[-1]))
+    ok("  conturul se vede inainte de a fi gata", v.semne[-1][0] == "frant" and len(v.semne[-1][1]) == 61, str(len(v.semne[-1][1])))
+    clic(ec("fata", K[-1]))
+    clic(ec("fata", (30, 10)), Qt.RightButton)
+    ok("  doua gauri una dupa alta: intreaba prin care", bool(f.un and f.un.get("cer")) and "adancimi diferite" in f.ajutor.text(), f.ajutor.text())
+    muta(ec("sus", (30, 85)))
+    ok("  planul se vede pe vederea de sus", any(s[0] == "linie" for s in v.semne))
+    if cap:
+        f.grab().save(os.path.join(cap, "76_partiala_adancime.png"))
+    clic(ec("sus", (30, 85)))
+    m = (fisa().get("partiale") or [{}])[0]
+    rup = f.info.plansa.v["fata"].rup
+    ok("  clic in centrul gaurii: taiata prin ea", f.un is None and (m.get("pt") or {}).get("v") == "sus" and len(rup) == 1 and
+       abs(rup[0].sec.drum[0][2] + 85) < 1e-6, str(m))
+    ok("  bifa sectiunii intregi asteapta", not f.sect.isEnabled() and "partiala" in f.sect.toolTip())
+    f.a_undo.trigger()
+    ok("  Anuleaza o scoate", not fisa().get("partiale") and not f.info.plansa.rup)
+    f.a_redo.trigger()
+    U["partiala"].trigger()
+    K = [(178, -3), (175, 9), (179, 24), (203, 23), (204, 8)]
+    for q in (*K, K[0]):
+        clic(ec("fata", q))
+    QTest.keyClick(f, Qt.Key_Return)
+    ok("  clic pe primul punct inchide; Enter = planul ales de program", len(fisa()["partiale"]) == 2 and fisa()["partiale"][1]["pt"] is None and f.un is None)
+    q = f.info.plansa.v["fata"].rup[0].zona.exterior.coords[13]
+    clic(ec("fata", q))
+    ok("  clic pe linia de ruptura o alege", f.ales == ("r", 1) and f.a_adanc[True].isChecked(), str(f.ales))
+    f.a_adanc[False].trigger()
+    ok("  planul se schimba din meniu", fisa()["partiale"][0]["pt"] is None and len(fisa()["partiale"]) == 2 and not f.adanc_clic)
+    f.a_capete.setChecked(True)
+    U["traseu"].trigger()
+    clic(ec("sus", (110, 55)))
+    clic(ec("sus", (110, 55)))
+    clic(ec("sus", (190, 85)))
+    QTest.keyClick(f, Qt.Key_Return)
+    f.a_capete.setChecked(False)
+    m = fisa()["sectiuni"][-1]
+    ok("traseu numai intre capete, peste o vedere rupta: pe vedere noua", m["cap"] and f"s:{m['id']}" in f.info.plansa.v, str(m))
+    if cap:
+        f.grab().save(os.path.join(cap, "77_partiale.png"))
+    clic(ec("fata", f.info.plansa.v["fata"].rup[0].zona.exterior.coords[13]))
+    QTest.keyClick(f, Qt.Key_Delete)
+    ok("  Del sterge sectiunea partiala aleasa", [m["id"] for m in fisa()["partiale"]] == [2], str(fisa().get("partiale")))
     f.accept()
 
 

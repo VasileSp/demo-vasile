@@ -4,15 +4,21 @@ Un traseu de sectionare = puncte puse intr-o vedere (`traseu`): in trepte (trept
 oblice, care se rotesc in planul vederii. Sectiunea se vede din directia uneia din vederile obisnuite (`t`) si ii tine locul, sau
 sta pe o vedere noua. Coordonatele ei sunt ale vederii t; la bucatile oblice, distantele se masoara pe traseu.
 Un detaliu = ce este intr-un cerc dintr-o vedere, desenat la alta scara (in DXF: marit, cu dimlfac la cote).
+O sectiune partiala = numai ce este intr-o zona a vederii se arata taiat, restul ramane vazut din afara; intre ele, linia de ruptura.
+Zona este un contur tras de mana ("partiale") sau bucata dintre capetele traseului ("cap"). Privirea fiind dreapta, desenul se face din
+vederea intreaga si din sectiunea intreaga, fiecare decupata dupa zona (`compune`).
 Datele stau in `Document.fise[corp]`, punctele ca la cote (`adaosuri.punct`):
-  "sectiuni"  [{"id", "v": vederea cu traseul, "p": [punct...], "obl": cu bucati oblice, "sep": pe vedere noua, "loc", "f"}]
+  "sectiuni"  [{"id", "v": vederea cu traseul, "p": [punct...], "obl": cu bucati oblice, "sep": pe vedere noua, "cap": numai intre capete,
+               "loc", "f"}]
   "detalii"   [{"id", "v": vederea, "c": centrul, "r": raza, "s": scara sau None, "loc", "f"}]
+  "partiale"  [{"id", "v": vederea, "p": [[x, y]...] conturul, "pt": punctul prin care trece planul, cu "v" = vederea lui, sau None}]
 Vederile noi au numele "s:id" si "d:id". `Noi` este o parte din `desen_tehnic._Plansa`."""
 import math
 from types import SimpleNamespace as NS
 
 import numpy as np
 import shapely
+import shapely.ops
 from OCP.BRepAdaptor import BRepAdaptor_Surface
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Cut
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakePolygon
@@ -65,7 +71,7 @@ def _sectiune(k, t, i, P):
         for x in seg:
             x.s = float(x.p[0])
     return NS(v=k, t=t, i=i, P=Q, seg=seg, ort=ort, drum=[(float(x.p[0]), float(x.p[0] + x.L), float(x.p[1])) for x in seg] if ort else None,
-              cheie=(k, t, *(round(float(c), 5) for q in Q for c in q)), id=None, lit="A", nume=t)
+              cheie=(k, t, *(round(float(c), 5) for q in Q for c in q)), id=None, lit="A", nume=t, zona=None, capete=(None, None))
 
 
 def rand(urme, s, cap, k):
@@ -99,8 +105,8 @@ def automata(d):
     return _sectiune(d.T, d.V, 1, [(a - 10, dr[0][2]), (b + 10, dr[0][2])])
 
 
-def traseu(d, k, pct, oblic=False):
-    """Traseul prin punctele pct (in coordonatele vederii k), dus pana dincolo de piesa."""
+def traseu(d, k, pct, oblic=False, partial=False):
+    """Traseul prin punctele pct (in coordonatele vederii k), dus pana dincolo de piesa; partial = se taie numai intre capetele lui."""
     from .desen_tehnic import VEDERI
     v = VEDERI[k]
     X = [v.x * float(q[0]) + v.y * float(q[1]) for q in pct]
@@ -125,18 +131,54 @@ def traseu(d, k, pct, oblic=False):
             P += [np.array([u, a[1]]), np.array([u, b[1]])]
         P.append(b)
     lo, hi = (np.array([f(float(d.lim[0] @ z), float(d.lim[1] @ z)) for z in (e, n)]) for f in (min, max))
+    capete = []
     for cap, vecin, semn in ((0, 1, -1.0), (-1, -2, 1.0)):       # capetele: pana dincolo de piesa
         w = P[cap] - P[vecin]
         if abs(w[0]) < TOL:                      # incepe cu o treapta
             w = np.array([semn, 0.0])
         w = w / np.hypot(*w)
+        x = _dupa_gaura(d, v, e, n, P[cap], w) if partial else 1e9
+        capete.append(P[cap] + w * x if x < _iesire(P[cap], w, lo, hi) - 1e-3 else None)
         q = P[cap] + w * _iesire(P[cap], w, lo - 10, hi + 10)
         P.insert(0, q) if cap == 0 else P.append(q)
     s = _sectiune(k, t, i, P)
     cutie = shapely.box(*(lo + 1e-3), *(hi - 1e-3))
     if not any(shapely.LineString([x.p, x.p + x.d * x.L]).intersects(cutie) for x in s.seg):
         raise EroareSolid("Traseul nu trece prin piesa.")
+    if partial and any(q is not None for q in capete):
+        s.capete = tuple(capete)
+        s.zona = _banda(d, s)
+        s.cheie = (*s.cheie, *(None if q is None else tuple(np.round(q, 5)) for q in capete))
     return s
+
+
+def _dupa_gaura(d, v, e, n, p, w):
+    """Cat se mai merge din capatul p al traseului partial, pe directia w: dincolo de gaura in care este."""
+    L = max(1.5, 0.02 * float(np.linalg.norm(d.lim[1] - d.lim[0])))
+    for f in d.f:
+        if f.fel == "gol" and abs(f.d @ v.n) > 1 - 1e-7:
+            Q = np.vstack([np.column_stack([x @ e, x @ n]) for x in f.probe])
+            if shapely.MultiPoint(Q).convex_hull.buffer(1e-3).contains(shapely.Point(*p)):
+                L = max(L, float(((Q - p) @ w).max()) + max(1.5, 0.02 * float(np.linalg.norm(d.lim[1] - d.lim[0]))))
+    return L
+
+
+def _banda(d, s):
+    """Zona dintre capetele traseului, cu margini valurite, in coordonatele sectiunii."""
+    _e, _n, h = axele(s)
+    y0, y1 = sorted((float(d.lim[0] @ h), float(d.lim[1] @ h)))
+    H = y1 - y0
+    y = np.linspace(y0 - 0.1 * H - 1, y1 + 0.1 * H + 1, 61)
+    val = min(0.03 * H, 2.0) * (np.sin((y - y0) / H * 9.0) + 0.45 * np.sin((y - y0) / H * 21.0 + 1.0))
+    mare = float(np.linalg.norm(d.lim[1] - d.lim[0])) + 100
+    lat = []
+    for q, x, semn in ((s.capete[0], s.seg[0], -1), (s.capete[1], s.seg[-1], 1)):
+        u = x.s + semn * mare if q is None else x.s + float((q - x.p) @ x.d)
+        if q is None and semn > 0:
+            u += x.L
+        lat.append(np.column_stack([np.full(len(y), u) + (val if q is not None else 0), y]))
+    P = np.vstack([lat[0], lat[1][::-1]])
+    return shapely.Polygon(P if s.i == 0 else P[:, ::-1])
 
 
 def _treapta(d, v, e, n, a, b):
@@ -278,6 +320,178 @@ def _pereche(s, u, h):
     return np.column_stack([u, h] if s.i == 0 else [h, u])
 
 
+# ============================================================ sectiunea partiala
+def contur(P):
+    """Conturul zonei: curba inchisa, neteda, prin punctele puse. -> shapely.Polygon"""
+    P = np.array(P, float)
+    if len(P) < 3:
+        raise EroareSolid("Conturul are nevoie de cel putin trei puncte.")
+    t = np.linspace(0, 1, 10, endpoint=False)[:, None]
+    out = []
+    for i in range(len(P)):
+        a, b, c, e = (P[(i + j) % len(P)] for j in (-1, 0, 1, 2))
+        out.append(0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - e) * t ** 2 + (3 * b - a - 3 * c + e) * t ** 3))
+    z = shapely.Polygon(np.vstack(out))
+    if not z.is_valid:
+        z = shapely.Polygon(P)
+    if not z.is_valid or z.area < 1e-3:
+        raise EroareSolid("Conturul se taie singur: puneti punctele in ordine, de jur imprejur.")
+    return z
+
+
+def adancimi(d, k, zona):
+    """Prin ce adancimi trec axele gaurilor din zona vederii k: [adancimea], intai cea cu mai multe gauri, apoi cea mai din fata."""
+    from .desen_tehnic import VEDERI
+    v, n = VEDERI[k], {}
+    for f in d.f:
+        P = d.capete_axa(f) if f.fel == "rev" else np.array([f.a, f.b])
+        if f.fel == "ext" or f.fel == "rev" and not f.gol or abs(f.d @ v.n) > 1e-7:
+            continue
+        if shapely.LineString(np.column_stack([P @ v.x, P @ v.y])).intersection(zona).length > 0.2:
+            w = round(float(f.a @ v.n), 4)
+            n[w] = n.get(w, 0) + 1
+    return sorted(n, key=lambda w: (-n[w], -w))
+
+
+def partiala(d, m):
+    """Sectiunea partiala m din fisa -> NS(zona, sec = sectiunea intreaga la adancimea ei, id, cheie)."""
+    from .desen_tehnic import VEDERI
+    v, z = VEDERI[m["v"]], contur(m["p"])
+    a, b = sorted((float(d.lim[0] @ v.x), float(d.lim[1] @ v.x)))
+    c, e = sorted((float(d.lim[0] @ v.y), float(d.lim[1] @ v.y)))
+    if not z.intersects(shapely.box(a, c, b, e)):
+        raise EroareSolid("Conturul nu este pe piesa.")
+    w0, w1 = sorted((float(d.lim[0] @ v.n), float(d.lim[1] @ v.n)))
+    if m.get("pt"):
+        x = VEDERI[m["pt"]["v"]]
+        q = adaosuri.unde(d, m["pt"]["v"], m["pt"])
+        w = float((x.x * q[0] + x.y * q[1]) @ v.n)
+        if not w0 + 1e-3 < w < w1 - 1e-3:
+            raise EroareSolid("Planul sectiunii partiale nu trece prin piesa.")
+    else:                                        # prin gaura din contur sau, daca nu este, prin mijloc
+        w = (adancimi(d, m["v"], z) or [(w0 + w1) / 2])[0]
+    s = _sectiune(None, m["v"], 0, [(a - 10, w), (b + 10, w)])
+    return _zona(z, s, m["id"])
+
+
+def _zona(z, s, i, traseu=False):
+    return NS(zona=z, sec=s, id=i, traseu=traseu, cheie=(s.cheie, hash(z.wkb)))
+
+
+def imparte(els, zona):
+    """Liniile -> (cele din zona, cele din afara ei)."""
+    C = np.array(zona.exterior.coords)
+    A, U = C[:-1], np.diff(C, axis=0)
+    x0, y0, x1, y1 = zona.bounds
+    shapely.prepare(zona)
+    iau, las = [], []
+
+    def drept(p, u):
+        """Parametrii la care dreapta p + t u trece marginea."""
+        k = u[0] * U[:, 1] - u[1] * U[:, 0]
+        ok = np.abs(k) > 1e-15
+        w, B, k = A[ok] - p, U[ok], k[ok]
+        t = (w[:, 0] * B[:, 1] - w[:, 1] * B[:, 0]) / k
+        r = (w[:, 0] * u[1] - w[:, 1] * u[0]) / k
+        return t[(r >= -1e-9) & (r <= 1 + 1e-9) & (t > 0) & (t < 1)]
+
+    def bucati(t, a, b, loc):
+        """[(inceput, sfarsit, in zona)], cu bucatile vecine de acelasi fel legate."""
+        t = np.unique(np.concatenate([[a], t, [b]]))
+        t = t[np.append(True, np.diff(t) > 1e-9 * (b - a))]
+        t[-1] = b
+        if len(t) < 2:
+            return []
+        q = loc((t[:-1] + t[1:]) / 2)
+        out = []
+        for x, y, d in zip(t, t[1:], shapely.contains_xy(zona, q[:, 0], q[:, 1])):
+            if out and out[-1][2] == d:
+                out[-1][1] = y
+            else:
+                out.append([x, y, d])
+        return out
+    for e in els:
+        if e[0] == "L":
+            p, u = e[1], e[2] - e[1]
+            lo, hi = np.minimum(e[1], e[2]), np.maximum(e[1], e[2])
+        elif e[0] == "A":
+            lo, hi = e[1] - e[2], e[1] + e[2]
+        else:
+            lo, hi = e[1].min(axis=0), e[1].max(axis=0)
+        if hi[0] < x0 or lo[0] > x1 or hi[1] < y0 or lo[1] > y1:
+            las.append(e)
+        elif e[0] == "L":
+            for a, b, d in bucati(drept(p, u), 0.0, 1.0, lambda t: p + np.outer(t, u)):
+                (iau if d else las).append(("L", p + u * a, p + u * b))
+        elif e[0] == "A":
+            w = A - e[1]                         # unde taie marginea cercul
+            a2, b2, c2 = (U * U).sum(axis=1), (U * w).sum(axis=1), (w * w).sum(axis=1) - e[2] ** 2
+            D = b2 * b2 - a2 * c2
+            ok = (D > 0) & (a2 > 1e-18)
+            g = []
+            for s in (-1, 1):
+                t = (-b2[ok] + s * np.sqrt(D[ok])) / a2[ok]
+                bun = (t >= 0) & (t <= 1)
+                q = w[ok][bun] + U[ok][bun] * t[bun][:, None]
+                g.append(np.degrees(np.arctan2(q[:, 1], q[:, 0])))
+            g = e[3] + (np.concatenate(g) - e[3]) % 360
+            r = np.radians
+            for a, b, d in bucati(g[g < e[4]], e[3], e[4], lambda t: e[1] + e[2] * np.column_stack([np.cos(r(t)), np.sin(r(t))])):
+                (iau if d else las).append(("A", e[1], e[2], float(a), float(b)))
+        else:
+            sir = None
+            for p, q in zip(e[1], e[1][1:]):
+                u = q - p
+                for a, b, d in bucati(drept(p, u), 0.0, 1.0, lambda t: p + np.outer(t, u)):
+                    if sir is None or sir[0] != d:
+                        sir = (d, [p + u * a])
+                        (iau if d else las).append(sir[1])
+                    sir[1].append(p + u * b)
+            for x in (iau, las):
+                x[:] = [("P", np.array(y)) if isinstance(y, list) else y for y in x]
+    return iau, las
+
+
+def _conturul_piesei(els):
+    """Suprafata pe care se vede piesa, din liniile ei."""
+    L = []
+    for e in els:
+        if e[0] == "A":
+            u = np.radians(np.linspace(e[3], e[4], max(int((e[4] - e[3]) / 4), 2) + 1))
+            L.append(e[1] + e[2] * np.column_stack([np.cos(u), np.sin(u)]))
+        else:
+            L.append(np.array(e[1:3]) if e[0] == "L" else e[1])
+    g = shapely.unary_union(shapely.set_precision([shapely.LineString(p) for p in L], 1e-3))
+    return shapely.unary_union(list(shapely.ops.polygonize(g)))
+
+
+def _ruptura(zona, piesa):
+    """Linia de ruptura: marginea zonei, cat este pe piesa."""
+    g = shapely.line_merge(zona.exterior.intersection(piesa))
+    return [("P", np.array(x.coords)) for x in getattr(g, "geoms", [g]) if x.geom_type == "LineString" and x.length > 1e-3]
+
+
+def compune(d, k, sec, rup=()):
+    """Ce se vede in vederea k, cu sectiunile partiale -> (vazute, ascunse, hasuri, liniile de ruptura)."""
+    from .desen_tehnic import _curata
+    if not rup and (sec is None or sec.zona is None):
+        return (*d.linii(k, sec), [])
+    c = "compus", k, sec and sec.cheie, tuple(r.cheie for r in rup)
+    if c not in d._gata:
+        vaz, asc, has = d.linii(k, sec)
+        has, br = [list(x) for x in has] or [[] for _ in d.forme], []
+        if sec and sec.zona is not None:         # pe vedere noua: numai bucata taiata
+            br = _ruptura(sec.zona, _conturul_piesei(vaz))
+            vaz, has = imparte(vaz, sec.zona)[0], [[y for b in x for y in hasura_in(b, sec.zona)] for x in has]
+        for r in rup:
+            v1, _a, h1 = d.linii(k, r.sec)
+            vaz, asc, br = imparte(vaz, r.zona)[1] + imparte(v1, r.zona)[0], imparte(asc, r.zona)[1], imparte(br, r.zona)[1]
+            has = [[y for b in x for y in hasura_in(b, r.zona, False)] + [y for b in z for y in hasura_in(b, r.zona)] for x, z in zip(has, h1)]
+            br = br + _ruptura(r.zona, _conturul_piesei(d.linii(k, sec)[0]))
+        d._gata[c] = (*_curata(vaz, asc), has, br)
+    return d._gata[c]
+
+
 # ============================================================ detaliul
 def decupeaza(els, c, r):
     """Ce ramane din linii in cercul (c, r)."""
@@ -323,46 +537,71 @@ def _in_cerc(a, b, c, r):
     return (t0, t1) if t1 > t0 else None
 
 
-def hasura_in_cerc(bucle, c, r):
+def hasura_in(bucle, zona, inauntru=True):
+    """Suprafata hasurata din zona (sau din afara ei) -> [conturul si golurile fiecarei bucati]."""
     p = shapely.Polygon()
     for P in bucle:
         if len(P) > 2:
             p = p.symmetric_difference(shapely.Polygon(P).buffer(0))
-    p = p.intersection(shapely.Point(*c).buffer(r, 64))
+    p = p.intersection(zona) if inauntru else p.difference(zona)
     return [[np.array(x.coords) for x in (g.exterior, *g.interiors)] for g in getattr(p, "geoms", [p]) if g.geom_type == "Polygon" and g.area > 1e-6]
 
 
 # ============================================================ ce s-a cerut -> ce se pune pe plansa
 def pregateste(d, ad, vederi, automat, note):
     """Traseele puse de utilizator si sectiunea programului.
-    -> (vederile, {vederea: sectiunea care ii tine locul}, [sectiunile pe vederi noi])."""
-    loc, noi, vederi = {}, [], list(vederi)
+    -> (vederile, {vederea: sectiunea care ii tine locul}, [sectiunile pe vederi noi], {vederea: [sectiunile partiale]})."""
+    loc, noi, rup, cu, vederi = {}, [], {}, {}, list(vederi)
+    partiale = []
+    for m in ad.get("partiale") or []:           # intai ele: ce are contur tras de mana nu se acopera cu alta sectiune
+        if m["v"] not in vederi:
+            note.append("O sectiune partiala nu se arata: vederea pe care este nu este bifata.")
+            continue
+        try:
+            r = partiala(d, m)
+            d.linii(m["v"], r.sec)
+        except EroareSolid as e:
+            note.append(f"O sectiune partiala nu se arata: {str(e)[0].lower()}{str(e)[1:]}")
+            continue
+        partiale.append((m["v"], r))
+        cu.setdefault(m["v"], []).append(r.zona)
     for m in ad.get("sectiuni") or []:
         if m["v"] not in vederi:
             note.append("O sectiune nu se arata: vederea pe care este traseul nu este bifata.")
             continue
         try:
-            s = traseu(d, m["v"], [adaosuri.unde(d, m["v"], q) for q in m["p"]], bool(m.get("obl")))
+            s = traseu(d, m["v"], [adaosuri.unde(d, m["v"], q) for q in m["p"]], bool(m.get("obl")), bool(m.get("cap")))
             d.linii(s.t, s)
         except EroareSolid as e:
             note.append(f"O sectiune nu se arata: {str(e)[0].lower()}{str(e)[1:]}")
             continue
         s.id, s.date = m["id"], m
-        if not m.get("sep") and s.t not in loc and (s.ort or _rotita_la_loc(d, s, vederi)):
+        if s.zona is not None:
+            if s.ort and not m.get("sep") and s.t not in loc and not any(z.intersects(s.zona) for z in cu.get(s.t, ())):
+                rup.setdefault(s.t, []).append(_zona(s.zona, s, s.id, True))
+                cu.setdefault(s.t, []).append(s.zona)
+                if s.t not in vederi:
+                    vederi.append(s.t)
+            else:
+                s.nume = f"s:{s.id}"
+                noi.append(s)
+        elif not m.get("sep") and s.t not in loc and s.t not in cu and (s.ort or _rotita_la_loc(d, s, vederi)):
             loc[s.t] = s
             if s.t not in vederi:
                 vederi.append(s.t)
         else:
             s.nume = f"s:{s.id}"
             noi.append(s)
-    if automat and d.V in vederi and d.V not in loc:
+    for k, r in partiale:
+        rup.setdefault(k, []).append(r)
+    if automat and d.V in vederi and d.V not in loc and d.V not in rup:
         s = automata(d)
         if s is not None:
             loc[d.V] = s
-    for lit, s in zip(LITERE, sorted((*loc.values(), *noi), key=lambda s: (s.t != d.V or s.nume != s.t, s.id or 0))):
+    for lit, s in zip(LITERE, sorted((*loc.values(), *(r.sec for x in rup.values() for r in x if r.traseu), *noi), key=lambda s: (s.t != d.V or s.nume != s.t, s.id or 0))):
         s.lit = lit
     from .desen_tehnic import VEDERI
-    return [k for k in VEDERI if k in vederi], loc, noi
+    return [k for k in VEDERI if k in vederi], loc, noi, rup
 
 
 def _rotita_la_loc(d, s, vederi):
@@ -381,10 +620,10 @@ class Noi:
     def _noile(self, sectiuni, detalii):
         """Vederile noi: marimea lor pe hartie."""
         from .desen_tehnic import _capete
-        self.noi, lit = [], len(self.sec) + len(sectiuni)
+        self.noi, lit = [], len(self.sec) + len(sectiuni) + sum(r.traseu for x in self.rup.values() for r in x)
         for s in sectiuni:
-            a, b = _capete(self.d.linii(s.t, s)[0])
-            self.noi.append(NS(nume=s.nume, a=a, b=b, f=1.0, sec=s, det=None, date=s.date, baza=s.t if s.ort else None, langa=(s.v, None),
+            a, b = _capete(compune(self.d, s.t, s)[0])
+            self.noi.append(NS(nume=s.nume, a=a, b=b, f=1.0, sec=s, rup=(), det=None, date=s.date, baza=s.t if s.ort else None, langa=(s.v, None),
                                text=f"{s.lit} - {s.lit}"))
         for m in detalii:
             p = next((x for x in self.noi if x.nume == m["v"]), None)
@@ -397,7 +636,7 @@ class Noi:
             l = LITERE[lit % len(LITERE)]
             lit += 1
             from .desen_tehnic import text_scara
-            self.noi.append(NS(nume=f"d:{m['id']}", a=c - r, b=c + r, f=s / self.s, sec=None, det=NS(v=m["v"], c=c, r=r, lit=l, id=m["id"]),
+            self.noi.append(NS(nume=f"d:{m['id']}", a=c - r, b=c + r, f=s / self.s, sec=None, rup=(), det=NS(v=m["v"], c=c, r=r, lit=l, id=m["id"]),
                                date=m, baza=baza, langa=(m["v"], c), text=f"Detaliu {l}  ({text_scara(s)})"))
         for x in self.noi:
             x.w, x.h = (x.b - x.a) * self.s * x.f
@@ -455,10 +694,11 @@ class Noi:
         if r.det:
             els, has = self._continut(r.det.v, k)
             c, q = r.det.c, r.det.r
-            return [(x, s, at) for e, s, at in els for x in decupeaza([e], c, q)], [[y for b in fete for y in hasura_in_cerc(b, c, q)] for fete in has]
+            z = shapely.Point(*c).buffer(q, 64)
+            return [(x, s, at) for e, s, at in els for x in decupeaza([e], c, q)], [[y for b in fete for y in hasura_in(b, z)] for fete in has]
         t = r.sec.t if r.sec else n
-        vaz, asc, has = self.d.linii(t, r.sec)
-        els = [(e, "CONTUR", {}) for e in vaz]
+        vaz, asc, has, br = compune(self.d, t, r.sec, r.rup)
+        els = [(e, "CONTUR", {}) for e in vaz] + [(e, "SECTIUNE", {}) for e in br]
         if self.asc and not r.sec:
             els += [(e, "CONSTRUCTIE", {"linetype": "ASCUNS_HIDDEN"}) for e in asc]
         return els + self._axele(n, k), has
@@ -524,7 +764,7 @@ class Noi:
             u = Q[cap] - Q[vecin]
             u = u / np.hypot(*u)
             m = (9 + 8 * rand(r.urme, s, cap, k)) * k
-            Q[cap] = Q[vecin] + u * _iesire(Q[vecin], u, r.a - m, r.b + m)
+            Q[cap] = Q[vecin] + u * _iesire(Q[vecin], u, r.a - m, r.b + m) if s.capete[cap] is None else s.capete[cap] @ M
             priv.append(np.array([x.d[1], -x.d[0]]) @ M)
         lit = []
         for q, w, p in ((Q[0], Q[1], priv[0]), (Q[-1], Q[-2], priv[1])):
@@ -554,9 +794,9 @@ class Noi:
     def _agatari(self, n):
         r = self.v[n]
         if not r.det:
-            return adaosuri.agatari(self.d, r.sec.t if r.sec else n, r.sec, self.asc)
+            return adaosuri.agatari(self.d, r.sec.t if r.sec else n, r.sec, self.asc, r.rup)
         D = r.det
-        cheie = "agatari", D.v, self.v[D.v].sec and self.v[D.v].sec.cheie, self.asc, tuple(D.c), D.r
+        cheie = "agatari", D.v, self.v[D.v].sec and self.v[D.v].sec.cheie, tuple(x.cheie for x in self.v[D.v].rup), self.asc, tuple(D.c), D.r
         if cheie not in self.d._gata:
             g = self._agatari(D.v)
             P = [(p, x) for p, x in zip(g.P, g.fel) if np.hypot(*(p - D.c)) <= D.r + 1e-9]

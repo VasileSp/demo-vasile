@@ -2,6 +2,28 @@
 
 Cele mai noi sus. La fiecare sesiune: ce a cerut utilizatorul, ce s-a facut, ce s-a hotarat, unde s-a ramas.
 
+## 27.12.2026 - v0.14 (Desen tehnic: sectiuni partiale)
+
+**Cerinta:** la desen sa se poata face si sectiuni partiale.
+
+**Facut:** in fereastra Desen tehnic, tabul Vederi:
+- Sectiune partiala: clic pe rand in jurul zonei de taiat, pe orice vedere, apoi clic dreapta, Enter sau clic pe primul punct. Numai ce este
+  in contur se arata taiat, cu linie de ruptura subtire; restul vederii ramane vazut din afara. Planul trece prin gaura din contur; daca
+  sunt gauri la adancimi diferite, programul cere un clic pe alta vedere. Din sageata butonului planul se poate alege mereu asa, sau se
+  schimba la o sectiune partiala deja pusa (aleasa cu clic pe linia de ruptura).
+- Traseu sectiune, bifa "Numai intre capete": se taie numai intre primul si ultimul punct al traseului.
+- Pot fi mai multe pe aceeasi vedere; se pot cota si detalia. Sterge, Del, Anuleaza si Refa merg si pentru ele.
+
+**Hotarat (de confirmat de utilizator):** conturul tras de mana nu are litere si nici traseu desenat pe alta vedere; traseul dintre capete are
+(A - A). Cat timp vederea are o sectiune partiala, sectiunea intreaga pusa de program nu se mai face in ea. Fara nicio gaura in contur,
+planul trece prin mijlocul piesei. Doua sectiuni nu se suprapun: a doua, pe traseu, vine pe vedere noua. Traseul partial se opreste
+putin dupa gaura din capat. Conturul nu se muta singur daca piesa se schimba.
+
+**Verificat:** autotest in saptesprezece parti (829 de verificari). Pe placa cu 39 de gauri: o sectiune partiala ~0,7 s, miscarea mouse-ului sub
+0,03 s.
+
+**Unde s-a ramas:** utilizatorul incearca v0.14.
+
 ## 27.12.2026 - v0.13 (Desen tehnic: traseu de sectionare, detaliu)
 
 **Cerinta:** la desen, un buton de detaliu, care sa arate marit ce se afla intr-un cerc trasat arbitrar, si un buton pentru traseul de
