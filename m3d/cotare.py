@@ -6,12 +6,14 @@ import numpy as np
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from . import adaosuri, sectiuni
-from .desen_tehnic import VEDERI
+from .caseta import Texte, cutie
+from .desen_tehnic import VEDERI, latime
 from .solid import EroareSolid
 
 Qt, P, W = QtCore.Qt, QtCore.QPointF, QtWidgets
 PORT, ALBASTRU = QtGui.QColor("#e8590c"), QtGui.QColor("#2c6fb0")
-CAMPURI = ("origine", "tabel", "cote", "scoase", "sectiuni", "detalii", "partiale")
+CAMPURI = ("origine", "tabel", "cote", "scoase", "sectiuni", "detalii", "partiale", "texte")
+PE_STRAT = {"cote", "texte"}                     # ce sta pe stratul de deasupra: plansa nu se reface
 VEDERI_NOI = ("traseu", "partiala", "detaliu")            # uneltele din tabul Vederi
 NUME = {"capat": "capat", "mijloc": "mijloc", "centru": "centru", "pe linie": "pe linie"}
 
@@ -38,6 +40,7 @@ class Vizor(W.QWidget):
         self.unealta, self.apuca = False, None   # apuca(p) -> True daca acolo este ceva de mutat
         self._cursor = P(0, 0)
         self._toata = True
+        self.caseta, self.dublu = None, None     # textul care se scrie acum; dublu(p) -> True daca acolo s-a deschis ceva
         self.setMinimumSize(420, 320)
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.ClickFocus)
@@ -52,6 +55,8 @@ class Vizor(W.QWidget):
     def _nou(self):
         self._im = None
         self.update()
+        if self.caseta:
+            self.caseta.aseaza()
 
     def potriveste(self):
         if self.foaie:
@@ -107,6 +112,8 @@ class Vizor(W.QWidget):
             return
         self.setCursor(Qt.ClosedHandCursor)
         self.o, self._toata = self._tras[1] + d, False
+        if self.caseta:
+            self.caseta.aseaza()
         self.update()                            # imaginea gata facuta se muta; marginile se refac la eliberare
 
     def mouseReleaseEvent(self, e):
@@ -126,7 +133,7 @@ class Vizor(W.QWidget):
     def mouseDoubleClickEvent(self, e):
         if self.unealta:                         # doua clicuri repezi raman doua clicuri
             self.mousePressEvent(e)
-        else:
+        elif not (self.foaie and self.dublu and self.dublu(self.pe_foaie(e.position()))):
             self.potriveste()
 
     # ---- desenarea
@@ -207,7 +214,7 @@ class Vizor(W.QWidget):
             q.drawRect(QtCore.QRectF(self.pe_ecran(a[0]), self.pe_ecran(a[1])).normalized())
 
 
-class Cotare:
+class Cotare(Texte):
     # self: FereastraDesen (doc, desen, info, vizor, taburi, ajutor, a_unelte...)
     def _cotare(self):
         """Starea de la inceput si legaturile cu plansa."""
@@ -219,7 +226,7 @@ class Cotare:
         v.tras.connect(self._trage)
         v.lasat.connect(self._lasa)
         v.dreapta.connect(self.gata)
-        v.apuca = self._apuca
+        v.apuca, v.dublu, self.h_text = self._apuca, self._dublu_clic, 5.0
         self.scara_det = None
         self.adanc_clic = False                  # planul sectiunilor partiale: ales cu un clic pe alta vedere
 
@@ -244,7 +251,7 @@ class Cotare:
         self._facut.setdefault(self._cheie(), []).append(copy.deepcopy(self._adaos()))
         self._refacut[self._cheie()] = []
         self._inlocuieste({**self._adaos(), **k})
-        self._dupa(set(k) != {"cote"})
+        self._dupa(not set(k) <= PE_STRAT)
 
     def _istoric(self, din, spre):
         s = din.get(self._cheie())
@@ -253,7 +260,7 @@ class Cotare:
         vechi, nou = copy.deepcopy(self._adaos()), s.pop()
         spre.setdefault(self._cheie(), []).append(vechi)
         self._inlocuieste(nou)
-        self._dupa(any(vechi.get(c) != nou.get(c) for c in CAMPURI if c != "cote"))
+        self._dupa(any(vechi.get(c) != nou.get(c) for c in CAMPURI if c not in PE_STRAT))
 
     def anuleaza(self):
         if self.un and (self.un["p"] or self.un["m"] or self.un.get("cer")):       # intai cota inceputa
@@ -305,6 +312,10 @@ class Cotare:
         self.a_scari.get(s, self.a_scari[None]).setChecked(True)
         m = self._partiala_aleasa()
         self.a_adanc[bool(m["pt"]) if m else self.adanc_clic].setChecked(True)
+        t = self.fisa().get("texte") or []
+        h = t[self.ales[1]]["h"] if self.ales and self.ales[0] == "w" and self.ales[1] < len(t) else self.h_text
+        for x, a in self.a_marimi.items():
+            a.setChecked(x == h)
         self.a_mana.setEnabled(bool(self.fisa().get("cote")))
         self.a_inapoi.setEnabled(bool(self.fisa().get("scoase")))
         self.ajutor.setText(self._text_ajutor())
@@ -312,7 +323,7 @@ class Cotare:
     def _text_ajutor(self):
         if not self.un:
             return "Rotita mareste, tras muta foaia, dublu-clic arata toata foaia. " + (
-                ("", "Cotele puse de mana si tabelul se muta prin tragere; clic pe o cota, apoi Del, o sterge.",
+                ("", "Cotele puse de mana, textele si tabelul se muta prin tragere; clic, apoi Del, le sterge; dublu-clic pe un text il modifica.",
                  "Detaliile si sectiunile pe vedere noua se muta tragand de titlu; clic pe titlu (sau pe linia de "
                  "ruptura), apoi Del, le sterge.")[self.taburi.currentIndex()])
         f, n = self.un["fel"], len(self.un["p"])
@@ -323,6 +334,7 @@ class Cotare:
             return "Clic unde sa stea cota. Esc = renunta la ea."
         return {"unghi": "Clic pe prima linie dreapta." if not n else "Clic pe a doua linie dreapta.",
                 "diam": "Clic pe un cerc sau pe un arc.", "raza": "Clic pe un cerc sau pe un arc.",
+                "text": "Clic unde sa inceapa textul (sau pe un text deja pus, ca sa il modificati).",
                 "origine": "Clic pe punctul de la care se masoara (colt, centru, mijloc): cotele automate si tabelul se refac de acolo.",
                 "sterge": "Clic pe cota, nota, tabelul, originea, traseul de sectiune sau detaliul de sters. Esc = gata.",
                 "traseu": "Clic pe primul punct al traseului (centrul unei gauri sau oriunde pe vedere)." if not n else
@@ -332,19 +344,19 @@ class Cotare:
                 "detaliu": "Clic in centrul zonei de marit." if not n else "Clic la marginea cercului."}.get(
                     f, "Clic pe al doilea punct." if n else "Clic pe primul punct sau pe o linie intreaga.")
 
-    def _straturi(self):
-        """Reface cotele puse de mana."""
+    def _straturi(self, fara=None):
+        """Reface cotele si textele puse de mana; fara = textul care se scrie acum."""
         if not self.info:
             return
         self.vizor.viu = None
-        self.vizor.strat, r = self._strat(self.fisa().get("cote") or [])
+        self.vizor.strat, r = self._strat(self.fisa().get("cote") or [], [None if i == fara else m for i, m in enumerate(self.fisa().get("texte") or [])])
         self.ob_mana, self.pierdute = r.ob, r.pierdute
         self._semne()
 
-    def _strat(self, cote):
+    def _strat(self, cote, texte=()):
         from .plansa import Foaie
-        dwg, r = self.info.plansa.strat(cote)
-        return Foaie(dwg, self.info) if cote else None, r
+        dwg, r = self.info.plansa.strat(cote, texte)
+        return Foaie(dwg, self.info) if cote or texte else None, r
 
     def _viu(self, m):
         """Cota m, in lucru, peste celelalte: la miscarea mouse-ului se deseneaza numai ea."""
@@ -411,12 +423,16 @@ class Cotare:
         vz.eticheta = ""
         if not self.un:
             o = self._obiect(p) if self.taburi.currentIndex() else None
-            vz.setCursor(Qt.SizeAllCursor if o and o.cheie[0] in "mte" else Qt.PointingHandCursor if o else Qt.OpenHandCursor)
+            vz.setCursor(Qt.SizeAllCursor if o and o.cheie[0] in "mtew" else Qt.PointingHandCursor if o else Qt.OpenHandCursor)
             self._semne(*([("obiect", o, False)] if o and o.cheie != self.ales else []))
             return
         if self.un["fel"] == "sterge":
             o = self._obiect(p)
             self._semne(*([("obiect", o, True)] if o else []))
+            return
+        if self.un["fel"] == "text":
+            o = self._obiect(p)
+            self._semne(*([("obiect", o, False)] if o and o.cheie[0] == "w" else []))
             return
         if self.un["fel"] == "partiala":
             self._peste_partiala(p)
@@ -706,6 +722,10 @@ class Cotare:
             if o:
                 self.sterge(o.cheie)
             return
+        if u["fel"] == "text":
+            o = self._obiect(p)
+            self._scrie_text((p[0], p[1] + self.h_text / 2), o.cheie[1] if o and o.cheie[0] == "w" else None)
+            return
         if u["fel"] == "partiala":
             self._clic_partiala(p)
             return
@@ -766,6 +786,8 @@ class Cotare:
         f = self.fisa()
         if cheie[0] == "m":
             self._pune(cote=[m for i, m in enumerate(f["cote"]) if i != cheie[1]])
+        elif cheie[0] == "w":
+            self._pune(texte=[m for i, m in enumerate(f["texte"]) if i != cheie[1]])
         elif cheie[0] == "t":
             self._pune(tabel=None)
         elif cheie[0] == "o":
@@ -792,13 +814,16 @@ class Cotare:
     # ---- mutarea
     def _apuca(self, p):
         o = self._obiect(p) if self.taburi.currentIndex() else None
-        self._trag = (o.cheie, p) if o and o.cheie[0] in "mte" else None
+        self._trag = (o.cheie, p) if o and o.cheie[0] in "mtew" else None
         return self._trag is not None
 
     def _mutata(self, p):
         (cheie, p0), pl = self._trag, self.info.plansa
         if cheie[0] == "t":
             return pl.tab.x + p[0] - p0[0], pl.tab.y + p[1] - p0[1]
+        if cheie[0] == "w":
+            loc = self.fisa()["texte"][cheie[1]]["loc"]
+            return [round(float(loc[0] + p[0] - p0[0]), 2), round(float(loc[1] + p[1] - p0[1]), 2)]
         if cheie[0] == "e":
             return pl.loc[cheie[1]][0] + p[0] - p0[0], pl.loc[cheie[1]][1] + p[1] - p0[1]
         m = copy.deepcopy(self.fisa()["cote"][cheie[1]])
@@ -810,12 +835,17 @@ class Cotare:
         if self._trag[0][0] == "t":
             self._semne(("cutie", x, (x[0] + t.w, x[1] - t.h)))
             return
+        if self._trag[0][0] == "w":
+            m = self.fisa()["texte"][self._trag[0][1]]
+            a, w, h = cutie(m["t"], x, m["h"], latime)
+            self._semne(("cutie", a + (-1, 1), a + (w + 1, -h - 1)))
+            return
         if self._trag[0][0] == "e":
             r = self.info.plansa.v[self._trag[0][1]]
             self._semne(("cutie", (x[0], x[1] + r.h + 8), (x[0] + r.w, x[1])))
             return
         if self.vizor.viu is None:               # la inceputul mutarii: celelalte cote, fara ea
-            self.vizor.strat = self._strat([m for i, m in enumerate(self.fisa()["cote"]) if i != self._trag[0][1]])[0]
+            self.vizor.strat = self._strat([m for i, m in enumerate(self.fisa()["cote"]) if i != self._trag[0][1]], self.fisa().get("texte") or [])[0]
         self._viu(x)
 
     def _lasa(self, p):
@@ -823,6 +853,8 @@ class Cotare:
         self._trag = None
         if i[0] == "t":
             self._pune(tabel={**self.fisa()["tabel"], "loc": [round(float(q), 2) for q in x], "f": self.info.format, "nb": self.info.plansa.tab.nb})
+        elif i[0] == "w":
+            self._pune(texte=[{**m, "loc": x} if j == i[1] else m for j, m in enumerate(self.fisa()["texte"])])
         elif i[0] == "e":
             c, n = "sectiuni" if i[1][0] == "s" else "detalii", int(i[1][2:])
             self._pune(**{c: [{**m, "loc": [round(float(q), 2) for q in x], "f": self.info.format} if m["id"] == n else m for m in self.fisa()[c]]})

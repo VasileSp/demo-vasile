@@ -4,6 +4,7 @@
   "origine"  {vederea: punct}
   "tabel"    {"grup": bool, "loc": [x, y], "f": formatul, "nb": cate coloane de tabel}; "loc" numai daca a fost mutat
   "cote"     [{"v": vederea, "fel", "p": [punct...], asezarea}]
+  "texte"    [{"t": textul, "loc": coltul din stanga sus, in mm pe hartie, "h": inaltimea literelor}]
   "scoase"   [cheile cotelor si notelor automate sterse]
 Un punct este {"q": [x, y] in vedere, "ref": punctul important al corpului (`Document.punct`), daca este unul}: cu "ref", cota merge
 dupa piesa cand se modifica; altfel ramane numai cat timp mai este un punct al piesei acolo. O cota ramasa fara puncte nu se
@@ -24,6 +25,7 @@ FELURI = OrderedDict((("oriz", "Orizontala"), ("vert", "Verticala"), ("alin", "A
                       ("diam", "Diametru"), ("raza", "Raza")))
 TOL = 2e-3
 RAND = 5.0                                       # inaltimea unui rand de tabel, pe hartie
+PAS_TEXT = 1.6                                   # distanta dintre randurile unui text, in inaltimi de litera
 TITLU = "TABEL GAURI"                            # ca in DXF Manager
 
 
@@ -513,8 +515,22 @@ class Adaosuri:
         """Deseneaza cotele puse de mana. -> cate nu mai au de ce sa se lege."""
         return sum(self.cota_mana(m, ("m", i)) is False for i, m in enumerate(cote))
 
-    def strat(self, cote):
-        """Cotele puse de mana, singure, intr-un desen alaturat: pe ecran se refac numai ele. -> (documentul, NS(ob, pierdute))."""
+    def texte(self, lista):
+        """Textele puse de utilizator."""
+        from .desen_tehnic import latime
+        for i, m in enumerate(lista):
+            if m is None:
+                continue
+            h, caps = m["h"], []
+            for j, t in enumerate(m["t"].split("\n")):
+                x, y = m["loc"][0], m["loc"][1] - h * (1 + PAS_TEXT * j)
+                if t.strip():
+                    self._text(t, (x, y), h, "TEXT")
+                    caps.append(((x + h / 2, y + h / 2), (max(x + latime(t, h) - h / 2, x + h / 2), y + h / 2), h * 0.8))
+            self._ob(("w", i), *caps)
+
+    def strat(self, cote, texte=()):
+        """Cotele si textele puse de mana, singure, intr-un desen alaturat: pe ecran se refac numai ele. -> (documentul, NS(ob, pierdute))."""
         if self.dwg2 is None:
             self.dwg2 = self._document()
         m = self.dwg2.modelspace()
@@ -526,6 +542,7 @@ class Adaosuri:
         tine, self.m, self.ob = (self.m, self.ob), m, []
         try:
             n = self.cote_mana(cote)
+            self.texte(texte)
             return self.dwg2, NS(ob=self.ob, pierdute=n)
         finally:
             self.m, self.ob = tine

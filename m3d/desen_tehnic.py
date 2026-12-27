@@ -608,7 +608,7 @@ class Desen:
             rau.append("O gaura rotunda nu este in tabel: axa ei nu este dreapta pe nicio vedere bifata." if lipsa == 1 else
                        f"{lipsa} gauri rotunde nu sunt in tabel: axele lor nu sunt drepte pe nicio vedere bifata.")
         ad = NS(date=ad, zero=zero, rand=rand, tabel=adaosuri.tabel(rand), cotat=cote, scoase={tuple(x) for x in ad.get("scoase") or []},
-                cote=(ad.get("cote") or []) if mana else [], rau=rau + spuse, noi=(noi, ad.get("detalii") or []), rup=rup)
+                cote=(ad.get("cote") or []) if mana else [], texte=(ad.get("texte") or []) if mana else [], rau=rau + spuse, noi=(noi, ad.get("detalii") or []), rup=rup)
         bune = []
         for f in [format] if format else FORMATE:
             for s in [scara] if scara else SCARI:
@@ -772,7 +772,7 @@ class _Plansa(Noi, Adaosuri):
         d.linetypes.add("ASCUNS_HIDDEN", [4.0, 2.8, -1.2], description="Linie ascunsa _ _ _")
         for n, c, g, lt in (("CONTUR", 7, 50, "CONTINUOUS"), ("AXE", 1, 18, "AXA_CENTER"), ("CONSTRUCTIE", 8, 25, "CONTINUOUS"),
                             ("COTE", 5, 18, "CONTINUOUS"), ("FILET", 3, 18, "CONTINUOUS"), ("SECTIUNE", 6, 18, "CONTINUOUS"),
-                            ("TABEL", 7, 25, "CONTINUOUS"), ("TABEL_GAURI", 7, 18, "CONTINUOUS")):
+                            ("TABEL", 7, 25, "CONTINUOUS"), ("TEXT", 7, 25, "CONTINUOUS"), ("TABEL_GAURI", 7, 18, "CONTINUOUS")):
             d.layers.add(n, color=c, linetype=lt, lineweight=g)
         d.styles.add("SCRIS", font=FONT)
         st = d.dimstyles.duplicate_entry("Standard", "COTE")
@@ -802,6 +802,7 @@ class _Plansa(Noi, Adaosuri):
         n = self.cote_mana(self.ad.cote)
         if n:
             self.avertismente.append(PIERDUTE % n)
+        self.texte(self.ad.texte)
         self._chenar()
         from ezdxf import zoom
         zoom.window(self.m, (0, 0), (self.W * k, self.HH * k))

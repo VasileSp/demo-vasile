@@ -357,6 +357,53 @@ def _fara_gauri():
     return dteh.Desen(d).fa(adaos={"tabel": {}})[1].plansa.tab is None
 
 
+def texte(f, v, U, muta, trage, poza):
+    """Textele scrise pe foaie."""
+    from PySide6 import QtCore
+    from PySide6.QtTest import QTest
+    Qt, fisa = QtCore.Qt, f.fisa
+
+    def clic(p):
+        muta(p)
+        QTest.mouseClick(v, Qt.LeftButton, Qt.NoModifier, p)
+    p = v.pe_ecran((60, 40)).toPoint()
+    U["text"].trigger()
+    ok("unealta Text", "inceapa textul" in f.ajutor.text() and f.taburi.currentIndex() == 1, f.ajutor.text())
+    clic(p)
+    c = v.caseta
+    ok("  clic pe foaie: caseta se deschide acolo", c is not None and c.isVisible() and abs(c.x() - p.x()) < 8 and f.un is None)
+    QTest.keyClicks(c, "Muchiile tesite 1 x 45")
+    QTest.keyClick(c, Qt.Key_Return)
+    QTest.keyClicks(c, "Calit 58")
+    poza("78_text")
+    n = f.info
+    c.inchide()
+    t = fisa().get("texte") or [{}]
+    ok("  textul pus, cu doua randuri", len(t) == 1 and t[0].get("t") == "Muchiile tesite 1 x 45\nCalit 58" and t[0]["h"] == 5 and v.caseta is None, str(t))
+    ok("  plansa nu se reface", f.info is n and f.ob_mana[-1].cheie == ("w", 0) and [e.dxf.text for e in _toate(f.vizor_dwg(), "TEXT", "TEXT")][-1] == "Calit 58")
+    q = v.pe_ecran((t[0]["loc"][0] + 8, t[0]["loc"][1] - 2.5)).toPoint()
+    QTest.mouseDClick(v, Qt.LeftButton, Qt.NoModifier, q)
+    c = v.caseta
+    ok("dublu-clic pe text: se modifica", c is not None and c.toPlainText().startswith("Muchiile"))
+    c.setPlainText("Muchiile tesite 1 x 45°\nCalit 58 HRC")
+    QTest.keyClick(c, Qt.Key_Return, Qt.ControlModifier)
+    ok("  Ctrl+Enter = gata", fisa()["texte"][0]["t"].endswith("HRC") and f.isVisible(), str(fisa()["texte"]))
+    a = fisa()["texte"][0]["loc"]
+    trage(q, q + QtCore.QPoint(50, -30))
+    b = fisa()["texte"][0]["loc"]
+    ok("textul se muta prin tragere", abs(b[0] - a[0] - 50 / v.z) < 0.05 and abs(b[1] - a[1] - 30 / v.z) < 0.05, f"{a} {b}")
+    clic(q + QtCore.QPoint(50, -30))
+    f.a_marimi[3.5].trigger()
+    ok("  marimea din meniu", fisa()["texte"][0]["h"] == 3.5 and f.ales == ("w", 0) and f.h_text == 5 and f.a_marimi[3.5].isChecked(), str(fisa()["texte"]))
+    f.sterge_ales()
+    ok("  Del il sterge, Anuleaza il aduce", not fisa().get("texte") and (f.a_undo.trigger() or len(fisa()["texte"]) == 1))
+    U["text"].trigger()
+    clic(v.pe_ecran((60, 80)).toPoint())
+    QTest.keyClicks(v.caseta, "x")
+    QTest.keyClick(v.caseta, Qt.Key_Escape)
+    ok("  Esc renunta la ce s-a scris, fereastra ramane", len(fisa()["texte"]) == 1 and v.caseta is None and f.isVisible())
+
+
 def cotare(r, w, cap):
     """Tabul Cote, cu mouse-ul."""
     from PySide6 import QtCore, QtGui
@@ -475,19 +522,21 @@ def cotare(r, w, cap):
     ok("nota automata stearsa cu un clic", fisa()["scoase"] == [list(o.cheie)] and not any(x.cheie == o.cheie for x in f.info.plansa.ob), str(fisa().get("scoase")))
     ok("  si se poate aduce inapoi", f.a_inapoi.isEnabled() and (f.a_inapoi.trigger() or any(x.cheie == o.cheie for x in f.info.plansa.ob)))
     f.unealta(None)
+    texte(f, v, U, muta, trage, poza)
     # ---- salvarea
     cx = os.path.join(adaos.dt, "cu_cote.dxf")
     f.salveaza_dxf(cx)
     x = ezdxf.readfile(cx)
     ok("DXF-ul salvat are si cotele puse de mana, tabelul si originea", {"R7", "90°", "63,246"} <= set(_masurat(x)) and
        {"TABEL GAURI", "X0,Y0"} <= {e.dxf.text for e in _toate(x, "TEXT", "TABEL_GAURI")}, str(_masurat(x)))
+    ok("  si textele", [e.dxf.text for e in _toate(x, "TEXT", "TEXT")] == ["Muchiile tesite 1 x 45°", "Calit 58 HRC"], str([e.dxf.text for e in _toate(x, "TEXT", "TEXT")]))
     n = copy.deepcopy(fisa())
     f.asc.click()
     f.accept()
     w.a_desen.trigger()
     f = w.f_desen
     f.move(-6000, 0)
-    ok("la redeschidere, totul este la loc", f.fisa()["cote"] == n["cote"] and f.a_tabel.isChecked() and f.asc.isChecked() and len(f.ob_mana) == 6 and
+    ok("la redeschidere, totul este la loc", f.fisa()["cote"] == n["cote"] and f.a_tabel.isChecked() and f.asc.isChecked() and len(f.ob_mana) == 7 and
        f.numar.text() == n.get("numar", ""), f.mesaj.text())
     f.accept()
 

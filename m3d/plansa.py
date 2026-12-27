@@ -11,6 +11,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from . import desen_tehnic as dt
 from .adaosuri import FELURI
+from .caseta import MARIMI
 from .cotare import Cotare, Vizor
 from .iconite import iconita
 from .panouri import Numar
@@ -248,6 +249,9 @@ class FereastraDesen(Cotare, W.QDialog):
                          "in locul notelor", bifa=True)
         self.a_grup = A("Grupeaza dupa diametru", self.grupeaza, None, "Numerotarea incepe cu gaurile cele mai mari", bifa=True)
         self.a_tloc = A("Locul ales de program", self.loc_automat, None, "Tabelul se intoarce unde l-ar pune programul")
+        self.a_unelte["text"] = A("Text", lambda: self.unealta("text"), "text", "Scrie un text oriunde pe desen: clic unde sa inceapa", bifa=True)
+        self.a_marimi = {h: A(f"Litere de {nr(h)} mm", lambda h=h: self.marimea_textului(h), None, "A textului ales; daca nu este ales "
+                              "niciunul, a celor care urmeaza", bifa=True) for h in MARIMI}
         self.a_unelte["sterge"] = A("Sterge", lambda: self.unealta("sterge"), "sterge2d", "Sterge cote, note, sectiuni, detalii, si pe cele puse de program", bifa=True)
         self.a_mana = A("Sterge toate cotele puse de mana", lambda: self._pune(cote=None), None, "")
         self.a_inapoi = A("Adu inapoi cotele programului", lambda: self._pune(scoase=None), None, "")
@@ -283,8 +287,8 @@ class FereastraDesen(Cotare, W.QDialog):
         self.taburi = W.QTabWidget()
         self.taburi.setUsesScrollButtons(False)
         self.taburi.setSizePolicy(W.QSizePolicy.Preferred, W.QSizePolicy.Fixed)
-        for nume, ac in (("Plansa", (self.a_dxf, self.a_pdf, None, self.a_toata)),
-                         ("Cote", (*(self.a_unelte[k] for k in FELURI), None, self.a_unelte["origine"], self.a_tabel, None,
+        for nume, ac in (("Plansa", (self.a_dxf, self.a_pdf, None, self.a_unelte["text"], None, self.a_toata)),
+                         ("Cote", (*(self.a_unelte[k] for k in FELURI), None, self.a_unelte["origine"], self.a_tabel, self.a_unelte["text"], None,
                                    self.a_unelte["sterge"], self.a_undo, self.a_redo, None, self.a_toata, None, self.a_dxf, self.a_pdf)),
                          ("Vederi", (self.a_unelte["traseu"], self.a_unelte["partiala"], self.a_unelte["detaliu"], None, self.a_unelte["sterge"], self.a_undo, self.a_redo,
                                      None, self.a_toata, None, self.a_dxf, self.a_pdf))):
@@ -296,7 +300,7 @@ class FereastraDesen(Cotare, W.QDialog):
                 tb.addAction(a) if a else tb.addSeparator()
             for a, m in ((self.a_tabel, (self.a_grup, self.a_tloc)), (self.a_unelte["sterge"], (self.a_mana, self.a_inapoi)),
                          (self.a_unelte["traseu"], (self.a_oblic, self.a_separat, self.a_capete)),
-                         (self.a_unelte["partiala"], tuple(self.a_adanc.values())), (self.a_unelte["detaliu"], tuple(self.a_scari.values()))):
+                         (self.a_unelte["partiala"], tuple(self.a_adanc.values())), (self.a_unelte["text"], tuple(self.a_marimi.values())), (self.a_unelte["detaliu"], tuple(self.a_scari.values()))):
                 b = tb.widgetForAction(a)
                 if b:
                     meniu = W.QMenu(b)

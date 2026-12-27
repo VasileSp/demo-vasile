@@ -320,6 +320,25 @@ def _deseneaza(q, nume):
         q.setPen(QtGui.QColor("#1f2a35"))
         q.drawText(QtCore.QRectF(0, 25, 14, 14), QtCore.Qt.AlignCenter, "A")
         q.drawText(QtCore.QRectF(26, 17, 14, 14), QtCore.Qt.AlignCenter, "A")
+    elif nume in ("text", "text3d"):             # litera A, pe foaie sau pe o piesa
+        if nume == "text3d":
+            q.setPen(_pen(GRI, 1.6))
+            q.setBrush(QtGui.QColor(ALB))
+            q.drawPolygon([P(2, 14), P(11, 6), P(38, 6), P(29, 14)])
+            q.drawPolygon([P(29, 14), P(38, 6), P(38, 28), P(29, 36)])
+            q.setBrush(QtGui.QColor("#cfe2f5"))
+            q.drawRect(2, 14, 27, 22)
+        f = QtGui.QFont("Arial")
+        f.setPixelSize(32 if nume == "text" else 21)
+        f.setBold(True)
+        q.setFont(f)
+        q.setPen(QtGui.QColor(ALBASTRU))
+        q.drawText(QtCore.QRectF(0, 0, 32, 38) if nume == "text" else QtCore.QRectF(2, 14, 27, 22), QtCore.Qt.AlignCenter, "A")
+        if nume == "text":
+            q.setPen(_pen(PORT, 2.2))
+            q.drawLine(P(34, 6), P(34, 34))
+            q.drawLine(P(31, 6), P(37, 6))
+            q.drawLine(P(31, 34), P(37, 34))
     elif nume == "partiala":                     # piesa cu o bucata taiata, hasurata, pana la linia de ruptura
         q.setBrush(QtGui.QColor(ALB))
         q.setPen(_pen(GRI, 2.2))
