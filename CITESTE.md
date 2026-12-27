@@ -85,6 +85,10 @@ Butoanele de mai sus sunt in tabul **Piesa**. Celelalte taburi:
   Extrude sau Gol. Se modifica din arbore: clic dreapta, **Modifica in DXF Manager**.
 - **Masura** - **Orizontala**, **Verticala**, **Aliniata**: clic pe doua puncte sau pe o linie intreaga, apoi unde sa stea
   cota. **Unghiulara**: clic pe doua linii sau muchii drepte. Fara bifa "Cota ramane pe piesa", masura numai se arata.
+- **Deplasare** - muta un corp (desenele raman pe loc): **Translatie** pe X, Y, Z; **Punct pe punct** - clic pe un punct al corpului, apoi unde
+  vine: alt punct, o suprafata, oriunde in planul de lucru sau coordonate scrise; **Roteste X / Y / Z** - prin mijlocul corpului, prin origine
+  sau printr-un punct ales; **Roteste pe o axa** - clic pe o muchie, o linie din desen, un cerc sau o gaura; **Asaza pe plan** - clic pe
+  suprafata care vine pe plan. Corpul se vede mutat inainte de OK. Deplasarea ramane in arbore si se poate modifica (dublu-clic).
 
 Cu mouse-ul pe o forma sau pe o muchie se vad punctele ei importante: cerc cu cruce = centru, triunghi = mijloc,
 patrat = capat. Aproape de un punct apar numele si coordonatele lui.
@@ -102,6 +106,9 @@ Desenele si piesele NU se sincronizeaza prin Git, fiindca depozitul este public.
    piesa. Piesa se asaza imediat; felul se poate schimba in stanga (Coincident, Concentric, Insertie, Paralel, Perpendicular, Tangent,
    Distanta, Unghi, Blocat), la fel valoarea si sensul (Intoarce). Urmatorul clic incepe alta potrivire; Enter = gata, Esc = renunta.
    Pentru un bolt in gaura: marginea de sub cap, apoi marginea gaurii = Insertie.
-3. **Muta** / **Roteste** - se trage piesa cu mouse-ul; potrivirile raman. In arbore scrie cate miscari libere mai are.
-4. **Actualizeaza** (F5) - dupa ce o piesa a fost modificata si salvata. Dublu-clic pe piesa in arbore o deschide in program.
-5. Se salveaza ca `.m3a`, cu piesele inauntru; Fisier > Exporta STEP da tot ansamblul.
+3. **Copiere** (C) - piesa aleasa in arbore, inca de cateva ori: **In linie** (pasul pe X, Y, Z), **In cerc, in jurul unui punct** (clic pe un
+   cerc, o gaura, un colt; apoi numarul si unghiul), **In oglinda** sau **Simetric** fata de axe. Copiile se vad inainte de OK si raman piese
+   libere. **Inca una** pune piesa o data, alaturi.
+4. **Muta** / **Roteste** - se trage piesa cu mouse-ul; potrivirile raman. In arbore scrie cate miscari libere mai are.
+5. **Actualizeaza** (F5) - dupa ce o piesa a fost modificata si salvata. Dublu-clic pe piesa in arbore o deschide in program.
+6. Se salveaza ca `.m3a`, cu piesele inauntru; Fisier > Exporta STEP da tot ansamblul.

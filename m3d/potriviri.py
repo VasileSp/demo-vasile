@@ -248,7 +248,7 @@ class Sistem:
         """Rotirile raman exacte dupa multi pasi."""
         for k in self.grup:
             U, _s, Vt = np.linalg.svd(self.T[k][:3, :3])
-            self.T[k][:3, :3] = U @ np.diag([1, 1, np.linalg.det(U @ Vt)]) @ Vt
+            self.T[k][:3, :3] = U @ Vt     # o piesa in oglinda ramane in oglinda
             self.T[k][np.abs(self.T[k]) < 1e-13] = 0.0
 
     def libere(self):

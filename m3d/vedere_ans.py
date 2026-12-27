@@ -25,21 +25,48 @@ def _cautare(m):
     return c
 
 
+OGLINDA = np.diag([-1.0, 1.0, 1.0, 1.0])
+
+
+def _intors(m):
+    """Suprafata oglindita (X schimbat), pentru piesele in oglinda: matricea actorului ramane o miscare obisnuita. Cu una oglindita,
+    lumina ar cadea pe dos, iar cautarea fetei de sub cursor nu ar gasi nimic."""
+    t, q = vtk.vtkTransform(), vtk.vtkTransformPolyDataFilter()
+    t.SetMatrix(OGLINDA.ravel().tolist())
+    q.SetTransform(t)
+    q.SetInputData(m)
+    q.Update()
+    f = vtk.vtkReverseSense()
+    f.SetInputData(q.GetOutput())
+    f.ReverseCellsOn()
+    f.ReverseNormalsOff()
+    f.Update()
+    return f.GetOutput()
+
+
 class VedereAns(Vedere):
     """corpuri: {(instanta, nr. corpului): dict(actori, forma, plasa, fete... in coordonatele piesei, T)}"""
 
     def __init__(self, parinte=None):
         super().__init__(parinte)
         self.piese, self._mutate = {}, {}         # instanta -> Piesa; instanta -> (T, elementele la locul lor)
+        self._ogl = {}                            # instanta -> este in oglinda
 
     def pune_piesa(self, i, piesa, T):
-        if self.piese.get(i) is not piesa:
+        ogl = float(np.linalg.det(np.asarray(T)[:3, :3])) < 0
+        if self.piese.get(i) is not piesa or self._ogl[i] != ogl:
             self.scoate_piesa(i)
-            self.piese[i] = piesa
+            self.piese[i], self._ogl[i] = piesa, ogl
             if not hasattr(piesa, "plase"):       # formele pregatite, comune tuturor pieselor de acelasi fel
                 piesa.plase = [(*self._mesh(c["forma"]), solid.fete(c["forma"])) for c in piesa.corpuri]
                 piesa.cautare = [_cautare(q[0]) for q in piesa.plase]
-            for n, (c, (m, e, vt, F, fete), loc) in enumerate(zip(piesa.corpuri, piesa.plase, piesa.cautare)):
+                piesa.intoarse = None
+            if ogl and piesa.intoarse is None:
+                piesa.intoarse = [_intors(q[0]) for q in piesa.plase]
+                piesa.cautare += [_cautare(m) for m in piesa.intoarse]
+            cautare = piesa.cautare[len(piesa.corpuri):] if ogl else piesa.cautare
+            for n, (c, (m, e, vt, F, fete), loc) in enumerate(zip(piesa.corpuri, piesa.plase, cautare)):
+                m = piesa.intoarse[n] if ogl else m
                 a = self._actor(m, piesa.culoare(c) or C_CORP, lumina=True)
                 self.corpuri[i, n] = dict(actori=[a, self._actor(e, C_MUCHIE, gros=1.4)], corp=c, forma=c["forma"],
                                           plasa=vt, tri_fata=F, fete=fete, T=None)
@@ -61,7 +88,9 @@ class VedereAns(Vedere):
         for (i, _n), c in self.corpuri.items():
             if i in T and c["T"] is not T[i]:
                 c["T"] = T[i]
-                for a in c["actori"]:
+                f, *muchii = c["actori"]
+                f.SetUserMatrix(_matrice(T[i] @ OGLINDA if self._ogl[i] else T[i]))
+                for a in muchii:
                     a.SetUserMatrix(_matrice(T[i]))
 
     def alege_piesa(self, i=None):

@@ -7,10 +7,11 @@ sesiuni, pe doua calculatoare (acasa si la fabrica).
 1. `git pull` la inceput. Se citesc acest fisier si `JURNAL.md` (cerintele utilizatorului, deciziile, unde s-a ramas).
 2. Dupa fiecare schimbare terminata si verificata: nota in `JURNAL.md`, commit si `git push`, fara sa mai intrebi
    (sincronizarea cu fabrica este ceruta de utilizator).
-3. Verificarea (obligatoriu `TOTAL OK` la toate cele douazeci si una; cate 7 deodata, cu rapoarte diferite, ~2 min):
+3. Verificarea (obligatoriu `TOTAL OK` la toate cele douazeci si patru; cate 7 deodata, cu rapoarte diferite, ~2 min):
    `python modelare3d.py --autotest r1.txt --calcul`, la fel `--fereastra`, `--goluri`, `--fereastra2`, `--puncte`, `--fereastra3`,
    `--gauri`, `--fereastra4`, `--figuri`, `--fereastra5`, `--multe`, `--fereastra6`,
-   `--rotire`, `--fereastra7`, `--desen`, `--fereastra8`, `--text`, `--fereastra9`, `--ansamblu`, `--fereastra10`, `--legatura` (ferestrele sunt in afara ecranului; `--capturi` scrie imaginile in `capturi/` langa raport - de privit la orice schimbare de aspect).
+   `--rotire`, `--fereastra7`, `--desen`, `--fereastra8`, `--text`, `--fereastra9`, `--ansamblu`, `--fereastra10`, `--deplasare`, `--fereastra11`,
+   `--fereastra12`, `--legatura` (ferestrele sunt in afara ecranului; `--capturi` scrie imaginile in `capturi/` langa raport - de privit la orice schimbare de aspect).
 4. Versiunea: `VERSIUNE` / `DATA_VERSIUNE` in `m3d/__init__.py`.
 
 Git: ramura `modelare3d` din repo-ul PUBLIC VasileSp/demo-vasile. Nu se pun desene, piese sau date ale firmei
@@ -126,15 +127,20 @@ Git: ramura `modelare3d` din repo-ul PUBLIC VasileSp/demo-vasile. Nu se pun dese
   comuna, matrice pe actori). Un fel nou: `FELURI`, `AJUTOR`, `se_poate`, `_ecuatii`, `Asamblare.propune`, iconita "p_...".
   Altceva decat `montaj.py` + `ansamblu.py`, care muta corpuri in aceeasi piesa. Elementele se leaga prin `ref`, deci `Document.element` si
   numele lor nu se schimba.
+- Deplasarea (op `muta`): `Document.matrice_muta` / `_deplaseaza`, ca montajul: schimba `forma` si `T` din `st` la toti membrii corpului. Ce
+  foloseste (puncte, axa, suprafata) se masoara inainte de mutare. `deplasare.py` = comanda, `PanouMuta` in `panouri2.py`. Afisarea unui
+  corp numai mutat: `Vedere._pregatit` ia plasa de dinainte (`solid.fata_de`).
+- Copierea in ansamblu: `copiere_ans.py`; copiile de proba sunt in vedere cu numere negative. Piesa in oglinda = `T` cu determinantul -1:
+  VTK nu alege si nu lumineaza bine cu asa o matrice, deci `vedere_ans._intors` tine suprafata oglindita gata facuta.
 - Cutia de incadrare OpenCASCADE poate fi mai mare decat corpul (0,2 mm la spline): se folosesc `solid.puncte`.
 - Stilul mouse-ului se pune cu `iren.style`: pus direct in VTK, pyvista il inlocuieste la dublu-clic.
 - `m3d/montaj.py` - regulile si rezolvarea lor (Gauss-Newton pe miscarea rigida, 24 de pozitii de pornire);
   `m3d/ansamblu.py` - comanda din fereastra. O regula noua: `FELURI`, `ELEMENTE`, `PERECHI`, `variante`, `_ecuatii`.
 - `m3d/vedere.py` - VTK / pyvistaqt: stratul de sus arata desenele prin corpuri; alegerea profilului cu mouse-ul.
 - `m3d/puncte.py` - punctele de sub cursor si comanda Axe; semnele au marime fixa pe ecran (`Vedere._aseaza_semne`).
-- `m3d/goluri.py` (comanda Gol), `m3d/gaurire.py` (meniul Gauri), `m3d/copiere.py` (Sterge 2D, Copiere), `planuri.py`, `figuri.py`, `masura.py` (taburile noi; panourile in `panouri2.py`): parti din `Fereastra`, ca `ansamblu.py`.
+- `m3d/goluri.py` (comanda Gol), `m3d/gaurire.py` (meniul Gauri), `m3d/copiere.py` (Sterge 2D, Copiere), `planuri.py`, `figuri.py`, `masura.py`, `deplasare.py` (taburile noi; panourile in `panouri2.py`): parti din `Fereastra`, ca `ansamblu.py`.
 - `m3d/fereastra.py`, `panouri.py`, `iconite.py` - fereastra. `m3d/autotest.py`, `autotest_goluri.py`, `autotest_puncte.py`, `autotest_gauri.py`,
-  `autotest_figuri.py`, `autotest_multe.py`, `autotest_rotire.py`, `autotest_desen.py`, `autotest_text.py`, `autotest_ansamblu.py`, `exemple.py` - verificarea.
+  `autotest_figuri.py`, `autotest_multe.py`, `autotest_rotire.py`, `autotest_desen.py`, `autotest_text.py`, `autotest_ansamblu.py`, `autotest_deplasare.py`, `exemple.py` - verificarea.
 
 O operatie noua: tipul ei in `document.py` (calcul + fisier), panoul in `panouri.py`, butonul in `fereastra.py`,
 teste in `autotest.py`.

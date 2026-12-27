@@ -132,6 +132,166 @@ def calcul(dt):
     _mecanism()
     _feluri()
     _actualizare(dt)
+    _copiere(dt)
+
+
+def _coltar():
+    """Bloc 40 x 20 x 10 cu un colt inalt de 25: in oglinda este alta piesa."""
+    d, s = _doc(_drept(0, 0, 40, 20) + [_cerc(30, 10, 3)])
+    a = d.extrude(s["id"], (0, 1, 2, 3), 10, "+")["id"]
+    _gol(d, s, (4,), a, fel="simplu")
+    t = d.adauga_figura(_drept(0, 0, 8, 8))
+    d.extrude(t["id"], (0, 1, 2, 3), 25, "+", uneste=True)
+    return d
+
+
+def _date(mod, **k):
+    return dict(dict(mod=mod, n=1, d=[0.0] * 3, c=[0.0] * 3, unghi=90.0, pe="y", dir=np.eye(3)[2], axe=[np.eye(3)[0], np.eye(3)[1]]), **k)
+
+
+def _loc(A, x):
+    """Cutia piesei la locul ei, din forma adevarata."""
+    return np.round(np.array(solid.cutie_exacta(solid.mutat(A.piesa(x["id"]).corpuri[0]["forma"], x["T"]))), 3) + 0.0
+
+
+def _copiere(dt):
+    A = Asamblare()
+    pl, b = A.adauga([_p(placa(), "placa"), _p(bolt(), "bolt")])
+    A.potriveste(A.propune(_cauta(A, b, "cerc", np.array([0, 0, 30.0]), 7.0), _cauta(A, pl, "cerc", np.array([190, 25, 20.0]), 7.0)))
+    T0, n = A.inst(b["id"])["T"], len(A._undo)
+    c = A.copiaza_la(b["id"], A.copii(b["id"], _date("liniar", n=3, d=[-40.0, 0.0, 0.0])))
+    ok("copii in linie", [x["nume"] for x in c] == ["bolt:2", "bolt:3", "bolt:4"] and np.allclose([x["T"][:3, 3] - T0[:3, 3] for x in c],
+                                                                                              [[-40, 0, 0], [-80, 0, 0], [-120, 0, 0]]))
+    ok("  un pas de anulat, piese libere, fara potriviri", len(A._undo) == n + 1 and A.libere()[c[0]["id"]] == 6 and len(A.potriviri) == 1 and len(A.piese) == 2)
+    ok("  numere noi, fara repetari", len({x["id"] for x in A.instante} | {A.potriviri[0]["id"]}) == 6)
+    A.anuleaza()
+    c = A.copii(b["id"], _date("circular", n=3, c=[110.0, 55.0, 0.0]))
+    ok("in cerc in jurul mijlocului placii", np.allclose([T[:2, 3] for T in c], [[140, 135], [30, 85], [80, -25]]), str(c[0].round(3).tolist()))
+    r = _rau(lambda: A.copii(b["id"], _date("circular", n=4, c=[110.0, 55.0, 0.0])))
+    ok("  a patra ar veni peste piesa: se spune", "peste piesa" in r, r)
+    A = Asamblare()
+    p, k = A.adauga([_p(placa(), "placa"), _p(_coltar(), "coltar")])
+    x0 = _loc(A, k)
+    P = [float(x0[0][0]) - 10.0, 0.0, 0.0]
+    V = solid.volum(A.piesa(k["id"]).corpuri[0]["forma"])
+    o = A.copiaza_la(k["id"], A.copii(k["id"], _date("oglinda", c=P)))[0]
+    q = _loc(A, o)
+    ok("in oglinda", A.in_oglinda(o) and np.allclose(q, [[P[0] - 50, 0, 0], [P[0] - 10, 20, 25]]), str(q))
+    f = solid.mutat(A.piesa(o["id"]).corpuri[0]["forma"], o["T"])
+    aprox("  acelasi volum", solid.volum(f), V)
+    e = A.element(_cauta(A, o, "cerc", np.array([30, 10, 10.0]), 3.0))
+    ok("  gaura ei este in locul simetric", np.allclose(e["p"][:2], [P[0] - 40, 10]), str(e["p"]))
+    s = A.copii(k["id"], _date("simetric", c=P))[0]
+    ok("simetric, fara oglindire", np.allclose(s[:3, :3], np.eye(3)) and np.allclose(s[:3, 3] - k["T"][:3, 3], [-60, 0, 0], atol=2e-3), str(s[:3, 3]))
+    ok("  amandoua axele: trei copii", len(A.copii(k["id"], _date("simetric", c=[P[0], 50.0, 0], pe="xy"))) == 3)
+    # piesa in oglinda se potriveste ca oricare alta si ramane in oglinda
+    ref = _cauta(A, o, "cerc", np.array([30, 10, 0.0]), 3.0)
+    A.potriveste(A.propune(ref, _cauta(A, p, "cerc", np.array([30, 85, 20.0]), 5.0), "insertie"))
+    T, e = A.inst(o["id"])["T"], A.element(ref)
+    ok("  potrivita pe placa", not A.rele() and np.allclose(e["p"], [30, 85, 20], atol=1e-3) and A.in_oglinda(A.inst(o["id"])) and
+       np.allclose(T[:3, :3] @ T[:3, :3].T, np.eye(3), atol=1e-9), str(e["p"]))
+    f = os.path.join(dt, "ogl.m3a")
+    A.salveaza(f)
+    B = Asamblare.deschide(f)
+    ok("  salvata si deschisa la fel", np.array_equal(B.inst(o["id"])["T"], T) and json.load(open(f, encoding="utf-8"))["ansamblu"] == 2 and not B.rele())
+
+
+def fereastra_copiere(dt, cap):
+    from PySide6 import QtCore
+    from PySide6.QtTest import QTest
+    from .fereastra_ans import FereastraAnsamblu
+    Qt = QtCore.Qt
+    r = Robot(dt, cap)
+    w = r.w
+    fis = {}
+    for n, d in (("placa", placa()), ("coltar", _coltar())):
+        fis[n] = os.path.join(dt, n + ".m3d")
+        d.salveaza(fis[n])
+    f = FereastraAnsamblu(w, w.setari)
+    try:
+        f.setAttribute(Qt.WA_ShowWithoutActivating)
+        f.move(-6000, 0)
+        f.raise_ = f.activateWindow = lambda: None
+        f.show()
+        QTest.qWait(200)
+        w.f_ans = r.w = f
+        r.app.setActiveWindow(f)
+        clic, misca, pixel, poza, A, p = r.clic, r.misca, r.pixel, r.poza, f.ans, f.p_cop
+        ok("Copiere: fara piese nu se poate", not f.a_cop.isEnabled())
+        f.primeste([fis["placa"], fis["coltar"]])
+        QTest.qWait(50)
+        pl, k = A.instante
+        x0 = k["T"][0, 3]
+        f.pune_ales(None)
+        f.a_cop.trigger()
+        ok("fara piesa aleasa: o cere", f.cmd["pas"] == "ce" and p.isVisible() and not p.b_ok.isEnabled() and f.a_cop.isChecked() and not f.a_potr.isChecked())
+        clic((x0 + 25, 4, 10))
+        ok("  aleasa cu clic", f.cmd["i"] == k["id"] and "coltar:1" in p.ce.text() and "pasul" in p.mesaj.text(), p.mesaj.text())
+        r.scrie(p.d[1], "30")
+        p.n.setValue(3)
+        QTest.qWait(250)
+        ok("copiile se vad inainte de OK", sum(q < 0 for q in f.v.piese) == 3 and len(A.instante) == 2 and p.b_ok.isEnabled() and "3 copii" in p.mesaj.text(), p.mesaj.text())
+        f.v.incadreaza()
+        poza("95_copiere_linie")
+        QTest.keyClick(p, Qt.Key_Return)
+        QTest.qWait(50)
+        ok("  Enter: trei piese noi", f.cmd is None and len(A.instante) == 5 and all(q > 0 for q in f.v.piese) and len(f.v.piese) == 5 and
+           f.arbore.topLevelItem(0).childCount() == 5 and "3 copii puse" in f.st_text.text(), f.st_text.text())
+        ok("  la locul lor", np.allclose([x["T"][1, 3] for x in A.instante[2:]], [30, 60, 90]))
+        f.a_undo.trigger()
+        ok("  Anuleaza le ia pe toate", len(A.instante) == 2 and len(f.v.piese) == 2)
+        # ---- in cerc, in jurul unei gauri a placii
+        f.v.priveste("sus")
+        f.v.incadreaza()
+        f.pune_ales(k["id"])
+        f.copiere("circular")
+        ok("in cerc: cere centrul", f.cmd["i"] == k["id"] and f.cmd["pas"] == "centru" and p.b_centru.isChecked())
+        q = (190 - 7 / math.sqrt(2), 25 - 7 / math.sqrt(2), 20)
+        misca(pixel(q))
+        ok("  cercul de sub cursor se vede", (f.v._cheie_sub or ("",))[0] == "el", str(f.v._cheie_sub))
+        clic(q)
+        ok("  centrul gaurii", p.c[0].valoare() == 190 and p.c[1].valoare() == 25 and p.axa.currentText() == "Z" and f.cmd["pas"] == "gata" and
+           len(f.cmd["T"]) == 1 and "placa:1" in p.b_centru.text(), p.b_centru.text())
+        p.n.setValue(3)
+        QTest.qWait(250)
+        f.v.priveste("izo")
+        f.v.incadreaza()
+        poza("96_copiere_cerc")
+        T = [t.copy() for t in f.cmd["T"]]
+        dr = k["T"][:2, 3] - [190, 25]
+        ok("  copiile", np.allclose(T[1][:2, 3], [190 - dr[0], 25 - dr[1]]) and len(T) == 3)
+        p.n.setValue(4)
+        QTest.qWait(250)
+        ok("  a patra peste piesa: OK oprit", not p.b_ok.isEnabled() and "peste piesa" in p.mesaj.text() and not any(q < 0 for q in f.v.piese), p.mesaj.text())
+        # ---- in oglinda
+        r.lista(p.mod, "oglinda")
+        ok("in oglinda fata de aceeasi gaura", p.plan.isVisible() and p.pe.isVisible() and not p.n.isVisible() and p.b_ok.isEnabled() and len(f.cmd["T"]) == 1,
+           p.mesaj.text())
+        r.lista(p.pe, "xy")
+        ok("  amandoua axele", len(f.cmd["T"]) == 3)
+        poza("97_copiere_oglinda")
+        p.b_ok.click()
+        QTest.qWait(50)
+        t = [f.arbore.topLevelItem(0).child(j).text(0) for j in range(5)]
+        ok("  in arbore", len(A.instante) == 5 and sum("in oglinda" in x for x in t) == 2, str(t))
+        o = max((x for x in A.instante if A.in_oglinda(x)), key=lambda x: (x["T"][:3, :3] @ [20, 15, 10] + x["T"][:3, 3])[0])
+        f.v.priveste("sus")
+        f.v.incadreaza()
+        clic(tuple(o["T"][:3, :3] @ [20, 15, 10] + o["T"][:3, 3]))
+        ok("  piesa in oglinda se alege cu clic", f._oid() == o["id"])
+        ok("  STEP", len(A.forme()) == 5 and all(solid.volum(s) > 0 for s in A.forme()))
+        f.copiere("simetric")
+        QTest.keyClick(p, Qt.Key_Escape)
+        QTest.qWait(30)
+        ok("Esc renunta", f.cmd is None and len(A.instante) == 5 and f.panou.isHidden() and all(q > 0 for q in f.v.piese))
+        f.copiere("liniar")
+        f.potriveste()
+        ok("Potrivire inchide copierea", f.cmd and not f.cmd.get("cop") and f.panou.currentWidget() is f.p and f.a_potr.isChecked() and not f.a_cop.isChecked())
+        f._renunta()
+    finally:
+        f.ans.modificat = w.doc.modificat = False
+        f.close()
+        w.close()
 
 
 def _val(f):

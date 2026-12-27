@@ -28,6 +28,11 @@ Operatii:
     "la": "start" | "sfarsit" | "varf" (muchia dintre baze care pleaca din inceputul elementului)} sau o suprafata
     scrisa ca la `baza`. Locul de montaj poate fi si un cerc, o linie sau un capat din desenul 2D ("op" = importul).
     Se tin minte extrudarile, nu pozitiile: montajul se reface cand ele se modifica.
+  muta   : {"id", "tip": "muta", "nume", "vizibil", "corp": o operatie a corpului mutat, "mod": "translatie" | "punct" | "rotatie" |
+            "asaza"} si, dupa mod (celelalte sunt None): "d": [dx, dy, dz]; "a": punctul important de pe corp, "b": {"pct": punct
+            important} sau {"d": [x, y, z]} = unde vine; "axa": 0 | 1 | 2 (X, Y, Z) sau {"m": un element cu directie}, "prin":
+            "mijloc" (al corpului) | "origine" | {"pct": punct}, "unghi"; "fata": suprafata (ca la `baza`) care se asaza pe planul
+            "plan", "sens": 1 = corpul ramane deasupra planului (spre normala) | -1. Desenele 2D nu se muta cu corpul.
   gol    : {"id", "tip": "gol", "nume", "vizibil", "schita_id", "profil", "baza", "sens": "+" | "-", "corp": o operatie
             a corpului gaurit, "fel": vezi gauri.py, "dist": adancimea sau None = strapuns, "unghi": inclinarea peretelui
             [grade], > 0 se largeste, "drept": portiunea dreapta la gaura de stanta, "filet": M,
@@ -74,7 +79,7 @@ import shapely
 
 from . import VERSIUNE, cote, dxf, gauri, litere, montaj, profile, solid, taiere
 
-FORMAT = 10
+FORMAT = 11
 
 
 PLAN0 = {"plan": "XY", "cota": 0.0, "dx": 0.0, "dy": 0.0, "nume": "Gauri"}      # "desenul" gaurilor puse direct pe corp
@@ -270,7 +275,7 @@ class Document:
         if set(val) - {"nume", "vizibil", "culoare", "sterse"}:
             if o["tip"] in ("extrude", "revolve"):
                 self.calculeaza(nou)
-            elif o["tip"] in ("gol", "axe", "text"):
+            elif o["tip"] in ("gol", "axe", "text", "muta"):
                 self._verifica(nou, oid)
         self._inainte()
         self.op(oid).update(val)
@@ -309,6 +314,9 @@ class Document:
             r += [(x or {}).get("op") for x in (o.get("punct"), o.get("pct"), (o.get("pus") or {}).get("pct"))]
             r += [cote.op_ref(o[k]) for k in "ab" if o["tip"] == "cota"]
             ax = o.get("ax") or {}
+            if o["tip"] == "muta":
+                r += [(x or {}).get("op") for x in (o["a"], (o["b"] or {}).get("pct"), o["fata"])]
+                r += [x.get(k, {}).get("op") for x, k in ((o["axa"], "m"), (o["prin"], "pct")) if isinstance(x, dict)]
             r += [ax.get("op")] + [(ax.get(k) or {}).get("op") for k in "mab"]
             r += [o["plan"]] if isinstance(o.get("plan"), int) else []
             b = o.get("baza")                    # la un plan este numele planului standard
@@ -1009,6 +1017,70 @@ class Document:
         self.ops.append(o)
         return o
 
+    # ---- deplasarea unui corp
+    DATE_MUTA = ("d", "a", "b", "axa", "prin", "unghi", "fata", "plan", "sens")
+
+    def _mijloc(self, forma):
+        k = ("mijloc", id(forma))
+        if k not in self._taieri:
+            self._taieri[k] = (sum(solid.cutie_exacta(forma)) / 2, forma)
+        return self._taieri[k][0]
+
+    def axa_mutarii(self, o, corp, st):
+        """Axa de rotatie a operatiei `muta`: (punctul, directia)."""
+        if isinstance(o["axa"], dict):
+            e = self.element(o["axa"]["m"], st)
+            return e["p"], e["d"]
+        prin = o["prin"]
+        p = np.zeros(3) if prin == "origine" else self._mijloc(corp["forma"]) if prin == "mijloc" else self.punct(prin["pct"], st).p
+        return p, np.eye(3)[o["axa"]]
+
+    def matrice_muta(self, o, corp, st):
+        """Matricea (4 x 4) a operatiei `muta`."""
+        M, mod = np.eye(4), o["mod"]
+        if mod == "translatie":
+            M[:3, 3] = o["d"]
+        elif mod == "punct":
+            if o["a"]["op"] not in corp["membri"]:
+                raise solid.EroareSolid("Punctul ales nu mai este pe corpul mutat.")
+            b = o["b"]
+            M[:3, 3] = (self.punct(b["pct"], st).p if b.get("pct") else np.array(b["d"], float)) - self.punct(o["a"], st).p
+        elif mod == "rotatie":
+            M = solid.rotatie(*self.axa_mutarii(o, corp, st), o["unghi"])
+        else:
+            if o["fata"]["op"] not in corp["membri"]:
+                raise solid.EroareSolid("Suprafata aleasa nu mai este pe corpul mutat.")
+            f, pl, c = self.element(o["fata"], st), self.plan_ref(o["plan"]), self._mijloc(corp["forma"])
+            t = -pl.n * o["sens"]                # suprafata priveste spre plan
+            ax, cos = np.cross(f["d"], t), float(f["d"] @ t)
+            s = float(np.linalg.norm(ax))
+            if s > 1e-9:
+                M = solid.rotatie(c, ax / s, math.degrees(math.atan2(s, cos)))
+            elif cos < 0:                        # intoarsa pe dos, in jurul unei axe din plan
+                M = solid.rotatie(c, pl.x, 180.0)
+            p = M[:3, :3] @ f["p"] + M[:3, 3]
+            M[:3, 3] += pl.n * float((pl.o - p) @ pl.n)
+        M[np.abs(M) < 1e-13] = 0.0               # la 90 de grade cosinusul nu iese chiar 0
+        return M
+
+    def _deplaseaza(self, o, corpuri, st):
+        corp = next((c for c in corpuri if o["corp"] in c["membri"]), None)
+        if corp is None:
+            raise solid.EroareSolid("Corpul mutat nu mai exista.")
+        M = self.matrice_muta(o, corp, st)
+        k = ("muta", id(corp["forma"]), M.tobytes())
+        if k not in self._montaje:
+            self._montaje[k] = (solid.mutat(corp["forma"], M), corp["forma"])
+        corp["forma"] = self._montaje[k][0]
+        for m in corp["membri"]:
+            st[m] = dict(st[m], T=M @ st[m]["T"])
+
+    def muta(self, corp, mod, **d):
+        """Deplaseaza corpul din care face parte operatia `corp`; d = datele modului, vezi sus."""
+        o = dict(dict.fromkeys(self.DATE_MUTA), tip="muta", vizibil=True, corp=corp, mod=mod, **d)
+        self._verifica(o)
+        return self._pune(dict(o, nume=self._nume("Rotatie" if mod == "rotatie" else "Deplasare")))
+
     # ---- corpurile
     def _uneste(self, a, b):
         k = (id(a), id(b))
@@ -1049,6 +1121,9 @@ class Document:
                         self.asezare(o, st)
                     except solid.EroareSolid as e:
                         raise solid.EroareSolid(f"{e} Planul a ramas unde era.") from e
+                    continue
+                if o["tip"] == "muta":
+                    self._deplaseaza(o, corpuri, st)
                     continue
                 if o["tip"] == "montaj":
                     libere[o["id"]] = self._monteaza(o, corpuri, st)
@@ -1960,7 +2035,7 @@ class Document:
     def corp_al(self, oid):
         """Corpul unei extrudari sau al unui montaj."""
         o = self.op(oid)
-        if o and o["tip"] == "montaj":
+        if o and o["tip"] in ("montaj", "muta"):
             oid = o["corp"]
         return next((c for c in self.evalueaza()[0] if oid in c["membri"]), None)
 

@@ -307,3 +307,128 @@ class PanouText(_Panou):
         d = dict(text=self.text.toPlainText(), fel=self.fel.currentData(), font=self.font_.currentText(), h=self.h.valoare(),
                  dist=self.dist.valoare(), unghi=self.unghi.valoare())
         return None if None in d.values() else d
+
+
+class PanouMuta(_Panou):
+    """Deplasarea unui corp: felul ei si datele fiecaruia."""
+    actiune = QtCore.Signal(str)                 # ce se alege in vedere: "corp", "a", "b", "axa", "prin", "fata"; "mod", "mana"
+    MODURI = {"translatie": "Translatie pe X, Y, Z", "punct": "Punct pe punct", "rotatie": "Rotatie in jurul unei axe",
+              "asaza": "Suprafata pe un plan"}
+
+    def __init__(self):
+        super().__init__("Deplaseaza un corp")
+        self.c_mod = W.QComboBox()
+        for k, t in self.MODURI.items():
+            self.c_mod.addItem(t, k)
+        self.b_corp, self.b_a, self.b_b, self.b_m, self.b_prin, self.b_fata = (W.QPushButton() for _ in range(6))
+        for k, b in (("corp", self.b_corp), ("a", self.b_a), ("b", self.b_b), ("axa", self.b_m), ("prin", self.b_prin), ("fata", self.b_fata)):
+            b.setObjectName("camp")
+            b.setCheckable(True)
+            b.clicked.connect(lambda _c, k=k: self.actiune.emit(k))
+        self.d, self.la = ([Numar(0.0) for _ in "XYZ"] for _ in range(2))
+        self.axa, self.prin, self.unghi = W.QComboBox(), W.QComboBox(), Numar(90.0)
+        for t, k in (("X", 0), ("Y", 1), ("Z", 2), ("O muchie sau o axa (clic)", "m")):
+            self.axa.addItem(t, k)
+        for t, k in (("Mijlocul corpului", "mijloc"), ("Originea (0, 0, 0)", "origine"), ("Un punct ales (clic)", "pct")):
+            self.prin.addItem(t, k)
+        self.plan, self.sens = W.QComboBox(), 1
+        self.xyz_cap = W.QLabel("Punctul ajunge la:")
+        self.b_int = W.QPushButton("De partea cealalta a planului")
+        self.b_int.clicked.connect(self._intoarce)
+        self.form.addRow("Felul", self.c_mod)
+        self.form.addRow("Corpul", self.b_corp)
+        for x, w in zip("XYZ", self.d):
+            self.form.addRow(f"Pe {x} [mm]", w)
+        self.form.addRow("Punctul de pe corp", self.b_a)
+        self.form.addRow("Vine in", self.b_b)
+        self.form.addRow(self.xyz_cap)
+        for x, w in zip("XYZ", self.la):
+            self.form.addRow(f"{x} [mm]", w)
+            w.textEdited.connect(lambda *_: self.actiune.emit("mana"))
+        self.form.addRow("Axa", self.axa)
+        self.form.addRow("", self.b_m)
+        self.form.addRow("Trece prin", self.prin)
+        self.form.addRow("", self.b_prin)
+        self.form.addRow("Unghiul [°]", self.unghi)
+        self.unghi.setToolTip("Pozitiv = invers acelor de ceas, privit dinspre varful axei; negativ = in sensul lor")
+        self.form.addRow("Suprafata", self.b_fata)
+        self.form.addRow("Pe planul", self.plan)
+        self.form.addRow(self.b_int)
+        for w in (*self.d, self.unghi, *self.la):
+            w.returnPressed.connect(self.gata)
+        for w in (*self.d, self.unghi):
+            w.schimbat.connect(self.schimbat)
+        self.plan.activated.connect(lambda *_: self.schimbat.emit())
+        for w in (self.c_mod, self.axa, self.prin):
+            w.activated.connect(self._alt)
+
+    def mod(self):
+        return self.c_mod.currentData()
+
+    def pune_planuri(self, planuri):
+        """[(numele, ref, Plan)]"""
+        self.plan.clear()
+        for t, ref, _pl in planuri:
+            self.plan.addItem(t, ref)
+
+    def pune(self, o, mod, axa, plan):
+        """Datele deplasarii o sau cele de pornire."""
+        o = o or dict.fromkeys(("d", "a", "b", "axa", "prin", "unghi", "fata", "plan", "sens"))
+        mod = o.get("mod") or mod
+        self.blockSignals(True)
+        self.c_mod.setCurrentIndex(self.c_mod.findData(mod))
+        for w, v in zip(self.d, o["d"] or (0.0, 0.0, 0.0)):
+            w.pune(v)
+        self.pune_la((o["b"] or {}).get("d") or (0.0, 0.0, 0.0))
+        a = o["axa"] if o["axa"] is not None else 2 if axa is None else axa
+        self.axa.setCurrentIndex(self.axa.findData("m" if isinstance(a, dict) else a))
+        self.prin.setCurrentIndex(self.prin.findData("pct" if isinstance(o["prin"], dict) else o["prin"] or "mijloc"))
+        self.unghi.pune(90.0 if o["unghi"] is None else o["unghi"])
+        self.plan.setCurrentIndex(max(self.plan.findData(plan if o["plan"] is None else o["plan"]), 0))
+        self.sens = o["sens"] or 1
+        self.blockSignals(False)
+        self._randuri()
+
+    def pune_la(self, p):
+        for w, v in zip(self.la, p):
+            w.pune(v)
+
+    def la_valoare(self):
+        """Tastatura, in casuta care urmeaza de scris."""
+        w = {"translatie": self.d[0], "rotatie": self.unghi}.get(self.mod())
+        if w:
+            w.setFocus()
+            w.selectAll()
+
+    def _alt(self, *_):
+        self._randuri()
+        self.actiune.emit("mod")
+
+    def _intoarce(self):
+        self.sens = -self.sens
+        self.schimbat.emit()
+
+    def _randuri(self):
+        vis, mod = self.form.setRowVisible, self.mod()
+        rot, m = mod == "rotatie", self.axa.currentData() == "m"
+        vis(self.b_corp, mod in ("translatie", "rotatie"))
+        for w in self.d:
+            vis(w, mod == "translatie")
+        for w in (self.b_a, self.b_b):
+            vis(w, mod == "punct")
+        for w in (self.xyz_cap, *self.la):
+            vis(w, False)
+        vis(self.axa, rot)
+        vis(self.b_m, rot and m)
+        vis(self.prin, rot and not m)
+        vis(self.b_prin, rot and not m and self.prin.currentData() == "pct")
+        vis(self.unghi, rot)
+        for w in (self.b_fata, self.plan, self.b_int):
+            vis(w, mod == "asaza")
+
+    def valori(self):
+        """Valorile modului ales sau None daca una este gresita."""
+        v = dict(d=[w.valoare() for w in self.d], la=[w.valoare() for w in self.la], unghi=self.unghi.valoare(),
+                 axa=self.axa.currentData(), prin=self.prin.currentData(), plan=self.plan.currentData(), sens=self.sens)
+        gresit = {"translatie": None in v["d"], "punct": None in v["la"], "rotatie": v["unghi"] is None, "asaza": False}[self.mod()]
+        return None if gresit else v

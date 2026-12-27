@@ -1,7 +1,8 @@
 """Ansamblul: piese .m3d asezate una fata de alta prin potriviri (fara Qt; fereastra este in fereastra_ans.py).
 
 piese     : {cheie: Piesa} - fiecare fisier .m3d o singura data, cu tot continutul lui: ansamblul se deschide si fara fisierele pieselor
-instante  : [{"id", "piesa": cheia, "nume", "T": locul (4 x 4), "fixa", "vizibil"}] - aceeasi piesa poate fi pusa de mai multe ori
+instante  : [{"id", "piesa": cheia, "nume", "T": locul (4 x 4), "fixa", "vizibil"}] - aceeasi piesa poate fi pusa de mai multe ori;
+            T cu determinantul -1 = piesa in oglinda
 potriviri : [{"id", "nume", "fel": din potriviri.FELURI, "a", "b": {"i": instanta, "ref": elementul, ca in Document.element},
               "sens": +1 | -1, "val": mm sau grade, "bloc": la "blocat", locul lui a fata de b}]
 Fisierul .m3a este JSON. Piesele nu se modifica aici: se modifica in fereastra principala, apoi `actualizeaza`."""
@@ -15,7 +16,7 @@ from . import VERSIUNE, potriviri, solid
 from .document import Document
 from .solid import EroareSolid
 
-FORMAT = 1
+FORMAT = 2                                        # 2 = are si piese in oglinda
 
 
 class Piesa:
@@ -162,6 +163,28 @@ class Asamblare:
         p = self.piese[x["piesa"]]
         x["T"][:3, 3] = x["T"][:3, 3] + p.mijloc - R @ p.mijloc
         return x
+
+    def copii(self, i, d):
+        """Locurile copiilor piesei i, vezi copiere_ans.matrice."""
+        from .copiere_ans import matrice
+        return matrice(self.piesa(i), self.inst(i)["T"], d)
+
+    def copiaza_la(self, i, locuri):
+        """Copii ale piesei i in locurile date; un singur pas de anulat."""
+        self._inainte()
+        x, k, n = self.inst(i), self._id(), 1
+        baza, are, noi = self.piese[x["piesa"]].nume, {q["nume"] for q in self.instante}, []
+        for T in locuri:
+            while f"{baza}:{n}" in are:
+                n += 1
+            noi.append({"id": k + len(noi), "piesa": x["piesa"], "nume": f"{baza}:{n}", "T": T, "fixa": False, "vizibil": True})
+            n += 1
+        self.instante += noi
+        return noi
+
+    @staticmethod
+    def in_oglinda(x):
+        return float(np.linalg.det(x["T"][:3, :3])) < 0
 
     def sterge(self, k):
         """O piesa (cu potrivirile ei) sau o potrivire."""
@@ -430,7 +453,7 @@ class Asamblare:
     # ---- fisiere
     def salveaza(self, cale):
         plat = lambda p: {k: v.tolist() if isinstance(v, np.ndarray) else v for k, v in p.items()}
-        d = {"program": "modelare3d", "ansamblu": FORMAT, "versiune": VERSIUNE,
+        d = {"program": "modelare3d", "ansamblu": 2 if any(map(self.in_oglinda, self.instante)) else 1, "versiune": VERSIUNE,
              "piese": {k: {"nume": p.nume, "cale": p.cale, "date": p.text} for k, p in self.piese.items()},
              "instante": [plat(x) for x in self.instante], "potriviri": [plat(p) for p in self.potriviri]}
         tmp = cale + ".tmp"

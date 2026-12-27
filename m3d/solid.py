@@ -482,6 +482,14 @@ def mutat(s, M):
     return s.Moved(TopLoc_Location(t))
 
 
+def fata_de(a, b):
+    """Matricea care il duce pe a in b, daca b este chiar corpul a, numai mutat; altfel None."""
+    if not a.IsPartner(b) or a.Orientation() != b.Orientation():
+        return None
+    t = b.Location().Multiplied(a.Location().Inverted()).Transformation()
+    return np.array([[t.Value(i, j) for j in (1, 2, 3, 4)] for i in (1, 2, 3)] + [[0.0, 0, 0, 1]])
+
+
 def cutie(s):
     """-> (coltul mic, coltul mare)."""
     a, b = _cutie(s).CornerMin(), _cutie(s).CornerMax()

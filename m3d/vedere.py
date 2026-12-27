@@ -154,6 +154,7 @@ class Vedere(QtInteractor):
         self.schite, self.corpuri = {}, {}        # id -> dict(...)
         self._ev, self._sub, self._prev, self._org, self._baza, self._el = [], [], [], [], [], []
         self._cheie_sub = None
+        self._facute = []                         # ultimele corpuri pregatite: [(forma, plasa si fetele ei)]
         self.axe, self._semne, self._loc_semne, self._cheie_p, self._ales_axa = {}, [], [], None, []
         self._text = self._scrie(C_SUB)           # numele punctului de sub cursor
         self._text.SetVisibility(False)
@@ -261,13 +262,37 @@ class Vedere(QtInteractor):
         n.Update()
         return n.GetOutput(), linii(M), (V, T), F
 
+    def _pregatit(self, forma):
+        """`_mesh` si fetele; un corp numai mutat fata de unul dintre ultimele nu se mai imparte inca o data in triunghiuri."""
+        for a, d in self._facute:
+            M = solid.fata_de(a, forma)
+            if M is not None:
+                break
+        else:
+            d = (*self._mesh(forma), solid.fete(forma))
+            self._facute = [(forma, d), *self._facute[:7]]
+            return d
+        if np.array_equal(M, np.eye(4)):
+            return d
+        t, R, p = vtk.vtkTransform(), M[:3, :3], M[:3, 3]
+        t.SetMatrix(M.ravel().tolist())
+        out = []
+        for m in d[:2]:
+            f = vtk.vtkTransformPolyDataFilter()
+            f.SetTransform(t)
+            f.SetInputData(m)
+            f.Update()
+            out.append(f.GetOutput())
+        V, T = d[2]
+        return (*out, (V @ R.T + p, T), d[3], [f and (R @ f[0] + p, R @ f[1]) for f in d[4]])
+
     def pune_corp(self, oid, corp, culoare=None):
         """corp = {"id", "forma", "membri"} din Document.evalueaza."""
         self.scoate_corp(oid)
-        m, e, vt, F = self._mesh(corp["forma"])
+        m, e, vt, F, fete = self._pregatit(corp["forma"])
         a = self._actor(m, culoare or C_CORP, lumina=True)
         self.corpuri[oid] = dict(actori=[a, self._actor(e, C_MUCHIE, gros=1.4)], corp=corp, forma=corp["forma"],
-                                 plasa=vt, tri_fata=F, fete=solid.fete(corp["forma"]))
+                                 plasa=vt, tri_fata=F, fete=fete)
         self._picker.AddPickList(a)
 
     def scoate_corp(self, oid):

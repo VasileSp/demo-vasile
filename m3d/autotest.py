@@ -710,7 +710,7 @@ def ruleaza(raport):
         exemple.placa(os.path.join(dt, "placa.dxf"))
         exemple.capac(os.path.join(dt, "capac.dxf"))
         from . import autotest_desen as d, autotest_figuri as i, autotest_gauri as h, autotest_goluri as g
-        from . import autotest_multe as m, autotest_puncte as q, autotest_rotire as t, autotest_text as x, autotest_ansamblu as y
+        from . import autotest_multe as m, autotest_puncte as q, autotest_rotire as t, autotest_text as x, autotest_ansamblu as y, autotest_deplasare as z
         toate = {"--calcul": lambda: calcul(dt), "--fereastra": lambda: fereastra(dt, cap),
                  "--goluri": lambda: g.calcul(dt), "--fereastra2": lambda: g.fereastra(dt, cap),
                  "--puncte": lambda: q.calcul(dt), "--fereastra3": lambda: q.fereastra(dt, cap),
@@ -721,6 +721,8 @@ def ruleaza(raport):
                  "--desen": lambda: d.calcul(dt), "--fereastra8": lambda: d.fereastra(dt, cap),
                  "--text": lambda: x.calcul(dt), "--fereastra9": lambda: x.fereastra(dt, cap),
                  "--ansamblu": lambda: y.calcul(dt), "--fereastra10": lambda: y.fereastra(dt, cap),
+                 "--fereastra12": lambda: y.fereastra_copiere(dt, cap),
+                 "--deplasare": lambda: z.calcul(dt), "--fereastra11": lambda: z.fereastra(dt, cap),
                  "--legatura": lambda: i.legatura(dt, cap)}
         parti = [f for a, f in toate.items() if a in sys.argv] or list(toate.values())
         for f in parti:

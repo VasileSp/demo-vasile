@@ -483,6 +483,53 @@ def _deseneaza(q, nume):
             q.setPen(_pen(GRI, 1.4))
             q.setBrush(QtGui.QColor(PORT))
             q.drawPolygon([P(14, 6), P(26, 6), P(24, 15), P(29, 22), P(11, 22), P(16, 15)])
+    elif nume == "mut_translatie":               # corpul, de unde era unde ajunge
+        q.setPen(QtGui.QPen(QtGui.QColor(GRI), 1.6, QtCore.Qt.DashLine))
+        q.drawRect(QtCore.QRectF(4, 20, 14, 14))
+        q.setPen(_pen(GRI, 1.6))
+        q.setBrush(QtGui.QColor(ALBASTRU))
+        q.drawRect(QtCore.QRectF(22, 5, 14, 14))
+        _sageata(q, P(11, 27), P(24, 15), PORT, 2.8, 5)
+    elif nume == "mut_punct":
+        q.setPen(_pen(GRI, 1.6))
+        q.setBrush(QtGui.QColor(ALBASTRU))
+        q.drawRect(QtCore.QRectF(4, 18, 17, 17))
+        _sageata(q, P(21, 18), P(30, 9), PORT, 2.8, 5)
+        for c, x, y in ((PORT, 21, 18), (VERDE, 33, 6)):
+            q.setPen(_pen(ALB, 1.4))
+            q.setBrush(QtGui.QColor(c))
+            q.drawEllipse(P(x, y), 4, 4)
+    elif nume in ("mut_rx", "mut_ry", "mut_rz", "mut_rm"):      # sageata in jurul unei axe cu litera ei
+        q.setPen(_pen("#b9c4cf" if nume != "mut_rm" else GRI, 2.4))
+        q.drawLine(P(20, 3), P(20, 37))
+        q.setPen(_pen(ALBASTRU, 3))
+        q.drawArc(QtCore.QRectF(5, 13, 30, 14), 115 * 16, 310 * 16)
+        _sageata(q, P(24, 13.6), P(20.5, 13), ALBASTRU, 1, 5.5)
+        if nume != "mut_rm":
+            f = QtGui.QFont("Arial")
+            f.setPixelSize(17)
+            f.setBold(True)
+            q.setFont(f)
+            pt = QtGui.QPainterPath()
+            pt.addText(P(23, 38), f, nume[-1].upper())
+            q.strokePath(pt, _pen(ALB, 4))
+            q.fillPath(pt, QtGui.QColor({"x": "#d6453d", "y": VERDE, "z": "#2456c4"}[nume[-1]]))
+        else:
+            q.setPen(_pen(PORT, 3.4))
+            q.drawLine(P(20, 3), P(20, 37))
+    elif nume == "mut_asaza":
+        q.setPen(_pen(GRI, 1.6))
+        q.setBrush(QtGui.QColor("#cfe2f5"))
+        q.drawPolygon([P(3, 31), P(27, 31), P(37, 22), P(13, 22)])
+        q.save()
+        q.translate(20, 13)
+        q.rotate(-22)
+        q.setBrush(QtGui.QColor(ALBASTRU))
+        q.drawRect(QtCore.QRectF(-9, -8, 18, 12))
+        q.setPen(_pen(PORT, 3))
+        q.drawLine(P(-9, 4), P(9, 4))
+        q.restore()
+        _sageata(q, P(21, 19), P(21, 28), PORT, 2.4, 4)
     elif nume == "muta":
         for d in (P(0, -14), P(0, 14), P(-14, 0), P(14, 0)):
             _sageata(q, P(20, 20), P(20, 20) + d, ALBASTRU, 2.6, 4.5)

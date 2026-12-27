@@ -8,6 +8,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from . import VERSIUNE, potriviri, solid
 from .asamblare import Asamblare, Piesa
+from .copiere_ans import CopiereAns, PanouCopiereAns
 from .iconite import iconita
 from .panouri import Numar, _Panou
 from .profile import nr
@@ -81,7 +82,7 @@ class PanouPotrivire(_Panou):
                 self.val.blockSignals(False)
 
 
-class FereastraAnsamblu(W.QMainWindow):
+class FereastraAnsamblu(CopiereAns, W.QMainWindow):
     def __init__(self, principala, setari):
         super().__init__()
         from .fereastra import STIL
@@ -97,6 +98,8 @@ class FereastraAnsamblu(W.QMainWindow):
         self._comenzi()
         self._t = QtCore.QTimer(self, singleShot=True, interval=250)
         self._t.timeout.connect(self._valoare)
+        self._t_cop = QtCore.QTimer(self, singleShot=True, interval=150)
+        self._t_cop.timeout.connect(self._cop_arata)
         self.reface()
 
     # ================================================== constructia ferestrei
@@ -126,7 +129,13 @@ class FereastraAnsamblu(W.QMainWindow):
         self.p.renunta.connect(self._renunta)
         self.panou = W.QStackedWidget()
         self.panou.addWidget(self.p)
-        self.panou.hide()                         # numai cat este o potrivire in lucru
+        self.p_cop = PanouCopiereAns()
+        self.p_cop.actiune.connect(self._cop_actiune)
+        self.p_cop.schimbat.connect(lambda: self._t_cop.start())
+        self.p_cop.gata.connect(self._gata)
+        self.p_cop.renunta.connect(self._renunta)
+        self.panou.addWidget(self.p_cop)
+        self.panou.hide()                         # numai cat este o comanda in lucru
         cap = W.QLabel("Piese si potriviri")
         cap.setObjectName("cap")
         st = W.QSplitter(Qt.Vertical)
@@ -169,6 +178,7 @@ class FereastraAnsamblu(W.QMainWindow):
         self.a_adauga = A("Adauga piese", self.adauga, "adauga_piesa", "Ctrl+I", "Aduce in ansamblu una sau mai multe piese .m3d")
         self.a_curenta = A("Piesa deschisa acum in program", self.adauga_curenta, "piesa")
         self.a_copie = A("Inca una", self.copiaza, "copie3d", ajutor="Pune inca o data piesa aleasa")
+        self.a_cop = A("Copiere", self._cop_buton, "copiere", "C", "Copiaza o piesa in linie, in cerc, in oglinda sau simetric", True)
         self.a_potr = A("Potrivire", self.potriveste, "potrivire", "P", "Leaga doua piese: coincident, concentric, insertie, tangent...", True)
         self.a_fix = A("Fixeaza", self.fixeaza, "fixeaza", ajutor="Piesa aleasa sta pe loc; celelalte vin la ea", bifa=True)
         self.a_muta = A("Muta", lambda: self._mod("muta"), "muta", "M", "Se trage piesa cu mouse-ul; potrivirile raman", True)
@@ -191,7 +201,15 @@ class FereastraAnsamblu(W.QMainWindow):
         m.addAction(self.a_curenta)
         b.setMenu(m)
         b.setPopupMode(W.QToolButton.MenuButtonPopup)
-        tb.addAction(self.a_copie)
+        tb.addActions([self.a_copie, self.a_cop])
+        b, m = tb.widgetForAction(self.a_cop), W.QMenu("&Copiere", self)
+        for k, t in PanouCopiereAns.MODURI.items():
+            m.addAction(t + "...", lambda k=k: self.copiere(k))
+        m.addSeparator()
+        m.addAction(self.a_copie)
+        b.setMenu(m)
+        b.setPopupMode(W.QToolButton.MenuButtonPopup)
+        self.m_cop = m
         tb.addSeparator()
         tb.addAction(self.a_potr)
         b, m = tb.widgetForAction(self.a_potr), W.QMenu(self)
@@ -222,6 +240,7 @@ class FereastraAnsamblu(W.QMainWindow):
         e.addActions([self.a_undo, self.a_redo])
         e.addSeparator()
         e.addActions([self.a_copie, self.a_fix, self.a_sterge])
+        self.menuBar().addMenu(self.m_cop)
         m = self.menuBar().addMenu("&Potriviri")
         m.addAction(self.a_potr)
         m.addSeparator()
@@ -242,6 +261,8 @@ class FereastraAnsamblu(W.QMainWindow):
         self._arbore()
         self._stare()
         self._evidentiaza()
+        if self.cmd and self.cmd.get("cop"):     # s-a ascuns o piesa in timpul copierii
+            self._cop_arata()
         self.v.randeaza()
 
     def _oid(self, it=None):
@@ -266,6 +287,8 @@ class FereastraAnsamblu(W.QMainWindow):
         for x in A.instante:
             n = libere.get(x["id"], 6)
             t = "fixata" if x["fixa"] else "asezata" if not n else self._libere(n)
+            if A.in_oglinda(x):
+                t += ", in oglinda"
             it = W.QTreeWidgetItem(r[0], [f"{x['nume']}   ({t})"])
             it.setIcon(0, iconita("fixeaza" if x["fixa"] else "piesa"))
             it.setCheckState(0, Qt.Checked if x["vizibil"] else Qt.Unchecked)
@@ -308,8 +331,8 @@ class FereastraAnsamblu(W.QMainWindow):
         """Piesa sau potrivirea aleasa in arbore; in timpul comenzii, elementele alese."""
         c, k = self.cmd, self._oid()
         p = self.ans.potr(c["id"] if c and c["id"] is not None else k)
-        self.v.alege_piesa(k if self.ans.inst(k) and not c else None)
-        capete = [(c["a"], C_SEL), (c["b"], C_CORP_SEL)] if c else [(p["a"], C_SEL), (p["b"], C_CORP_SEL)] if p else []
+        self.v.alege_piesa(k if self.ans.inst(k) and not c else c.get("i") if c else None)
+        capete = [(c["el"], C_SEL)] if c and c.get("cop") else [(c["a"], C_SEL), (c["b"], C_CORP_SEL)] if c else [(p["a"], C_SEL), (p["b"], C_CORP_SEL)] if p else []
         ev = []
         for q, cul in capete:
             try:
@@ -337,14 +360,21 @@ class FereastraAnsamblu(W.QMainWindow):
         self.m_potr.setEnabled(doua)
         for a in self.m_potr.actions():
             a.setEnabled(doua)
-        self.a_potr.setChecked(c is not None)
+        cop = bool(c and c.get("cop"))
+        self.a_potr.setChecked(c is not None and not cop)
+        self.a_cop.setChecked(cop)
+        for a in (self.a_cop, *self.m_cop.actions()):
+            if a is not self.a_copie:
+                a.setEnabled(any(q["vizibil"] for q in A.instante))
         for a, m in ((self.a_muta, "muta"), (self.a_rot, "roteste")):
             a.setEnabled(bool(A.instante))
             a.setChecked(self.mod == m)
         self.a_act.setEnabled(bool(A.instante))
         self.a_step.setEnabled(bool(A.instante))
         if text is None:
-            if c:
+            if cop:
+                text = self._cop_text()
+            elif c:
                 text = {"a": "Potrivire: clic pe piesa care vine - o suprafata, un cerc, o muchie, un varf.",
                         "b": "Potrivire: clic pe alta piesa, unde vine. Esc = se alege din nou."}.get(
                     c["pas"], "Potrivire: urmatorul clic incepe alta. Enter sau OK = gata.")
@@ -453,6 +483,7 @@ class FereastraAnsamblu(W.QMainWindow):
         if x:
             m.addAction(iconita("fixeaza"), "Elibereaza" if x["fixa"] else "Fixeaza", self.fixeaza)
             m.addAction(iconita("copie3d"), "Inca una", self.copiaza)
+            m.addAction(iconita("copiere"), "Copiaza...", self.copiere)
             m.addAction("Deschide piesa in program", lambda: self.modifica(k))
         else:
             m.addAction("Modifica", lambda: self.modifica(k))
@@ -495,6 +526,8 @@ class FereastraAnsamblu(W.QMainWindow):
     # ================================================== potrivirile
     def potriveste(self, fel=None, k=None):
         """Porneste comanda; fel = felul cerut din meniu, k = potrivirea de modificat."""
+        if self.cmd and self.cmd.get("cop"):
+            self._renunta()
         if self.cmd and fel is None and k is None:
             self._gata()
             return
@@ -504,11 +537,19 @@ class FereastraAnsamblu(W.QMainWindow):
         if k is not None:
             p = self.ans.potr(k)
             self.cmd.update(id=k, a=p["a"], b=p["b"], fel=p["fel"], pas=None, p=p)
+        self._arata_panou(self.p)
+        self._arata()
+
+    def _arata_panou(self, p):
+        self.panou.setCurrentWidget(p)
         self.panou.show()
         h = sum(self.sp.sizes())
-        q = min(self.p.sizeHint().height() + 10, h - 140)
+        q = min(p.sizeHint().height() + 10, h - 140)
         self.sp.setSizes([h - q, q])
-        self._arata()
+
+    def _cop_buton(self):
+        c = self.cmd and self.cmd.get("cop")
+        self.copiere(self.p_cop.mod.currentData() if c else "liniar")
 
     def _cmd_noua(self, fel=None):
         # pus = s-a scris deja un pas in istoric: urmatoarele schimbari raman in acelasi pas, iar Renunta il anuleaza
@@ -516,7 +557,11 @@ class FereastraAnsamblu(W.QMainWindow):
 
     def _inchide_cmd(self):
         self._t.stop()
+        self._t_cop.stop()
         self.cmd = None
+        for i in [i for i in self.v.piese if i < 0]:          # copiile de proba
+            self.v.scoate_piesa(i)
+        self.v.alege_axe()
         self.panou.hide()
         self.v.sub_element()
         self._evidentiaza()
@@ -569,7 +614,9 @@ class FereastraAnsamblu(W.QMainWindow):
         return self.v.element_piesa(x, y, self._tipuri(), {c["a"]["i"]} if c["pas"] == "b" else ())
 
     def _peste(self, x, y):
-        if self.cmd:
+        if self.cmd and self.cmd.get("cop"):
+            self._cop_peste(x, y)
+        elif self.cmd:
             e = self._element(x, y) if x >= 0 else None
             self.v.sub_element(e and e[1])
 
@@ -577,6 +624,9 @@ class FereastraAnsamblu(W.QMainWindow):
         if self.cmd is None:
             f = self.v.fata_la(x, y)
             self.pune_ales(f[0][0] if f else None)
+            return
+        if self.cmd.get("cop"):
+            self._cop_clic(x, y)
             return
         if self.cmd["pas"] is None:              # cea de dinainte este gata: incepe alta
             self._valoare_acum()
@@ -665,6 +715,9 @@ class FereastraAnsamblu(W.QMainWindow):
     def _gata(self):
         if self.cmd is None:
             return
+        if self.cmd.get("cop"):
+            self._cop_gata()
+            return
         self._valoare_acum()
         if self.cmd["rau"]:
             return
@@ -676,7 +729,7 @@ class FereastraAnsamblu(W.QMainWindow):
     def _renunta(self):
         """Piesele se intorc unde erau inaintea potrivirii in lucru."""
         c = self.cmd
-        if c and c["pus"]:
+        if c and c.get("pus"):
             self.ans.anuleaza()
             self.ans._redo.clear()
         self._inchide_cmd()
@@ -695,7 +748,7 @@ class FereastraAnsamblu(W.QMainWindow):
     # ================================================== mutarea cu mouse-ul
     def _mod(self, m):
         if m and self.cmd:
-            self._gata()
+            (self._renunta if self.cmd.get("cop") else self._gata)()
         self.mod = None if m == self.mod else m
         self.v.prinde = self._prinde if self.mod else None
         self._stare()

@@ -237,7 +237,7 @@ def fereastra(dt, cap=None):
         T.keyClick(w, k)
     arii = lambda o: sorted(round(p.arie, 3) for p in w.doc.schita(o).profile)
     try:
-        ok("taburile", [w.taburi.tabText(k) for k in range(w.taburi.count())] == ["Piesa", "Planuri", "Figuri 2D", "Masura"])
+        ok("taburile", [w.taburi.tabText(k) for k in range(w.taburi.count())] == ["Piesa", "Planuri", "Figuri 2D", "Masura", "Deplasare"])
         ok("planul de lucru la inceput: XY", "XY" in w.st_plan.text())
         v.priveste("sus")
         tab(2)

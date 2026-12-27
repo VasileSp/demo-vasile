@@ -2,6 +2,29 @@
 
 Cele mai noi sus. La fiecare sesiune: ce a cerut utilizatorul, ce s-a facut, ce s-a hotarat, unde s-a ramas.
 
+## 27.12.2026 - v0.18 (Deplasare; Copiere in ansamblu)
+
+**Cerinta:** in programul principal un meniu de deplasare a formei 3D: translatie, rotatie, un punct al piesei adus intr-un punct din planul sau
+din spatiul de lucru, rotatii in jurul axelor. In programul de montaj, si meniul de copiere.
+
+**Facut:**
+- Tabul si meniul **Deplasare**: Translatie (X, Y, Z), Punct pe punct (centru, mijloc sau capat de pe corp, dus in alt punct, pe o suprafata,
+  oriunde in planul de lucru sau la coordonate scrise), Roteste X / Y / Z (prin mijlocul corpului, prin origine sau printr-un punct ales),
+  Roteste pe o axa (muchie, linie din desen, cerc sau gaura), Asaza pe plan (o suprafata plana a corpului pusa pe un plan). Corpul se vede
+  mutat inainte de OK. Fiecare deplasare este o operatie in arbore: dublu-clic o modifica, Del o sterge. Si din clic dreapta pe corp.
+- Fereastra Ansamblu, butonul si meniul **Copiere** (C): in linie, in cerc in jurul unui punct, in oglinda si simetric fata de axe. Copiile se
+  vad inainte de OK. Inca una a ramas.
+- Mai iute: un corp numai mutat nu se mai imparte din nou in triunghiuri (placa cu 39 de gauri: 0,26 -> 0,05 s la fiecare cifra scrisa).
+
+**Hotarat (de confirmat de utilizator):** desenele 2D nu se muta odata cu corpul. Se muta cate un corp odata. "Punct pe punct" pe un punct
+ales ramane legat de el: daca se modifica piesa de acolo, corpul mutat vine dupa ea; la coordonate scrise sta pe loc. Unghiul pozitiv este
+invers acelor de ceas, privit dinspre varful axei. Copiile din ansamblu sunt piese libere, fara potriviri; cele in oglinda sunt alta
+piesa de executat (stanga / dreapta) si se vad asa in arbore.
+
+**Verificat:** toate cele douazeci si patru de parti ale autotestului (1061 de verificari).
+
+**Unde s-a ramas:** utilizatorul incearca v0.15 - v0.18.
+
 ## 27.12.2026 - v0.17 (Gol: gaurile in lista Peretii)
 
 **Cerinta:** la Gol, "Alt gol, drept sau conic", la Peretii sa apara tot meniul de la Gauri. La filet, trecere si trecere cu lamaj sa nu se
