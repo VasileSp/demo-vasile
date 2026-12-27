@@ -153,4 +153,4 @@ class VedereAns(Vedere):
         else:
             ref = doc.refera(c["corp"], q - fp[1] * float((q - fp[0]) @ fp[1]), fp[1]) if "fata" in tipuri else None
             e = doc.element(ref, c["corp"]["st"]) if ref else None
-        return (i, dict(mutat(e, T), fata=(i, f[1] if fp else None))) if e else None
+        return (i, dict(mutat(e, T), fata=(i, f[1] if fp else None), clic=f[2])) if e else None

@@ -12,9 +12,11 @@ from contextlib import contextmanager
 from functools import cached_property
 
 import numpy as np
+import shapely
 
 from . import VERSIUNE, potriviri, solid
 from .document import Document
+from .potriviri import TOL_MM
 from .solid import EroareSolid
 
 FORMAT = 2                                        # 2 = are si piese in oglinda
@@ -60,6 +62,22 @@ class Piesa:
         k = json.dumps(ref, sort_keys=True)
         if k not in self._el:
             self._el[k] = self.doc.element(ref, self.stare["st"])
+        return self._el[k]
+
+    @cached_property
+    def _triunghiuri(self):
+        return [(P, t, F, solid.fete(c["forma"])) for c in self.corpuri for P, t, _m, F in [solid.plasa(c["forma"], self.marime)]]
+
+    def urma(self, ref):
+        """Colturile triunghiurilor suprafetei plane alese (n x 3 x 3), cu toate bucatile ei din acelasi plan."""
+        k = "urma" + json.dumps(ref, sort_keys=True)
+        if k not in self._el:
+            e, out = self.element(ref), [np.zeros((0, 3, 3))]
+            for P, t, F, fete in self._triunghiuri:
+                bune = [n for n, f in enumerate(fete)
+                        if f and f[1] @ e["d"] > 1 - 1e-9 and abs((f[0] - e["p"]) @ e["d"]) < 1e-3]
+                out.append(P[t[np.isin(F, bune)]])
+            self._el[k] = np.concatenate(out)
         return self._el[k]
 
     @cached_property
@@ -355,7 +373,7 @@ class Asamblare:
         if plan is not None:
             h = float((alt["p"] - plan["p"]) @ plan["d"])
         if fel == "coincident" and ta == tb == "fata":
-            p["sens"] = -1                       # suprafetele se lipesc
+            p["sens"] = 1 if cos > 0.9 else -1   # privesc deja in aceeasi parte: la nivel; altfel se lipesc
         elif fel == "tangent":
             p["sens"] = 1 if plan is None or h >= 0 else -1
         elif fel == "distanta" and plan is not None and alt["tip"] in ("punct", "axa", "muchie"):
@@ -384,21 +402,81 @@ class Asamblare:
         f = potriviri.se_poate(ea["tip"], eb["tip"])
         return [x for x in f if x != "tangent" or all(e.get("r") for e in (ea, eb) if e["tip"] == "axa")]
 
-    def incearca(self, p):
-        """Pozitiile pieselor cu potrivirea p (noua sau schimbata); ridica EroareSolid daca nu se poate."""
-        T = self._aseaza(dict(p, id=p.get("id", -1)))
+    def incearca(self, p, clic=None):
+        """Pozitiile pieselor cu potrivirea p (noua sau schimbata); ridica EroareSolid daca nu se poate.
+        clic = punctele atinse cu mouse-ul pe cele doua piese, in coordonatele lor: vezi `_apropie`."""
+        p = dict(p, id=p.get("id", -1))
+        T = self._aseaza(p)
         if T is None:
             raise EroareSolid("Nu se poate impreuna cu celelalte potriviri. Alegeti alt fel, intoarceti-o sau stergeti alta.")
-        return T
+        return self._apropie(p, T, clic) if clic else T
+
+    def _se_ating(self, p):
+        """Elementele potrivirii p chiar se ating acum, nu sunt numai in acelasi plan sau pe aceeasi dreapta?"""
+        a, b = self.element(p["a"]), self.element(p["b"])
+        plan = b if b["tip"] == "fata" else a if a["tip"] == "fata" else None
+        if plan is None:                         # pe aceeasi dreapta
+            d = next(e["d"] for e in (a, b) if e["tip"] == "muchie")
+            u, v = [(e["p"][None] if e["linie"] is None else e["linie"]) @ d for e in (a, b)]
+            return bool(min(u.max(), v.max()) - max(u.min(), v.min()) > (-TOL_MM if len(u) == 1 or len(v) == 1 else TOL_MM))
+        x = np.cross(plan["d"], np.eye(3)[np.argmin(np.abs(plan["d"]))])
+        B, g = np.array([x, np.cross(plan["d"], x)]).T / np.linalg.norm(x), []
+        for cap, e in ((p["a"], a), (p["b"], b)):
+            if e["tip"] == "fata":
+                q = self.inst(cap["i"])
+                g.append(shapely.polygons((self.piese[q["piesa"]].urma(cap["ref"]) @ q["T"][:3, :3].T + q["T"][:3, 3]) @ B))
+            else:
+                g.append(np.array([shapely.Point(e["p"] @ B) if e["linie"] is None else shapely.LineString(e["linie"] @ B)]))
+        if a["tip"] == b["tip"]:                 # pe triunghiuri: unirea lor ar tine de o suta de ori mai mult
+            i, j = shapely.STRtree(g[1]).query(g[0], predicate="intersects")
+            return bool(shapely.area(shapely.intersection(g[0][i], g[1][j])).sum() > 0.01 * min(shapely.area(q).sum() for q in g))
+        return bool(shapely.distance(g[0][:, None], g[1][None]).min(initial=np.inf) <= TOL_MM)
+
+    def _apropie(self, p, T, clic):
+        """Doua suprafete pot fi in acelasi plan si totusi departe una de alta. Daca trebuie sa se atinga si nu se ating, piesa
+        venita aluneca drept, cat o mai lasa potrivirile, ca punctele atinse cu mouse-ul sa ajunga unul langa altul."""
+        a, b = p["a"]["i"], p["b"]["i"]
+        acum = self.locuri()
+        self._muta(T)
+        try:
+            k = {self.element(p[c])["tip"] for c in "ab"}
+            if p["fel"] == "coincident":         # la nivel (sens +1) nu se ating; la axe si cercuri conteaza numai dreapta lor
+                da = "fata" in k and "axa" not in k and not (k == {"fata"} and p["sens"] > 0) or k in ({"muchie"}, {"muchie", "punct"})
+            else:
+                da = p["fel"] == "tangent" and "fata" in k
+            if not da or self._se_ating(p):
+                return T
+            la = {i: self.inst(i)["T"][:3, :3] @ c + self.inst(i)["T"][:3, 3] for i, c in ((a, clic[0]), (b, clic[1]))}
+            leg = self._leg([q for q in self.potriviri if q["id"] != p["id"]])
+            for i, j in ((a, b), (b, a)):
+                if self.inst(i)["fixa"]:
+                    continue
+                g = self._purtate(i, j, leg)
+                J = self._sistem(leg + self._leg([p]), {n: 0 for n in g}).ecuatii()[1][:, 3:]
+                _u, s, Vt = np.linalg.svd(J)
+                N = Vt[int(np.sum(s > 1e-6 * max(s[0], 1e-12))):]
+                v = N.T @ (N @ (la[j] - la[i]))
+                if np.linalg.norm(v) < TOL_MM:
+                    continue
+                M = np.eye(4)
+                M[:3, 3] = v
+                nou = {**T, **{n: M @ self.inst(n)["T"] for n in g}}
+                self._pune_locuri(nou)
+                if self._sistem(leg + self._leg([p]), {}).buna():
+                    return nou
+                self._muta(T)
+            return T
+        finally:
+            self._pune_locuri(acum)
 
     def _muta(self, T):
         for x in self.instante:
             if x["id"] in T and not x["fixa"]:
                 x["T"] = T[x["id"]]
 
-    def potriveste(self, p):
+    def potriveste(self, p, clic=None):
         """Pune potrivirea noua si muta piesele."""
-        T = self.incearca(p)
+        T = self.incearca(p, clic)
         self._inainte()
         n, are, baza = 1, {q["nume"] for q in self.potriviri}, potriviri.FELURI[p["fel"]]
         while f"{baza} {n}" in are:
@@ -408,7 +486,7 @@ class Asamblare:
         self._muta(T)
         return p
 
-    def modifica(self, k, **d):
+    def modifica(self, k, clic=None, **d):
         """Alta valoare, alt sens sau alt fel la potrivirea k."""
         v = self.potr(k)
         p = dict(v, **d)
@@ -419,7 +497,7 @@ class Asamblare:
                 while f"{potriviri.FELURI[p['fel']]} {n}" in are:
                     n += 1
                 p["nume"] = f"{potriviri.FELURI[p['fel']]} {n}"
-        T = self.incearca(p)
+        T = self.incearca(p, clic)
         self._inainte()
         self.potr(k).update(p)
         self._muta(T)

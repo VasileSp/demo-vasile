@@ -553,7 +553,7 @@ class FereastraAnsamblu(CopiereAns, W.QMainWindow):
 
     def _cmd_noua(self, fel=None):
         # pus = s-a scris deja un pas in istoric: urmatoarele schimbari raman in acelasi pas, iar Renunta il anuleaza
-        self.cmd = {"pas": "a", "a": None, "b": None, "fel": fel, "id": None, "p": None, "pus": False, "rau": "",
+        self.cmd = {"pas": "a", "a": None, "b": None, "fel": fel, "id": None, "p": None, "pus": False, "rau": "", "clic": {},
                     "T0": self.ans.locuri()}                 # orice schimbare porneste de unde erau piesele la inceput
 
     def _inchide_cmd(self):
@@ -592,7 +592,10 @@ class FereastraAnsamblu(CopiereAns, W.QMainWindow):
             n = self.ans.libere()
             t = ["fixata" if self.ans.inst(i)["fixa"] else "asezata complet" if not n.get(i) else self._libere(n[i])
                  for i in (c["a"]["i"], c["b"]["i"])]
-            self.p.spune(f"{self.ans.inst(c['a']['i'])['nume']}: {t[0]}.\n{self.ans.inst(c['b']['i'])['nume']}: {t[1]}.")
+            fete = p["fel"] == "coincident" and all(p[k]["ref"]["tip"] == "fata" for k in "ab")
+            cum = "" if not fete else "Suprafetele sunt la nivel. Intoarce = se lipesc.\n" if p["sens"] > 0 else \
+                "Suprafetele sunt lipite. Intoarce = la nivel.\n"
+            self.p.spune(f"{cum}{self.ans.inst(c['a']['i'])['nume']}: {t[0]}.\n{self.ans.inst(c['b']['i'])['nume']}: {t[1]}.")
         else:
             self.p.spune("Felul se alege singur dupa ce atingeti; se poate schimba si dupa aceea." if not c["fel"] or not c["a"] else
                          potriviri.AJUTOR[c["fel"]] + ".")
@@ -639,7 +642,8 @@ class FereastraAnsamblu(CopiereAns, W.QMainWindow):
         if e is None:
             self._arata()
             return
-        q = {"i": e[0], "ref": e[1]["ref"]}
+        q, T = {"i": e[0], "ref": e[1]["ref"]}, self.ans.inst(e[0])["T"]
+        c["clic"]["b" if c["pas"] == "b" else "a"] = np.linalg.solve(T[:3, :3], e[1].get("clic", e[1]["p"]) - T[:3, 3])
         if c["pas"] == "a":
             c.update(a=q, pas="b" if not c["b"] else None)
         else:
@@ -651,18 +655,21 @@ class FereastraAnsamblu(CopiereAns, W.QMainWindow):
     def _incearca(self, **d):
         """Pune potrivirea cu elementele alese sau o schimba pe cea pusa; daca nu se poate, ramane de ales alt fel."""
         c, A = self.cmd, self.ans
-        c["rau"] = ""
+        c["rau"], clic = "", tuple(c["clic"].get(k) for k in "ab")
+        clic = clic if all(q is not None for q in clic) else None
         W.QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
             with A.de_la(c["T0"]):
                 if c["id"] is None:
+                    propus = "p" not in d
                     c["p"] = dict(d.pop("p", None) or A.propune(c["a"], c["b"], c["fel"]), **d)
-                    c["id"] = A.potriveste(c["p"])["id"]
+                    c["id"] = self._sau_intors(c["p"], propus, lambda p: A.potriveste(p, clic))["id"]
                 else:
                     p = A.potr(c["id"])
-                    if d.get("fel", p["fel"]) != p["fel"] or c["a"] != p["a"] or c["b"] != p["b"]:
+                    propus = d.get("fel", p["fel"]) != p["fel"] or c["a"] != p["a"] or c["b"] != p["b"]
+                    if propus:
                         d = {**A.propune(c["a"], c["b"], d.get("fel", p["fel"])), **d}
-                    A.modifica(c["id"], **d)
+                    self._sau_intors(d, propus, lambda p: A.modifica(c["id"], clic, **p))
                     if c["pus"]:
                         A._undo.pop()            # crearea si schimbarile ei sunt un singur pas de anulat
             c["pus"] = True
@@ -672,6 +679,21 @@ class FereastraAnsamblu(CopiereAns, W.QMainWindow):
         finally:
             W.QApplication.restoreOverrideCursor()
         self._arbore()
+
+    def _sau_intors(self, p, propus, f):
+        """f(p); daca sensul a fost propus de program si nu se poate asa, se incearca si celalalt sens."""
+        try:
+            return f(p)
+        except EroareSolid:
+            c = self.cmd
+            if not propus or p["fel"] not in ("coincident", "paralel", "concentric", "insertie") or \
+                    not potriviri.cu_sens(p, self.ans.element(c["a"]), self.ans.element(c["b"])):
+                raise
+            try:
+                return f(dict(p, sens=-p["sens"]))
+            except EroareSolid:
+                pass
+            raise
 
     def _cere(self, k):
         c = self.cmd

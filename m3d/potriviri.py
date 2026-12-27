@@ -228,7 +228,10 @@ class Sistem:
 
     def rezolva(self, pasi=60):
         """-> True daca toate potrivirile se indeplinesc."""
-        vechi, stagneaza = np.inf, 0
+        vechi, stagneaza, c0 = np.inf, 0, self.c.copy()
+        # doua directii aproape paralele "se intalnesc" la mii de metri: asta nu este o potrivire
+        P = np.array([M[:3, 3] for M in self.T.values()])
+        departe = 20 * (self.L + float(np.linalg.norm(np.ptp(P, axis=0))))
         for _k in range(pasi):
             r, J, lung = self.ecuatii()
             if not len(r):
@@ -245,7 +248,7 @@ class Sistem:
             m = max(float(np.linalg.norm(x[6 * g:6 * g + 3])) for g in range(self.n))
             self.misca(x / m if m > 1 else x)
         self._curata()
-        return self.buna()
+        return self.buna() and float(np.linalg.norm(self.c - c0, axis=1).max(initial=0)) < departe
 
     def _curata(self):
         """Rotirile raman exacte dupa multi pasi."""

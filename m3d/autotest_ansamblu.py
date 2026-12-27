@@ -134,6 +134,48 @@ def calcul(dt):
     _actualizare(dt)
     _copiere(dt)
     _fara_rost()
+    _atinse()
+
+
+def _atinse():
+    """Suprafetele la nivel sau lipite; cele lipite chiar se ating, nu sunt numai in acelasi plan."""
+    A = Asamblare()
+    a, k = A.adauga([_p(placa(), "placa"), _p(_coltar(), "coltar")])
+    T0 = k["T"]
+    p = A.propune(_fata(k, 2, "sfarsit"), _fata(a, 2, "sfarsit"))
+    A.potriveste(p, (np.array([5.0, 5, 0]), np.array([60.0, 80, 20])))
+    T, e = k["T"], A.element(p["a"])
+    ok("sus pe sus: la nivel, fara sa se intoarca sau sa se duca in alta parte", p["sens"] == 1 and np.allclose(T[:3, :3], np.eye(3), atol=1e-6) and
+       np.allclose(T[:2, 3], T0[:2, 3], atol=1e-6) and abs(e["p"][2] - 20) < 1e-6, str(T.round(4).tolist()))
+    # doua laterale care se privesc: mai intai in acelasi plan, apoi se ating acolo unde s-a dat clic
+    lat = [f for f in A.piesa(k["id"]).doc.fete_op(2, A.piesa(k["id"]).stare["st"]) if isinstance(f[0], int)]
+    pl = [f for f in A.piesa(a["id"]).doc.fete_op(2, A.piesa(a["id"]).stare["st"]) if isinstance(f[0], int)]
+    f, g = next((u, v) for u in lat for v in pl if u[2] @ v[2] < -0.999 and abs(u[2][1]) > 0.9)
+    mij = lambda x, n: A.piesa(x["id"]).urma({"tip": "fata", "op": 2, "fata": n}).mean(axis=(0, 1))
+    cu, cv = mij(k, f[0]), mij(a, g[0])
+    la = lambda x, q: x["T"][:3, :3] @ q + x["T"][:3, 3]
+    p = A.propune(_fata(k, 2, f[0]), _fata(a, 2, g[0]))
+    fara = A.incearca(p)[k["id"]]
+    A.potriveste(p, (cu, cv))
+    T, u, v = k["T"], la(k, cu), la(a, cv)
+    ok("fata pe fata laterala: se ating unde s-a dat clic", p["sens"] == -1 and A._se_ating(p) and np.allclose((u - v)[:2], 0, atol=1e-4) and not A.rele(), str(u - v))
+    ok("  fara clicuri ramanea departe, in acelasi plan", np.linalg.norm(fara[:3, 3] - T[:3, 3]) > 50, str(fara[:3, 3] - T[:3, 3]))
+    ok("  la nivel a ramas", abs(A.element(_fata(k, 2, "sfarsit"))["p"][2] - 20) < 1e-6)
+    T = k["T"]
+    A.modifica(A.potriviri[-1]["id"], (cu + np.cross(f[2], [0, 0, 1.0]) * 3, cv))
+    ok("  daca se ating deja, piesa nu mai aluneca", np.allclose(k["T"], T, atol=1e-6))
+    # prima piesa este cea fixata: vine cealalta
+    A = Asamblare()
+    a, k = A.adauga([_p(placa(), "placa"), _p(_coltar(), "coltar")])
+    p = A.propune(_fata(a, 2, g[0]), _fata(k, 2, f[0]))
+    A.potriveste(p, (cv, cu))
+    ok("  prima aleasa este fixata: vine cealalta", A._se_ating(p) and np.array_equal(a["T"], np.eye(4)) and not A.rele())
+    # o suprafata pe doua plane aproape paralele: s-ar intalni la zeci de metri
+    e = lambda z, n: {"tip": "fata", "p": np.array([0, 0, z]), "d": np.array(n) / np.linalg.norm(n), "r": None}
+    q = {"fel": "coincident", "sens": 1}
+    leg = [(q, 1, e(0.0, [0, 0, 1.0]), 2, e(0.0, [0, 0, 1.0])), (q, 1, e(0.0, [0, 0, 1.0]), 2, e(10.0, [0, 1.5e-4, 1.0]))]
+    ok("plane aproape paralele: piesa nu pleaca la zeci de metri", not potriviri.Sistem(leg, {1: 0}, {1: np.eye(4), 2: np.eye(4)},
+       {1: np.zeros(3), 2: np.zeros(3)}, 100.0).rezolva())
 
 
 def _fara_rost():
@@ -579,6 +621,31 @@ def fereastra(dt, cap):
         ok("potrivire imposibila: se spune, OK oprit", f.cmd["rau"] and not p.b_ok.isEnabled() and len(A.potriviri) == 1 and "celelalte" in p.mesaj.text(), p.mesaj.text())
         p.feluri["paralel"].click()
         ok("  alt fel merge", not f.cmd["rau"] and A.potriviri[-1]["fel"] == "paralel", p.mesaj.text())
+        f._renunta()
+        # ---- cu mouse-ul: la nivel, apoi intoarsa; lipita, se atinge unde s-a dat clic
+        x, b1, b2 = A.instante
+        T0 = b2["T"].copy()
+        f.potriveste()
+        for q, z in ((b2["T"][:3, 3] + [0, 0, 38], 15), (np.array([60.0, 80, 20]), 30)):
+            f.v.camera.focal_point, f.v.camera.position = tuple(q), tuple(q + [300, -300, 300])
+            f.v.camera.parallel_scale = z
+            f.v.renderer.ResetCameraClippingRange()
+            f.v.randeaza()
+            clic(tuple(q))
+        T = A.inst(b2["id"])["T"]
+        ok("clic sus si sus: la nivel, boltul nu se intoarce", f.cmd["p"] and abs(T[2, 3] + 18) < 0.01 and np.allclose(T[:2, 3], T0[:2, 3], atol=0.01) and
+           "la nivel" in p.mesaj.text(), f"{T} {p.mesaj.text()}")
+        p.b_int.click()
+        T = A.inst(b2["id"])["T"]
+        ok("  Intoarce: lipite, unde s-a dat clic", abs(T[2, 3] - 58) < 0.01 and np.allclose(T[:2, 3], [60, 80], atol=1.5) and "lipite" in p.mesaj.text(), f"{T} {p.mesaj.text()}")
+        # insertia de la b1 nu mai lasa capul in jos: se pune singur celalalt sens
+        f._renunta()
+        x, b1, b2 = A.instante
+        f.potriveste("paralel")
+        f.cmd.update(a=_fata(b1, 4, "sfarsit"), b=_fata(x, 2, "start"), pas=None)
+        q = dict(A.propune(f.cmd["a"], f.cmd["b"], "paralel"), sens=1)
+        f._sau_intors(q, True, lambda z: f.cmd.update(p=z) or A.incearca(z))
+        ok("sensul propus nu se poate: se incearca celalalt", f.cmd["p"]["sens"] == -1)
         f._renunta()
         # ---- mouse-ul: Muta
         f.a_muta.trigger()

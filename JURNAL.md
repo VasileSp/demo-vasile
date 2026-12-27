@@ -2,6 +2,27 @@
 
 Cele mai noi sus. La fiecare sesiune: ce a cerut utilizatorul, ce s-a facut, ce s-a hotarat, unde s-a ramas.
 
+## 27.12.2026 - v0.20 (Ansamblu: suprafetele potrivite chiar se ating)
+
+**Cerinta:** nu merge ansamblul (situatia de pe ecran: polul fixat si pastila dintre poli, cu Coincident, Coincident, Paralel intre ele,
+iar pastila statea departe de pol si cu 30 mm mai sus).
+
+**Cauze gasite:** (1) Coincident intre doua suprafete le lipea mereu: sus pe sus intorcea piesa si o punea peste cealalta, nu la nivel;
+(2) doua suprafete coincidente erau aduse numai in acelasi plan, oricat de departe una de alta; (3) la un clic pe o rotunjire, doua directii
+aproape paralele puteau duce piesa la kilometri.
+
+**Facut:** suprafetele care privesc deja in aceeasi parte vin la nivel, celelalte se lipesc; Intoarce schimba, iar panoul scrie cum sunt acum.
+Daca suprafetele lipite (sau suprafata si muchia, muchie si muchie, cilindru tangent) nu se ating, piesa aluneca drept, cat o mai lasa
+potrivirile, pana cand punctele pe care s-a dat clic ajung unul langa altul; daca se ating deja, nu aluneca. Daca sensul propus nu se poate, se
+incearca singur celalalt. O asezare la distante uriase se refuza, cu mesaj.
+
+**Hotarat (de confirmat de utilizator):** la nivel numai daca normalele sunt aproape la fel (sub ~25 de grade); altfel lipite.
+
+**Verificat:** aceiasi pasi facuti cu mouse-ul, cu piesele utilizatorului: la nivel, lipita de pol, apoi bila in locas; asezata complet, fetele la
+0,003 mm. Toate cele douazeci si patru de parti ale autotestului (1081 de verificari).
+
+**Unde s-a ramas:** utilizatorul incearca v0.15 - v0.20. Ansamblul de pe ecranul lui nu era salvat.
+
 ## 27.12.2026 - v0.19 (Ansamblu: piesele nu se mai deplaseaza necontrolat)
 
 **Cerinta:** potrivirea in ansamblu nu este corecta, piesele se deplaseaza necontrolat.
