@@ -2,6 +2,23 @@
 
 Cele mai noi sus. La fiecare sesiune: ce a cerut utilizatorul, ce s-a facut, ce s-a hotarat, unde s-a ramas.
 
+## 27.12.2026 - v0.19 (Ansamblu: piesele nu se mai deplaseaza necontrolat)
+
+**Cerinta:** potrivirea in ansamblu nu este corecta, piesele se deplaseaza necontrolat.
+
+**Cauze gasite:** (1) calculul alegea drumul cel mai scurt amestecand rotirea cu deplasarea, deci piesa se si rasucea (6,6 grade la "gaura
+pe gaura"); (2) daca piesa care vine era deja prinsa undeva, pleca cealalta: la o piesa pusa intre alte doua, al doilea capat muta piesa
+vecina in loc sa o roteasca pe ea; (3) cand se schimba felul potrivirii, piesa pornea de unde o dusese felul dinainte, nu de unde era.
+
+**Facut:** piesa se roteste numai cat cere potrivirea, restul este deplasare dreapta. Vine numai piesa care vine (prima aleasa), cu ce este
+prins numai de ea; daca nu mai are cum, vine cealalta; toate se misca numai daca altfel nu se poate. Alt fel, alta valoare si Intoarce
+pornesc de unde erau piesele la inceputul potrivirii. La Actualizeaza, piesele se aseaza pe rand, pornind de la cele fixate.
+
+**Verificat:** toate cele douazeci si patru de parti ale autotestului (1071 de verificari); si un montaj cu doua piese ale utilizatorului,
+prinse la ambele capete (abatere 0,001 mm).
+
+**Unde s-a ramas:** utilizatorul incearca v0.15 - v0.19.
+
 ## 27.12.2026 - v0.18 (Deplasare; Copiere in ansamblu)
 
 **Cerinta:** in programul principal un meniu de deplasare a formei 3D: translatie, rotatie, un punct al piesei adus intr-un punct din planul sau

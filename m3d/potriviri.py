@@ -5,7 +5,8 @@ Un element: {"tip", "p": punct, "d": directie sau None, "r": raza sau None}; tip
 cilindrica), "cerc" (muchie circulara), "muchie" (dreapta), "punct".
 
 Fiecare piesa care nu este fixata are 6 necunoscute (rotirea si deplasarea ei). Potrivirile se scriu ca ecuatii, rezolvate
-impreuna prin Gauss-Newton: din toate solutiile iese cea mai apropiata de pozitia de acum. Lungimile sunt impartite la L."""
+impreuna prin Gauss-Newton. Piesele se rotesc numai cat cer potrivirile; restul se face prin deplasare dreapta (ROTIRE).
+Lungimile sunt impartite la L."""
 import math
 
 import numpy as np
@@ -13,6 +14,7 @@ import numpy as np
 from .montaj import PORNIRI, _exp, _sk
 
 TOL_MM, TOL_DIR = 0.01, 2e-4                      # ca la montaj.py: desenele au rotunjiri
+ROTIRE = 1e-3                                     # cat de "ieftina" este rotirea fata de deplasare; 1 = s-ar roti fara rost
 
 FELURI = {"coincident": "Coincident", "concentric": "Concentric", "insertie": "Insertie", "paralel": "Paralel",
           "perpendicular": "Perpendicular", "tangent": "Tangent", "distanta": "Distanta", "unghi": "Unghi", "blocat": "Blocat"}
@@ -238,7 +240,8 @@ class Sistem:
             if stagneaza > 8:
                 break
             vechi = e
-            x = np.linalg.lstsq(J, -r, rcond=1e-8)[0]
+            w = np.tile([ROTIRE] * 3 + [1.0] * 3, self.n)
+            x = w * np.linalg.lstsq(J * w, -r, rcond=1e-9)[0]
             m = max(float(np.linalg.norm(x[6 * g:6 * g + 3])) for g in range(self.n))
             self.misca(x / m if m > 1 else x)
         self._curata()
@@ -299,11 +302,13 @@ class Sistem:
 
 
 def cauta(leg, muta, T, c, L, cu=()):
-    """Cauta o pozitie buna pentru piesele din `muta` (se misca ca una singura), incercand 24 de rotatii de pornire.
+    """Cauta o pozitie buna pentru piesele din `muta` (se misca ca una singura): de unde sunt, intoarse in jurul axelor primei
+    piese, apoi din 24 de rotatii de pornire.
     cu = piesele care se misca si ele, fiecare singura. -> pozitiile (dictionar) sau None."""
     best = None
     nr = {k: 0 for k in muta} | {k: i for i, k in enumerate((k for k in cu if k not in muta), 1)}
-    for R0 in PORNIRI:
+    X = T[muta[0]][:3, :3]
+    for R0 in [PORNIRI[0]] + [_exp(math.pi * X[:, k]) for k in range(3)] + PORNIRI[1:]:
         S = Sistem(leg, nr, T, c, L)
         if R0 is not PORNIRI[0]:
             A = np.eye(4)

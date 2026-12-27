@@ -8,6 +8,7 @@ potriviri : [{"id", "nume", "fel": din potriviri.FELURI, "a", "b": {"i": instant
 Fisierul .m3a este JSON. Piesele nu se modifica aici: se modifica in fereastra principala, apoi `actualizeaza`."""
 import json
 import os
+from contextlib import contextmanager
 from functools import cached_property
 
 import numpy as np
@@ -268,26 +269,73 @@ class Asamblare:
         fixa = {x["id"] for x in self.instante if x["fixa"]}
         T = {x["id"]: x["T"] for x in self.instante}
         c = {x["id"]: self.piese[x["piesa"]].mijloc for x in self.instante}
-        ga, gb = self._legate(a, leg), self._legate(b, leg)
-        if b not in ga:                          # o parte inca nelegata de cealalta vine intreaga, ca o singura piesa
-            for g in (ga, gb):
-                if not g & fixa:
-                    return potriviri.cauta(nou, sorted(g), {k: T[k] for k in ga | gb}, c, self._L())
-        # altfel se misca toate piesele legate, fiecare cat ii lasa potrivirile
+        L, ga, gb = self._L(), self._legate(a, leg), self._legate(b, leg)
+        # Vine a, cu tot ce este prins de ea, ca o singura piesa. Daca este deja legata de o piesa fixata, se misca numai cat o mai
+        # lasa potrivirile; daca nu ajunge, vine b la fel; abia la urma toate cele legate, fiecare cat poate.
+        intreg = [(k, g) for k, g in ((a, ga), (b, gb)) if b not in ga and not g & fixa]
+        if intreg and intreg[0][0] == a:
+            return potriviri.cauta(nou, sorted(ga, key=lambda i: i != a), {k: T[k] for k in ga | gb}, c, L)
         tot = ga | gb
         leg = [t for t in leg if t[1] in tot and t[3] in tot] + nou
         misc = sorted(tot - fixa)
         if not misc:
             raise EroareSolid("Amandoua piesele sunt fixate: scoateti fixarea uneia.")
-        S = self._sistem(leg, {k: n for n, k in enumerate(misc)})
-        if S.rezolva():
-            return S.T
-        for k in (a, b):                         # din alta pozitie de pornire
-            if k not in fixa:
-                r = potriviri.cauta(leg, [k], {i: T[i] for i in tot}, c, self._L(), misc)
-                if r:
-                    return r
+        cu = [self._purtate(k, x, leg[:-1]) for k, x in ((a, b), (b, a)) if k not in fixa]
+        if intreg:
+            S = self._sistem(leg, {k: 0 for k in cu[0]}) if a not in fixa else None
+            return S.T if S and S.rezolva() else potriviri.cauta(nou, sorted(gb, key=lambda i: i != b), {k: T[k] for k in tot}, c, L)
+        for g in [{k: 0 for k in q} for q in cu] + [{k: n for n, k in enumerate(misc)}]:
+            S = self._sistem(leg, g)
+            if S.rezolva():
+                return S.T
+        T = {i: T[i] for i in tot}
+        for g in cu:                             # intoarse sau din alta pozitie de pornire
+            r = potriviri.cauta(leg, g, T, c, L)
+            if r:
+                return r
+        for g in cu:
+            r = potriviri.cauta(leg, g[:1], T, c, L, misc)
+            if r:
+                return r
         return None
+
+    def _purtate(self, k, opus, leg):
+        """[k si piesele prinse numai de ea]: cele de care nu se ajunge altfel la o piesa fixata sau la `opus`."""
+        out, vazute = [k], {k}
+        for _p, a, _ea, b, _eb in leg:
+            v = b if a == k else a if b == k else None
+            if v is None or v in vazute:
+                continue
+            g, coada = {v}, [v]
+            while coada:
+                i = coada.pop()
+                for _q, x, _ex, y, _ey in leg:
+                    for m, n in ((x, y), (y, x)):
+                        if m == i and n != k and n not in g:
+                            g.add(n)
+                            coada.append(n)
+            vazute |= g
+            if opus not in g and not any(self.inst(i)["fixa"] for i in g):
+                out += sorted(g)
+        return out
+
+    @contextmanager
+    def de_la(self, T):
+        """Ce se face inauntru porneste din pozitiile T; la o eroare piesele raman unde erau."""
+        acum = self.locuri()
+        self._pune_locuri(T)
+        try:
+            yield
+        except EroareSolid:
+            self._pune_locuri(acum)
+            raise
+
+    def locuri(self):
+        return {x["id"]: x["T"] for x in self.instante}
+
+    def _pune_locuri(self, T):
+        for x in self.instante:
+            x["T"] = T.get(x["id"], x["T"])
 
     def propune(self, a, b, fel=None):
         """Potrivirea noua intre capetele a si b ({"i", "ref"}), cu sensul si valoarea luate din pozitia de acum."""
@@ -446,7 +494,19 @@ class Asamblare:
             g = self._legate(x["id"], leg)
             vazute |= g
             m = sorted(k for k in g if not self.inst(k)["fixa"])
-            S = self._sistem([t for t in leg if t[1] in g and t[3] in g], {k: n for n, k in enumerate(m)})
+            leg_g, T0 = [t for t in leg if t[1] in g and t[3] in g], self.locuri()
+            # pe rand, pornind de la cele fixate: fiecare se asaza dupa cele deja asezate, care nu se mai misca
+            puse = {k for k in g if self.inst(k)["fixa"]} or {m[0]}
+            while puse != g:
+                k = next(y for t in leg_g for x, y in ((t[1], t[3]), (t[3], t[1])) if x in puse and y not in puse)
+                puse.add(k)
+                S = self._sistem([t for t in leg_g if t[1] in puse and t[3] in puse and k in (t[1], t[3])], {k: 0})
+                if S.rezolva():
+                    self._muta(S.T)
+            if self._sistem(leg_g, {}).buna():
+                continue
+            self._pune_locuri(T0)
+            S = self._sistem(leg_g, {k: n for n, k in enumerate(m)})
             if S.rezolva():
                 self._muta(S.T)
 

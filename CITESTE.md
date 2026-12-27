@@ -105,6 +105,8 @@ Desenele si piesele NU se sincronizeaza prin Git, fiindca depozitul este public.
 2. **Potrivire** - clic pe un element al piesei care vine (suprafata, cerc, muchie, varf, axa unei gauri), apoi pe locul lui de pe alta
    piesa. Piesa se asaza imediat; felul se poate schimba in stanga (Coincident, Concentric, Insertie, Paralel, Perpendicular, Tangent,
    Distanta, Unghi, Blocat), la fel valoarea si sensul (Intoarce). Urmatorul clic incepe alta potrivire; Enter = gata, Esc = renunta.
+   Vine piesa aleasa prima, cu ce este prins de ea, si se roteste numai cat cere potrivirea. Daca este deja prinsa si nu mai ajunge, vine
+   cealalta. O piesa fixata nu se misca.
    Pentru un bolt in gaura: marginea de sub cap, apoi marginea gaurii = Insertie.
 3. **Copiere** (C) - piesa aleasa in arbore, inca de cateva ori: **In linie** (pasul pe X, Y, Z), **In cerc, in jurul unui punct** (clic pe un
    cerc, o gaura, un colt; apoi numarul si unghiul), **In oglinda** sau **Simetric** fata de axe. Copiile se vad inainte de OK si raman piese

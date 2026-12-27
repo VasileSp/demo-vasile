@@ -133,6 +133,59 @@ def calcul(dt):
     _feluri()
     _actualizare(dt)
     _copiere(dt)
+    _fara_rost()
+
+
+def _fara_rost():
+    """Piesele se rotesc numai cat cere potrivirea si vine numai piesa care vine."""
+    def pus(p):
+        """Pune potrivirea -> {piesa care s-a miscat: (grade, deplasarea mijlocului)}."""
+        T0, out = A.locuri(), {}
+        A.potriveste(p)
+        for x in A.instante:
+            T, V, c = x["T"], T0[x["id"]], A.piesa(x["id"]).mijloc
+            d = T[:3, :3] @ c + T[:3, 3] - V[:3, :3] @ c - V[:3, 3]
+            u = math.degrees(math.acos(np.clip((np.trace(T[:3, :3] @ V[:3, :3].T) - 1) / 2, -1, 1)))
+            if u > 0.01 or np.linalg.norm(d) > 1e-3:
+                out[x["id"]] = u, d
+        return out
+
+    def c(x, p, tip="cerc"):
+        return _cauta(A, x, tip, np.array(p, float))
+    A = Asamblare()
+    a, b = A.adauga([_p(placa(), "placa")] * 2)
+    r = pus(A.propune(c(b, [30, 85, 0]), c(a, [30, 85, 20]), "concentric"))
+    ok("gaura pe gaura: placa vine drept, fara sa se roteasca", list(r) == [b["id"]] and r[b["id"]][0] < 0.01 and abs(r[b["id"]][1][1]) < 1e-3, str(r))
+    pus(A.propune(_fata(b, 2, "start"), _fata(a, 2, "sfarsit")))
+    r = pus(A.propune(c(b, [190, 85, 0]), c(a, [190, 85, 20]), "concentric"))
+    ok("  a doua gaura este deja la locul ei: nu se misca nimic", not r and A.libere()[b["id"]] == 0, str(r))
+    A = Asamblare()
+    a, k = A.adauga([_p(placa(), "placa"), _p(_coltar(), "coltar")])
+    r = pus(A.propune(c(k, [0, 0, 0], "punct"), c(a, [10, 5, 20], "punct")))
+    ok("varf pe varf: numai deplasare", r[k["id"]][0] < 0.01 and np.allclose(A.inst(k["id"])["T"][:3, 3], [10, 5, 20], atol=1e-6), str(r))
+    # bara intre doua placi: capatul al doilea o roteste pe ea, nu aduce placa
+    A = Asamblare()
+    a, b, k = A.adauga([_p(placa(), "placa")] * 2 + [_p(bara(100), "bara")])
+    loc = np.eye(4)
+    loc[:3, 3] = [250 - 30, 105 - 25, 0]         # gaura (30, 25) a placii 2 la 100 mm de gaura (190, 25) a placii 1
+    A._muta({b["id"]: loc})
+    r = pus(A.propune(c(k, [0, 0, 0]), c(a, [190, 25, 20])))
+    ok("bara: primul capat", list(r) == [k["id"]] and r[k["id"]][0] < 0.01, str(r))
+    r = pus(A.propune(c(k, [100, 0, 0]), c(b, [30, 25, 20])))
+    ok("  al doilea capat: se roteste bara, placa a doua ramane pe loc", list(r) == [k["id"]] and abs(r[k["id"]][0] - math.degrees(math.atan2(80, 60))) < 0.01, str(r))
+    A.anuleaza()
+    loc = loc.copy()
+    loc[:3, 3] += [60, -35, 12]
+    A._muta({b["id"]: loc})
+    r = pus(A.propune(c(k, [100, 0, 0]), c(b, [30, 25, 20])))
+    ok("  daca bara nu ajunge, vine placa, fara sa se roteasca", list(r) == [b["id"]] and r[b["id"]][0] < 0.01, str(r))
+    # ce este prins numai de piesa care vine merge odata cu ea
+    A = Asamblare()
+    a, b, k = A.adauga([_p(placa(), "placa")] * 2 + [_p(bolt(), "bolt")])
+    pus(A.propune(_fata(b, 2, "start"), _fata(a, 2, "sfarsit")))
+    pus(A.propune(c(k, [0, 0, 30]), c(b, [190, 25, 20])))
+    r = pus(A.propune(c(b, [30, 85, 0]), c(a, [30, 85, 20]), "concentric"))
+    ok("placa vine cu boltul din ea", set(r) == {b["id"], k["id"]} and np.allclose(r[b["id"]][1], r[k["id"]][1], atol=1e-3) and max(v[0] for v in r.values()) < 0.01, str(r))
 
 
 def _coltar():
@@ -493,6 +546,19 @@ def fereastra(dt, cap):
         t = f.arbore.topLevelItem(1).child(0).text(0)
         ok("  in arbore", t.startswith("Insertie 1") and "bolt:1 - placa:1" in t and "1 miscare" in f.arbore.topLevelItem(0).child(1).text(0), t)
         poza("93_ansamblu_montat")
+        # ---- alt fel porneste de unde era piesa, nu de unde a dus-o primul
+        T0 = b2["T"].copy()
+        f.potriveste()
+        f.cmd.update(a=_cauta(A, b2, "cerc", np.array([0, 0, 30.0]), 7.0), b=_cauta(A, x, "cerc", np.array([30, 85, 20.0]), 5.0), pas=None)
+        f._incearca()
+        f._arata()
+        p.feluri["paralel"].click()
+        ok("alt fel: piesa porneste de unde era", A.potriviri[-1]["fel"] == "paralel" and np.allclose(A.inst(b2["id"])["T"], T0, atol=1e-6), str(A.inst(b2["id"])["T"]))
+        p.feluri["distanta"].click()
+        ok("  distanta propusa este cea de la inceput", p.val.valoare() > 10 and np.allclose(A.inst(b2["id"])["T"], T0, atol=0.02), str(p.val.valoare()))
+        f._renunta()
+        x, b1, b2 = A.instante
+        ok("  Renunta", len(A.potriviri) == 1 and np.allclose(A.inst(b2["id"])["T"], T0))
         # ---- Renunta si Esc
         f.potriveste("coincident")
         f.cmd["a"] = _fata(b2, 4, "start")

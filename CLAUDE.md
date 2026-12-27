@@ -132,6 +132,8 @@ Git: ramura `modelare3d` din repo-ul PUBLIC VasileSp/demo-vasile. Nu se pun dese
   corp numai mutat: `Vedere._pregatit` ia plasa de dinainte (`solid.fata_de`).
 - Copierea in ansamblu: `copiere_ans.py`; copiile de proba sunt in vedere cu numere negative. Piesa in oglinda = `T` cu determinantul -1:
   VTK nu alege si nu lumineaza bine cu asa o matrice, deci `vedere_ans._intors` tine suprafata oglindita gata facuta.
+- Cine se misca la o potrivire: `Asamblare._aseaza` (intai a cu ce poarta ea, `_purtate`; apoi b; la urma toate). `potriviri.ROTIRE` face
+  rotirea scumpa fata de deplasare: fara el piesele se rasucesc singure. In comanda, orice schimbare porneste din `cmd["T0"]` (`de_la`).
 - Cutia de incadrare OpenCASCADE poate fi mai mare decat corpul (0,2 mm la spline): se folosesc `solid.puncte`.
 - Stilul mouse-ului se pune cu `iren.style`: pus direct in VTK, pyvista il inlocuieste la dublu-clic.
 - `m3d/montaj.py` - regulile si rezolvarea lor (Gauss-Newton pe miscarea rigida, 24 de pozitii de pornire);

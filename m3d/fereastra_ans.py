@@ -553,7 +553,8 @@ class FereastraAnsamblu(CopiereAns, W.QMainWindow):
 
     def _cmd_noua(self, fel=None):
         # pus = s-a scris deja un pas in istoric: urmatoarele schimbari raman in acelasi pas, iar Renunta il anuleaza
-        self.cmd = {"pas": "a", "a": None, "b": None, "fel": fel, "id": None, "p": None, "pus": False, "rau": ""}
+        self.cmd = {"pas": "a", "a": None, "b": None, "fel": fel, "id": None, "p": None, "pus": False, "rau": "",
+                    "T0": self.ans.locuri()}                 # orice schimbare porneste de unde erau piesele la inceput
 
     def _inchide_cmd(self):
         self._t.stop()
@@ -653,16 +654,17 @@ class FereastraAnsamblu(CopiereAns, W.QMainWindow):
         c["rau"] = ""
         W.QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
-            if c["id"] is None:
-                c["p"] = dict(d.pop("p", None) or A.propune(c["a"], c["b"], c["fel"]), **d)
-                c["id"] = A.potriveste(c["p"])["id"]
-            else:
-                p = A.potr(c["id"])
-                if d.get("fel", p["fel"]) != p["fel"] or c["a"] != p["a"] or c["b"] != p["b"]:
-                    d = {**A.propune(c["a"], c["b"], d.get("fel", p["fel"])), **d}
-                A.modifica(c["id"], **d)
-                if c["pus"]:
-                    A._undo.pop()                # crearea si schimbarile ei sunt un singur pas de anulat
+            with A.de_la(c["T0"]):
+                if c["id"] is None:
+                    c["p"] = dict(d.pop("p", None) or A.propune(c["a"], c["b"], c["fel"]), **d)
+                    c["id"] = A.potriveste(c["p"])["id"]
+                else:
+                    p = A.potr(c["id"])
+                    if d.get("fel", p["fel"]) != p["fel"] or c["a"] != p["a"] or c["b"] != p["b"]:
+                        d = {**A.propune(c["a"], c["b"], d.get("fel", p["fel"])), **d}
+                    A.modifica(c["id"], **d)
+                    if c["pus"]:
+                        A._undo.pop()            # crearea si schimbarile ei sunt un singur pas de anulat
             c["pus"] = True
             self.v.aseaza({x["id"]: x["T"] for x in A.instante})
         except EroareSolid as e:
