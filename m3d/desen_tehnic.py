@@ -188,12 +188,28 @@ def _capete(els):
     return P.min(axis=0), P.max(axis=0)
 
 
+def _acoperit(tri, q, n):
+    """Raza din q spre n intalneste vreun triunghi (N x 3 x 3)?"""
+    a, u, w = tri[:, 0], tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]
+    h = np.cross(n, w)
+    det = np.einsum("ij,ij->i", u, h)
+    ok = np.abs(det) > 1e-12
+    a, u, w, h, det = a[ok], u[ok], w[ok], h[ok], det[ok]
+    s = q - a
+    x = np.einsum("ij,ij->i", s, h) / det
+    r = np.cross(s, u)
+    y, t = r @ n / det, np.einsum("ij,ij->i", w, r) / det
+    return bool(((x >= 0) & (y >= 0) & (x + y <= 1) & (t > 1e-6)).any())
+
+
 # ============================================================ piesa
 class Desen:
     def __init__(self, doc, corp=None):
-        self.doc = doc
-        c = [c for c in doc.evalueaza()[0] if doc.op(c["id"])["vizibil"]]
-        self.corpuri = [x for x in c if corp is None or x["id"] == corp]
+        self.doc = doc.fara_texte()
+        alese = lambda d: [c for c in d.evalueaza()[0] if d.op(c["id"])["vizibil"] and corp in (None, c["id"])]
+        self.corpuri = alese(self.doc)
+        self.texte = [(s["T"], s["op"]["litere"], s["op"]["dist"] if s["op"]["fel"] == "relief" else 0.0)
+                      for c in alese(doc) for s in (c["st"][k] for k in c["membri"]) if s["op"]["tip"] == "text"]
         if not self.corpuri:
             raise solid.EroareSolid("Niciun corp nu este vizibil.")
         self.ansamblu = len(self.corpuri) > 1
@@ -377,6 +393,27 @@ class Desen:
                 self._gata[c] = vaz, [], hasuri
             else:
                 self._gata[c] = (*vedere(self.forme, VEDERI[k], k != "izo"), [])
+        return self._gata[c]
+
+    def scrise(self, k):
+        """Textele de pe piesa care se vad in vederea k, ca linii: [("P", puncte)], cate un contur."""
+        c = "scrise", k
+        if c not in self._gata:
+            v, out = VEDERI[k], []
+            for T, lit, h in self.texte:
+                if T[:3, 2] @ v.n < 1e-6:
+                    continue
+                if "plasa" not in self._gata:
+                    P = [solid.plasa(f, solid.diagonala(f))[:2] for f in self.forme]
+                    self._gata["plasa"] = np.vstack([V[t] for V, t in P])
+                for b in lit.profile:
+                    q = np.array(b[0].poligon.representative_point().coords[0])
+                    if _acoperit(self._gata["plasa"], T[:3, :3] @ (*q, h + 1e-3) + T[:3, 3], v.n):
+                        continue
+                    for p in b:
+                        Q = np.column_stack([p.pts, np.full(len(p.pts), h)]) @ T[:3, :3].T + T[:3, 3]
+                        out.append(("P", np.column_stack([Q @ v.x, Q @ v.y])))
+            self._gata[c] = out
         return self._gata[c]
 
     def capete_axa(self, f):
@@ -790,7 +827,7 @@ class _Plansa(Noi, Adaosuri):
         if self.izo:
             i = self.izo
             f = i.s / self.s                     # la alta scara, se micsoreaza desenul insusi
-            for e in self.d.linii("izo")[0]:
+            for e in self.d.linii("izo")[0] + self.d.scrise("izo"):
                 self._linie(e, "CONSTRUCTIE", lambda q: (np.asarray(q) - i.a) * f + np.array(i.loc) * k, f)
         if self.tab:
             self._tabelul()

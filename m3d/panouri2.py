@@ -1,5 +1,5 @@
 """Panourile comenzilor Planuri, Figuri 2D, Trim si Masura (celelalte sunt in panouri.py)."""
-from PySide6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
 
 from .panouri import Numar, PanouExtrude, _Panou
 from .profile import nr
@@ -224,3 +224,86 @@ class PanouMasura(_Panou):
         for t, k in [("Dupa vedere", None)] + [(t, k) for t, k, _p in planuri]:
             self.plan.addItem(t, k)
         self.plan.setCurrentIndex(max(self.plan.findData(ales), 0))
+
+
+class PanouText(_Panou):
+    """Textul de pe piesa: ce se scrie, cum si unde."""
+    actiune = QtCore.Signal(str)
+
+    def __init__(self):
+        super().__init__("Text pe piesa")
+        self.text = W.QPlainTextEdit()
+        self.text.setPlaceholderText("Scrieti aici. Enter = rand nou")
+        self.text.setFixedHeight(66)
+        self.text.setTabChangesFocus(True)
+        self.fel, self.font_ = W.QComboBox(), W.QComboBox()
+        self.fel.addItem("Gravat (adancit)", "gravat")
+        self.fel.addItem("In relief (iesit)", "relief")
+        self.h, self.dist, self.unghi = Numar(8.0, pozitiv=True), Numar(0.5, pozitiv=True), Numar(0.0)
+        self.h.setToolTip("Inaltimea literelor mari")
+        self.b_fata, self.b_origine = W.QPushButton(), W.QPushButton()
+        for b in (self.b_fata, self.b_origine):
+            b.setObjectName("camp")
+        self.b_fata.setToolTip("Clic pe piesa: textul vine acolo")
+        self.b_origine.setToolTip("Apasati: coordonatele se masoara iar de la originea piesei; textul ramane pe loc")
+        self.b_origine.clicked.connect(lambda: self.actiune.emit("origine"))
+        self.xyz, self.axe = [Numar(0.0) for _ in "XYZ"], [0, 1]
+        self.form.addRow(self.text)
+        self.form.addRow("Felul", self.fel)
+        self.form.addRow("Font", self.font_)
+        self.form.addRow("Litere [mm]", self.h)
+        self.form.addRow("Adancime [mm]", self.dist)
+        self.form.addRow("Rotit [grade]", self.unghi)
+        self.form.addRow("Suprafata", self.b_fata)
+        self.form.addRow("Masurat de la", self.b_origine)
+        for x, w in zip("XYZ", self.xyz):
+            self.form.addRow(f"{x} [mm]", w)
+        for w in (self.h, self.dist, self.unghi, *self.xyz):
+            w.schimbat.connect(self.schimbat)
+        self.text.textChanged.connect(self.schimbat)
+        self.fel.activated.connect(self._fel)
+        self.font_.activated.connect(self.schimbat)
+        for t in ("Ctrl+Return", "Ctrl+Enter"):
+            QtGui.QShortcut(QtGui.QKeySequence(t), self, self.gata.emit)
+
+    def _fel(self, *_):
+        self.form.labelForField(self.dist).setText("Inaltime relief [mm]" if self.fel.currentData() == "relief" else "Adancime [mm]")
+        self.schimbat.emit()
+
+    def pune(self, o):
+        from .litere import fonturi
+        self.blockSignals(True)
+        if not self.font_.count():
+            self.font_.addItems([f[0] for f in fonturi()])
+        if self.font_.findText(o["font"]) < 0:   # font care lipseste pe acest calculator
+            self.font_.addItem(o["font"])
+        self.font_.setCurrentText(o["font"])
+        self.fel.setCurrentIndex(self.fel.findData(o["fel"]))
+        self.text.setPlainText(o["text"])
+        self.text.selectAll()
+        for w, k in ((self.h, "h"), (self.dist, "dist"), (self.unghi, "unghi")):
+            w.pune(o[k])
+        self.pune_coordonate((0.0, 0.0, 0.0))
+        self._fel()
+        self.blockSignals(False)
+
+    def pune_axe(self, axe):
+        self.axe = axe
+
+    def pune_coordonate(self, d):
+        for w, v in zip(self.xyz, d):
+            w.pune(v)
+
+    def arata_loc(self, da):
+        self.form.setRowVisible(self.b_origine, da)
+        for k, w in enumerate(self.xyz):
+            self.form.setRowVisible(w, da and k in self.axe)
+
+    def coordonate(self):
+        d = [w.valoare() for w in self.xyz]
+        return None if None in d else d
+
+    def valori(self):
+        d = dict(text=self.text.toPlainText(), fel=self.fel.currentData(), font=self.font_.currentText(), h=self.h.valoare(),
+                 dist=self.dist.valoare(), unghi=self.unghi.valoare())
+        return None if None in d.values() else d

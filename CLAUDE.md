@@ -7,10 +7,10 @@ sesiuni, pe doua calculatoare (acasa si la fabrica).
 1. `git pull` la inceput. Se citesc acest fisier si `JURNAL.md` (cerintele utilizatorului, deciziile, unde s-a ramas).
 2. Dupa fiecare schimbare terminata si verificata: nota in `JURNAL.md`, commit si `git push`, fara sa mai intrebi
    (sincronizarea cu fabrica este ceruta de utilizator).
-3. Verificarea (obligatoriu `TOTAL OK` la toate saptesprezece; se ruleaza deodata, cu rapoarte diferite, ~70 s):
+3. Verificarea (obligatoriu `TOTAL OK` la toate nouasprezece; cate 7 deodata, cu rapoarte diferite, ~2 min):
    `python modelare3d.py --autotest r1.txt --calcul`, la fel `--fereastra`, `--goluri`, `--fereastra2`, `--puncte`, `--fereastra3`,
    `--gauri`, `--fereastra4`, `--figuri`, `--fereastra5`, `--multe`, `--fereastra6`,
-   `--rotire`, `--fereastra7`, `--desen`, `--fereastra8`, `--legatura` (ferestrele sunt in afara ecranului; `--capturi` scrie imaginile in `capturi/` langa raport - de privit la orice schimbare de aspect).
+   `--rotire`, `--fereastra7`, `--desen`, `--fereastra8`, `--text`, `--fereastra9`, `--legatura` (ferestrele sunt in afara ecranului; `--capturi` scrie imaginile in `capturi/` langa raport - de privit la orice schimbare de aspect).
 4. Versiunea: `VERSIUNE` / `DATA_VERSIUNE` in `m3d/__init__.py`.
 
 Git: ramura `modelare3d` din repo-ul PUBLIC VasileSp/demo-vasile. Nu se pun desene, piese sau date ale firmei
@@ -39,7 +39,8 @@ Git: ramura `modelare3d` din repo-ul PUBLIC VasileSp/demo-vasile. Nu se pun dese
 - Desenare complexa: porneste DXF Manager cu proiectia corpurilor pe plan; desenul de acolo vine in planul din 3D.
 - Revolve: profilul importat sau desenat se roteste in jurul unei axe alese oricum in planul lui.
 - Desen tehnic: un buton face singur desenul tehnic din piesa 3D. In fereastra lui: tab de cote, semnul de origine, tabel de gauri,
-  detaliu (ce este intr-un cerc tras oriunde) si traseu de sectionare ales de el, sectiuni partiale.
+  detaliu (ce este intr-un cerc tras oriunde) si traseu de sectionare ales de el, sectiuni partiale, caseta de text.
+- Text pe piesa: gravat sau in relief, scris intr-o caseta de text.
 - Butoanele in partea de sus a ecranului; in stanga, arborele cu operatiile.
 - Interfata si documentele fara diacritice (ca in celelalte programe); numerele cu virgula.
 - Doua incercari 3D mai vechi in DXF Manager nu i-au placut: functiile noi se fac dupa cerintele lui, pe rand,
@@ -113,6 +114,10 @@ Git: ramura `modelare3d` din repo-ul PUBLIC VasileSp/demo-vasile. Nu se pun dese
 - Sectiunile partiale: `Document.fise[corp]["partiale"]` (contur tras de mana) si "cap" la "sectiuni" (numai intre capete). `compune(d, k, sec, rup)`
   face vederea din cea intreaga si din sectiunea intreaga, taiate dupa zona (`imparte`); tot ce citeste liniile unei vederi trece prin ea,
   nu direct prin `Desen.linii`. `_Plansa.rup` = {vederea: [NS(zona, sec, id, traseu)]}.
+- Textele de pe foaie: `Document.fise[corp]["texte"]`, `caseta.py` (scrierea pe loc), cheia ("w", i), in acelasi strat ca si cotele de mana.
+- Textul de pe piesa (op `text`): `litere.py` = contururile exacte din font (`Litere`, salvate in piesa; cheile folosesc `Litere.nr`), `scriere.py` =
+  comanda, `solid.prisme` / `scris`. In `st` nu are `p`: nu da elemente de montaj. Desenul tehnic lucreaza pe `Document.fara_texte()` (HLR cu
+  literele ar tine de zece ori mai mult) si deseneaza literele separat (`Desen.scrise`). `solid.valid` = verificarea pe mai multe fire.
 - Cutia de incadrare OpenCASCADE poate fi mai mare decat corpul (0,2 mm la spline): se folosesc `solid.puncte`.
 - Stilul mouse-ului se pune cu `iren.style`: pus direct in VTK, pyvista il inlocuieste la dublu-clic.
 - `m3d/montaj.py` - regulile si rezolvarea lor (Gauss-Newton pe miscarea rigida, 24 de pozitii de pornire);
@@ -121,7 +126,7 @@ Git: ramura `modelare3d` din repo-ul PUBLIC VasileSp/demo-vasile. Nu se pun dese
 - `m3d/puncte.py` - punctele de sub cursor si comanda Axe; semnele au marime fixa pe ecran (`Vedere._aseaza_semne`).
 - `m3d/goluri.py` (comanda Gol), `m3d/gaurire.py` (meniul Gauri), `m3d/copiere.py` (Sterge 2D, Copiere), `planuri.py`, `figuri.py`, `masura.py` (taburile noi; panourile in `panouri2.py`): parti din `Fereastra`, ca `ansamblu.py`.
 - `m3d/fereastra.py`, `panouri.py`, `iconite.py` - fereastra. `m3d/autotest.py`, `autotest_goluri.py`, `autotest_puncte.py`, `autotest_gauri.py`,
-  `autotest_figuri.py`, `autotest_multe.py`, `autotest_rotire.py`, `autotest_desen.py`, `exemple.py` - verificarea.
+  `autotest_figuri.py`, `autotest_multe.py`, `autotest_rotire.py`, `autotest_desen.py`, `autotest_text.py`, `exemple.py` - verificarea.
 
 O operatie noua: tipul ei in `document.py` (calcul + fisier), panoul in `panouri.py`, butonul in `fereastra.py`,
 teste in `autotest.py`.

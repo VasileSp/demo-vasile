@@ -36,22 +36,24 @@ Pornire: `Modelare3D.bat`.
    trecere / cu lamaj, stanta rotunda), apoi clic pe suprafata plana din care porneste. Locurile se dau prin clic pe
    puncte (centru, mijloc, capat; inca un clic scoate gaura) sau prin coordonate si **Adauga**. Coordonatele se masoara
    de la originea piesei; cu butonul **Masurat de la** se alege alt punct. Se pot pune mai multe gauri odata.
-6. **Ansamblu** - monteaza un corp pe altul. Clic pe un element al piesei (cerc, muchie, varf, suprafata), apoi pe locul
+6. **Text** - scrie pe piesa. Textul se scrie in caseta din stanga, apoi clic pe suprafata (plana) unde vine mijlocul lui; alt clic il
+   muta. Gravat sau in relief, font, inaltimea literelor, adancimea, rotirea. Dublu-clic in arbore = se modifica.
+7. **Ansamblu** - monteaza un corp pe altul. Clic pe un element al piesei (cerc, muchie, varf, suprafata), apoi pe locul
    unde vine, pe alt corp sau in desenul 2D. Piesa se muta acolo; se adauga reguli pana este fixata, apoi OK.
    Exemplu: centrul unui cerc pe centrul altui cerc, apoi o muchie pe o muchie. Corpurile trebuie sa fie separate.
-7. **Culoare** - clic pe un corp, apoi butonul Culoare (sau clic dreapta in arbore).
-8. **Sterge 2D** - clic pe formele de sters din desen, apoi Sterge. Corpurile facute din ele raman. Formele se aduc inapoi
+8. **Culoare** - clic pe un corp, apoi butonul Culoare (sau clic dreapta in arbore).
+9. **Sterge 2D** - clic pe formele de sters din desen, apoi Sterge. Corpurile facute din ele raman. Formele se aduc inapoi
    din panoul desenului (clic pe desen in arbore).
-9. **Axe** - clic pe un punct (centrul unui cerc, mijlocul unei linii sau muchii, un capat): se traseaza doua axe prin el,
+10. **Axe** - clic pe un punct (centrul unui cerc, mijlocul unei linii sau muchii, un capat): se traseaza doua axe prin el,
    paralele cu X si Y. Clicul pe un cerc ia centrul lui, iar cel pe o linie, mijlocul ei.
-10. **Copiere** - o forma 2D, un corp sau un gol. Asezarea:
+11. **Copiere** - o forma 2D, un corp sau un gol. Asezarea:
    - **In linie** - cu un pas pe X, Y (si Z);
    - **In cerc, in jurul unui punct** - clic pe punct, apoi numarul de copii si unghiul dintre ele;
    - **In oglinda, fata de axe** - clic pe axa sau pe un punct; fata de axa paralela cu X, cu Y sau de amandoua (3 copii);
    - **Simetric, fara oglindire** - copia vine in locul simetric, dar nu este intoarsa.
    Golul copiat taie toate corpurile pe care le intalneste in locul nou.
 
-11. **Desen tehnic** - face singur plansa piesei: vederile de care este nevoie (dispunere europeana), sectiunea A - A prin
+12. **Desen tehnic** - face singur plansa piesei: vederile de care este nevoie (dispunere europeana), sectiunea A - A prin
    gauri (in trepte daca trebuie), axe, cote, notele gaurilor ("2 x M8 x 15 adanc"), vederea izometrica, chenar si indicator.
    Formatul si scara se aleg singure. In stanga se pot schimba: corpul (sau toate), formatul, scara, vederile, sectiunea, liniile
    ascunse, cotele si datele din indicator; masa se socoteste din material. Rotita mareste, tras = muta, dublu-clic = toata foaia.

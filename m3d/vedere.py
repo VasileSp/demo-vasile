@@ -598,6 +598,18 @@ class Vedere(QtInteractor):
             m, e, _vt, _f = self._mesh(f)
             self._prev += [self._actor(m, C_SEL, self.sus, opac=0.16), self._actor(e, C_SEL, self.sus, gros=1.8)]
 
+    def scris(self, litere, T):
+        """Literele unui text inca neterminat, in locul T al planului XY."""
+        self._scoate(self._prev)
+        if litere is None:
+            return
+        P = litere.triunghiuri.reshape(-1, 2)
+        pe = lambda Q: np.column_stack([Q, np.zeros(len(Q))]) @ T[:3, :3].T + T[:3, 3]
+        n = len(P) // 3
+        m = pv.PolyData(pe(P), np.column_stack([np.full(n, 3), np.arange(3 * n).reshape(-1, 3)]).ravel())
+        self._prev += [self._actor(m, C_SEL, self.sus, opac=0.75),
+                       self._actor(linii([pe(np.vstack([c.pts, c.pts[:1]])) for b in litere.profile for c in b]), C_SEL, self.sus, gros=1.2)]
+
     def previzualizeaza(self, *forme):
         self._scoate(self._prev)
         for forma in forme:

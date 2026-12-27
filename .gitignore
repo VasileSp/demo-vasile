@@ -6,6 +6,7 @@ raport*.txt
 # desene si piese: depozitul este PUBLIC, raman numai exemplele generice
 *.dxf
 *.m3d
+*.m3a
 *.step
 *.stp
 !exemple/*.dxf

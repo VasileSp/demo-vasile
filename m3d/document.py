@@ -46,6 +46,9 @@ Operatii:
     pe: axa din punct fata de care se face, paralela cu prima ("x") sau a doua ("y") axa a planului; "xy" = 3 copii
     elementele unei copii se numesc "id copie:id original" (de ex. "7:3"); op("7:3") este operatia 3
     copia unui gol taie toate corpurile intalnite; in alt corp decat al originalului: "id copie:id corp:id gol"
+  text   : {"id", "tip": "text", "nume", "vizibil", "corp", "baza": suprafata (plana), "pus": ca la gaura pusa direct = mijlocul textului,
+            "text", "font": numele din litere.FONTURI, "h": inaltimea literelor mari, "unghi", "fel": "gravat" | "relief", "dist":
+            adancimea sau inaltimea, "litere": Litere (contururile exacte, se salveaza cu piesa)}
   axe    : {"id", "tip": "axe", "nume", "vizibil", "punct": un punct important, "plan": "XY" | "XZ" | "YZ"} = doua axe
             prin punct, paralele cu axele planului
   Un punct important ("punct", "pct"): {"op": desenul sau corpul, "el": elementul, "la": ca la montaj, "pct": "centru" |
@@ -59,6 +62,7 @@ Operatii:
     devine "desen": nu mai urmeaza originalul.
 Fisierul .m3d este JSON si contine elementele desenelor, deci nu mai are nevoie de fisierele DXF.
 """
+import copy
 import json
 import math
 import os
@@ -68,9 +72,9 @@ from types import SimpleNamespace
 import numpy as np
 import shapely
 
-from . import VERSIUNE, cote, dxf, gauri, montaj, profile, solid, taiere
+from . import VERSIUNE, cote, dxf, gauri, litere, montaj, profile, solid, taiere
 
-FORMAT = 9
+FORMAT = 10
 
 
 PLAN0 = {"plan": "XY", "cota": 0.0, "dx": 0.0, "dy": 0.0, "nume": "Gauri"}      # "desenul" gaurilor puse direct pe corp
@@ -266,7 +270,7 @@ class Document:
         if set(val) - {"nume", "vizibil", "culoare", "sterse"}:
             if o["tip"] in ("extrude", "revolve"):
                 self.calculeaza(nou)
-            elif o["tip"] in ("gol", "axe"):
+            elif o["tip"] in ("gol", "axe", "text"):
                 self._verifica(nou, oid)
         self._inainte()
         self.op(oid).update(val)
@@ -1058,6 +1062,9 @@ class Document:
                         sir = 0
                         self._goleste(o, corpuri, st)
                     continue
+                if o["tip"] == "text":
+                    self._scrie(o, corpuri, st)
+                    continue
                 if o["tip"] == "copie3d":
                     nou = self._copie(o, corpuri, st)
                     if nou is None:              # copia unui gol: a intrat in corpul lui
@@ -1132,12 +1139,12 @@ class Document:
             self._unelte[k] = (profile.Profil([0], [{"t": "C", "c": [0.0, 0.0], "r": r}]), None)
         return self._unelte[k][0]
 
-    def loc_gaura(self, o, st):
+    def loc_gaura(self, o, st, lipsa="Suprafata din care porneste gaura nu mai exista."):
         """Locul unei gauri puse direct pe corp: matricea care duce planul XY pe suprafata, cu Z in afara materialului."""
         f = next((f for f in self.fete_op(o["baza"]["op"], st) if f[0] == o["baza"]["fata"]), None) \
             if o["baza"]["op"] in st else None
         if f is None:
-            raise solid.EroareSolid("Suprafata din care porneste gaura nu mai exista.")
+            raise solid.EroareSolid(lipsa)
         q = np.array(o["pus"]["d"], float)
         if o["pus"].get("pct"):
             q = q + self.punct(o["pus"]["pct"], st).p
@@ -1147,6 +1154,60 @@ class Document:
         T[:3, :3] = np.column_stack([u, np.cross(n, u), n])
         T[:3, 3] = q - n * float((q - f[1]) @ n)
         return T
+
+    def loc_text(self, o, st):
+        """Matricea care duce literele din planul XY pe suprafata lor."""
+        return self.loc_gaura(o, st, "Suprafata pe care se scrie nu mai exista.") @ solid.rotatie((0, 0, 0), (0, 0, 1), o["unghi"])
+
+    def prisme_text(self, o):
+        """Literele ca volume, in planul XY."""
+        k = ("text", o["litere"].nr, o["fel"], o["dist"])
+        if k not in self._unelte:
+            if not o["litere"].bucati:
+                raise solid.EroareSolid("Scrieti textul.")
+            self._unelte[k] = solid.prisme(o["litere"].profile, o["dist"], "+" if o["fel"] == "relief" else "-")
+        return self._unelte[k]
+
+    def text_la(self, corp, q):
+        """Textul din corp ale carui litere contin punctul q de pe suprafata, sau None."""
+        for k in corp["membri"]:
+            s = corp["st"][k]
+            if s["op"]["tip"] == "text":
+                p = np.linalg.inv(s["T"]) @ (*q, 1.0)
+                if abs(p[2]) <= s["op"]["dist"] + 0.01 and shapely.intersects_xy(s["op"]["litere"].poligon.buffer(0.02), p[0], p[1]):
+                    return k
+        return None
+
+    def _scrie(self, o, corpuri, st):
+        """Textul gravat sau in relief: intra in corpul lui."""
+        corp = next((c for c in corpuri if o["corp"] in c["membri"]), None)
+        if corp is None:
+            raise solid.EroareSolid("Corpul pe care se scrie nu mai exista.")
+        T, relief = self.loc_text(o, st), o["fel"] == "relief"
+        kt = ("text", id(corp["forma"]), o["litere"].nr, relief, o["dist"], T.tobytes())
+        if kt not in self._taieri:
+            self._taieri[kt] = (solid.scris(corp["forma"], [solid.mutat(s, T) for s in self.prisme_text(o)], relief,
+                                            o["litere"].arie * o["dist"]), corp["forma"], None)
+        corp["forma"] = self._taieri[kt][0]
+        corp["membri"] = corp["membri"] + [o["id"]]
+        st[o["id"]] = dict(op=o, s=None, p=None, h={}, T=T)
+
+    def fara_texte(self):
+        """Aceeasi piesa, fara textele de pe ea: vederile desenului tehnic se fac mult mai iute, textele se deseneaza separat."""
+        if not any(o["tip"] == "text" for o in self.ops):
+            return self
+        d = copy.copy(self)                      # rezultatele tinute minte raman comune
+        d.ops = [o for o in self.ops if o["tip"] != "text"]
+        return d
+
+    def text(self, oid=None, **d):
+        """Text nou pe un corp sau, cu oid, alte date pentru unul facut."""
+        if oid is None:
+            o = dict(d, tip="text", nume=self._nume("Text"), vizibil=True)
+            self._verifica(o)
+            return self._pune(o)
+        self.modifica(oid, **d)
+        return self.op(oid)
 
     def _pregateste(self, o, corpuri, st):
         """-> (corpul in care se face golul, starea golului)."""
@@ -1566,7 +1627,7 @@ class Document:
         st[oid] = dict(op=o, s=None, p=None, h={}, T=np.eye(4))
         m = [oid]
         for k in corp["membri"]:
-            if st[k]["p"]:
+            if st[k]["p"] or st[k]["op"]["tip"] == "text":
                 st[f"{oid}:{k}"] = dict(st[k], T=M @ st[k]["T"])
                 m.append(f"{oid}:{k}")
         return {"id": oid, "forma": self._taieri[kf][0], "membri": m, "st": st}
@@ -1912,6 +1973,8 @@ class Document:
             if "schita" in d:
                 s = d.pop("schita")
                 d["elemente"], d["info"] = s.elemente, s.info
+            if "litere" in d:
+                d["litere"] = d["litere"].bucati
             ops.append(d)
         tmp = cale + ".tmp"
         with open(tmp, "w", encoding="utf-8") as fh:
@@ -1933,6 +1996,8 @@ class Document:
         for o in d["operatii"]:
             if "elemente" in o:
                 o["schita"] = Schita(o.pop("elemente"), o.pop("info"))
+            elif "litere" in o:
+                o["litere"] = litere.Litere(o["litere"])
             elif o["tip"] == "extrude":
                 o.setdefault("baza", {"tip": "schita"})
                 o.setdefault("uneste", False)

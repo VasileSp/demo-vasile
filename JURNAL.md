@@ -2,6 +2,26 @@
 
 Cele mai noi sus. La fiecare sesiune: ce a cerut utilizatorul, ce s-a facut, ce s-a hotarat, unde s-a ramas.
 
+## 27.12.2026 - v0.15 (Texte pe desen si pe piesa)
+
+**Cerinta:** pe desenul tehnic, o caseta de text de unde sa se insereze un text; la piesa, o caseta de text pentru text pe partile
+componente. (Tot atunci: buton de Ansamblu pentru montaje din mai multe piese .m3d, cu potriviri ca la celelalte CAD-uri - v0.16.)
+
+**Facut:**
+- Desen tehnic, butonul Text (taburile Plansa si Cote): clic pe foaie, se scrie direct acolo (Enter = rand nou, clic alaturi = gata).
+  Se muta prin tragere, dublu-clic il modifica, Del il sterge; marimea din sageata butonului. Se salveaza in DXF, PDF si in piesa.
+- Tabul Piesa, butonul Text: se scrie in caseta din panou, clic pe piesa unde vine mijlocul textului. Gravat sau in relief, font, inaltimea
+  literelor, adancimea, rotirea; clic langa un punct = se prinde de el; coordonatele se pot scrie. Dublu-clic in arbore il modifica.
+- Textele de pe piesa apar si in desenul tehnic, pe vederile din care se vad, pe stratul TEXT (nu CONTUR).
+
+**Hotarat (de confirmat de utilizator):** textul se pune numai pe suprafete plane. Contururile literelor se salveaza in piesa: pe un calculator
+fara fontul acela piesa ramane la fel. Lista de fonturi este scurta (cele obisnuite din Windows). Textul gravat nu este cotat in desen.
+
+**Verificat:** autotest in nouasprezece parti (884 de verificari). Pe placa cu 39 de gauri: mutarea textului 0,05 s, o litera scrisa ~0,1 s,
+gravarea la OK ~2 s; desenul tehnic nu este incetinit de litere.
+
+**Unde s-a ramas:** urmeaza Ansamblul din piese.
+
 ## 27.12.2026 - v0.14 (Desen tehnic: sectiuni partiale)
 
 **Cerinta:** la desen sa se poata face si sectiuni partiale.

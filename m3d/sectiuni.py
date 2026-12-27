@@ -699,6 +699,11 @@ class Noi:
         t = r.sec.t if r.sec else n
         vaz, asc, has, br = compune(self.d, t, r.sec, r.rup)
         els = [(e, "CONTUR", {}) for e in vaz] + [(e, "SECTIUNE", {}) for e in br]
+        if not r.sec:                            # textele gravate sau in relief
+            scr = self.d.scrise(t)
+            for q in r.rup:
+                scr = imparte(scr, q.zona)[1]
+            els += [(e, "TEXT", {}) for e in scr]
         if self.asc and not r.sec:
             els += [(e, "CONSTRUCTIE", {"linetype": "ASCUNS_HIDDEN"}) for e in asc]
         return els + self._axele(n, k), has

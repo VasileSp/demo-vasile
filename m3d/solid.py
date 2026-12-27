@@ -206,9 +206,49 @@ def extrude(profil, plan, dist, sens="+"):
         t.SetTranslation(gp_Vec(*(float(x) for x in -v / 2)))
         f = f.Moved(TopLoc_Location(t))
     s = BRepPrimAPI_MakePrism(f, gp_Vec(*(float(x) for x in v))).Shape()
-    if not BRepCheck_Analyzer(s).IsValid():
+    if not valid(s):
         raise EroareSolid("Corpul rezultat nu este valid.")
     return s
+
+
+def prisme(bucati, dist, sens):
+    """Literele unui text, in planul XY: cate o prisma pentru fiecare bucata [conturul, golurile...] (vezi litere.py)."""
+    plan, out = Plan(), []
+    pln = gp_Pln(gp_Ax3(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1), gp_Dir(1, 0, 0)))
+    for b in bucati:
+        mf = BRepBuilderAPI_MakeFace(pln, _contur(b[0], plan), True)
+        for g in b[1:]:
+            mf.Add(TopoDS.Wire(_contur(g, plan).Reversed()))
+        out.append(BRepPrimAPI_MakePrism(mf.Face(), gp_Vec(0, 0, dist if sens == "+" else -dist)).Shape())
+    return out
+
+
+def scris(corp, litere, relief, v):
+    """Corpul cu literele gravate (scazute) sau in relief (adaugate); v = volumul literelor."""
+    v0 = volum(corp)
+    c = (BRepAlgoAPI_Fuse if relief else BRepAlgoAPI_Cut)()
+    for f, forme in ((c.SetArguments, [corp]), (c.SetTools, litere)):
+        ls = List_TopoDS_Shape()
+        for x in forme:
+            ls.Append(x)
+        f(ls)
+    c.SetRunParallel(True)
+    c.Build()
+    b = list(_exploreaza(c.Shape(), TopAbs_ShapeEnum.TopAbs_SOLID)) if c.IsDone() else []
+    if not b:
+        raise EroareSolid("Textul nu a putut fi pus pe corp.")
+    if len(b) > 1:
+        raise EroareSolid("Textul iese din suprafata: literele din afara ei nu ating corpul." if relief else
+                          f"Textul ar taia corpul in {len(b)} bucati: micsorati adancimea.")
+    if abs(volum(b[0]) - v0) <= 1e-6 * v:
+        raise EroareSolid("Textul nu atinge corpul: mutati-l pe suprafata.")
+    if not valid(b[0]):
+        raise EroareSolid("Corpul rezultat dupa text nu este valid: incercati alt font sau alta adancime.")
+    return b[0]
+
+
+def valid(s):
+    return BRepCheck_Analyzer(s, True, True).IsValid()       # pe mai multe fire: de cateva ori mai iute la piesele mari
 
 
 def rotatie(p, d, u):
@@ -236,7 +276,7 @@ def revolve(profil, plan, p, d, u0, unghi):
     if g.Mass() < 0:
         s = s.Reversed()
     b = list(_exploreaza(s, TopAbs_ShapeEnum.TopAbs_SOLID))
-    if len(b) != 1 or not BRepCheck_Analyzer(b[0]).IsValid():
+    if len(b) != 1 or not valid(b[0]):
         raise EroareSolid("Corpul rezultat nu este valid.")
     return b[0]
 
@@ -256,7 +296,7 @@ def con(p0, p1, plan, h, sens, unghi):
             s = f(p0, p1, plan, h, sens, unghi)
         except Exception:                       # OCC arunca erori proprii
             continue
-        if s is not None and BRepCheck_Analyzer(s).IsValid() and abs(volum(s) - ref) <= 1e-4 * ref + 1e-6:
+        if s is not None and valid(s) and abs(volum(s) - ref) <= 1e-4 * ref + 1e-6:
             return s
     raise EroareSolid("Peretii golului nu pot fi inclinati cu acest unghi la forma aceasta.")
 
@@ -290,11 +330,11 @@ def _curata(s, mesaj):
         u = ShapeUpgrade_UnifySameDomain(s, True, True, False)
         u.Build()
         n = list(_exploreaza(u.Shape(), TopAbs_ShapeEnum.TopAbs_SOLID))
-        if len(n) == 1 and BRepCheck_Analyzer(n[0]).IsValid() and abs(volum(n[0]) - volum(s)) <= 1e-6 * volum(s):
+        if len(n) == 1 and valid(n[0]) and abs(volum(n[0]) - volum(s)) <= 1e-6 * volum(s):
             return n[0]
     except Exception:                           # OCC arunca erori proprii; corpul nesimplificat este bun
         pass
-    if not BRepCheck_Analyzer(s).IsValid():
+    if not valid(s):
         raise EroareSolid(mesaj)
     return s
 

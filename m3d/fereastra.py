@@ -14,11 +14,12 @@ from .goluri import Goluri
 from .iconite import iconita, mostra
 from .masura import Masura
 from .panouri import PanouAxe, PanouCopiere, PanouExtrude, PanouGauri, PanouGol, PanouImport, PanouMontaj, PanouSterge
-from .panouri2 import PanouFigura, PanouMasura, PanouPlan, PanouRevolve, PanouTrim
+from .panouri2 import PanouFigura, PanouMasura, PanouPlan, PanouRevolve, PanouText, PanouTrim
 from .planuri import Planuri
 from .profile import nr
 from .puncte import Puncte
 from .rotire import Rotire
+from .scriere import Scriere
 from .solid import EroareSolid
 from .vedere import C_CORP, Vedere
 
@@ -29,7 +30,7 @@ CULORI = (("Otel", "#b9c4cf"), ("Gri inchis", "#6b7682"), ("Albastru", "#4f8fd0"
 FILTRU = "Piesa modelare3d (*.m3d)"
 STIL = """
 QToolBar { background:#f7f9fb; border:0; border-bottom:1px solid #c9d2db; spacing:2px; padding:3px; }
-QToolBar QToolButton { padding:3px 8px; border:1px solid transparent; border-radius:5px; color:#1f2a35; }
+QToolBar QToolButton { padding:3px 6px; border:1px solid transparent; border-radius:5px; color:#1f2a35; }
 QToolBar QToolButton:hover { background:#e3edf7; border-color:#b5cbe0; }
 QToolBar QToolButton:checked { background:#cfe2f5; border-color:#2c6fb0; }
 QToolBar QToolButton:disabled { color:#9aa5b0; }
@@ -54,7 +55,7 @@ QPushButton#ok:disabled { background:#b8c4d0; }
 """
 
 
-class Fereastra(Ansamblu, Goluri, Gaurire, Copiere, Puncte, Planuri, Figuri, Masura, Rotire, DesenComplex, W.QMainWindow):
+class Fereastra(Ansamblu, Goluri, Gaurire, Copiere, Puncte, Planuri, Figuri, Masura, Rotire, Scriere, DesenComplex, W.QMainWindow):
     def __init__(self, setari=None):
         super().__init__()
         self.setari = setari or QtCore.QSettings("modelare3d", "modelare3d")
@@ -112,14 +113,15 @@ class Fereastra(Ansamblu, Goluri, Gaurire, Copiere, Puncte, Planuri, Figuri, Mas
         self.p_mon.actiune.connect(self._mon_actiune)
         self.p_gol, self.p_st, self.p_cop, self.p_axe = PanouGol(), PanouSterge(), PanouCopiere(), PanouAxe()
         self.p_gauri, self.p_plan, self.p_fig = PanouGauri(), PanouPlan(), PanouFigura()
-        self.p_trim, self.p_mas, self.p_rev = PanouTrim(), PanouMasura(), PanouRevolve()
+        self.p_trim, self.p_mas, self.p_rev, self.p_text = PanouTrim(), PanouMasura(), PanouRevolve(), PanouText()
         self.p_rev.cere.connect(self._rev_cere)
         self.p_fig.enter.connect(self._fig_enter)
         for p, gata, act in ((self.p_gol, self._gol_gata, self._gol_actiune), (self.p_st, self._st_gata, None),
                              (self.p_cop, self._cop_gata, self._cop_actiune), (self.p_axe, self._axe_gata, None),
                              (self.p_gauri, self._gau_gata, self._gau_actiune), (self.p_plan, self._plan_gata, None),
                              (self.p_fig, self.opreste, None), (self.p_trim, self.opreste, None),
-                             (self.p_mas, self._mas_gata, None), (self.p_rev, self._rev_gata, None)):
+                             (self.p_mas, self._mas_gata, None), (self.p_rev, self._rev_gata, None),
+                             (self.p_text, self._txt_gata, self._txt_actiune)):
             p.gata.connect(gata)
             p.renunta.connect(self.opreste)
             p.schimbat.connect(lambda: self._t_prev.start())
@@ -127,7 +129,7 @@ class Fereastra(Ansamblu, Goluri, Gaurire, Copiere, Puncte, Planuri, Figuri, Mas
                 p.actiune.connect(act)
         self.p_imp.b_inapoi.clicked.connect(self._adu_inapoi)
         for p in (gol, self.p_ext, self.p_imp, self.p_mon, self.p_gol, self.p_st, self.p_cop, self.p_axe, self.p_gauri,
-                  self.p_plan, self.p_fig, self.p_trim, self.p_mas, self.p_rev):
+                  self.p_plan, self.p_fig, self.p_trim, self.p_mas, self.p_rev, self.p_text):
             self.panou.addWidget(p)
         self.panou.currentChanged.connect(self._potriveste)
         cap = W.QLabel("Operatii")
@@ -205,6 +207,8 @@ class Fereastra(Ansamblu, Goluri, Gaurire, Copiere, Puncte, Planuri, Figuri, Mas
         for cod, (text, _f, _s) in PanouGauri.FELURI.items():
             m_gau.addAction(text + "...", lambda c=cod: self.gauri(c))
         self.m_gau = m_gau
+        self.a_text = A("Text", self.text, "text3d", ajutor="Scrie un text pe piesa, gravat sau in relief")
+        self.a_text.setCheckable(True)
         self.a_st2d = A("Sterge 2D", self.sterge_2d, "sterge2d", ajutor="Sterge forme sau linii din desen")
         self.a_st2d.setCheckable(True)
         self.a_axe = A("Axe", self.axe, "axe", "A", "Traseaza axe printr-un punct ales, paralele cu X si Y")
@@ -271,6 +275,7 @@ class Fereastra(Ansamblu, Goluri, Gaurire, Copiere, Puncte, Planuri, Figuri, Mas
         b = tb.widgetForAction(self.a_gauri)
         b.setMenu(m_gau)
         b.setPopupMode(W.QToolButton.InstantPopup)
+        tb.addAction(self.a_text)
         tb.addAction(self.a_ans)
         b = tb.widgetForAction(self.a_ans)
         b.setMenu(m_ans)
@@ -437,6 +442,9 @@ class Fereastra(Ansamblu, Goluri, Gaurire, Copiere, Puncte, Planuri, Figuri, Mas
             elif o["tip"] == "gol":
                 t = f"{o['nume']}   {self._text_gol(o)}"
                 sf = self._fel_gol(o) + " in " + self.doc.nume(o["corp"])
+            elif o["tip"] == "text":
+                t = f"{o['nume']}   {self._txt_text(o)}"
+                sf = f"{'In relief' if o['fel'] == 'relief' else 'Gravat'} pe {self.doc.nume(o['corp'])}: litere de {nr(o['h'])} mm, {nr(o['dist'])} mm"
             elif o["tip"] in ("copie2d", "copie3d"):
                 din = self.doc.op(o["din"] if o["tip"] == "copie2d" else o["sursa"])["nume"]
                 t = f"{o['nume']}   {din}" + (f" x {o['n']}" if o["tip"] == "copie2d" else "")
@@ -455,10 +463,10 @@ class Fereastra(Ansamblu, Goluri, Gaurire, Copiere, Puncte, Planuri, Figuri, Mas
                     cu = ", ".join(self.doc.op(k)["nume"] for k in uniri[o["id"]])
                     t += f"   (unit cu {cu})"
             it = W.QTreeWidgetItem(rad, [t])
-            it.setIcon(0, iconita("cota_" + o["fel"] if o["tip"] == "cota" else o["tip"]))
+            it.setIcon(0, iconita("cota_" + o["fel"] if o["tip"] == "cota" else "text3d" if o["tip"] == "text" else o["tip"]))
             it.setData(0, Qt.UserRole, o["id"])
             it.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable | Qt.ItemIsUserCheckable)
-            gazda = o.get("corp") if o["tip"] in ("montaj", "gol") else \
+            gazda = o.get("corp") if o["tip"] in ("montaj", "gol", "text") else \
                 o["sursa"] if o["tip"] == "copie3d" and self.doc.op(o["sursa"])["tip"] == "gol" else None
             corp = al_cui.get(gazda if o["tip"] == "montaj" else o["id"]) if gazda is not None else None
             viz = self.doc.op(corp if corp is not None else gazda if gazda is not None else o["id"])["vizibil"]
@@ -533,11 +541,13 @@ class Fereastra(Ansamblu, Goluri, Gaurire, Copiere, Puncte, Planuri, Figuri, Mas
         self.st_plan.setText(f"Plan de lucru: {self.plan_activ().nume}  ")
         self.a_ext.setEnabled(any("schita" in o for o in d.ops))
         self.a_rev.setEnabled(self.a_ext.isEnabled())
-        for a, tip in ((self.a_rev, "revolve"), (self.a_gol, "gol"), (self.a_st2d, "sterge2d"), (self.a_axe, "axe")):
+        for a, tip in ((self.a_rev, "revolve"), (self.a_gol, "gol"), (self.a_st2d, "sterge2d"), (self.a_axe, "axe"),
+                       (self.a_text, "text")):
             a.setChecked(self.cmd is not None and self.cmd["tip"] == tip)
         self.a_gauri.setEnabled(len(self.v.corpuri) > 0)
         self.m_gau.setEnabled(len(self.v.corpuri) > 0)
         self.a_gol.setEnabled(len(self.v.corpuri) > 0)
+        self.a_text.setEnabled(len(self.v.corpuri) > 0)
         self.a_st2d.setEnabled(len(self.v.schite) > 0)
         self.a_c2.setEnabled(len(self.v.schite) > 0)
         self.a_c3.setEnabled(len(self.v.corpuri) > 0)
@@ -562,6 +572,8 @@ class Fereastra(Ansamblu, Goluri, Gaurire, Copiere, Puncte, Planuri, Figuri, Mas
                 text = self._gol_indica()
             elif self.cmd and self.cmd["tip"] == "revolve":
                 text = self._rev_indica()
+            elif self.cmd and self.cmd["tip"] == "text":
+                text = self._txt_indica()
             elif self.cmd and self.cmd["tip"] == "gauri":
                 text = self._gau_indica()
             elif self.cmd and self.cmd["tip"] == "copiere":
@@ -635,6 +647,7 @@ class Fereastra(Ansamblu, Goluri, Gaurire, Copiere, Puncte, Planuri, Figuri, Mas
                 f"{self.doc.profil(o)[1].descriere()}, {nr(o['dist'])} mm." if o["tip"] == "extrude" else
                 f"{self.doc.profil(o)[1].descriere()}, {self._rev_text(o)}." if o["tip"] == "revolve" else
                 f"{self._fel_gol(o)}, {self._text_gol(o)}." if o["tip"] == "gol" else
+                f"{self._txt_text(o)}, {'in relief' if o['fel'] == 'relief' else 'gravat'} {nr(o['dist'])} mm." if o["tip"] == "text" else
                 f"copie, {self._cop_descriere(o)}." if o["tip"] == "copie3d" else
                 "piesa fixata complet." if not s["libere"].get(o["id"]) else
                 f"piesa mai are {self._mon_libere(s['libere'][o['id']])}.")
@@ -740,6 +753,9 @@ class Fereastra(Ansamblu, Goluri, Gaurire, Copiere, Puncte, Planuri, Figuri, Mas
             return
         if o["tip"] == "montaj":
             self.monteaza(oid=oid)
+            return
+        if o["tip"] == "text":
+            self.text(oid)
             return
         if o["tip"] == "gol" and o.get("pus"):
             self.gauri(oid=oid)
@@ -858,7 +874,7 @@ class Fereastra(Ansamblu, Goluri, Gaurire, Copiere, Puncte, Planuri, Figuri, Mas
     def _clic(self, x, y):
         f = self.cmd and {"montaj": self._mon_clic, "gol": self._gol_clic, "sterge2d": self._st_clic,
                           "copiere": self._cop_clic, "axe": self._axe_clic,
-                          "gauri": self._gau_clic, "plan": self._plan_clic, "figura": self._fig_clic,
+                          "gauri": self._gau_clic, "text": self._txt_clic, "plan": self._plan_clic, "figura": self._fig_clic,
                           "trim": self._trim_clic, "masura": self._mas_clic, "revolve": self._rev_clic}.get(self.cmd["tip"])
         if f:
             f(x, y)
@@ -885,7 +901,8 @@ class Fereastra(Ansamblu, Goluri, Gaurire, Copiere, Puncte, Planuri, Figuri, Mas
                 self._pune_ales(a[0])
                 return
             f = self.v.fata_la(x, y)
-            corp = self.doc.op_la(self.v.corpuri[f[0]]["corp"], f[2]) if f else None
+            corp = f and self.v.corpuri[f[0]]["corp"]
+            corp = f and (self.doc.text_la(corp, f[2]) or self.doc.op_la(corp, f[2]))
             folosit = r and any(o["schita_id"] == r[0] and tuple(o["profil"]) == r[1].cheie
                                 for o in self.doc.ops if o.get("profil"))
             if corp is not None and (r is None or folosit):
@@ -904,7 +921,7 @@ class Fereastra(Ansamblu, Goluri, Gaurire, Copiere, Puncte, Planuri, Figuri, Mas
     def _peste(self, x, y):
         f = self.cmd and {"montaj": self._mon_peste, "gol": self._gol_peste, "sterge2d": self._st_peste,
                           "copiere": self._cop_peste, "axe": self._axe_peste,
-                          "gauri": self._gau_peste, "plan": self._plan_peste, "figura": self._fig_peste,
+                          "gauri": self._gau_peste, "text": self._txt_peste, "plan": self._plan_peste, "figura": self._fig_peste,
                           "trim": self._trim_peste, "masura": self._mas_peste, "revolve": self._rev_peste}.get(self.cmd["tip"])
         if f:
             f(x, y)
@@ -1028,7 +1045,8 @@ class Fereastra(Ansamblu, Goluri, Gaurire, Copiere, Puncte, Planuri, Figuri, Mas
         """S-a schimbat ceva in panoul comenzii."""
         f = self.cmd and {"extrude": self._previzualizare, "gol": self._gol_arata, "sterge2d": self._st_arata,
                           "copiere": self._cop_arata, "gauri": self._gau_arata, "plan": self._plan_arata,
-                          "figura": self._fig_arata, "masura": self._mas_arata, "revolve": self._rev_arata}.get(self.cmd["tip"])
+                          "figura": self._fig_arata, "masura": self._mas_arata, "revolve": self._rev_arata,
+                          "text": self._txt_arata}.get(self.cmd["tip"])
         if f:
             f()
 
@@ -1140,7 +1158,7 @@ class Fereastra(Ansamblu, Goluri, Gaurire, Copiere, Puncte, Planuri, Figuri, Mas
     def _enter(self):
         if self.cmd is not None:
             {"montaj": self._mon_gata, "gol": self._gol_gata, "sterge2d": self._st_gata, "copiere": self._cop_gata,
-             "axe": self._axe_gata, "gauri": self.p_gauri.enter, "plan": self._plan_gata,
+             "axe": self._axe_gata, "gauri": self.p_gauri.enter, "text": self._txt_gata, "plan": self._plan_gata,
              "figura": self._fig_enter, "trim": self.opreste, "masura": self._mas_gata, "revolve": self._rev_gata,
              "extrude": self._extrude_gata}[self.cmd["tip"]]()
         elif self.p_imp.isAncestorOf(W.QApplication.focusWidget() or self):
