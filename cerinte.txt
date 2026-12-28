@@ -1,0 +1,7 @@
+PySide6-Essentials>=6.8
+numpy
+scipy
+shapely>=2.0
+ezdxf
+reportlab
+py7zr

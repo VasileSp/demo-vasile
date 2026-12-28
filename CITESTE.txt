@@ -1,0 +1,18 @@
+SIMULATOR DE CIRCUITE + PROIECTARE CABLAJ
+
+Prima data pe un calculator (cere Python 3.10 sau mai nou si Git):
+  git clone -b simulator-circuite --single-branch https://github.com/VasileSp/demo-vasile.git Simulator_Circuite
+  apoi dublu clic pe Instaleaza.bat
+Dupa aceea: dublu clic pe Simulator_Circuite.bat
+Versiune noua: git pull in folder.
+
+Verificare completa: python simulator_circuite.py --autotest raport.txt
+
+Fisierele .circuit nu urca pe GitHub (depozitul este public).
+
+Biblioteci folosite, descarcate de la autori:
+  ngspice 47 - ngspice.sourceforge.io
+  simboluri si capsule KiCad 10.0.9 - gitlab.com/kicad/libraries (CC-BY-SA 4.0 cu exceptia KiCad)
+  KiCad-Spice-Library - github.com/kicad-spice-library
+Limite: Wi-Fi / Bluetooth si bibliotecile Arduino in afara de Servo nu sunt simulate.
+Distanta dintre randurile de pini la ESP32 si NodeMCU difera intre producatori: masoara placa.

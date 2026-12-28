@@ -1,0 +1,6 @@
+biblioteci/
+.venv/
+__pycache__/
+*.log
+*.circuit
+raport*.txt
