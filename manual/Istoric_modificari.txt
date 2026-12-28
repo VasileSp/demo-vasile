@@ -1,6 +1,10 @@
 DXF Manager - istoricul modificarilor
 ======================================
-Versiunea curenta: 5.00 (26.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 5.01 (28.12.2026). Cele mai noi modificari sunt primele.
+
+v5.01  -  28.12.2026
+    Linie paralela (sageata ▾ de langa Linie): paralela la o linie data, normala sau de constructie
+    (si infinita), la distante tastate sau printr-un punct. Tutorial nou.
 
 v5.00  -  26.12.2026
     Previzualizare la Deschide si la Importa: fereastra noua de alegere (lista cu data si marime,

@@ -314,7 +314,7 @@ items(s, 0.7, 3.85, 12.0, [
 s = new_slide(trans="push")
 header(s, "Desenare", "Desen precis: mouse sau coordonate")
 items(s, 0.7, 1.75, 6.6, [
-    ("Punct, Linie, Polilinie", "click sau coordonate; linii infinite oriz. / vert. la distante tastate"),
+    ("Punct, Linie, Polilinie", "click sau coordonate; linii infinite; paralela la orice linie"),
     ("Dreptunghi, Cerc, Arc 3p", "cercul are variante (tangent la 2 linii, la 2 cercuri ...)"),
     ("Tangenta, Bisectoare", "tangente la cercuri, bisectoarea unghiului"),
     ("Canal, Poligon", "canale drepte sau pe cerc; poligon regulat"),

@@ -247,8 +247,8 @@ def _artists_extent(ax):
         return None
     return a_[0], a_[1], b_[0], b_[1]
 # versiunea programului (butonul Despre); aceeasi ca VERSIUNE / DATA din manual/make_manual.py (imagini.py verifica)
-VERSIUNE = "5.00"
-DATA_VERSIUNE = "26.12.2026"
+VERSIUNE = "5.01"
+DATA_VERSIUNE = "28.12.2026"
 AUTOR = "By eng Spirea Vasile"
 # tastele rapide matplotlib (l, g, s, p, o, ...) ar incurca tastarea coordonatelor
 for _k in list(matplotlib.rcParams):
@@ -3041,6 +3041,18 @@ def dim_meas_points(d):
             p = d.dxf.get(k)
             out.append((p[0], p[1]))
     return out
+
+
+def parallel_line(A, B, w):
+    """Paralela la dreapta A-B, la distanta w (+ = in stanga sensului A -> B) -> (P, Q), de aceeasi lungime."""
+    L = math.dist(A, B)
+    nx, ny = -(B[1] - A[1]) / L * w, (B[0] - A[0]) / L * w
+    return (A[0] + nx, A[1] + ny), (B[0] + nx, B[1] + ny)
+
+
+def line_offset_of(A, B, q):
+    """Distanta cu semn de la dreapta A-B la punctul q (+ = in stanga sensului A -> B)."""
+    return ((B[0] - A[0]) * (q[1] - A[1]) - (B[1] - A[1]) * (q[0] - A[0])) / math.dist(A, B)
 
 
 def bisector(L1, c1, L2, c2):
@@ -18942,6 +18954,11 @@ HELP = {
            "10 = linia X = 10; mai multe deodata: 10;25;-15; @20 = la 20 de ultima linie pusa.\n"
            "Sau click pe un punct: linia trece prin el. Liniile sunt de constructie (strat CONSTRUCTIE) si au "
            "agatare pe intersectii. Esc = gata.",
+    "parl": "Linie paralela cu o linie data\n1) click pe linia data: linie, latura de polilinie, axa sau linie de "
+            "constructie (si infinita).\n2) distanta + Enter, pe partea mouse-ului (10;20;30 = mai multe deodata, "
+            "-10 = partea opusa, s10 = de ambele parti) sau click pe un punct: paralela trece prin el.\n"
+            "Paralela are lungimea, stratul si culoarea liniei date: la o linie de constructie iese tot linie de "
+            "constructie, la o linie infinita tot una infinita. Esc = alta linie.",
     "pline": "Polilinie\nPuncte succesive. Enter gol / click dreapta = gata; C = inchide conturul.",
     "rect": "Dreptunghi\nPrimul colt, apoi coltul opus (ex. @100;50).",
     "circle": "Cerc\nCentrul, apoi raza (numar), diametrul (d20) sau un click pe circumferinta.\n"
@@ -19058,6 +19075,7 @@ MODE_HINT = {
     "line": "Linie: primul punct (click sau coordonate X;Y + Enter)",
     "hxl": "Linie orizontala infinita: Y + Enter (ex. 10 sau 10;25;-15, @20 = fata de ultima) sau click pe un punct",
     "vxl": "Linie verticala infinita: X + Enter (ex. 10 sau 10;25;-15, @20 = fata de ultima) sau click pe un punct",
+    "parl": "Linie paralela: click pe linia data (linie, latura de polilinie, axa, linie de constructie)",
     "tangent": "Tangenta: click pe primul cerc/arc (langa locul tangentei) sau pe un punct",
     "trim": "Trim: click pe portiunea de taiat (se taie pana la cele mai apropiate intersectii)",
     "brk": "Separare profil: click pe profilul de intrerupt",
@@ -19154,7 +19172,7 @@ def bulge_xy(verts, closed=True, n=24):
 
 
 DRAW_ROW = [("Punct", "point"), ("Linie", "line"), ("Linie orizontala infinita", "hxl"),
-            ("Linie verticala infinita", "vxl"), ("Polilinie", "pline"), ("Dreptunghi", "rect"),
+            ("Linie verticala infinita", "vxl"), ("Linie paralela", "parl"), ("Polilinie", "pline"), ("Dreptunghi", "rect"),
             ("Cerc", "circle"), ("Arc 3p", "arc3"), ("Tangenta", "tangent"), ("Bisectoare", "bisect"),
             ("Canal alungit", "slot"), ("Canal pe cerc", "slotarc")]
 EDIT_ROW = [("Trim", "trim"), ("Separare profil", "brk"), ("Inchidere profil", "sepjoin"), ("Prelungire", "extend"), ("Prelungire la intersectie", "extend2"),
@@ -19164,10 +19182,11 @@ EDIT_ROW = [("Trim", "trim"), ("Separare profil", "brk"), ("Inchidere profil", "
 DRAW_TOOLS = DRAW_ROW + EDIT_ROW
 PICK_TOOLS = ("consprof", "paral", "perp", "erase", "trim", "brk", "sepjoin", "offset", "tangent", "fillet", "chamfer", "mirror", "rotate", "rotcopy", "move",
               "circ2t", "circ3t", "extend", "extend2", "pocket", "troc", "join", "bisect", "coinc", "gridcopy",
-              "wincopy")
+              "wincopy", "parl")
 LINE_KINDS = [("╱ Linie", "line", "Linie intre 2 puncte"),
               ("─ Oriz. ∞", "hxl", "Linii orizontale infinite (paralele cu axa X, la Y = valoare)"),
-              ("│ Vert. ∞", "vxl", "Linii verticale infinite (paralele cu axa Y, la X = valoare)")]
+              ("│ Vert. ∞", "vxl", "Linii verticale infinite (paralele cu axa Y, la X = valoare)"),
+              ("∥ Linie par.", "parl", "Linie paralela cu o linie data (si de constructie)")]
 CIRCLE_KINDS = [("◯ Cerc", "circle", "Centru + raza / diametru"),
                 ("◯ Cerc 2T+R", "circ2t", "Tangent la 2 linii + raza"),
                 ("◯ Cerc 3T", "circ3t", "Tangent la 3 linii")]
@@ -19661,6 +19680,17 @@ TUTORIALS = [
        [("tool", "consprof"), ("click", 40, 50)])],
      "Click pe un punct (agatat) = linia trece prin el. Mai multe valori deodata cu ; intre ele; @ = fata de "
      "ultima linie pusa. Ctrl+Z anuleaza toate liniile puse cu un Enter."),
+    ("Desenare", "Linie paralela cu o linie data", (-20, 130, -30, 80), [("call", "line_parl")],
+     "Sageata ▾ de langa Linie: o paralela la orice linie, normala sau de constructie, la o distanta tastata sau "
+     "printr-un punct.",
+     [("Linia data: 0;0-100;30.", [("tool", "line"), ("typ", "0;0"), ("typ", "100;30"), ("tool", "")]),
+      ("Linie ▾ -> Linie paralela; click pe linie, mouse-ul deasupra ei, apoi 15;30 + Enter: doua paralele.",
+       [("call", "line_parl"), ("click", 50, 15), ("typ", "15;30")]),
+      ("La fel la o linie de constructie: Oriz. ∞ la 0, apoi Linie paralela, click pe ea si s20 + Enter = cate "
+       "una de fiecare parte.",
+       [("call", "line_hxl"), ("typ", "0"), ("call", "line_parl"), ("click", 80, 0), ("typ", "s20"), ("tool", "")])],
+     "Paralela pastreaza lungimea si stratul liniei date. Minus = partea opusa mouse-ului; click pe un punct = "
+     "paralela trece prin el."),
     ("Modificare", "Sterge cu fereastra", (-20, 120, -20, 80), [("tool", "erase")],
      "Sterge un obiect cu click sau mai multe deodata cu o fereastra trasa cu mouse-ul.",
      [("Un dreptunghi 100 x 60, un cerc R10 in 25;30 si unul in 75;30.",
@@ -20277,8 +20307,8 @@ DI_FIELDS = {
     "s": [("s", "∠ parcurs")],
     "v": [("v", "Valoare")],
 }
-DI_GENERIC = ("fillet", "chamfer", "offset", "join", "bisect", "coinc", "wincopy", "hxl", "vxl")
-DI_TITLE = {"point": "Punct", "line": "Linie", "hxl": "Orizontala infinita: Y", "vxl": "Verticala infinita: X", "pline": "Polilinie", "rect": "Dreptunghi", "circle": "Cerc",
+DI_GENERIC = ("fillet", "chamfer", "offset", "join", "bisect", "coinc", "wincopy", "hxl", "vxl", "parl")
+DI_TITLE = {"point": "Punct", "line": "Linie", "hxl": "Orizontala infinita: Y", "vxl": "Verticala infinita: X", "parl": "Linie paralela: distanta", "pline": "Polilinie", "rect": "Dreptunghi", "circle": "Cerc",
             "arc3": "Arc 3p", "slot": "Canal", "slotarc": "Canal pe cerc", "aligned": "Cota aliniata",
             "horiz": "Cota orizontala", "vert": "Cota verticala", "fillet": "Racordare", "chamfer": "Tesire",
             "offset": "Offset", "join": "Uneste", "bisect": "Bisectoare", "coinc": "Coincidenta",
@@ -21181,6 +21211,7 @@ class App(tk.Tk):
         self.thread_place = None                     # filet pus pe desen: {"kind": "click"/"box", "dlg": ThreadDialog}
         self._tdrag = None                           # tabel mutat cu mouse-ul
         self.bis = None                              # bisectoare: (varf, directie, lungime implicita)
+        self.plr = None                              # linie paralela: linia data {"A", "B", "t", "at"}
         self._sd = None                              # intindere: cota trasa de capat (dict) sau None
 
         self._build_ui()
@@ -22470,6 +22501,9 @@ class App(tk.Tk):
         if m == "bisect":
             self.bisect_click(ev.xdata, ev.ydata)
             return
+        if m == "parl":
+            self.parl_click(ev.xdata, ev.ydata)
+            return
         if m == "consprof":
             self.consprof_click(ev.xdata, ev.ydata)
             return
@@ -23538,6 +23572,139 @@ class App(tk.Tk):
         self.set_status(f"Bisectoare ({X[0]:.6f}; {X[1]:.6f}) → ({E[0]:.6f}; {E[1]:.6f}), L = {L:.6f}, "
                         f"unghi {math.degrees(math.atan2(b[1], b[0])) % 360:.4f}°.  " + MODE_HINT["bisect"])
         self.update_preview()
+
+    # ---- linie paralela cu o linie data
+    def parl_pick(self, x, y, px=12):
+        """Linia dreapta cea mai apropiata de click, de orice fel (linie, latura de polilinie, axa, linie de
+        constructie, linie infinita) -> dict(A, B, t = tipul elementului, at = atributele paralelei) sau None."""
+        best, bd = None, self.px_tol(px)
+        for e in self.doc.modelspace():
+            t = e.dxftype()
+            try:
+                if t in INF_TYPES:
+                    d = xline_dist(e, (x, y))
+                    if d < bd:
+                        (px_, py_), (dx, dy) = xline_pd(e)
+                        best, bd = (e, (px_, py_), (px_ + dx, py_ + dy)), d
+                elif t in ("LINE", "LWPOLYLINE", "POLYLINE"):
+                    for P in ent_prims(e):
+                        if P[0] == "L" and math.dist(P[1][:2], P[2][:2]) > 1e-9:
+                            d = prim_dist(P, (x, y))
+                            if d < bd:
+                                best, bd = (e, tuple(P[1][:2]), tuple(P[2][:2])), d
+            except Exception:
+                continue
+        if best is None:
+            return None
+        e, A, B = best
+        if e.dxf.get("layer", "0").upper() == AXES_LAYER:     # paralela la axa = linie obisnuita, nu inca o axa
+            at = {"layer": "0"}
+        else:
+            at = {k: e.dxf.get(k) for k in ("layer", "color", "true_color", "linetype", "ltscale", "lineweight")
+                  if e.dxf.hasattr(k)}
+        return {"A": A, "B": B, "t": e.dxftype(), "at": at}
+
+    def parl_click(self, x, y):
+        """Linie paralela: primul click alege linia data, al doilea punctul prin care trece paralela."""
+        if self.plr is None:
+            L = self.parl_pick(x, y)
+            if L is None:
+                self.set_status("Nicio linie aici.  " + MODE_HINT["parl"])
+                return
+            self.plr = L
+            self.picks = [(L["A"], L["B"])]
+            self.set_status("Linie paralela: distanta + Enter pe partea mouse-ului (10;20 = mai multe, -10 = partea "
+                            "opusa, s10 = ambele parti) sau click pe un punct.  Esc = alta linie")
+            self.di.focus()
+            self.update_preview()
+            return
+        sx, sy, _ = self.snap_point(x, y)
+        w = line_offset_of(self.plr["A"], self.plr["B"], (sx, sy))
+        if abs(w) < 1e-9:
+            self.set_status("Linie paralela: punctul e chiar pe linia data - alegeti alt punct sau tastati distanta")
+            return
+        self.add_parallels([w])
+
+    def parl_side(self):
+        """Partea mouse-ului fata de linia data: 1 = stanga sensului A -> B, -1 = dreapta."""
+        A, B = self.plr["A"], self.plr["B"]
+        q = getattr(self, "_raw_cursor", None)
+        return -1 if q is not None and line_offset_of(A, B, q) < 0 else 1
+
+    def parl_input(self, s):
+        """Distantele tastate la Linie paralela: 10   10;20;30   -10 (partea opusa)   s10 / ±10 (ambele parti)."""
+        if self.plr is None:
+            self.set_status("Linie paralela: alegeti intai linia data (click pe ea)")
+            return
+        txt, sym = s, False
+        for pre in ("±", "+-", "s", "S"):
+            if s.startswith(pre) and not s.lower().startswith(("sqrt", "sin")):
+                sym, s = True, s[len(pre):]
+                break
+        try:
+            vals = [calc(v) for v in s.split(";") if v.strip()]
+            if not vals or any(abs(v) < 1e-9 for v in vals):
+                raise ValueError
+        except ValueError:
+            self.set_status(f"Linie paralela: distanta invalida „{txt}” (ex. 10   10;20;30   -10   s10)")
+            return
+        k = self.parl_side()
+        self.add_parallels([u for v in vals for u in ((k * v, -k * v) if sym else (k * v,))])
+
+    def add_parallels(self, ws):
+        """Pune paralelele la linia data, la distantele cu semn ws (o singura operatie la Ctrl+Z)."""
+        L = self.plr
+        msp = self.doc.modelspace()
+        added = []
+        for w in ws:
+            P, Q = parallel_line(L["A"], L["B"], w)
+            if L["t"] in INF_TYPES:
+                add = msp.add_xline if L["t"] == "XLINE" else msp.add_ray
+                added.append(add(P, (Q[0] - P[0], Q[1] - P[1]), dxfattribs=dict(L["at"])))
+            else:
+                added.append(msp.add_line(P, Q, dxfattribs=dict(L["at"])))
+        self.plr, self.picks = None, []
+        self.added_dims.append(("replace", [], added))
+        self.modified = True
+        self.collect_geometry()
+        self.render(keep_view=True)
+        self.update_info()
+        self.set_status(("Linie paralela" if len(added) == 1 else f"{len(added)} linii paralele") + " la "
+                        + ", ".join(f"{abs(w):.6g}" for w in ws) + " mm.  Ctrl+Z = anuleaza.  " + MODE_HINT["parl"])
+        self.update_preview()
+        return added
+
+    def parl_preview(self, x, y, rx, ry):
+        """Previzualizarea la Linie paralela: linia de sub mouse, apoi paralela prin punctul mouse-ului."""
+        L = self.plr or self.parl_pick(rx, ry)
+        if L is None:
+            return [], [], ""
+        segs, info = [(L["A"], L["B"])], "click = linia data"
+        if self.plr:
+            w = line_offset_of(L["A"], L["B"], (x, y))
+            segs.append(parallel_line(L["A"], L["B"], w))
+            info = f"distanta = {abs(w):.{int(self.decimals.get())}f}"
+        if L["t"] in INF_TYPES:                                # linia infinita: cat se vede pe ecran
+            (x0, x1), (y0, y1) = sorted(self.ax.get_xlim()), sorted(self.ax.get_ylim())
+            out = []
+            for A, B in segs:
+                d = (B[0] - A[0], B[1] - A[1])
+                P = clip_xline(A, d, (x0, y0, x1, y1))
+                if P is None:
+                    continue
+                a, b = P[1], P[2]
+                if L["t"] == "RAY":
+                    if (b[0] - A[0]) * d[0] + (b[1] - A[1]) * d[1] <= 0:
+                        continue
+                    if (a[0] - A[0]) * d[0] + (a[1] - A[1]) * d[1] < 0:
+                        a = A
+                out.append((a, b))
+            segs = out
+        xs, ys = [], []
+        for A, B in segs:
+            xs += [A[0], B[0], np.nan]
+            ys += [A[1], B[1], np.nan]
+        return xs, ys, info
 
     # ---- mutarea tabelelor (tabel gauri / date roata dintata) cu mouse-ul, in modul Selectare
     def table_pick(self, x, y, px, py):
@@ -25608,6 +25775,9 @@ class App(tk.Tk):
             except ValueError:
                 self.set_status(f"Bisectoare: lungime invalida „{s}”")
             return
+        if m == "parl":
+            self.parl_input(s)
+            return
         if m == "join":
             if s.upper() == "T":
                 self.join_all()
@@ -25885,6 +26055,7 @@ class App(tk.Tk):
             return
         if m in ("diam", "rad", "angle", "erase", "trim", "offset", "fillet", "chamfer", "circ2t", "circ3t",
                  "extend", "extend2", "pocket", "troc", "join", "bisect") or \
+                (m == "parl" and self.plr is None) or \
                 (m in SEL_TOOLS and self.xphase in ("select", "angle")):
             x, y, snapped = ev.xdata, ev.ydata, False
         elif m in SEL_TOOLS:
@@ -26138,6 +26309,9 @@ class App(tk.Tk):
                         xs += [res[1][0], res[2][0]]
                         ys += [res[1][1], res[2][1]]
                         info = "linii paralele: linia de mijloc"
+        elif m == "parl":
+            rx, ry = getattr(self, "_raw_cursor", (x, y))
+            xs, ys, info = self.parl_preview(x, y, rx, ry)
         elif m == "coinc":
             rx, ry = getattr(self, "_raw_cursor", (x, y))
             xs, ys, info = self.coinc_preview(rx, ry)
@@ -26398,6 +26572,7 @@ class App(tk.Tk):
             self.join_dialog.close()
         self._jbox = None
         self.bis = None
+        self.plr = None
         self.co = None
         self.wc = None
         self.pp = None
@@ -26501,6 +26676,7 @@ class App(tk.Tk):
             self.tc_dialog.close()
         self.thread_place = None
         self.bis = None
+        self.plr = None
         self.co = None
         self.pp = None
         self.brk = None
@@ -28023,6 +28199,9 @@ class App(tk.Tk):
 
     def line_vxl(self):
         self.set_line_kind("vxl")
+
+    def line_parl(self):
+        self.set_line_kind("parl")
 
     def coin_move(self, P1, e1, P2, e2):
         """Coincidenta (panoul Constrangeri): punctul P2 al elementului e2 vine in punctul P1 al elementului e1.

@@ -23,9 +23,10 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "5.00"
-DATA = "26.12.2026"
+VERSIUNE = "5.01"
+DATA = "28.12.2026"
 ISTORIC = [
+    ("5.01", "28.12.2026", "Linie paralela (sageata ▾ de langa Linie): paralela la o linie data, normala sau de constructie (si infinita), la distante tastate sau printr-un punct. Tutorial nou."),
     ("5.00", "26.12.2026", "Previzualizare la Deschide si la Importa: fereastra noua de alegere (lista cu data si marime, cautare, folderele recente) cu desenul fisierului in dreapta. Importa: cercurile si arcele venite ca polilinii (din segmente drepte sau din doua semicercuri) devin cercuri si arce adevarate, cu centru. Curatare DXF: verificare noua, Cercuri / arce desenate din segmente drepte."),
     ("4.99", "26.12.2026", "Buton nou Importa (bara Fisier): unul sau mai multe fisiere DXF / PLD (Kovoprog) aduse pe desenul curent, unul langa altul sau la coordonatele din fisier; un singur Ctrl+Z. Tutorial nou."),
     ("4.98", "24.12.2026", "Constrangeri: o mutare care ar lasa un cerc sau un arc constrans cu raza 0 (de ex. linia tangenta adusa prin centrul cercului) este refuzata cu mesaj, iar desenul ramane neschimbat."),
@@ -839,12 +840,18 @@ def continut():
     TABLE([["Instrument", "Pasi"],
            ["Punct", "click sau X;Y + Enter."],
            ["Linie", "primul punct, al doilea punct (click sau tastat: 50;0  @30;0  @40&lt;60  sau lungimea). "
-                     "Sageata ▾ de langa buton: linie intre 2 puncte / linii infinite orizontale / verticale."],
+                     "Sageata ▾ de langa buton: linie intre 2 puncte / linii infinite orizontale / verticale / linie paralela."],
            ["Oriz. ∞ / Vert. ∞", "linii infinite paralele cu axa X / Y, de constructie (strat CONSTRUCTIE). In caseta "
                                  "de jos distanta fata de axa + Enter: 10 = linia Y = 10 (la verticale X = 10); "
                                  "10;25;-15 = trei linii deodata; @20 = la 20 de ultima linie pusa. Click pe un punct "
                                  "(agatat) = linia trece prin el. Instrumentul ramane activ; Esc = gata, Ctrl+Z "
                                  "anuleaza liniile puse cu un Enter."],
+           ["Linie paralela", "sageata ▾ de langa Linie. Click pe linia data: linie, latura de polilinie, axa sau linie de "
+                              "constructie (si infinita). Apoi distanta + Enter, pe partea mouse-ului: 10; 10;20;30 = "
+                              "mai multe deodata; -10 = partea opusa; s10 = de ambele parti. Sau click pe un punct "
+                              "(agatat) = paralela trece prin el. Paralela are lungimea, stratul si culoarea liniei "
+                              "date: la o linie de constructie iese tot linie de constructie, la una infinita tot una "
+                              "infinita. La o axa iese o linie obisnuita. Esc = alta linie."],
            ["Polilinie", "puncte succesive; Enter gol / click dreapta = gata; C = inchide."],
            ["Dreptunghi", "un colt, apoi coltul opus (ex. 0;0 apoi @120;80). Rezulta o polilinie inchisa."],
            ["Cerc", "centrul, apoi raza (numar), diametrul (d20) sau un click pe circumferinta. "
@@ -1761,7 +1768,8 @@ def continut():
            f"Selectie numai cu elemente de constructie + {K('Constructie')} = le face din nou contur (liniile "
            "infinite nu au capete, deci raman de constructie).",
            f"Linii infinite paralele cu axele, direct: sageata {K('▾')} de langa {K('Linie')} -> Oriz. ∞ / Vert. ∞, "
-           f"apoi distantele in caseta de jos (ex. {K('0;40;60')} + Enter) sau click pe un punct.",
+           f"apoi distantele in caseta de jos (ex. {K('0;40;60')} + Enter) sau click pe un punct. "
+           "Linie paralela (acelasi meniu) pune paralele si la liniile de constructie inclinate.",
            f"Sageata {K('▾')}: Selecteaza toate / Sterge toate elementele de constructie."])
     BOX("Elementele de constructie, cotele si tabelele NU intra in Export profil: se exporta numai profilul "
         "selectat (sau, fara selectie, tot profilul desenului). Nici tabelul gaurilor nu le ia in seama.", "info")

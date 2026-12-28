@@ -1508,7 +1508,7 @@ SPECIAL.update({
 # v4.91: constrangeri pe linii de constructie, Coincidenta din panou, linii infinite paralele cu axele
 DESC.update({
     "CstrTab.coin_picked": "Coincidenta din panou: retine punctul ales; dupa al doilea punct face mutarea (App.coin_move).",
-    "App.line_menu": "Meniul ▾ de langa Linie (linie intre 2 puncte, linii infinite orizontale / verticale).",
+    "App.line_menu": "Meniul ▾ de langa Linie (linie intre 2 puncte, linii infinite orizontale / verticale, linie paralela).",
     "App.set_line_kind": "Alege varianta de linie (butonul Linie arata varianta aleasa).",
     "App.cstr_coin": "Porneste Coincidenta a doua puncte din panoul Constrangeri.",
     "App.line_hxl": "Porneste liniile infinite orizontale (pentru tutorial).",
@@ -1521,7 +1521,7 @@ SPECIAL.update({
     "CstrTab.coin_picked": {"raw": "punctul click-ului fara agatare (x, y)"},
     "CstrTab.point_at": {"raw": "punctul click-ului fara agatare (x, y)"},
     "App.line_menu": {"w": "butonul ▾ sub care se deschide meniul"},
-    "App.set_line_kind": {"m": "modul: line / hxl / vxl", "lbl": "textul butonului (None = cel implicit)"},
+    "App.set_line_kind": {"m": "modul: line / hxl / vxl / parl", "lbl": "textul butonului (None = cel implicit)"},
 })
 
 DESC.update({
@@ -1565,3 +1565,11 @@ SPECIAL.update({
     "round_items": {"two_arcs": "True = si polilinia inchisa din arcele unui singur cerc devine CERC"},
 })
 SPECIAL["App.import_docs"]["arcs"] = "True = cercurile / arcele venite ca polilinii devin cercuri / arce adevarate"
+
+# v5.01: linie paralela cu o linie data
+DESC.update({
+    "App.line_parl": "Porneste Linie paralela (pentru tutorial).",
+})
+SPECIAL.update({
+    "App.add_parallels": {"ws": "distantele cu semn fata de linia data (+ = in stanga sensului ei) [mm]"},
+})
