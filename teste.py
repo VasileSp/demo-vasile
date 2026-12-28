@@ -182,6 +182,57 @@ def t_esp(r):
 
 
 # ------------------------------------------------------------------ cablaj
+def _citeste_dxf(f):
+    """contururile ARS dintr-un DXF, umplute par-impar cum le hasureaza EzCad"""
+    import ezdxf
+    import shapely
+    from shapely.geometry import Polygon
+    m, g = ezdxf.readfile(f).modelspace(), Polygon()
+    L = [e for e in m if e.dxf.layer == 'ARS']
+    for q in sorted((Polygon([(v.dxf.location.x, v.dxf.location.y) for v in e.vertices]) for e in L), key=lambda a: -a.area):
+        g = g.symmetric_difference(q.buffer(0))
+    return g, all(e.is_closed for e in L), [tuple(round(x, 3) for x in (e.dxf.center.x, e.dxf.center.y)) for e in m if e.dxf.layer == 'REPERE']
+
+
+def _laser(r, p, cu, P):
+    """citeste DXF-urile inapoi si reface cuprul ramas: trebuie sa fie circuitul, cu izolatia ceruta"""
+    import tempfile
+
+    import shapely
+    from shapely.affinity import translate
+
+    from cablaj import laser
+    o, b = laser.optiuni(p), p.placa
+    cx, cy = b['x0'] + b['w'] / 2, b['y0'] + b['h'] / 2
+    pb = [x for t in (False, True) for a in laser.pregateste(p, {**o, 'tot': t}, cu) for x in a['probleme']]
+    r.ok('laser: cuprul ramas = circuitul', not pb, str(pb[:3]))
+    r.ok('laser: fascicul prea gros semnalat', any(a['probleme'] for a in laser.pregateste(p, {**o, 'fascicul': .5}, cu)))
+    with tempfile.TemporaryDirectory() as D:
+        F = laser.scrie(p, o, os.path.join(D, 'x'))
+        r.ok('laser: fisiere', len(F) == 2 * p.reguli['straturi'] + 1 and all(os.path.getsize(f) > 500 for f in F), str([os.path.basename(f) for f in F]))
+        rep = {}
+        for f in F[:-1]:
+            s, m = ('B' if '_JOS_' in f else 'F'), ('vopsea' if 'vopsea' in f else 'ablatie')
+            g, inchis, rep[s] = _citeste_dxf(f)
+            k = -1 if s == 'B' else 1                                 # inapoi in coordonatele placii, scris separat de program
+            ars = translate(shapely.transform(g, lambda q: q * [k, -1]), cx, cy).buffer(o['fascicul'] / 2 + (o['subtaiere'] if m == 'vopsea' else 0))
+            el = {}
+            for n, q in laser.elemente(p, s, cu, P):
+                el.setdefault(n, []).append(q)
+            gol = shapely.union_all([shapely.Point(a['x'], a['y']).buffer(.41) for a in P if a['d']] + [shapely.Point(v['x'], v['y']).buffer(.41) for v in p.vias])
+            ramas = p.poli_placa().difference(ars)
+            tot = shapely.union_all([q for v in el.values() for q in v])
+            lipsa = tot.buffer(-.03).difference(gol).difference(ramas).area
+            canal = tot.buffer(p.reguli['izolatie'] - .03).difference(tot.buffer(.03)).intersection(p.poli_placa())
+            r.ok(f'laser {s} {m}: DXF recitit', inchis and lipsa < .01 and canal.intersection(ramas.buffer(-.01)).area < .01,
+                 f'trasee arse {lipsa:.3f} mm2, cupru ramas in canal {canal.intersection(ramas.buffer(-.01)).area:.3f} mm2, inchise {inchis}')
+        if len(rep) == 2:
+            r.ok('laser: reperele se suprapun la intoarcere', sorted((-x, y) for x, y in rep['F']) == sorted(rep['B']), str(rep))
+        o['metode'] = ['ablatie']
+        a = laser.proba(o, 'ablatie')
+        r.ok('laser: placa de proba', not laser.verifica_ars(a['el'], a['placa'], a['desen'], a['comp']) and os.path.getsize(laser.scrie_proba(o, D)[0]) > 500)
+
+
 def _cablaj(r, nume, plan=''):
     import shapely
     from shapely.affinity import translate
@@ -201,6 +252,7 @@ def _cablaj(r, nume, plan=''):
             g = translate(export.citeste_gerber(F[n]), 0, y0)
             q = shapely.union_all(list(cu[s].values()) + [a['poly'] for a in P if s in a['straturi'] and a['n']] + [model.forma(v['x'], v['y'], p.reguli['via_d'], p.reguli['via_d'], 'cerc') for v in p.vias])
             r.ok(f'Gerber {n} = placa', g.symmetric_difference(q).area < .01, f'diferenta {g.symmetric_difference(q).area:.4f} mm2')
+    _laser(r, p, cu, P)
     r.ok('proiectul se reciteste la fel', model.Proiect.din_json(p.json()).json() == p.json())
 
 
@@ -212,6 +264,19 @@ def t_cablaj1(r):
 def t_cablaj2(r):
     from cablaj import exemple
     _cablaj(r, list(exemple.EXEMPLE)[-1], 'GND')
+
+
+def t_laser2(r):
+    """placa pe doua fete, cu piese SMD sus: a doua fata trebuie sa se potriveasca dupa intoarcere"""
+    import simulator_circuite
+    from cablaj import cupru, exemple, rutare
+    simulator_circuite.aplicatie()
+    p = exemple.EXEMPLE[list(exemple.EXEMPLE)[-1]]()
+    p.reguli['straturi'] = 2
+    rutare.fa_tot(p, incercari=1)
+    P = p.paduri()
+    r.ok('laser: placa pe doua fete', not p.nerutate and {t['strat'] for t in p.trasee} == {'F', 'B'})
+    _laser(r, p, cupru.cupru(p, P), P)
 
 
 def t_capsule(r):
@@ -344,6 +409,25 @@ def t_interfata(r):
         QFileDialog.getSaveFileName = staticmethod(lambda *a, z=z: (z, ''))
         fn()
         r.ok('export ' + ext, os.path.exists(z) and os.path.getsize(z) > 200)
+    from ui.laser_ui import ExportLaser
+    z = os.path.join(D, 'las.dxf')
+    QFileDialog.getSaveFileName = staticmethod(lambda *a: (z, ''))
+    QFileDialog.getExistingDirectory = staticmethod(lambda *a: D)
+    ExportLaser.exec = lambda s: None
+    cb.ex_laser()
+    f = cb.laser
+    f.show()
+    f.met['ablatie'].setChecked(False)
+    f.canal['vopsea'].setValue(1.0)
+    f.exporta()
+    n1 = len(f.scrise)
+    f.met['ablatie'].setChecked(True)
+    f.tot.setChecked(True)
+    f.exporta()
+    n2, k = len(f.scrise), cb.pr.reguli['straturi']
+    f.proba()
+    r.ok('fereastra laser', (n1, n2, len(f.scrise)) == (k + 1, 2 * k + 1, 2) and all(os.path.exists(q) for q in f.scrise), f'{n1} {n2} {f.scrise}')
+    f.close()
     w.exemplu(X.nano, 0)                          # placa generica: capsule + legaturi scrise
     w.nou()
     from cablaj.capsule import CATALOG, generic
@@ -390,7 +474,7 @@ def _clase(c):
     return out
 
 
-TESTE = [t_interfata, t_cablaj2, t_cablaj1, t_circuite, t_nano, t_nano2, t_esp, t_limbaj, t_capsule]
+TESTE = [t_interfata, t_cablaj2, t_cablaj1, t_laser2, t_circuite, t_nano, t_nano2, t_esp, t_limbaj, t_capsule]
 
 
 def _unul(k, con):

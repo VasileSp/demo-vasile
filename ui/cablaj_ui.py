@@ -17,6 +17,7 @@ from cablaj.plasare import aseaza, pas_asezare, potriveste_placa
 from cablaj.rutare import fa_tot, ruteaza
 
 from .comun import Istoric, Lucru, Vedere, eroare
+from .laser_ui import ExportLaser
 
 CUL = dict(F=QColor(46, 190, 90), B=QColor(222, 62, 52))
 
@@ -348,7 +349,7 @@ class EditorCablaj(QMainWindow):
         t = QToolButton(text='Export', popupMode=QToolButton.InstantPopup)
         m = QMenu(t)
         for n, f in (('PDF 1:1 (cablaj, montaj, lista de piese)', self.ex_pdf), ('Gerber + gauri (.zip) pentru fabrica', self.ex_gerber),
-                     ('DXF pentru frezare / laser', self.ex_dxf), ('Lista de piese (.csv)', self.ex_csv)):
+                     ('Laser MOPA / fibra: vopsea + corodare sau ablatie (DXF)...', self.ex_laser), ('DXF cu conturul cuprului (frezare, CAD)', self.ex_dxf), ('Lista de piese (.csv)', self.ex_csv)):
             m.addAction(n, f)
         t.setMenu(m)
         b.addWidget(t)
@@ -789,17 +790,22 @@ class EditorCablaj(QMainWindow):
             self.pl.centerOn(*q)
 
     # ---- export
+    def _bun(self):
+        if not self.pr.trasee:
+            return eroare(self, 'Placa nu este rutata inca.')
+        e = [v for v in verifica(self.pr) if v['tip'] == 'eroare']
+        if e:
+            from PySide6.QtWidgets import QMessageBox
+            return QMessageBox.question(self, 'Export', f'Placa are {len(e)} erori (prima: {e[0]["text"]}).\nExporti totusi?') == QMessageBox.Yes
+        return True
+
+    def _nume(self):
+        return ''.join(c if c.isalnum() or c in ' -_' else '_' for c in self.pr.titlu).strip() or 'cablaj'
+
     def _fisier(self, ext, filtru):
-        if ext in ('zip', 'pdf', 'dxf'):
-            if not self.pr.trasee:
-                return eroare(self, 'Placa nu este rutata inca.')
-            e = [v for v in verifica(self.pr) if v['tip'] == 'eroare']
-            if e:
-                from PySide6.QtWidgets import QMessageBox
-                if QMessageBox.question(self, 'Export', f'Placa are {len(e)} erori (prima: {e[0]["text"]}).\nExporti totusi?') != QMessageBox.Yes:
-                    return
-        n = ''.join(c if c.isalnum() or c in ' -_' else '_' for c in self.pr.titlu).strip() or 'cablaj'
-        f, _ = QFileDialog.getSaveFileName(self, 'Export', f'{n}.{ext}', filtru)
+        if ext in ('zip', 'pdf', 'dxf') and not self._bun():
+            return
+        f, _ = QFileDialog.getSaveFileName(self, 'Export', f'{self._nume()}.{ext}', filtru)
         return f
 
     def _ex(self, ext, filtru, fn):
@@ -819,6 +825,11 @@ class EditorCablaj(QMainWindow):
 
     def ex_dxf(self):
         self._ex('dxf', 'DXF (*.dxf)', export.dxf)
+
+    def ex_laser(self):
+        if self._bun():
+            self.laser = ExportLaser(self, self.pr, self._nume())
+            self.laser.exec()
 
     def ex_csv(self):
         self._ex('csv', 'CSV (*.csv)', export.csv_piese)

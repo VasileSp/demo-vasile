@@ -8,6 +8,15 @@ Versiune noua: git pull in folder.
 
 Verificare completa: python simulator_circuite.py --autotest raport.txt
 
+PLACI CU LASERUL MOPA / FIBRA (tabul Cablaj, Export, Laser MOPA / fibra)
+  Fisiere: _SUS_ / _JOS_ + vopsea sau ablatie = ce arde laserul; _JOS_gauri_contur = gauri si marginea placii, pentru marcare.
+  1. Placa de proba: arde-o, masoara izolatiile, latimile si linia de 50 mm; corecteaza scara in EzCad si latimea fasciculului in program.
+  2. In EzCad importa DXF-ul fara sa-i schimbi marimea sau locul (mijlocul placii este in 0,0), selecteaza tot, Hatch cu "All calc" bifat.
+  3. Fata JOS este deja oglindita. La doua fete: arde prima fata, da cele trei gauri de reper, intoarce placa stanga - dreapta
+     si potriveste reperele cu lumina rosie, apoi arde a doua fata.
+  4. Placi cu tensiunea retelei: bifeaza "Arde tot cuprul liber".
+  Laserul nu metalizeaza trecerile: pune un fir lipit pe ambele fete.
+
 Fisierele .circuit nu urca pe GitHub (depozitul este public).
 
 Biblioteci folosite, descarcate de la autori:
