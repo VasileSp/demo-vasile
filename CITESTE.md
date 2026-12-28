@@ -9,6 +9,9 @@ Prima data (trebuie Python 64 bit si Git), in folderul dorit:
 
 apoi dublu-clic pe `Instaleaza.bat` (bibliotecile). Dupa aceea, ultima versiune se ia cu `Sincronizeaza.bat`.
 
+Trimiterea pe GitHub este automata dupa fiecare commit (`.githooks/post-commit`, activat de `Instaleaza.bat` sau de
+`Sincronizeaza.bat`, o data pe fiecare calculator).
+
 ## Folosire
 Pornire: `Modelare3D.bat`.
 

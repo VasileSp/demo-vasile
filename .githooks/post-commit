@@ -1,0 +1,15 @@
+#!/bin/sh
+# Dupa fiecare commit pe ramura modelare3d: trimitere automata pe GitHub.
+# Daca pe GitHub sunt modificari mai noi (celalalt calculator), se aduc intai. Nu se forteaza niciodata.
+# In timpul unui rebase nu exista ramura curenta, deci carligul nu face nimic.
+[ "$(git symbolic-ref --quiet --short HEAD)" = "modelare3d" ] || exit 0
+unset GIT_INDEX_FILE
+if git push --quiet origin modelare3d; then
+  echo "git push: OK"
+elif git pull --quiet --rebase --autostash origin modelare3d && git push --quiet origin modelare3d; then
+  echo "git pull + push: OK"
+else
+  git rebase --abort 2>/dev/null
+  echo "ATENTIE: sincronizarea cu GitHub a esuat; commit-ul este salvat local. Rulati Sincronizeaza.bat"
+fi
+exit 0

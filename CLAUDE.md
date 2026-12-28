@@ -14,6 +14,9 @@ sesiuni, pe doua calculatoare (acasa si la fabrica).
    `--fereastra12`, `--legatura` (ferestrele sunt in afara ecranului; `--capturi` scrie imaginile in `capturi/` langa raport - de privit la orice schimbare de aspect).
 4. Versiunea: `VERSIUNE` / `DATA_VERSIUNE` in `m3d/__init__.py`.
 
+Sincronizarea: `.githooks/post-commit` face push dupa fiecare commit (la nevoie intai pull --rebase). Intr-o clona noua se
+activeaza cu `git config core.hooksPath .githooks`. Dupa commit trebuie sa apara "git push: OK" sau "git pull + push: OK".
+
 Git: ramura `modelare3d` din repo-ul PUBLIC VasileSp/demo-vasile. Nu se pun desene, piese sau date ale firmei
 (`.gitignore` lasa numai `exemple/`). Celelalte ramuri sunt alte programe: nu se ating.
 

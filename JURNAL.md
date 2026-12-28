@@ -2,6 +2,17 @@
 
 Cele mai noi sus. La fiecare sesiune: ce a cerut utilizatorul, ce s-a facut, ce s-a hotarat, unde s-a ramas.
 
+## 28.12.2026 - sincronizare automata (programul neschimbat, v0.20)
+
+**Cerinta:** modelare3d pus si pe calculatorul acesta; modificarile sa se sincronizeze automat.
+
+**Facut:** `.githooks/post-commit` trimite pe GitHub dupa fiecare commit; daca pe GitHub sunt modificari mai noi, le aduce intai.
+`Instaleaza.bat` si `Sincronizeaza.bat` il activeaza; pe celalalt calculator se ruleaza `Sincronizeaza.bat` de doua ori
+(prima rulare aduce versiunea noua a fisierului).
+
+**Verificat:** pe un depozit de proba: trimitere simpla, modificari pe ambele calculatoare, conflict. Autotestul nu a fost rulat
+(codul programului nu s-a schimbat).
+
 ## 27.12.2026 - v0.20 (Ansamblu: suprafetele potrivite chiar se ating)
 
 **Cerinta:** nu merge ansamblul (situatia de pe ecran: polul fixat si pastila dintre poli, cu Coincident, Coincident, Paralel intre ele,
