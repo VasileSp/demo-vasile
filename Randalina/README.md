@@ -13,3 +13,5 @@ Necesită Python cu `pymupdf` și `ezdxf`. Pătrunderea este calculată; se core
 - `surse/randalina_27.py` - regenerează planșele acestei variante
 
 Forța radială este estimată la 8,7 kN (până la 11 kN). Se verifică forța admisă pe axa X a strungului înainte de probă.
+
+Rola are fundul dintre dinți R0,25 (înainte R0,15): offsetul primei treceri trebuie să fie sub 0,25 mm, deci fir de cel mult Ø0,25.

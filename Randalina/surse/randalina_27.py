@@ -185,7 +185,7 @@ vR = loc((Rv*sin(de/2), Rv*cos(de/2))); G = lambda g, l: (vR[0]+l*sin(de/2+g*pi/
 pl(d, [G(-1, .7), G(-1, 1.25)], SB); pl(d, [G(1, .7), G(1, 1.25)], SB)
 ci(d, vR, 1.12, SB, 90-degrees(de/2)-45, 90-degrees(de/2)+45); T(d, vR[0]+.17, vR[1]+1.09, '90° (gol)', 3.5, 'c', bg=True)
 ind(d, loc((-.03, R-.012)), (-1.0, .62), 'R0,08', 'r'); 
-fnd = loc((RF*sin(-de/2), RF*cos(-de/2))); ind(d, fnd, (-1.15, -.75), 'R0,15', 'r')
+fnd = loc((RF*sin(-de/2), RF*cos(-de/2))); ind(d, fnd, (-1.15, -.75), 'R0,25', 'r')
 cota(d, (0, R-oy), (fnd[0]*-1, fnd[1]), 1.68, ro(HT), 'v')
 t2 = loc(rot((0, R), -de)); cota(d, t2, (0, R-oy), -.98, f'pas {ro(pi*DA/Z, 3)} (pe arc, la Ø29,71)')
 tabel(262, 146, [84, 58], [('Date dantură', 'Valoare'), ('Număr de dinți', '63'), ('Diametru exterior', 'Ø29,71 ± 0,02'), ('Diametru de fund', f'Ø{ro(DF)} (rezultă)'),
@@ -194,7 +194,7 @@ note(14, 94, 'EXECUȚIE', ['1. Placa se rectifică plan-paralel la 27 -0,02 / -0
  '2. Gaură de pornire în centru, prin electroeroziune (materialul este deja călit).',
  '3. Alezajul și dantura se taie din aceeași prindere: coaxialitate maximă 0,02 mm.',
  '4. DXF-ul conține conturul nominal al piesei; offsetul firului se dă din mașină.',
- '    Fundul R0,15 cere fir de cel mult Ø0,25 (rază fir + scânteie sub 0,15).',
+ '    Fund R0,25: offsetul primei treceri sub 0,25 (fir Ø0,25 sau mai subțire, nu Ø0,30).',
  '5. Degroșare și cel puțin trei finisări. Dinți drepți pe toți cei 27 mm: abatere maximă 0,01.',
  '6. Teșiturile 30° × 0,5 se rectifică la urmă, pe dorn.', '    Alezajul se lepuiește la Ra 0,4, iar muchiile lui se rotunjesc la R0,5 și se lustruiesc.',
  '7. Dinții nu se polizează: vârful trebuie să rămână la R0,08.'])

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Geometria rolei si calculul patrunderii pentru randalina 74 dinti / O35.28."""
 from math import *
-ZP, DK, Z, DA, RT, RR = 74, 35.28, 63, 29.71, 0.08, 0.15
+ZP, DK, Z, DA, RT, RR = 74, 35.28, 63, 29.71, 0.08, 0.25
 R = DA/2; de = 2*pi/Z; al = pi/4 - de/2           # semiunghi dinte (golul are 90 grade)
 Rs = R + RT*(1/sin(al) - 1)                       # varf teoretic ascutit
 # flancul din varful S pana la axa golului
