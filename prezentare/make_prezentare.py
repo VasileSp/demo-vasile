@@ -489,8 +489,9 @@ items(s, 6.9, 1.75, 5.9, [
                     "de ex. in originea 0;0 - piesa se muta intreaga"),
     ("Paralel", "o latura devine paralela cu alta; un profil din interiorul altui contur se roteste intreg"),
     ("Perpendicular", "linia aleasa se roteste in jurul intersectiei pana devine perpendiculara"),
+    ("Copie rotita", "copia se roteste dupa mouse in jurul punctului ales, cu unghiul afisat; sau unghiul tastat"),
     ("Rotire, Translatie", "cu unghi sau deplasare exacta, cu previzualizare"),
-], size=16, gap=1.15)
+], size=16, gap=0.98)
 
 # ================================================================ 10. macro
 s = new_slide(trans="fade")

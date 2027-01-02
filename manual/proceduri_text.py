@@ -1566,6 +1566,14 @@ SPECIAL.update({
 })
 SPECIAL["App.import_docs"]["arcs"] = "True = cercurile / arcele venite ca polilinii devin cercuri / arce adevarate"
 
+# v5.02: copie rotita
+SPECIAL.update({
+    "App.rotang_start": {"cx": "X al punctului de rotatie", "cy": "Y al punctului de rotatie"},
+    "App.rotang_put": {"ang": "unghiul copiei fata de profilul original [grade], + = sens trigonometric"},
+    "App.rotang_input": {"s": "unghiul tastat (ex. 30, -45, 360/7); gol = gata"},
+    "App._wc_outline": {"ents": "obiectele de conturat; None = cele alese la Copiere cu fereastra"},
+})
+
 # v5.01: linie paralela cu o linie data
 DESC.update({
     "App.line_parl": "Porneste Linie paralela (pentru tutorial).",

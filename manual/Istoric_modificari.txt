@@ -1,6 +1,13 @@
 DXF Manager - istoricul modificarilor
 ======================================
-Versiunea curenta: 5.01 (28.12.2026). Cele mai noi modificari sunt primele.
+Versiunea curenta: 5.02 (02.01.2027). Cele mai noi modificari sunt primele.
+
+v5.02  -  02.01.2027
+    Buton nou Copie rotita (grupul Pozitionare): profilul ales si punctul de rotatie ales, apoi
+    copia se roteste dupa mouse, cu unghiul afisat langa cursor; click = copia ramane acolo, sau
+    unghiul fata de profilul original tastat in zona de jos + Enter. Tutorial nou. Programul
+    porneste cu grila oprita (F7 sau bifa Grila o porneste). Axele X / Y se intind pe ecran de la o
+    margine la alta, la orice zoom si deplasare.
 
 v5.01  -  28.12.2026
     Linie paralela (sageata ▾ de langa Linie): paralela la o linie data, normala sau de constructie

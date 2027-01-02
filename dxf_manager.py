@@ -247,8 +247,8 @@ def _artists_extent(ax):
         return None
     return a_[0], a_[1], b_[0], b_[1]
 # versiunea programului (butonul Despre); aceeasi ca VERSIUNE / DATA din manual/make_manual.py (imagini.py verifica)
-VERSIUNE = "5.01"
-DATA_VERSIUNE = "28.12.2026"
+VERSIUNE = "5.02"
+DATA_VERSIUNE = "02.01.2027"
 AUTOR = "By eng Spirea Vasile"
 # tastele rapide matplotlib (l, g, s, p, o, ...) ar incurca tastarea coordonatelor
 for _k in list(matplotlib.rcParams):
@@ -2877,6 +2877,23 @@ def dim_foot(m, p, line):
 def is_axis_line(e):
     """Linie de axa (stratul AXE, butonul Axe): referinta pentru Offset, nu face parte din profil."""
     return e.dxftype() == "LINE" and e.dxf.get("layer", "0").upper() == AXES_LAYER
+
+
+def main_axis(e):
+    """"x" / "y" pentru axele puse de butonul Axe (pe stratul AXE, prin origine); None la orice alta linie."""
+    if not is_axis_line(e):
+        return None
+    a, b = e.dxf.start, e.dxf.end
+    if abs(a.y) < 1e-9 and abs(b.y) < 1e-9 and a.x * b.x < 0:
+        return "x"
+    if abs(a.x) < 1e-9 and abs(b.x) < 1e-9 and a.y * b.y < 0:
+        return "y"
+    return None
+
+
+def axis_dist(e, p):
+    """Distanta de la p la axa X / Y (pe ecran axa tine cat toata fereastra, deci conteaza toata dreapta)."""
+    return abs(p[1]) if main_axis(e) == "x" else abs(p[0])
 
 
 def is_profile_entity(e):
@@ -18907,7 +18924,7 @@ HELP = {
                  "cu demonstratie automata pe un desen nou si butonul Incearca singur.",
     "manual": "Manual PDF\nDeschide manualul complet al programului (Manual_DXF_Manager.pdf)\n"
               "cu explicatii, exemple, exercitii si valori de control.",
-    "axes": "Axe\nBifat = se deseneaza axele X si Y prin origine (linii punct-linie pe stratul AXE).\n"
+    "axes": "Axe\nBifat = axele X si Y prin origine, pe tot ecranul, la orice zoom (linii punct-linie pe stratul AXE).\n"
             "Se pot folosi la cote (agatare pe intersectii, ex. originea) si la oglindire / tangente,\n"
             "si ca baza la Offset (paralele la axa), dar NU intra in Export profil DXF, Pocket si nu taie la Trim. Debifat = axele se sterg.",
     "dimshow": "Cote\nBifat = cotele se vad; debifat = cotele se ascund pe ecran (raman in desen si in PDF).\n"
@@ -19030,6 +19047,13 @@ HELP = {
               "(sau click pe desen) si unghiul. Originalul se muta.",
     "rotcopy": "Rotire-copiere in jurul unui punct\nSelectati obiectele, Enter; in fereastra: centrul, unghiul,\n"
                "numarul de repetari si pozitiile care nu apar (tabel cu toate pozitiile).",
+    "rotang": "Copie rotita a unui profil, cu mouse-ul\n"
+              "1) click pe profil (T = toate), Enter / click dreapta (sau selectati profilul inainte de buton).\n"
+              "2) click pe punctul de rotatie (agatare) sau X;Y.\n"
+              "3) copia se roteste dupa mouse, cu unghiul afisat langa cursor: click = copia ramane acolo; sau "
+              "tastati jos unghiul fata de profilul original + Enter (+ = trigonometric, -30 = invers).\n"
+              "Mouse liber = din grad in grad; punct agatat = unghiul exact; Orto (F8) = din 90 in 90.\n"
+              "Originalul ramane pe loc; fiecare click / valoare = inca o copie. Esc = gata.",
     "move": "Translatie (mutare / copiere)\nSelectati obiectele (T = toate), Enter; in fereastra: dX, dY\n"
             "(sau din 2 puncte pe desen) si numarul de copii (0 = obiectele se muta).",
     "erase": "Sterge\nClick pe obiectul de sters (se evidentiaza inainte de click).\n"
@@ -19042,6 +19066,7 @@ HELP = {
     "ortho": "Orto (F8)\nLiniile desenate cu mouse-ul sunt doar orizontale/verticale.",
     "snap": "Agatare (F3)\nCursorul se prinde de capete, mijloace, centre, intersectii (patrat verde).",
     "grid": "Grila (F7)\nRetea de linii ajutatoare pe ecran, pornind din originea 0,0 (nu intra in DXF/PDF).\n"
+            "La pornirea programului e oprita.\n"
             "Nodurile grilei sunt puncte de agatare: cursorul se prinde de nodul cel mai apropiat "
             "(patrat verde). Punctele desenului (capete, centre...) au prioritate fata de noduri.",
     "gridstep": "Pasul grilei [mm]\nauto = se adapteaza la zoom (1, 2, 5, 10, 20, 50...).\n"
@@ -19093,6 +19118,7 @@ MODE_HINT = {
     "mirror": "Oglindire: click pe profil = tot conturul, Ctrl+click = un element (T = toate), apoi Enter / click dreapta",
     "rotate": "Rotire: click pe profil = tot conturul, Ctrl+click = un element (T = toate), apoi Enter / click dreapta",
     "rotcopy": "Rotire-copiere: click pe profil = tot conturul, Ctrl+click = un element (T = toate), apoi Enter / click dreapta",
+    "rotang": "Copie rotita: click pe profil = tot conturul, Ctrl+click = un element (T = toate), apoi Enter / click dreapta",
     "move": "Translatie: click pe profil = tot conturul, Ctrl+click = un element (T = toate), apoi Enter / click dreapta",
     "pline": "Polilinie: puncte succesive. Click dreapta / Enter gol = gata, C = inchide",
     "rect": "Dreptunghi: primul colt",
@@ -19178,9 +19204,9 @@ DRAW_ROW = [("Punct", "point"), ("Linie", "line"), ("Linie orizontala infinita",
 EDIT_ROW = [("Trim", "trim"), ("Separare profil", "brk"), ("Inchidere profil", "sepjoin"), ("Prelungire", "extend"), ("Prelungire la intersectie", "extend2"),
             ("Offset", "offset"), ("Uneste", "join"), ("Fillet (racordare)", "fillet"),
             ("Chamfer (tesire)", "chamfer"), ("Oglindire", "mirror"),
-            ("Rotire", "rotate"), ("Rotire-copiere", "rotcopy"), ("Translatie", "move"), ("Coincidenta", "coinc"), ("Sterge", "erase")]
+            ("Rotire", "rotate"), ("Rotire-copiere", "rotcopy"), ("Copie rotita", "rotang"), ("Translatie", "move"), ("Coincidenta", "coinc"), ("Sterge", "erase")]
 DRAW_TOOLS = DRAW_ROW + EDIT_ROW
-PICK_TOOLS = ("consprof", "paral", "perp", "erase", "trim", "brk", "sepjoin", "offset", "tangent", "fillet", "chamfer", "mirror", "rotate", "rotcopy", "move",
+PICK_TOOLS = ("consprof", "paral", "perp", "erase", "trim", "brk", "sepjoin", "offset", "tangent", "fillet", "chamfer", "mirror", "rotate", "rotcopy", "rotang", "move",
               "circ2t", "circ3t", "extend", "extend2", "pocket", "troc", "join", "bisect", "coinc", "gridcopy",
               "wincopy", "parl")
 LINE_KINDS = [("╱ Linie", "line", "Linie intre 2 puncte"),
@@ -19193,7 +19219,7 @@ CIRCLE_KINDS = [("◯ Cerc", "circle", "Centru + raza / diametru"),
 SLOT_KINDS = [("⊂⊃ Canal", "slot", "Canal alungit drept"),
               ("◡ Canal", "slotarc", "Canal alungit pe cerc")]
 BAR_LINE = "#1f3a5f"                   # linia subtire albastru inchis dintre grupurile / randurile din bara
-SEL_TOOLS = ("mirror", "rotate", "rotcopy", "move")                        # au faza de selectie
+SEL_TOOLS = ("mirror", "rotate", "rotcopy", "rotang", "move")                        # au faza de selectie
 DRAW_MODES = {m for _, m in DRAW_TOOLS}
 DIM_LINEAR = ("aligned", "horiz", "vert")
 NEXT_HINT = {
@@ -19498,6 +19524,16 @@ TUTORIALS = [
        [("set", "rot_dialog", "cx", "0"), ("set", "rot_dialog", "cy", "0"), ("set", "rot_dialog", "ang", "60"),
         ("set", "rot_dialog", "n", "5"), ("set", "rot_dialog", "skip", ""), ("apply", "rot_dialog")])],
      "In tabel puteti scoate pozitii (click pe rand) - ex. gauri lipsa."),
+    ("Modificare", "Copie rotita (cu mouse-ul sau la un unghi dat)", (-70, 70, -50, 60), [("tool", "rotang")],
+     "Copia unui profil, rotita in jurul unui punct ales: se misca dupa mouse, cu unghiul afisat, sau la unghiul tastat.",
+     [("Un canal alungit: 20;0, @30<0, latime 10.", [("kind", "slot", "slot"), ("typ", "20;0"), ("typ", "@30<0"),
+                                                     ("typ", "10")]),
+      ("Alegeti Copie rotita, click pe canal, Enter.", [("tool", "rotang"), ("click", 35, 5), ("sel",)]),
+      ("Click pe punctul de rotatie, aici originea 0;0: copia urmareste mouse-ul.", [("click", 0, 0)]),
+      ("Click unde trebuie sa stea copia, aici la 90 de grade fata de original.", [("click", 0, 35)]),
+      ("Sau tastati unghiul fata de original, 45, si Enter. Esc = gata.", [("di", {"g": "45"})])],
+     "Unghiul e mereu fata de profilul original: plus = sens trigonometric, minus = invers. Fiecare click sau valoare "
+     "pune inca o copie; Ctrl+Z o anuleaza pe ultima."),
     ("Modificare", "Translatie", (-20, 100, -20, 80), [("tool", "move")],
      "Mutare sau copii multiple la o deplasare dX, dY.",
      [("Un canal: 0;0, @40<0, latime 10.", [("kind", "slot", "slot"), ("typ", "0;0"), ("typ", "@40<0"),
@@ -20306,6 +20342,7 @@ DI_FIELDS = {
     "w": [("w", "Latime")],
     "s": [("s", "∠ parcurs")],
     "v": [("v", "Valoare")],
+    "rot": [("g", "∠ fata de original")],
 }
 DI_GENERIC = ("fillet", "chamfer", "offset", "join", "bisect", "coinc", "wincopy", "hxl", "vxl", "parl")
 DI_TITLE = {"point": "Punct", "line": "Linie", "hxl": "Orizontala infinita: Y", "vxl": "Verticala infinita: X", "parl": "Linie paralela: distanta", "pline": "Polilinie", "rect": "Dreptunghi", "circle": "Cerc",
@@ -20313,7 +20350,7 @@ DI_TITLE = {"point": "Punct", "line": "Linie", "hxl": "Orizontala infinita: Y", 
             "horiz": "Cota orizontala", "vert": "Cota verticala", "fillet": "Racordare", "chamfer": "Tesire",
             "offset": "Offset", "join": "Uneste", "bisect": "Bisectoare", "coinc": "Coincidenta",
             "wincopy": "Copiere cu fereastra", "mirror": "Oglindire", "rotate": "Rotire",
-            "rotcopy": "Rotire-copiere", "move": "Translatie"}
+            "rotcopy": "Rotire-copiere", "rotang": "Copie rotita", "move": "Translatie"}
 
 
 def di_spec(m, n, xphase=None):
@@ -20322,6 +20359,8 @@ def di_spec(m, n, xphase=None):
     t = DI_TITLE.get(m, "")
     if not m:
         return None
+    if m == "rotang" and xphase in ("center", "angle"):
+        return (f"{t}: punctul de rotatie", "xy") if xphase == "center" else (f"{t}: unghiul", "rot")
     if m in DI_GENERIC or m in SEL_TOOLS:
         return t, "gen"
     if m in DIM_LINEAR:
@@ -20432,7 +20471,7 @@ class DynInput:
             return None                                  # caseta Offset (fixa) inlocuieste caseta mobila
         if getattr(a, "_sd", None):
             return "Intindere: valoarea cotei", "v"
-        if m in SEL_TOOLS and a.xphase == "angle":
+        if m in SEL_TOOLS and m != "rotang" and a.xphase == "angle":
             return DI_TITLE[m] + ": unghi;copii", "gen"
         return di_spec(m, len(a.picks), a.xphase)
 
@@ -20635,6 +20674,8 @@ class DynInput:
             vals = {"x": x, "y": y}
         elif self.kind == "v" and getattr(a, "_sd", None):
             vals = {"v": a._sd["cur"]}
+        elif self.kind == "rot" and a.ra:
+            vals = {"g": a.rotang_mouse(x, y)}
         elif self.kind == "la" and p:
             lx, ly = p[-1]
             vals = {"L": math.hypot(x - lx, y - ly), "a": math.degrees(math.atan2(y - ly, x - lx)) % 360}
@@ -20663,14 +20704,14 @@ class DynInput:
             for f_ in self.fields:
                 if f_["lock"] or f_["k"] not in vals or foc is f_["e"]:
                     continue                            # campul in care se scrie nu se rescrie din mouse
-                nd = 2 if f_["k"] in ("a", "s") else 4
+                nd = 2 if f_["k"] in ("a", "s") else 6 if f_["k"] == "g" else 4
                 f_["var"].set(_di_num(vals[f_["k"]], nd))
         finally:
             self._setting = False
 
     def apply(self, x, y):
         """Punctul (x, y) al mouse-ului ajustat cu valorile fixate (pentru previzualizare si click)."""
-        if not self.visible or self.kind in (None, "gen", "w", "v"):
+        if not self.visible or self.kind in (None, "gen", "w", "v", "rot"):
             return x, y
         lk = self.locked()
         if not lk:
@@ -20738,6 +20779,8 @@ class DynInput:
         elif self.kind == "s":
             a.cmd.set(_di_num(lk["s"][0], 10))
             a.on_input()
+        elif self.kind == "rot":
+            a.rotang_put(lk["g"][0])
         else:
             x, y = self.apply(*a._cursor)
             a.add_point(m, x, y)
@@ -21183,7 +21226,7 @@ class App(tk.Tk):
 
         self.mode = tk.StringVar(value="")
         self.snap = tk.BooleanVar(value=True)
-        self.grid_on = tk.BooleanVar(value=True)
+        self.grid_on = tk.BooleanVar(value=False)        # programul porneste fara grila (F7 / bifa)
         self.grid_step_var = tk.StringVar(value="auto")
         self._grid_art, self._grid_cids, self._grid_s = [], [], None
         self.txt_h = tk.StringVar(value="5")
@@ -21204,6 +21247,8 @@ class App(tk.Tk):
         self._dim_ref = None                         # cota fata de o axa / linie: dreapta de referinta (a, b)
         self.co = None                               # coincidenta: piesa aleasa si elementul ei
         self.pp = None                               # perpendicular: linia aleasa
+        self.ra = None                               # copie rotita: profilul, punctul, directia de referinta
+        self._ra_snap = False                        # mouse-ul e pe un punct agatat (unghi exact)
         self.wc = None                               # copiere cu fereastra: obiecte, punct de baza, ultima tinta
         self.co_copy = False                         # coincidenta: True = copiere (de mai multe ori)
         self.phole_dialog = None                     # gauri pe profil: fereastra deschisa
@@ -21297,6 +21342,7 @@ class App(tk.Tk):
         mb.pack(side="left", padx=(0, 2), pady=2)
         mb.configure(command=lambda w=mb: self.coinc_menu(w))
         self._tips.append(Tooltip(mb, "Coincidenta: muta piesa sau o COPIAZA de mai multe ori"))
+        tool(g, "⟲ Copie rotita", "rotang")
         self.paral_btn = tool(g, "∥ Paralel", "paral")
         mb = ttk.Button(g, text="▾", width=2, style="Tool.TButton", cursor="hand2", takefocus=False)
         mb.pack(side="left", padx=(0, 2), pady=2)
@@ -21821,6 +21867,8 @@ class App(tk.Tk):
             self.mill_dialog.close()
         if self.wire_dialog is not None and self.wire_dialog.winfo_exists():
             self.wire_dialog.close()
+        if self.mode.get() == "rotang":                # profilul ales era din desenul vechi
+            self.cancel_pick()
         self.post_tab.refresh_program()
         if getattr(self, "dxf_dialog", None) is not None and self.dxf_dialog.winfo_exists():
             self.dxf_dialog.close()
@@ -22037,15 +22085,23 @@ class App(tk.Tk):
         except Exception:
             pass
         # puncte de intersectie (pentru agatare) – doar la desene de marime rezonabila
-        prims = []
+        prims, axes_ = [], set()
         try:
             for e in disassemble.recursive_decompose(self.doc.modelspace()):
                 try:
-                    prims += ent_prims(e)
+                    k_ = main_axis(e)
+                    if k_:
+                        axes_.add(k_)
+                    else:
+                        prims += ent_prims(e)
                 except Exception:
                     pass
         except Exception:
             pass
+        # axele X / Y tin pe ecran cat toata fereastra: intersectii oriunde, fara agatare pe capetele lor
+        bb_ = prims_bbox(prims) if axes_ and prims else None
+        R_ = 2 * max([abs(v) for v in bb_] if bb_ else [0.0]) + 1000.0
+        axp = [("L", (-R_, 0.0), (R_, 0.0)) if k_ == "x" else ("L", (0.0, -R_), (0.0, R_)) for k_ in sorted(axes_)]
         try:
             xls = [e for e in self.doc.modelspace() if e.dxftype() in INF_TYPES]
             if xls:
@@ -22056,12 +22112,14 @@ class App(tk.Tk):
                         p_ = xline_pd(e)[0]
                         extra.append((p_[0], p_[1], "End"))
                 for i_, P in enumerate(xp):
-                    for Q in xp[i_ + 1:] + prims[:3000]:
+                    for Q in xp[i_ + 1:] + axp + prims[:3000]:
                         for q in inter_prims(P, Q):
                             extra.append((q[0], q[1], "Int"))
         except Exception:
             pass
-        typed = typed_snap_points(prims, extra)
+        typed = typed_snap_points(axp + prims, extra)
+        if axp:
+            typed = [q for q in typed if abs(abs(q[0]) - R_) > 1e-6 and abs(abs(q[1]) - R_) > 1e-6]
         self.snap_kinds = [t for _, _, t in typed]
         self.snap_pts = np.array([(x_, y_) for x_, y_, _ in typed], dtype=float) if typed else np.zeros((0, 2))
         uniq = {}
@@ -22149,6 +22207,19 @@ class App(tk.Tk):
             self.ax.plot(xs, ys, color=self.CONS_COLOR, lw=0.9, linestyle=(0, (10, 3, 2, 3)), zorder=0.5,
                          scalex=False, scaley=False)
 
+    def draw_axes(self):
+        """Axele X / Y pe ecran: de la o margine la alta a ferestrei, la orice zoom / deplasare. In DXF si in PDF
+        raman liniile de pe stratul AXE, putin mai lungi decat desenul."""
+        ents = [e for e in self.axes_ents() if main_axis(e)]
+        if ents:                                         # limitele desenului cuprind, ca inainte, liniile din fisier
+            self.ax.update_datalim([(p.x, p.y) for e in ents for p in (e.dxf.start, e.dxf.end)])
+        for k in {main_axis(e) for e in ents}:
+            hor = k == "x"
+            L = Line2D([0, 1] if hor else [0, 0], [0, 0] if hor else [0, 1], color="#e00000", lw=1.1,
+                       linestyle=(0, (14, 3, 3, 3)), zorder=0.6,
+                       transform=self.ax.get_yaxis_transform() if hor else self.ax.get_xaxis_transform())
+            self.ax.add_artist(L)                        # nu add_line: marginile ecranului nu sunt limite ale desenului
+
     def render(self, keep_view=True):
         self._ext_cache = None                           # limitele prelungirii se recalculeaza
         if self.doc is not None:                         # cote cu textul intors (dupa rotire / oglindire)
@@ -22180,7 +22251,7 @@ class App(tk.Tk):
                 Frontend(RenderContext(self.doc), _ScreenBackend(self.ax, adjust_figure=False),
                          config=cfg).draw_layout(
                     self.doc.modelspace(), finalize=True,
-                    filter_func=lambda e: not is_cons_entity(e) and not is_fix_point(e)
+                    filter_func=lambda e: not is_cons_entity(e) and not is_fix_point(e) and not main_axis(e)
                     and (show_d or e.dxftype() != "DIMENSION"))
             finally:
                 del self.ax._update_patch_limits
@@ -22196,6 +22267,7 @@ class App(tk.Tk):
         self.ax.set_aspect("equal", adjustable="datalim")
         self.ax.set_autoscale_on(False)
         self.draw_cons()
+        self.draw_axes()
         self.draw_fixed()
         self.draw_cstr()
         fd_ = getattr(self, "force_dialog", None)
@@ -22544,10 +22616,18 @@ class App(tk.Tk):
                         self.ask_mirror(*L)
                         return
                 x, y, _ = self.snap_point(ev.xdata, ev.ydata)
+                if m == "rotang":
+                    x, y = self.di.apply(x, y)        # X sau Y fixat in zona de valori
                 if self.ortho.get() and self.xphase == "p2" and self.picks:
                     lx, ly = self.picks[-1]
                     x, y = (x, ly) if abs(x - lx) >= abs(y - ly) else (lx, y)
                 self.xform_point(x, y)
+            elif m == "rotang" and self.ra:
+                x, y, sn_ = self.snap_point(ev.xdata, ev.ydata)
+                self._ra_snap = sn_ is True
+                if not self._ra_snap:                 # nodurile grilei ar face unghiul sa sara
+                    x, y = ev.xdata, ev.ydata
+                self.rotang_put(self.rotang_angle(x, y))
             return
         x, y, snapped = self.cursor_point(m, ev.xdata, ev.ydata)
         x, y = self.di.apply(x, y)                 # valorile fixate in caseta (lungime, unghi, raza...)
@@ -22701,6 +22781,11 @@ class App(tk.Tk):
             self.xphase = "p1"
             self.set_status(f"Oglindire ({len(self.sel)} obiecte): click pe o LINIE = axa de simetrie, "
                             "sau primul punct al axei (click pe un punct / X;Y)")
+        elif m == "rotang":
+            self.xphase = "center"
+            self.set_status(f"Copie rotita ({len(self.sel)} obiecte): click pe PUNCTUL de rotatie "
+                            "(agatare: capat, centru, intersectie...) sau X;Y + Enter.  Esc = renunta")
+            self.di.sync()
         elif m == "move":
             self.xphase = "dialog"
             self.set_status(f"{len(self.sel)} obiecte selectate: completati fereastra de translatie")
@@ -22723,6 +22808,8 @@ class App(tk.Tk):
                 self.set_status("Axa are lungime zero – dati alt punct")
                 return
             self.ask_mirror(A, (x, y))
+        elif m == "rotang" and self.xphase == "center":
+            self.rotang_start(x, y)
         elif m == "rotcopy" and self.xphase == "center":
             self.xcenter = (x, y)
             self.xphase = "angle"
@@ -22788,6 +22875,132 @@ class App(tk.Tk):
         what = (f"mutate cu {dx:g}; {dy:g}" if n == 0 else f"copiate de {n} ori la pas {dx:g}; {dy:g}")
         self._finish_xform(removed, added, f"{len(self.sel)} obiecte {what}"
                            + (f" ({bad} nu s-au putut copia)" if bad else ""))
+
+    # ---- copie rotita: profil -> punct de rotatie -> copia urmareste mouse-ul (click / unghi tastat = o copie)
+    def rotang_start(self, cx, cy):
+        """Punctul de rotatie ales: pregateste conturul care urmareste mouse-ul si directia de referinta (de la punct
+        spre mijlocul profilului original = unghiul 0)."""
+        ents = [e for e in self.sel if e.is_alive and not is_fix_point(e)]
+        if not ents:
+            self.cancel_pick()
+            return
+        prims = [P for e in ents if e.dxftype() in GEOM_TYPES for P in ent_prims(e)]
+        bb = prims_bbox(prims) if prims else None
+        if bb is None:
+            b_ = bbox.extents(ents)
+            bb = (b_.extmin.x, b_.extmin.y, b_.extmax.x, b_.extmax.y) if b_.has_data else (cx, cy, cx, cy)
+        x0, y0, x1, y1 = bb
+        mx, my = (x0 + x1) / 2, (y0 + y1) / 2
+        px, py = self._wc_outline(ents)
+        if px is None:                                    # desen foarte mare: doar gabaritul
+            px, py = np.array([x0, x1, x1, x0, x0], float), np.array([y0, y0, y1, y1, y0], float)
+        d = math.hypot(mx - cx, my - cy)
+        centred = d <= 1e-6 * max(math.hypot(x1 - x0, y1 - y0), 1.0)      # punctul e chiar mijlocul: 0 = axa +X
+        self.ra = {"ents": ents, "c": (cx, cy), "a0": 0.0 if centred else math.degrees(math.atan2(my - cy, mx - cx)),
+                   "r": max(math.hypot(x1 - x0, y1 - y0) / 2, 1e-9) if centred else d, "px": px, "py": py}
+        self.xphase, self.picks = "angle", []
+        self.set_status(f"Copie rotita in jurul ({cx:.6f}; {cy:.6f}): miscati mouse-ul si click = copia ramane acolo, "
+                        "sau tastati unghiul fata de original + Enter (-30 = invers).  Esc = gata")
+        self.di.sync()
+
+    def rotang_mouse(self, x, y):
+        """Unghiul [0, 360) dat de mouse fata de profilul original: exact pe un punct agatat, din 90 in 90 cu Orto,
+        altfel din grad in grad."""
+        ra = self.ra
+        dx, dy = x - ra["c"][0], y - ra["c"][1]
+        if math.hypot(dx, dy) < 1e-12:
+            return 0.0
+        g = math.degrees(math.atan2(dy, dx)) - ra["a0"]
+        g = round(g, 9) if self._ra_snap else round(g / 90) * 90 if self.ortho.get() else round(g)
+        g = g % 360.0
+        return 0.0 if g > 360 - 1e-9 else g + 0.0
+
+    def rotang_angle(self, x, y):
+        """Unghiul copiei: cel tastat in zona de valori (daca e fixat), altfel cel dat de mouse."""
+        lk = self.di.locked() if self.di.kind == "rot" else None
+        return lk["g"][0] if lk and "g" in lk else self.rotang_mouse(x, y)
+
+    def rotang_put(self, ang):
+        """Pune copia profilului rotita cu ang grade fata de original; originalul ramane pe loc."""
+        from ezdxf.math import Matrix44
+        ra = self.ra
+        if ra is None:
+            return []
+        msp = self.doc.modelspace()
+        here = {id(e) for e in msp}
+        ents = [e for e in ra["ents"] if id(e) in here]
+        if not ents:
+            self.cancel_pick()
+            self.set_status("Copie rotita: profilul ales nu mai e in desen.  " + MODE_HINT["rotang"])
+            return []
+        turn = ang % 360.0
+        if min(turn, 360.0 - turn) < 1e-9:
+            self.set_status("Copie rotita: la 0° copia ar fi peste original - miscati mouse-ul sau tastati alt unghi")
+            return []
+        cx, cy = ra["c"]
+        mtx = Matrix44.chain(Matrix44.translate(-cx, -cy, 0), Matrix44.z_rotate(math.radians(ang)),
+                             Matrix44.translate(cx, cy, 0))
+        added, bad = [], 0
+        for e in ents:
+            c = None
+            try:
+                c = e.copy()
+                msp.add_entity(c)
+                c.transform(mtx)
+                if c.dxftype() != "DIMENSION":
+                    clean_entity(c)
+                added.append(c)
+            except Exception:
+                bad += 1
+                if c is not None and c.is_alive and c.dxf.owner:
+                    msp.delete_entity(c)
+        if not added:
+            self.set_status("Copie rotita: obiectele nu s-au putut copia")
+            return []
+        _import_new_ids(added)                            # constrangerile copiei leaga doar elementele ei
+        self.added_dims.append(("replace", [], added))
+        self.modified = True
+        self.collect_geometry()
+        self.render(keep_view=True)
+        self.draw_selection()
+        self.update_info()
+        self.set_status(f"Copie rotita pusa la {ang:.6g}° fata de original"
+                        + (f" ({bad} elemente nu s-au putut copia)" if bad else "")
+                        + ". Click / alt unghi + Enter = inca o copie, Esc = gata, Ctrl+Z = anuleaza ultima")
+        return added
+
+    def rotang_input(self, s):
+        """Unghiul tastat la Copie rotita (ex. 30, -45, 360/7); Enter gol = gata."""
+        if s == "":
+            self.cancel_pick()
+            return
+        try:
+            v = calc(s[:-1] if s.endswith("°") else s)
+            if not math.isfinite(v):
+                raise ValueError
+        except (ValueError, ZeroDivisionError, OverflowError):
+            self.set_status(f"Copie rotita: unghi invalid „{s}” (ex. 30   -45   360/7)")
+            return
+        self.rotang_put(v)
+
+    def rotang_preview(self, x, y):
+        """Copia provizorie la unghiul de acum, raza de referinta (original), raza copiei, arcul dintre ele si
+        eticheta cu unghiul langa cursor -> (xs, ys, info)."""
+        ra, g = self.ra, self.rotang_angle(x, y)
+        (cx, cy), a0, r = ra["c"], math.radians(ra["a0"]), ra["r"]
+        t = math.radians(g)
+        c_, s_ = math.cos(t), math.sin(t)
+        u, v = ra["px"] - cx, ra["py"] - cy
+        arc = a0 + np.linspace(0.0, t, max(8, min(400, int(abs(g) / 4) + 2)))
+        xs = list(cx + u * c_ - v * s_) + [np.nan, cx + r * math.cos(a0), cx, cx + r * math.cos(a0 + t), np.nan] \
+            + list(cx + r / 3 * np.cos(arc))
+        ys = list(cy + u * s_ + v * c_) + [np.nan, cy + r * math.sin(a0), cy, cy + r * math.sin(a0 + t), np.nan] \
+            + list(cy + r / 3 * np.sin(arc))
+        txt = f"∠ {_di_num(g)}°" + (f"  ({_di_num(g - 360)}°)" if 180 < g < 360 else "")
+        self._ang_lbl.xy = getattr(self, "_raw_cursor", (x, y))
+        self._ang_lbl.set_text(txt)
+        self._ang_lbl.set_visible(True)
+        return xs, ys, f"unghi fata de original = {_di_num(g)}°  (click = copia ramane aici)"
 
     def do_rotcopy(self, angle, count):
         self.do_rotate(self.xcenter, angle, max(count, 1), {0} if count == 0 else set())
@@ -23061,6 +23274,8 @@ class App(tk.Tk):
                 prims = ent_prims(e)
                 if t in INF_TYPES:
                     d = xline_dist(e, (x, y))
+                elif main_axis(e):
+                    d = axis_dist(e, (x, y))
                 elif prims:
                     d = min(prim_dist(P, (x, y)) for P in prims)
                 else:
@@ -24155,11 +24370,12 @@ class App(tk.Tk):
         self.set_status(f"Copiere cu fereastra: {len(ents)} obiecte ({how}). Click pe PUNCTUL DE BAZA "
                         "(agatare: capat, centru, intersectie...) sau X;Y + Enter.  Esc = renunta")
 
-    def _wc_outline(self):
-        """Conturul obiectelor de copiat (pentru previzualizarea copiei care urmeaza mouse-ul)."""
+    def _wc_outline(self, ents=None):
+        """Conturul obiectelor de copiat (pentru previzualizarea copiei care urmeaza mouse-ul); implicit cele de la
+        Copiere cu fereastra."""
         xs, ys = [], []
         box = cons_box(self.doc)
-        for e in self.wc["ents"]:
+        for e in (self.wc["ents"] if ents is None else ents):
             try:
                 if e.dxftype() in INF_TYPES:
                     P_ = inf_prim(e, box)
@@ -25447,7 +25663,7 @@ class App(tk.Tk):
                 continue
             for P in prims:
                 if P[0] == "L":
-                    d = prim_dist(P, (x, y))
+                    d = axis_dist(e, (x, y)) if main_axis(e) else prim_dist(P, (x, y))
                     if d <= bd:
                         best, bd = (tuple(P[1][:2]), tuple(P[2][:2])), d
         return best
@@ -25707,6 +25923,9 @@ class App(tk.Tk):
             return
         if m == "wincopy":
             self.wincopy_input(s)
+            return
+        if m == "rotang" and self.xphase == "angle":
+            self.rotang_input(s)
             return
         if m not in DRAW_MODES and m not in DIM_LINEAR:
             self.set_status("Alegeti intai un instrument de desenare sau de cotare")
@@ -26056,13 +26275,16 @@ class App(tk.Tk):
         if m in ("diam", "rad", "angle", "erase", "trim", "offset", "fillet", "chamfer", "circ2t", "circ3t",
                  "extend", "extend2", "pocket", "troc", "join", "bisect") or \
                 (m == "parl" and self.plr is None) or \
-                (m in SEL_TOOLS and self.xphase in ("select", "angle")):
+                (m in SEL_TOOLS and (self.xphase == "select" or (self.xphase == "angle" and m != "rotang"))):
             x, y, snapped = ev.xdata, ev.ydata, False
         elif m in SEL_TOOLS:
             x, y, snapped = self.snap_point(ev.xdata, ev.ydata)
+            if m == "rotang" and self.xphase == "angle" and snapped == "grid":     # unghiul nu sare pe nodurile grilei
+                x, y, snapped = ev.xdata, ev.ydata, False
         else:
             x, y, snapped = self.cursor_point(m, ev.xdata, ev.ydata)
         self._cursor_free = (x, y)
+        self._ra_snap = snapped is True                      # Copie rotita: pe punct agatat unghiul e exact
         self.di.sync()
         self.di.update_live(x, y)
         x, y = self.di.apply(x, y)
@@ -26111,18 +26333,24 @@ class App(tk.Tk):
                                               va="top", fontsize=9, color="#0b3d91", zorder=1e6 + 4,
                                               bbox=dict(boxstyle="round,pad=0.3", fc="#eef4ff", ec="#5b7fc7",
                                                         lw=0.8), visible=False)
+            self._ang_lbl = self.ax.annotate("", (0, 0), xytext=(14, 30), textcoords="offset points",
+                                             fontsize=12, fontweight="bold", color="#7a2e00", zorder=1e6 + 5,
+                                             bbox=dict(boxstyle="round,pad=0.25", fc="#fff3e0", ec="#ff7a00",
+                                                       lw=1.0), visible=False)      # unghiul la Copie rotita
             # elementele care urmaresc mouse-ul nu intra in desenarea completa: se deseneaza peste o copie a
             # desenului (blit) -> miscarea mouse-ului nu mai redeseneaza tot desenul
             for a_ in self._overlay_arts():
                 a_.set_animated(True)
             _fast_label(self._snap_lbl)
             _fast_label(self._prop_lbl)
+            _fast_label(self._ang_lbl)
             self._bg = None
 
     def _overlay_arts(self):
         """Elementele de ecran care urmaresc mouse-ul (marcaj agatare, eticheta, previzualizare, proprietati)."""
         return [a_ for a_ in (self._marker, getattr(self, "_tc_art", None), getattr(self, "_snap_lbl", None),
-                              self._preview, getattr(self, "_hl_art", None), getattr(self, "_prop_lbl", None))
+                              self._preview, getattr(self, "_hl_art", None), getattr(self, "_prop_lbl", None),
+                              getattr(self, "_ang_lbl", None))
                 if a_ is not None]
 
     def _on_full_draw(self, ev):
@@ -26206,6 +26434,7 @@ class App(tk.Tk):
         x, y = self._cursor
         xs, ys, info = [], [], ""
         dec = int(self.decimals.get())
+        self._ang_lbl.set_visible(False)
         if getattr(self, "_hl_art", None) is not None:
             self._hl_art.set_data([], [])
         tp = getattr(self, "thread_place", None)
@@ -26454,6 +26683,8 @@ class App(tk.Tk):
                 ys += [A[1], B[1], np.nan]
             if self.picks:
                 info = f"{len(self.picks)} linii alese"
+        elif m == "rotang" and self.xphase == "angle" and self.ra:
+            xs, ys, info = self.rotang_preview(x, y)
         elif m == "chamfer" or m in SEL_TOOLS:
             pass
         elif self.picks and m == "tangent":
@@ -26575,6 +26806,9 @@ class App(tk.Tk):
         self.plr = None
         self.co = None
         self.wc = None
+        self.ra = None
+        if getattr(self, "_ang_lbl", None) is not None:
+            self._ang_lbl.set_visible(False)
         self.pp = None
         self.brk = None
         pre_sel = list(self.sel) if self.sel else []
@@ -26608,6 +26842,11 @@ class App(tk.Tk):
                         "Esc = deselecteaza;  apoi 'Export profil'.")
         if m == "perp" and len(pre_sel) == 1 and pre_sel[0].dxftype() == "LINE" and pre_sel[0].is_alive:
             self.perp_pick(pre_sel[0])                # linia selectata inainte = linia de rotit
+        elif m == "rotang" and self.doc is not None and pre_sel:
+            self.sel = [e for e in pre_sel if e.is_alive]      # profilul selectat inainte = profilul de copiat
+            if self.sel:
+                self.draw_selection()
+                self.finish_selection()
         if self._preview is not None:
             self._preview.set_data([], [])
             self.canvas.draw_idle()
@@ -26664,6 +26903,9 @@ class App(tk.Tk):
 
     def _cancel_pick(self):
         self._dim_ref = None
+        self.ra = None
+        if getattr(self, "_ang_lbl", None) is not None:
+            self._ang_lbl.set_visible(False)
         if getattr(self, "cstr_tab", None) is not None and self.cstr_tab.kind:
             self.cstr_tab.cancel()
         if getattr(self, "off_box", None) is not None and self.off_box.visible:

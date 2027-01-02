@@ -23,9 +23,10 @@ IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Manual_DXF_Manager.pdf")
 DESKTOP_COPY = os.path.join(os.path.expanduser("~"), "Desktop", "DXF_Manager", "Manual_DXF_Manager.pdf")
 
-VERSIUNE = "5.01"
-DATA = "28.12.2026"
+VERSIUNE = "5.02"
+DATA = "02.01.2027"
 ISTORIC = [
+    ("5.02", "02.01.2027", "Buton nou Copie rotita (grupul Pozitionare): profilul ales si punctul de rotatie ales, apoi copia se roteste dupa mouse, cu unghiul afisat langa cursor; click = copia ramane acolo, sau unghiul fata de profilul original tastat in zona de jos + Enter. Tutorial nou. Programul porneste cu grila oprita (F7 sau bifa Grila o porneste). Axele X / Y se intind pe ecran de la o margine la alta, la orice zoom si deplasare."),
     ("5.01", "28.12.2026", "Linie paralela (sageata ▾ de langa Linie): paralela la o linie data, normala sau de constructie (si infinita), la distante tastate sau printr-un punct. Tutorial nou."),
     ("5.00", "26.12.2026", "Previzualizare la Deschide si la Importa: fereastra noua de alegere (lista cu data si marime, cautare, folderele recente) cu desenul fisierului in dreapta. Importa: cercurile si arcele venite ca polilinii (din segmente drepte sau din doua semicercuri) devin cercuri si arce adevarate, cu centru. Curatare DXF: verificare noua, Cercuri / arce desenate din segmente drepte."),
     ("4.99", "26.12.2026", "Buton nou Importa (bara Fisier): unul sau mai multe fisiere DXF / PLD (Kovoprog) aduse pe desenul curent, unul langa altul sau la coordonatele din fisier; un singur Ctrl+Z. Tutorial nou."),
@@ -776,6 +777,7 @@ def continut():
            ["Cerc: dupa centru", "R, Ø", "se fixeaza unul, celalalt se calculeaza"],
            ["Canal: al doilea capat / latimea", "L, unghi / Latime", ""],
            ["Canal pe cerc: sfarsitul axei", "unghi parcurs", "unghiul parcurs de la inceputul axei"],
+           ["Copie rotita: unghiul", "∠ fata de original", "+ = sens trigonometric, minus = invers"],
            ["Cote liniare", "X, Y", "cele doua puncte si pozitia cotei"],
            ["Racordare, Tesire, Offset, Uneste, Bisectoare, Coincidenta, Copiere, Oglindire, Rotire, "
             "Translatie", "Valoare", "un camp liber: raza, distanta, unghi;copii, T etc."]], [5.8, 3.3, 7.3])
@@ -833,7 +835,7 @@ def continut():
     P("<b>Nodurile grilei sunt puncte de agatare</b>: cand cursorul este aproape de un nod, se prinde de el "
       "(patrat verde, iar in bara de stare apare [nod grila]). Punctele desenului (capete, centre, "
       "intersectii) au prioritate fata de noduri. Orto functioneaza si impreuna cu grila. "
-      "Debifati Grila (sau F7) cand nu o doriti.")
+      "La pornirea programului grila este oprita: o porniti si o opriti cu bifa Grila sau cu F7.")
     BOX("Cu pas fix 10 si grila pornita puteti desena rapid contururi in multipli de 10 mm doar cu mouse-ul; "
         "valorile exacte se pot corecta apoi prin cote.", "tip")
     H2("Instrumentele de desenare")
@@ -1062,6 +1064,15 @@ def continut():
                       "desen), unghiul (+ = sens trigonometric), Aplica. Originalul se muta."],
            ["Rotire-copiere", "la fel, plus numarul de repetari si pozitiile care NU apar (ex. 2, 5-6). "
                               "Tabelul arata fiecare pozitie; click pe rand = apare / nu apare."],
+           ["Copie rotita", "(randul 1, grupul Pozitionare) copia unui profil, rotita cu mouse-ul. 1) click pe profil "
+                            "(Ctrl+click = un element; T = toate), Enter / click dreapta; daca profilul e selectat "
+                            "inainte de buton, se trece direct la punct. 2) click pe punctul de rotatie (agatare) sau "
+                            "X, Y in zona de jos. 3) copia se roteste dupa mouse, punctat, cu unghiul fata de "
+                            "original scris langa cursor si in zona de jos. Click = copia ramane acolo; sau tastati "
+                            "unghiul + Enter (30, -45, 360/7; + = sens trigonometric). Mouse-ul da unghiul din grad "
+                            "in grad; pe un punct agatat mijlocul profilului se aliniaza exact spre acel punct; cu "
+                            "Orto (F8) din 90 in 90. Fiecare click sau valoare pune inca o copie, mereu fata de "
+                            "original, care ramane pe loc. Esc / Enter gol = gata; Ctrl+Z anuleaza ultima copie."],
            ["Sterge", "click pe obiect (se evidentiaza inainte de click) sau o fereastra trasa cu mouse-ul apasat: "
                       "stanga->dreapta = se sterg obiectele cuprinse complet, dreapta->stanga = si cele atinse "
                       "(inclusiv liniile infinite de constructie); fereastra se poate termina si in afara "
@@ -1120,8 +1131,9 @@ def continut():
     H2("Axe si cote fata de axe; ascunderea cotelor")
     P("In randul 4 al barei sunt doua casete cu bifa:")
     TABLE([["Caseta", "Efect"],
-           ["Axe", "bifat = se deseneaza axele X si Y prin origine: linii punct-linie rosii pe stratul AXE, cu mult mai "
-                   "lungi decat desenul. Se pot folosi la cote (originea si intersectiile axelor cu conturul sunt "
+           ["Axe", "bifat = se deseneaza axele X si Y prin origine: linii punct-linie rosii pe stratul AXE. Pe ecran "
+                   "tin de la o margine la alta a ferestrei, la orice zoom si deplasare, si se pot alege cu click oriunde pe "
+                   "ele; in fisierul DXF si in PDF sunt putin mai lungi decat desenul. Se pot folosi la cote (originea si intersectiile axelor cu conturul sunt "
                    "puncte de agatare), la oglindire, tangente, bisectoare si ca baza pentru Offset (paralele la "
                    "axa). NU intra in Export profil DXF, Pocket, Uneste si nu taie la Trim. Debifat = liniile axelor se sterg; cotele raman. La "
                    "deschiderea unui desen caseta arata daca el are axe."],
@@ -2038,6 +2050,14 @@ def continut():
            f"Instrumentul {K('Rotire')} face exact asta: o singura pozitie, originalul mutat."])
     IMG_("rot_dialog.png", 9, "Fereastra de rotire: centru, unghi, repetari, pozitii omise si tabelul pozitiilor.")
     IMG_("rot_previz.png", 9, "Previzualizarea pe desen: numerele pozitiilor, cele omise in gri.")
+    H2("Exemplul 2b2 - Copie rotita cu mouse-ul")
+    STEPS([f"{K('Cerc')}: {K('0;0')} {K('d120')}. {K('Canal')}: {K('25;0')}, {K('@20&lt;0')}, latimea {K('10')}.",
+           f"{K('Copie rotita')}: click pe canal, Enter, apoi click pe punctul de rotatie, originea {K('0;0')}.",
+           f"Tastati {K('60')} + Enter: prima copie, la 60° fata de canalul original.",
+           "Miscati mouse-ul: urmatoarea copie il urmeaza, cu unghiul scris langa cursor. Click cand arata 118°.",
+           f"{K('-45')} + Enter: copia din sensul invers. Esc = gata. Rezulta 3 copii si canalul original."])
+    IMG_("copie_rotita.png", 11, "Copia provizorie (punctat) urmeaza mouse-ul; unghiul este fata de profilul "
+                                 "original (portocaliu).")
     H2("Exemplul 2c - Cercuri tangente la linii")
     P("Liniile pot fi linii simple sau laturi ale unei polilinii. Programul le considera prelungite la "
       "infinit, deci cercul poate atinge si prelungirea unei laturi.")

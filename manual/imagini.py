@@ -382,6 +382,29 @@ def main():
     cs = sorted((round(e.dxf.center.x, 4) + 0.0, round(e.dxf.center.y, 4) + 0.0) for e in D.ents("CIRCLE") if abs(e.dxf.radius - 4) < 1e-9)
     check("Rotire 90: gaura (30;0) ajunge in (0;30), originalul dispare", (0.0, 30.0) in cs and (30.0, 0.0) not in cs and len(cs) == 5)
 
+    # ---------------- Exemplul 2b2: copie rotita (copia urmeaza mouse-ul, unghiul fata de original)
+    D.new()
+    D.view(-95, 95, -65, 65)
+    D.tool("circle"); D.typ("0;0"); D.typ("d120")
+    a.set_slot_kind("slot"); D.typ("25;0"); D.typ("@20<0"); D.typ("10")
+    D.tool("rotang"); D.click(35, 5); D.typ(""); D.click(0, 0); D.typ("60")
+    q_ = [43 * math.cos(math.radians(118)), 43 * math.sin(math.radians(118))]
+    px_, py_ = a.ax.transData.transform(q_)
+    a.canvas.callbacks.process("motion_notify_event", MouseEvent("motion_notify_event", a.canvas, px_, py_))
+    a._motion_flush(); a.update()
+    check(f"Ex2b2: unghiul de langa cursor: {a._ang_lbl.get_text()}", a._ang_lbl.get_text() == "∠ 118°")
+    for a_ in a._overlay_arts():                    # elementele de ecran intra si ele in captura
+        a_.set_animated(False)
+    D.screen_fig(os.path.join(IMG, "copie_rotita.png"), dpi=90)
+    for a_ in a._overlay_arts():
+        a_.set_animated(True)
+    D.click(*q_); D.typ("-45"); a.cancel_pick()
+    ang_ = []
+    for e_ in D.ents("LWPOLYLINE"):
+        b_ = M.prims_bbox([P for P in M.ent_prims(e_) if P[0] == "A"])
+        ang_.append(round(math.degrees(math.atan2((b_[1] + b_[3]) / 2, (b_[0] + b_[2]) / 2))))
+    check(f"Ex2b2: canalele la {sorted(ang_)} grade", sorted(ang_) == [-45, 0, 60, 118])
+
     # ---------------- Exemplul 2c: cercuri tangente la linii (triunghi)
     D.new()
     D.view(-20, 140, -20, 95)
